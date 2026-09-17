@@ -1,0 +1,16 @@
+{
+  "change": "web-code-search-browse",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "34d09e54b854c79fbbc59b0300c70b4ac1d4d2f005f702e88d232219beb13a9e",
+  "files": [
+    { "path": "openspec/changes/web-code-search-browse/proposal.md", "sha256": "b6328836d1ce46ae613b9efb49e023a66352be825b6435528ee8ec2ea505b7fc" },
+    { "path": "openspec/changes/web-code-search-browse/design.md", "sha256": "f32ecda4c883ee9ea6817c128db34c5a2b814fb078b72fab54f8666b8412bf6a" },
+    { "path": "openspec/changes/web-code-search-browse/tasks.md", "sha256": "1d8e733dca79d76a05ddd48bcfd1f50a64b7fb6bc1aa80e80bb3d4dd50b14c5a" },
+    { "path": "openspec/changes/web-code-search-browse/specs/code-browse/spec.md", "sha256": "16bd19adb4a1851215ddc8d88b15e1cb2c1e385560a258ab100551c8245bd57d" },
+    { "path": "openspec/changes/web-code-search-browse/specs/code-search/spec.md", "sha256": "aaf054c9c48dbc1b183511930b8da51b688c448dc6bfaaa24d90ee52963f62db" },
+    { "path": "openspec/changes/web-code-search-browse/specs/svn-history-view/spec.md", "sha256": "b99f207fabec891140015b3ccd25c60a2ce693c01a50f519ae5cb30ab97451ee" }
+  ]
+}
