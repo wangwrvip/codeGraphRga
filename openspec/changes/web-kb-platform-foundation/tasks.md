@@ -13,7 +13,7 @@
 
 ## 3. 同步管道
 
-- [ ] 3.1 packages/svn-client：info/checkout/update/log/diff 封装（自签证书与凭据参数、超时与错误分类）+ 单测（mock 命令输出）
+- [x] 3.1 packages/svn-client：info/checkout/update/log/diff 封装（自签证书与凭据参数、超时与错误分类）+ 单测（mock 命令输出）
 - [ ] 3.2 packages/codegraph-client：CodeGraph.init/indexAll/status 封装 + 单测
 - [ ] 3.3 BullMQ svn-sync 任务：jobId 加锁、退避重试 3 次、失败置 error、sync_events 审计（含凭据解密记录）
 - [ ] 3.4 导入后自动建索引；索引失败与 svn 状态解耦，提供重建索引入口
