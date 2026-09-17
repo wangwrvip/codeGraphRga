@@ -19,6 +19,6 @@
 
 ## 4. 知识库文档与收尾
 
-- [ ] 4.1 编写知识库说明文档（README）：产品/项目层级、命名规范、索引策略（根排除+每项目独立）、SVN 导入与同步维护方式、平台蓝图入口（引用 `.comet/batches/product-code-kb-platform.json`）
+- [x] 4.1 编写知识库说明文档（README）：产品/项目层级、命名规范、索引策略（根排除+每项目独立）、SVN 导入与同步维护方式、平台蓝图入口（引用 `.comet/batches/product-code-kb-platform.json`）
 - [ ] 4.2 在 CLAUDE.md/AGENTS.md 增补知识库结构速览（产品数据区只读、查询用 projectPath）
 - [ ] 4.3 汇总本 change 验证证据（索引统计、查询样例输出）供 verify 阶段使用
