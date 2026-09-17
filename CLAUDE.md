@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 仓库定位
+
+这是验证 Comet 工作流与 CodeGraph 配合的测试/沙箱仓库。仓库本身没有应用源码，也没有构建、lint、测试系统；主要内容是 Comet 安装产物（`.claude/skills/`、`.claude/rules/`、`.comet/`）和一个 CodeGraph 索引（`.codegraph/`）。这里不是 git 仓库。
+
+## 常用命令
+
+Comet CLI 全局安装在 PATH（npm 包 `@rpamis/comet`，经 nvm 的 node 运行）：
+
+```bash
+comet status .                       # 查看活跃 change 与工作流状态
+comet workflow resolve . --json      # 解析项目配置的入口（classic/native）
+comet resume-probe . --stdin --json  # 只读探针：判断是否应恢复某个 change
+comet doctor .                       # 诊断 Comet 安装健康
+comet state get <change> <key>       # 读取 Classic change 状态字段（如 language）
+```
+
+仅当 `comet` 不在 PATH（明确 ENOENT）时才用自带 runtime 兜底：`node .claude/skills/comet/scripts/comet-entry-runtime.mjs . --json`。
+
+## 架构
+
+### Comet 工作流（本仓库主体）
+
+- `.comet/config.yaml`（schema `comet.project.v1`）是唯一权威配置：`workflows` 列出启用能力，`default_workflow: classic` 决定 `/comet` 入口。本仓库只启用 classic；native 段的 `artifact_root: docs` 仅为预留。当前需求所有者由 `.comet/current-change.json`（workflow + change）决定，不存在时视为无活跃 change。
+- `.claude/skills/` 的 skill 分三层：
+  - `comet`：根路由，只负责选入口（`comet workflow resolve` → `/comet-classic` 或 `/comet-native`），不含执行逻辑。
+  - `comet-classic`：本项目的永久入口。OpenSpec 负责 WHAT（提案、spec 生命周期、归档），Superpowers 负责 HOW（设计、计划、执行）；brainstorming 不可跳过。阶段为 Open → Design → Build → Verify → Archive，另有 `comet-hotfix`、`comet-tweak` 两个预设。
+  - `comet-open/design/build/verify/archive`：full workflow 各阶段 skill；`comet-any`：定制与编写 Comet skill 本身。
+- 产物语言为 zh-CN，解析顺序：change 的 `openspec/changes/<name>/.comet.yaml` → 项目/全局 `.comet/config.yaml` → 用户请求语言。`docs/superpowers/{plans,specs}` 是 Superpowers 计划/规格产物目录。
+
+### 脚本与 Hook
+
+- `.claude/skills/comet/scripts/` 中 `comet-state.mjs`、`comet-guard.mjs`、`comet-handoff.mjs` 等是 3 行 shim，统一以 `main(["state", ...])` 形式委托给 `comet-runtime.mjs`。三个大文件 `comet-runtime.mjs`（约 14.7k 行）、`comet-hook-router.mjs`（约 10.5k 行）、`comet-entry-runtime.mjs`（约 7.9k 行）是从 `domains/**.ts` 打包出的自包含单文件产物，彼此复制了大量重复代码——不要手工编辑或重排，更新应来自上游 `comet update`。
+- `.claude/settings.local.json` 注册了 PreToolUse Hook（matcher `Write|Edit`）→ `comet-hook-router.mjs --platform claude --project-root <repo>`。Hook 对多文件与 patch 目标整体裁决且 fail-closed：classic 的 Open/Design/Archive 阶段会拒绝普通实现写入（Build/Verify 允许）。被拒绝时不要绕过 Hook，按拒绝信息恢复对应 workflow 并重新选择 change。
+
+### CodeGraph
+
+`.codegraph/` 索引存在（SQLite + 常驻 daemon）。理解或定位代码（包括上述 .mjs 打包产物）优先用 `codegraph_explore`（MCP 或 `codegraph explore "<问题>"`），而不是 grep/find 加逐文件 Read。
+
+## 其他
+
+- `AGENTS.md` 原由 Comet 生成、与本文件相同，供其他 agent 读取；实质性更新本文件时考虑同步它。
+
+<comet-ambient-resume>
+<!-- Managed by Comet. Edits inside this block may be replaced by comet init/update. -->
+<!-- Contract: comet.resume_probe.v2 -->
+
+## Comet Ambient Resume
+
+在这个仓库中，开始处理需要改动或调查的任务前，如果可能存在活跃 Comet workflow，把当前用户请求传入只读探针：`comet resume-probe . --stdin --json`。
+
+- 如果用户通过宿主明确调用任意 Comet Skill（例如 `@comet`、`/comet`、`@comet-native` 或 `/comet-hotfix`），显式调用优先于本恢复协议；不要运行 resume probe，直接进入被调用的 Skill。
+- 只信任返回的 `workflow`、`skill` 和 `entrySource`；它们只由项目配置或无配置兼容回退决定。不得扫描或切换另一套 workflow。
+- 如果 probe 返回 `auto_resume`，简短说明选中的 active change，并进入 `nextCommand` 指向的永久入口。不要把状态命令当作恢复入口直接推进。
+- 如果 probe 返回 `ask_user`，只问一个简短问题并等待用户回复。
+- 如果当前请求未明确调用 Comet Skill，且 probe 返回 `out_of_scope` 或 `none`，不要进入 Comet workflow。
+- 如果配置或状态无效且没有 `nextCommand`，停止并报告原因；不要猜测另一个 workflow。
+- 不能只因为存在 active change 就把无关任务挂到该 change。Native 的未提交改动由 Native 入口检查，不由探针自动归因。
+</comet-ambient-resume>

@@ -1,0 +1,15 @@
+{
+  "change": "setup-product-kb-import-fgv100",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "566328f5eb85702a5f1a8d7dc15217d568cb1a50f703e5abef708ace0b425827",
+  "files": [
+    { "path": "openspec/changes/setup-product-kb-import-fgv100/proposal.md", "sha256": "2ff1ad2e8466bad7246ecc951d6c281f8360305b74488012e501b208631e2916" },
+    { "path": "openspec/changes/setup-product-kb-import-fgv100/design.md", "sha256": "7c0c924acdcb93f093cf1c8f39b1e85ee6fcc2cfb88a9fd904cb9762834fa5c5" },
+    { "path": "openspec/changes/setup-product-kb-import-fgv100/tasks.md", "sha256": "2c9146f4c6e6403d27342f90ef59f6b88e9ec018949d5a45a595fcd42e4682fc" },
+    { "path": "openspec/changes/setup-product-kb-import-fgv100/specs/product-kb-structure/spec.md", "sha256": "7cacdcc2d276e9229e24f65c6707f53d51d3f22ba287b3da508c3807890771e6" },
+    { "path": "openspec/changes/setup-product-kb-import-fgv100/specs/svn-project-import/spec.md", "sha256": "ae7f7055af6d8484544e9b92cde0980966fb70cc10f2477bbcbcd07aa96b40bd" }
+  ]
+}

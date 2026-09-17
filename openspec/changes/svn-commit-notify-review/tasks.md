@@ -1,0 +1,36 @@
+## 1. 提交监听
+
+- [ ] 1.1 projects 扩展：last_synced_rev、轮询间隔、自动评审开关；watch 调度器（BullMQ repeatable）+ 游标推进单测
+- [ ] 1.2 hook webhook 端点（唤醒信号 + 幂等验证）
+- [ ] 1.3 watch 链路串联：svn update → 增量索引 → commits 入库（复用 change 2 管道）
+
+## 2. 影响面
+
+- [ ] 2.1 impact 任务：变更文件+diff 行区间 → codegraph 符号映射 → getImpactRadius/affected 聚合；文件级降级；结果存 commits.impact
+- [ ] 2.2 影响面查询 API + 评审页展示组件（符号、调用方、定位链接）
+
+## 3. 通知
+
+- [ ] 3.1 渠道抽象 NotifierChannel + 企微/钉钉/邮件三实现（凭据加密复用）+ 站内信兜底
+- [ ] 3.2 聚合渲染（同批 revisions 一条 markdown，含影响面摘要与评审链接）+ 订阅过滤（项目/路径 pattern）+ 夜间静默
+- [ ] 3.3 LLM commit 摘要（可选，失败降级原始 message）
+
+## 4. 评审工作流
+
+- [ ] 4.1 数据模型：reviews / review_comments（含 source 字段区分人工/AI）/ subscriptions；路由规则表
+- [ ] 4.2 评审状态机服务（pending→reviewing→approved/rejected，权限校验：仅指派人/admin）+ 自动建评审 + 结果通知提交人
+- [ ] 4.3 行级评论 API 与前端（复用 diff 组件，评论锚定行）
+- [ ] 4.4 路由规则引擎（pattern→评审人）+ 超时提醒（delayed job，可升级）
+- [ ] 4.5 前端：评审列表/详情页、订阅设置页、通知中心
+
+## 5. AI 初审
+
+- [ ] 5.1 AIReviewer provider 接口 + llm-rag 实现（diff+impact+buildContext，8k 预算，结构化 Finding）
+- [ ] 5.2 claude-headless 实现（claude -p --output-format json + codegraph MCP + 代理/认证配置化）+ 健康检查与自动回退
+- [ ] 5.3 AI 意见落 review_comments（source=ai，引擎名标注）；AI 无状态变更权的权限测试
+
+## 6. 验证与收尾
+
+- [ ] 6.1 集成测试：svnadmin 临时仓库模拟多提交（hook+轮询两路）→ 聚合通知 → 评审闭环 → 超时提醒
+- [ ] 6.2 FGV100 真实提交全闭环实测（含 AI 初审两种引擎各一次）
+- [ ] 6.3 文档：评审流程指南、通知配置手册（企微/钉钉/邮件）、AI 引擎配置与边界说明

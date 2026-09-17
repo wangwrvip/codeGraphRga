@@ -1,0 +1,6 @@
+{
+  "openspec_proposal": "openspec/changes/web-code-search-browse/proposal.md",
+  "openspec_design": "openspec/changes/web-code-search-browse/design.md",
+  "openspec_tasks": "openspec/changes/web-code-search-browse/tasks.md",
+  "openspec_delta_spec": "openspec/changes/web-code-search-browse/specs/code-browse/spec.md"
+}

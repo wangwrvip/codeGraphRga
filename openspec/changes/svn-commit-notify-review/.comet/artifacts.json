@@ -1,0 +1,6 @@
+{
+  "openspec_proposal": "openspec/changes/svn-commit-notify-review/proposal.md",
+  "openspec_design": "openspec/changes/svn-commit-notify-review/design.md",
+  "openspec_tasks": "openspec/changes/svn-commit-notify-review/tasks.md",
+  "openspec_delta_spec": "openspec/changes/svn-commit-notify-review/specs/ai-reviewer/spec.md"
+}

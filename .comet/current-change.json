@@ -1,0 +1,6 @@
+{
+  "schema": "comet.selection.v2",
+  "workflow": "classic",
+  "change": "setup-product-kb-import-fgv100",
+  "branch": null
+}

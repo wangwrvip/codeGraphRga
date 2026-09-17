@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "goal": "构建内网产品线代码知识库平台：按产品/项目分级管理（安防监控/路由器/工控机/单片机），SVN 导入与同步，colbymchenry/codegraph 索引检索，提交影响面通知，Web 代码评审，AI 问答（内网 LLM）与 MCP 开放。技术栈：NestJS + BullMQ + Vue3 + PostgreSQL + Redis，docker-compose 部署。",
+  "created_at": "2026-09-17T09:30:00+08:00",
+  "changes": [
+    {
+      "name": "setup-product-kb-import-fgv100",
+      "status": "selected",
+      "inputs": {
+        "svn_url": "https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple"
+      },
+      "goal": "搭建知识库底座：products/<产品>/<项目> 目录规范（英文 kebab-case），根 .codegraph 排除产品代码，完成首个导入——安防监控产品 FGV100 通过 svn checkout 导入并建立每项目 codegraph 索引，验证 C/C++ 解析与 impact 查询质量，沉淀 README 与维护方式。",
+      "scope": "products/ 目录结构、根索引排除配置（codegraph.json）、FGV100 svn checkout、per-project codegraph init/索引、验证记录、知识库说明文档（含平台蓝图，供后续 change 引用）。",
+      "non_goals": "不导入其他产品线代码；不搭建 Web 平台（属后续 change）；不做通知/评审/AI 问答；不引入 code-graph-rag（降级为 P2 备选）；不修改 FGV100 代码。",
+      "acceptance": [
+        "products/surveillance/fgv100/ 为可用 svn 工作副本（svn info / svn log 可用）",
+        "该项目 .codegraph 索引建成，codegraph explore 可查 FGV100 符号与调用链，impact 查询可用",
+        "根索引不再覆盖产品代码，知识库元结构文档可查",
+        "README 说明产品/项目层级、索引策略与维护方式"
+      ]
+    },
+    {
+      "name": "web-kb-platform-foundation",
+      "status": "open-complete",
+      "goal": "Web 平台基座与管理端：pnpm monorepo（apps/api、apps/worker、apps/web、packages/*）、PostgreSQL/Redis、BullMQ 任务骨架、用户名密码+session 两级鉴权、产品/项目/SVN 地址 CRUD、导入触发（svn checkout 任务化）、同步状态监控。",
+      "scope": "monorepo 脚手架、docker-compose（api/worker/web/pg/redis）、数据模型（products/projects/users/sync_events）、SVN 凭据按项目独立且含可选证书（用户名/密码/自签 CA 或客户端证书，创建项目时同表单采集，支持多项目多账号，AES-256-GCM 加密，主密钥环境变量注入）、codegraph npm 库嵌入（@colbymchenry/codegraph）。",
+      "non_goals": "检索界面、SVN 历史浏览、通知、评审、AI 问答、MCP（属后续 change）。",
+      "acceptance": [
+        "docker-compose 一键启动全部服务",
+        "管理员可在页面上创建产品/项目（含 SVN 地址）并触发导入，工作副本落盘 products/ 且索引建成",
+        "同步状态（svn update 结果/索引进度/失败原因）页面可见，失败告警进 sync_events",
+        "非管理员无法访问管理接口；SVN 凭据 API 只返回掩码"
+      ]
+    },
+    {
+      "name": "web-code-search-browse",
+      "status": "open-complete",
+      "goal": "用户端检索与浏览：符号/调用链/全文检索（按产品/项目过滤）、Web 代码浏览器（语法高亮+目录树）、SVN 提交记录浏览（项目/作者/时间/关键字过滤）、单提交 diff 查看与任意两版本对比。",
+      "scope": "检索 API（codegraph searchNodes/getCallers/buildContext 封装）、代码浏览页、commits 缓存表与 svn log/diff API、前端页面。",
+      "non_goals": "AI 问答、影响面通知、评审流、blame 注解（可后续）。",
+      "acceptance": [
+        "浏览器按项目检索符号并查看调用链与源码",
+        "提交记录列表可过滤，单提交 diff 正确渲染",
+        "任意两 revision 可对比"
+      ]
+    },
+    {
+      "name": "svn-commit-notify-review",
+      "status": "open-complete",
+      "goal": "提交感知与评审：轮询 svn log（游标推进，默认 1 分钟，post-commit hook 可选加速）→ 增量索引 → 影响面摘要（getImpactRadius/affected）→ 聚合通知（企微/钉钉/邮件，按项目/路径订阅）→ 自动创建待评审；Web 评审工作流（diff+行级评论+状态机 pending/reviewing/approved/rejected+按模块路由评审人+超时提醒+结果通知）；AI 初审引擎（AIReviewer provider 抽象：默认内网 LLM 单轮 RAG 初审，可配置 Claude Code headless（claude -p / Agent SDK，配 codegraph MCP 自主查代码），初审意见作为预填评论，人工终审必须，AI 不得直接变更评审状态）。",
+      "scope": "轮询调度器、影响面计算 worker、通知渠道抽象、LLM commit 摘要（可选降级）、AI 初审引擎（含 claude CLI 出网代理与认证配置）、reviews/review_comments/subscriptions 表与页面。",
+      "non_goals": "AI 问答、MCP、代码修改类操作（平台对产品代码只读）、AI 自动通过/驳回评审。",
+      "acceptance": [
+        "FGV100 新提交后 1 分钟内订阅者收到含影响面的聚合通知",
+        "通知可点进评审页，行级评论与状态流转可用",
+        "评审完成后提交人收到结果通知；超时未评审有提醒",
+        "AI 初审意见以预填评论形式出现在评审页且标注来源；AI 无法变更评审状态"
+      ]
+    },
+    {
+      "name": "ai-qa-and-mcp",
+      "status": "open-complete",
+      "goal": "AI 问答与 MCP 开放：检索先行的 RAG 问答（codegraph 检索做上下文，内网 LLM 流式回答，8k 预算截断，回答附定位链接）；MCP Server 暴露检索/log/diff 能力给 Claude 等 AI 工具。",
+      "scope": "问答 API 与页面、RAG 上下文组装、内网 LLM 对接（OpenAI 兼容接口）、MCP server（@modelcontextprotocol/sdk）、personal access token。",
+      "non_goals": "code-graph-rag 引入（除非 P2 验证后决定升级）、语音/图像等多模态。",
+      "acceptance": [
+        "浏览器提问『FGV100 视频流初始化在哪』得到带代码定位链接的回答",
+        "Claude Code 通过 MCP 可查询知识库项目符号与提交历史",
+        "LLM 不可用时问答降级为纯检索结果，不影响其他功能"
+      ]
+    }
+  ],
+  "order": [
+    "setup-product-kb-import-fgv100",
+    "web-kb-platform-foundation",
+    "web-code-search-browse",
+    "svn-commit-notify-review",
+    "ai-qa-and-mcp"
+  ],
+  "engine_decision": {
+    "primary": "colbymchenry/codegraph（npm 库嵌入平台，每项目独立 .codegraph 索引）",
+    "decided_at": "2026-09-17",
+    "switch_criteria": "change 1 验证协议 V4 符号/调用链抽验 < 3/5 有效时，用 code-graph-rag 对同样本建图对比，显著更好则重议主引擎",
+    "supplement_criteria": "P2 阶段若 NL→Cypher 问答效果优于自建 RAG，或需要死代码检测/runtime trace，则局部引入 code-graph-rag 作副引擎（不动底座）",
+    "rejected": "code-graph-rag 作底座（Docker/Memgraph 运维 + 跨语言集成成本）；双引擎并行（成本翻倍）；Joern（仅作 P3 危险函数扫描域候选）"
+  },
+  "dependencies": {
+    "web-kb-platform-foundation": ["setup-product-kb-import-fgv100"],
+    "web-code-search-browse": ["web-kb-platform-foundation"],
+    "svn-commit-notify-review": ["web-kb-platform-foundation"],
+    "ai-qa-and-mcp": ["web-kb-platform-foundation"]
+  }
+}

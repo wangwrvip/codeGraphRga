@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Skill(openspec-explore)",
+      "Skill(openspec-new-change)",
+      "WebFetch(domain:github.com)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"/home/wangwenrong/work/wangwrtest/codeGraphRga/.claude/skills/comet/scripts/comet-hook-router.mjs\" --platform \"claude\" --project-root \"/home/wangwenrong/work/wangwrtest/codeGraphRga\""
+          }
+        ]
+      }
+    ]
+  }
+}
