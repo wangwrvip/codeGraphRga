@@ -1,0 +1,143 @@
+import 'reflect-metadata';
+import { execSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import session from 'express-session';
+import type { DataSource } from 'typeorm';
+import { Queue } from 'bullmq';
+import { createDataSource } from '@kb/db';
+import { QUEUE_SVN_SYNC, SESSION_TTL_MS, loadPlatformConfig, syncJobId } from '@kb/shared';
+import { AppModule } from '../src/app.module';
+import { DATA_SOURCE } from '../src/bootstrap/data-source.provider';
+import { PgSessionStore } from '../src/auth/pg-session.store';
+
+const RUN = process.env.KB_IT === '1';
+const d = describe.skipIf(!RUN);
+
+d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
+  let app: INestApplication;
+  let ds: DataSource;
+  let cookie: string;
+  let pid: number;
+  let downPid: number;
+  const tmp = mkdtempSync(join(tmpdir(), 'kb-hist-'));
+  const repoUrl = () => `file://${join(tmp, 'repo')}`;
+
+  beforeAll(async () => {
+    // r1 导入 + r2 修改 → HEAD=2
+    mkdirSync(join(tmp, 'seed'), { recursive: true });
+    writeFileSync(join(tmp, 'seed', 'a.txt'), 'v1\n');
+    execSync(`svnadmin create "${join(tmp, 'repo')}"`);
+    execSync(`svn import -q -m "r1 初始导入" "${join(tmp, 'seed')}" "${repoUrl()}/trunk"`);
+    execSync(`svn checkout -q "${repoUrl()}/trunk" "${join(tmp, 'co')}"`);
+    writeFileSync(join(tmp, 'co', 'a.txt'), 'v2\n');
+    execSync(`svn commit -q -m "r2 修改" "${join(tmp, 'co')}"`);
+
+    process.env.KB_PG_DB = 'kb_test';
+    process.env.KB_PRODUCTS_ROOT = tmp;   // 保险：即使 worker 消费了测试入队的 job，workdir 也落在 tmp，绝不写真实 products/
+    process.env.KB_MASTER_KEY ||= Buffer.alloc(32, 10).toString('base64');
+    process.env.KB_SESSION_SECRET ||= 'it-secret';
+    const cfg = loadPlatformConfig(process.cwd());
+    ds = createDataSource(cfg.pg, { database: 'kb_test' });
+    await ds.initialize();
+    await ds.runMigrations();
+    await ds.query(`INSERT INTO users (username, password_hash, role) VALUES ('ha', $1, 'admin')
+      ON CONFLICT (username) DO UPDATE SET password_hash=EXCLUDED.password_hash`,
+      [await (await import('bcryptjs')).default.hash('pw1', 4)]);
+    await ds.query(`INSERT INTO products (slug, name) VALUES ('it-hist', 'x') ON CONFLICT DO NOTHING`);
+
+    // 项目 A：指向临时仓库；先只种 r1 缓存（滞后于 HEAD=2）+ 一条 svn ok 事件（asOf）
+    await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
+      SELECT id, 'it-hist-lag', 'x', $1, 'ready', 'ready' FROM products WHERE slug='it-hist'`, [repoUrl()]);
+    pid = (await ds.query(`SELECT id FROM projects WHERE slug='it-hist-lag'`))[0].id;
+    await ds.query(`INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+      VALUES ($1, 1, 'alice', now() - interval '1 day', 'r1 初始导入', $2)`, [pid, JSON.stringify(['a.txt'])]);
+    await ds.query(`INSERT INTO sync_events (project_id, kind, status, detail) VALUES ($1, 'svn', 'ok', '{}')`, [pid]);
+
+    // 项目 B：不可达地址 + 种缓存 → 列表照常（降级）
+    await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
+      SELECT id, 'it-hist-down', 'x', 'https://127.0.0.1:1/svn/nope', 'ready', 'ready' FROM products WHERE slug='it-hist'`);
+    downPid = (await ds.query(`SELECT id FROM projects WHERE slug='it-hist-down'`))[0].id;
+    await ds.query(`INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+      VALUES ($1, 7, 'bob', now() - interval '2 day', '旧缓存提交', $2)`, [downPid, JSON.stringify(['x.c'])]);
+
+    app = await NestFactory.create(AppModule, { logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    app.use(session({
+      name: 'kbsid', secret: 'it-secret', resave: false, saveUninitialized: false, rolling: true,
+      store: new PgSessionStore(app.get<DataSource>(DATA_SOURCE)), cookie: { httpOnly: true, sameSite: 'lax', maxAge: SESSION_TTL_MS },
+    }));
+    await app.init();
+    const login = await request(app.getHttpServer()).post('/auth/login').send({ username: 'ha', password: 'pw1' });
+    cookie = login.headers['set-cookie'][0].split(';')[0];
+  }, 120_000);
+
+  afterAll(async () => {
+    const cfg = loadPlatformConfig(process.cwd());
+    for (const id of [pid, downPid]) {
+      const q = new Queue(QUEUE_SVN_SYNC, { connection: { host: cfg.redis.host, port: cfg.redis.port } });
+      const job = await q.getJob(syncJobId(id)).catch(() => null);
+      if (job) await job.remove().catch(() => undefined);
+      await q.close();
+    }
+    await ds?.query(`DELETE FROM commits WHERE project_id IN ($1,$2)`, [pid, downPid]).catch(() => undefined);
+    await ds?.query(`DELETE FROM sync_events WHERE project_id IN ($1,$2)`, [pid, downPid]).catch(() => undefined);
+    await ds?.query(`DELETE FROM projects WHERE id IN ($1,$2)`, [pid, downPid]).catch(() => undefined);
+    rmSync(tmp, { recursive: true, force: true });
+    await app?.close();
+    await ds?.destroy();
+  });
+
+  it('未登录 → 401', async () => {
+    expect((await request(app.getHttpServer()).get(`/projects/${pid}/commits`)).status).toBe(401);
+  });
+
+  it('滞后：缓存 max(rev)=1 < HEAD=2 → syncing=true 且已入队 sync job；仍返回缓存数据 + asOf', async () => {
+    const r = await request(app.getHttpServer()).get(`/projects/${pid}/commits`).set('Cookie', cookie);
+    expect(r.status).toBe(200);
+    expect(r.body.total).toBe(1);
+    expect(r.body.syncing).toBe(true);
+    expect(r.body.asOf).toBeTruthy();
+    expect(r.body.items[0]).toMatchObject({ revision: 1, author: 'alice', changedCount: 1 });
+    const cfg = loadPlatformConfig(process.cwd());
+    const q = new Queue(QUEUE_SVN_SYNC, { connection: { host: cfg.redis.host, port: cfg.redis.port } });
+    const job = await q.getJob(syncJobId(pid));
+    expect(job).toBeTruthy();          // 回源已入队（api 不自己跑 svn log，交给既有管道第④步）
+    await q.close();
+  });
+
+  it('补齐后不再滞后：种入 r2 → syncing=false', async () => {
+    await ds.query(`INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+      VALUES ($1, 2, 'alice', now(), 'r2 修改', $2) ON CONFLICT DO NOTHING`, [pid, JSON.stringify(['a.txt'])]);
+    const r = await request(app.getHttpServer()).get(`/projects/${pid}/commits`).set('Cookie', cookie);
+    expect(r.body.syncing).toBe(false);
+    expect(r.body.total).toBe(2);
+  });
+
+  it('过滤与分页：author/from/to/q、钳位（page≥1、pageSize≤100）、非法日期 400', async () => {
+    const byAuthor = await request(app.getHttpServer()).get(`/projects/${pid}/commits?author=alice`).set('Cookie', cookie);
+    expect(byAuthor.body.total).toBe(2);
+    const byKw = await request(app.getHttpServer()).get(`/projects/${pid}/commits?q=${encodeURIComponent('初始')}`).set('Cookie', cookie);
+    expect(byKw.body.total).toBe(1);
+    const future = await request(app.getHttpServer()).get(`/projects/${pid}/commits?from=2099-01-01`).set('Cookie', cookie);
+    expect(future.body.total).toBe(0);
+    expect((await request(app.getHttpServer()).get(`/projects/${pid}/commits?page=0`).set('Cookie', cookie)).body.page).toBe(1);
+    expect((await request(app.getHttpServer()).get(`/projects/${pid}/commits?pageSize=999`).set('Cookie', cookie)).body.pageSize).toBe(100);
+    expect((await request(app.getHttpServer()).get(`/projects/${pid}/commits?from=2099/01/01`).set('Cookie', cookie)).status).toBe(400);
+  });
+
+  it('降级：svn 不可达项目列表照常 200（syncing=false，svn info 失败被吞掉）', async () => {
+    const r = await request(app.getHttpServer()).get(`/projects/${downPid}/commits`).set('Cookie', cookie);
+    expect(r.status).toBe(200);
+    expect(r.body.total).toBe(1);
+    expect(r.body.syncing).toBe(false);
+    expect(r.body.items[0].revision).toBe(7);
+  });
+});
+

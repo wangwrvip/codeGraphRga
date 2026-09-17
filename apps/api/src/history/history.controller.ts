@@ -1,0 +1,29 @@
+import { Controller, Get, Param, ParseIntPipe, Query } from '@nestjs/common';
+import { clampInt } from '../search/clamp';
+import { HistoryService } from './history.service';
+
+/** 登录可读；diff/compare 见 Task 7 */
+@Controller('projects')
+export class HistoryController {
+  constructor(private readonly history: HistoryService) {}
+
+  @Get(':id/commits')
+  commits(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('author') author?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.history.commits(id, {
+      author: author?.trim() || undefined,
+      from: from?.trim() || undefined,
+      to: to?.trim() || undefined,
+      q: q?.trim() || undefined,
+      page: clampInt(page, 1, 1, 1_000_000),
+      pageSize: clampInt(pageSize, 50, 1, 100),
+    });
+  }
+}
