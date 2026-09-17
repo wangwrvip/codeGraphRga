@@ -66,7 +66,8 @@ export class SvnSyncProcessor {
          VALUES ($1,$2,$3,$4,$5,$6)
          ON CONFLICT (project_id, revision) DO UPDATE SET author=EXCLUDED.author, commit_date=EXCLUDED.commit_date,
            message=EXCLUDED.message, changed_files=EXCLUDED.changed_files`,
-        [project.id, e.revision, e.author, e.date, e.message, JSON.stringify(e.changedFiles)],
+        // M-5：防御性截断——超长 author（>128 列宽）/message 会让整条同步永久失败
+        [project.id, e.revision, e.author.slice(0, 128), e.date, e.message.slice(0, 20000), JSON.stringify(e.changedFiles)],
       );
     }
     const head = entries.reduce((m, e) => Math.max(m, e.revision), project.lastSyncedRev ?? 0);

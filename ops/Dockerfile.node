@@ -10,8 +10,14 @@ COPY apps ./apps
 RUN pnpm install --frozen-lockfile && pnpm -r build
 
 FROM node:22-alpine
+# worker 运行时需要 svn 与 codegraph CLI（I-1 修复）：subversion 经 apk，
+# codegraph 经 npm 全局安装（构建期走代理，运行时不设代理——svn 内网直连）
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ENV http_proxy=$HTTP_PROXY https_proxy=$HTTPS_PROXY
+RUN apk add --no-cache subversion && npm i -g @colbymchenry/codegraph
+ENV http_proxy= https_proxy=
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app ./
-ENV http_proxy= https_proxy=
 CMD ["node", "apps/api/dist/main.js"]

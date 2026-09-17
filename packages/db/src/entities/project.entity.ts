@@ -3,13 +3,13 @@ import type { IndexStatus, ProjectStatus } from '@kb/shared';
 import { ProductEntity } from './product.entity';
 
 @Entity('projects')
-@Index('ux_projects_slug', ['slug'], { unique: true })
+@Index('ux_projects_product_slug', ['productId', 'slug'], { unique: true })
 export class ProjectEntity {
   @PrimaryGeneratedColumn() id!: number;
   @Column({ name: 'product_id', type: 'int' }) productId!: number;
   @ManyToOne(() => ProductEntity, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'product_id' }) product!: ProductEntity;
-  @Column({ type: 'varchar', length: 64, unique: true }) slug!: string;
+  @Column({ type: 'varchar', length: 64 }) slug!: string;   // 唯一性由 (product_id, slug) 复合约束保证
   @Column({ type: 'varchar', length: 128 }) name!: string;
   @Column({ name: 'svn_url', type: 'varchar', length: 512 }) svnUrl!: string;
 

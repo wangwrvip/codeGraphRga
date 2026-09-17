@@ -42,26 +42,30 @@ export class SvnClient {
     return stdout;
   }
 
-  /** 证书：解密后的 PEM 写临时文件（tmpfs），命令结束后删除——明文不落持久盘 */
+  /** 证书：解密后的 PEM 写临时文件（tmpfs），命令结束后连目录删除——明文不落持久盘（M-4） */
   private async run(args: string[], auth?: SvnAuth): Promise<{ stdout: string; stderr: string }> {
-    let certFile: string | null = null;
+    let certDir: string | null = null;
     const finalArgs = [...args];
     if (auth?.certPem) {
-      const tmpDir = await mkdtemp(join(tmpdir(), 'kb-cert-'));
-      certFile = join(tmpDir, 'server-ca.pem');
+      certDir = await mkdtemp(join(tmpdir(), 'kb-cert-'));
+      const certFile = join(certDir, 'server-ca.pem');
       await writeFile(certFile, auth.certPem);
       finalArgs.push('--config-option', `servers:global:ssl-trust-file=${certFile}`);
     }
     try {
       return await this.spawnSvn(finalArgs);
     } finally {
-      if (certFile) await rm(certFile, { force: true });
+      if (certDir) await rm(certDir, { recursive: true, force: true });
     }
   }
 
   private spawnSvn(args: string[]): Promise<{ stdout: string; stderr: string }> {
     const timeoutMs = this.opts.timeoutMs ?? SVN_TIMEOUT_MS;
-    const cmd = `${this.opts.binary ?? 'svn'} ${args.map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a)).join(' ')}`;
+    // I-2：--password 值在命令串中脱敏（宿主 svn 1.9.3 无 --password-from-stdin，argv 传递为既有约束，
+    // 但错误对象/日志绝不能再携带明文——此处构造的 cmd 是 SvnError.command 的唯一来源）
+    const cmd = `${this.opts.binary ?? 'svn'} ${args
+      .map((a, i) => (args[i - 1] === '--password' ? '***' : /[\s"]/.test(a) ? JSON.stringify(a) : a))
+      .join(' ')}`;
     return new Promise((resolve, reject) => {
       const child = spawn(this.opts.binary ?? 'svn', args, { env: { ...process.env, LC_ALL: 'C.UTF-8' } });
       let stdout = '';

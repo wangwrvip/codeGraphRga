@@ -18,9 +18,13 @@ import type { CreateProjectDto, SvnCredentialsDto, UpdateProjectDto } from './dt
 export class ProjectsService {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
-  /** api 加密 / worker 解密：明文只活在调用栈内。返回密码 blob 三元组（用户名+密码），匿名返回 null。 */
+  /** api 加密 / worker 解密：明文只活在调用栈内。返回密码 blob 三元组（用户名+密码成对），匿名/仅证书返回 null。
+   *  M-1：username/password 必须成对提供（blob 结构如此；部分更新会静默丢失用户名，故显式 400）。 */
   private preparePasswordCred(c: SvnCredentialsDto | undefined | null): { triple: CipherTriple; masked: string | null } | null {
     if (!c || (c.username === undefined && c.password === undefined)) return null;
+    if (!c.username || !c.password) {
+      throw new BadRequestException('username 与 password 必须成对提供（仅证书认证可不填用户名密码）');
+    }
     const cipher = this.cipherOrThrow();
     return {
       triple: cipher.encrypt(JSON.stringify({ username: c.username ?? '', password: c.password ?? '' })),

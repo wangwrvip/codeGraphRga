@@ -1,5 +1,16 @@
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadRepoEnv } from './env-file';
+
+/** M-6：productsRoot 默认从仓库根推导（向上找 pnpm-workspace.yaml），避免 api/worker 各自 cwd 分叉 */
+function defaultProductsRoot(cwd: string): string {
+  let dir = resolve(cwd);
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(resolve(dir, 'pnpm-workspace.yaml'))) return resolve(dir, 'products');
+    dir = resolve(dir, '..');
+  }
+  return resolve(cwd, 'products');
+}
 
 export interface PlatformConfig {
   pg: { host: string; port: number; user: string; password: string; database: string };
@@ -30,7 +41,7 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
     sessionSecret: process.env.KB_SESSION_SECRET,
     adminUser: process.env.KB_ADMIN_USER,
     adminPassword: process.env.KB_ADMIN_PASSWORD,
-    productsRoot: process.env.KB_PRODUCTS_ROOT ?? resolve(cwd, 'products'),
+    productsRoot: process.env.KB_PRODUCTS_ROOT ?? defaultProductsRoot(cwd),
     apiPort: Number(process.env.KB_API_PORT ?? 3000),
   };
 }

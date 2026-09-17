@@ -33,9 +33,10 @@ export class SyncController {
 
   @Get(':id/events')
   async events(@Param('id', ParseIntPipe) id: number, @Query('limit') limit = '100'): Promise<SyncEventViewDto[]> {
+    const n = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));   // M-2：钳位 [1,500]，负数/小数不再 500
     const rows = await this.ds.query(
       `SELECT id, kind, status, detail, created_at FROM sync_events WHERE project_id=$1 ORDER BY id DESC LIMIT $2`,
-      [id, Math.min(Number(limit) || 100, 500)],
+      [id, n],
     );
     return rows.map((r: Record<string, unknown>) => ({
       id: r.id as number, kind: r.kind as string, status: r.status as string,

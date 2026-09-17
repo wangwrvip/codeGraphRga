@@ -2,8 +2,9 @@ import { DataSource, type DataSourceOptions } from 'typeorm';
 import type { PlatformConfig } from '@kb/shared';
 import { entities } from './entities';
 import { InitFoundation1760000000000 } from './migrations/1760000000000-InitFoundation';
+import { ProjectsSlugComposite1760000000001 } from './migrations/1760000000001-ProjectsSlugComposite';
 
-export const migrations = [InitFoundation1760000000000];
+export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001];
 
 export function createDataSource(
   pg: PlatformConfig['pg'],

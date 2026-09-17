@@ -53,7 +53,7 @@ describe('SvnClient 命令组装（mock spawn）', () => {
     expect(args).toContain('--config-option');
     expect(args.find((a) => String(a).startsWith('servers:global:ssl-trust-file='))).toBe(
       'servers:global:ssl-trust-file=/tmp/kb-test-cert/server-ca.pem');
-    expect(rm).toHaveBeenCalledWith('/tmp/kb-test-cert/server-ca.pem', { force: true });
+    expect(rm).toHaveBeenCalledWith('/tmp/kb-test-cert', { recursive: true, force: true });   // M-4：连临时目录一起删
   });
 
   it('非零退出 → 抛 SvnError 且带分类', async () => {
