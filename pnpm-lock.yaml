@@ -100,6 +100,55 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  apps/worker:
+    dependencies:
+      '@kb/codegraph-client':
+        specifier: workspace:*
+        version: link:../../packages/codegraph-client
+      '@kb/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@kb/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@kb/svn-client':
+        specifier: workspace:*
+        version: link:../../packages/svn-client
+      '@nestjs/common':
+        specifier: ^10.4.15
+        version: 10.4.22(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/core':
+        specifier: ^10.4.15
+        version: 10.4.22(@nestjs/common@10.4.22(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@10.4.22)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      bcryptjs:
+        specifier: ^2.4.3
+        version: 2.4.3
+      bullmq:
+        specifier: ^5.34.0
+        version: 5.81.5
+      fast-xml-parser:
+        specifier: ^4.5.1
+        version: 4.5.7
+      ioredis:
+        specifier: ^5.4.1
+        version: 5.11.1
+      reflect-metadata:
+        specifier: ^0.2.2
+        version: 0.2.2
+      rxjs:
+        specifier: ^7.8.1
+        version: 7.8.2
+      typeorm:
+        specifier: ^0.3.20
+        version: 0.3.31(ioredis@5.11.1)(pg@8.23.0)(ts-node@10.9.2(@swc/core@1.16.2)(@types/node@22.20.3)(typescript@5.9.3))
+    devDependencies:
+      '@nestjs/cli':
+        specifier: ^10.4.9
+        version: 10.4.9(@swc/core@1.16.2)(esbuild@0.21.5)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
   packages/codegraph-client:
     devDependencies:
       '@kb/shared':

@@ -1,8 +1,8 @@
 ## 1. Monorepo 与编排
 
-- [ ] 1.1 pnpm workspace 脚手架：apps/{api,worker,web}、packages/{shared,svn-client,codegraph-client}、tsconfig/eslint 基线
-- [ ] 1.2 docker-compose：postgres/redis/api/worker/web（nginx），健康检查与环境变量注入（KB_MASTER_KEY）
-- [ ] 1.3 CI 冒烟：compose up 后 api 健康检查通过、worker 连上队列
+- [x] 1.1 pnpm workspace 脚手架：apps/{api,worker,web}、packages/{shared,svn-client,codegraph-client}、tsconfig/eslint 基线
+- [x] 1.2 docker-compose：postgres/redis/api/worker/web（nginx），健康检查与环境变量注入（KB_MASTER_KEY）
+- [x] 1.3 CI 冒烟：compose up 后 api 健康检查通过、worker 连上队列
 
 ## 2. 数据模型与鉴权
 
