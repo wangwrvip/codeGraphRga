@@ -60,8 +60,8 @@
     {
       "name": "ai-qa-and-mcp",
       "status": "open-complete",
-      "goal": "AI 问答与 MCP 开放：检索先行的 RAG 问答（codegraph 检索做上下文，内网 LLM 流式回答，8k 预算截断，回答附定位链接）；MCP Server 暴露检索/log/diff 能力给 Claude 等 AI 工具。",
-      "scope": "问答 API 与页面、RAG 上下文组装、内网 LLM 对接（OpenAI 兼容接口）、MCP server（@modelcontextprotocol/sdk）、personal access token。",
+      "goal": "AI 问答与 MCP 开放：问答双引擎（AIQaProvider 抽象，与 change 4 AIReviewer 对称）——默认 qa-rag（codegraph 检索先行 + 内网 LLM 单轮，快/稳/内网闭环，8k 预算截断，回答附定位链接）；可选 qa-agent（Claude Code headless：claude -p 配 codegraph MCP + 只读权限，agent 自主多轮查代码，复杂问题深度分析，UI 标注来源与延迟预期）；MCP Server 暴露检索/log/diff 能力给 Claude 等 AI 工具。",
+      "scope": "问答 API 与页面、双引擎 provider（qa-rag 上下文组装 + qa-agent headless 会话管理含代理/认证配置与超时）、内网 LLM 对接（OpenAI 兼容接口）、MCP server（@modelcontextprotocol/sdk）、personal access token。",
       "non_goals": "code-graph-rag 引入（除非 P2 验证后决定升级）、语音/图像等多模态。",
       "acceptance": [
         "浏览器提问『FGV100 视频流初始化在哪』得到带代码定位链接的回答",
