@@ -1,0 +1,24 @@
+import { HttpException, HttpStatus } from '@nestjs/common';
+import type { DataSource } from 'typeorm';
+import { loadPlatformConfig, projectWorkdir } from '@kb/shared';
+
+/** search/browse/history 共用的项目行读取（只读；p.* 含凭据密文列，仅供 worker 同款解密流程使用，
+ *  绝不整行返回给前端——响应一律走白名单字段）。ProjectsService 不外曝，避免改 change 1/2 资产。 */
+export interface ProjectRow {
+  id: number; slug: string; name: string; svn_url: string; product_slug: string;
+  status: string; index_status: string;
+  cred_enc: string | null; cred_iv: string | null; cred_tag: string | null;
+  has_cert: boolean; cert_enc: string | null; cert_iv: string | null; cert_tag: string | null;
+}
+
+export async function getProjectRow(ds: DataSource, id: number): Promise<ProjectRow> {
+  const rows = await ds.query(
+    `SELECT p.*, pr.slug AS product_slug FROM projects p JOIN products pr ON pr.id = p.product_id WHERE p.id = $1`, [id],
+  );
+  if (!rows[0]) throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
+  return rows[0] as ProjectRow;
+}
+
+export function workdirOf(row: ProjectRow): string {
+  return projectWorkdir(loadPlatformConfig(process.cwd()).productsRoot, row.product_slug, row.slug);
+}

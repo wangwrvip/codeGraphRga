@@ -32,6 +32,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@kb/codegraph-client':
+        specifier: workspace:*
+        version: link:../../packages/codegraph-client
       '@kb/db':
         specifier: workspace:*
         version: link:../../packages/db

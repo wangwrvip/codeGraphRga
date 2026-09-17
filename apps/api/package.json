@@ -19,7 +19,8 @@
     "ioredis": "^5.4.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "typeorm": "^0.3.20"
+    "typeorm": "^0.3.20",
+    "@kb/codegraph-client": "workspace:*"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.9",
