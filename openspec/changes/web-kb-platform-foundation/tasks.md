@@ -9,7 +9,7 @@
 - [x] 2.1 TypeORM/Prisma 迁移：products / projects（含加密凭据字段与 status/index_status）/ users / sync_events
 - [x] 2.2 凭据加密模块（AES-256-GCM）+ 主密钥缺失时启动失败的保护测试
 - [x] 2.3 鉴权模块：登录、bcrypt、httpOnly session、admin/user 守卫、首个 admin 引导
-- [ ] 2.4 权限与掩码测试：user 访问管理接口 403、凭据 API 只回掩码
+- [x] 2.4 权限与掩码测试：user 访问管理接口 403、凭据 API 只回掩码
 
 ## 3. 同步管道
 

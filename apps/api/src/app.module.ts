@@ -7,9 +7,11 @@ import { RolesGuard } from './auth/roles.guard';
 import { SessionsGuard } from './auth/sessions.guard';
 import { DATA_SOURCE } from './bootstrap/data-source.provider';
 import { DbModule } from './bootstrap/db.module';
-import { SyncQueueService } from './queue/sync-queue.service';
 import { runSeed } from './bootstrap/seed';
 import { HealthController } from './health/health.controller';
+import { ProductsModule } from './products/products.module';
+import { ProjectsModule } from './projects/projects.module';
+import { SyncQueueService } from './queue/sync-queue.service';
 
 @Injectable()
 export class BootstrapLifeCycle implements OnApplicationBootstrap {
@@ -25,7 +27,7 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
 }
 
 @Module({
-  imports: [DbModule, AuthModule],
+  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule],
   providers: [
     BootstrapLifeCycle,
     SyncQueueService,
