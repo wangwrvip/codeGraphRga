@@ -107,7 +107,7 @@ ls /home/wangwenrong/work/wangwrtest/codeGraphRga/codegraph.json 2>/dev/null || 
 - Consumes: 无（首个任务）。
 - Produces: `products/surveillance/` 目录（Task 5 checkout 的目标父目录）；`products/README.md`（Task 11 根 README 链接它）。
 
-- [ ] **Step 1: 创建目录与数据区说明文件**
+- [x] **Step 1: 创建目录与数据区说明文件**
 
 `products/` 下只实建 `surveillance/`，其余三个产品位以文档说明预留（不建空目录）。写入 `products/README.md`：
 
@@ -138,7 +138,7 @@ mkdir -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance
 # 然后用编辑器写入 /home/wangwenrong/work/wangwrtest/codeGraphRga/products/README.md（内容如上）
 ```
 
-- [ ] **Step 2: 验证目录骨架**
+- [x] **Step 2: 验证目录骨架**
 
 ```bash
 ls -la /home/wangwenrong/work/wangwrtest/codeGraphRga/products/
@@ -146,7 +146,7 @@ ls -la /home/wangwenrong/work/wangwrtest/codeGraphRga/products/
 
 预期：仅 `surveillance/` 一个子目录 + `README.md`，无 `router/`、`industrial-pc/`、`mcu/` 空目录。
 
-- [ ] **Step 3: 勾选 tasks.md 1.1**
+- [x] **Step 3: 勾选 tasks.md 1.1**
 
 将 `openspec/changes/setup-product-kb-import-fgv100/tasks.md` 中 1.1 的 `- [ ]` 改为 `- [x]`。
 
@@ -165,7 +165,7 @@ ls -la /home/wangwenrong/work/wangwrtest/codeGraphRga/products/
 - Consumes: 无。
 - Produces: 根索引排除配置（Task 3 重建的输入）；根索引职责边界的物化（"根索引只覆盖知识库元结构与文档"）。
 
-- [ ] **Step 1: 新建根 codegraph.json**
+- [x] **Step 1: 新建根 codegraph.json**
 
 写入 `/home/wangwenrong/work/wangwrtest/codeGraphRga/codegraph.json`（当前不存在，直接新建）：
 
@@ -175,7 +175,7 @@ ls -la /home/wangwenrong/work/wangwrtest/codeGraphRga/products/
 }
 ```
 
-- [ ] **Step 2: 校验 JSON 合法性**
+- [x] **Step 2: 校验 JSON 合法性**
 
 ```bash
 cat /home/wangwenrong/work/wangwrtest/codeGraphRga/codegraph.json | python3 -m json.tool
@@ -183,7 +183,7 @@ cat /home/wangwenrong/work/wangwrtest/codeGraphRga/codegraph.json | python3 -m j
 
 预期：原样打印（合法 JSON）。
 
-- [ ] **Step 3: 在导入记录文档中登记根索引职责边界**
+- [x] **Step 3: 在导入记录文档中登记根索引职责边界**
 
 创建 `/home/wangwenrong/work/wangwrtest/codeGraphRga/docs/knowledge-base/fgv100-import-record.md`，首节写入：
 
@@ -200,7 +200,7 @@ cat /home/wangwenrong/work/wangwrtest/codeGraphRga/codegraph.json | python3 -m j
 - 根级排除一律走根 `codegraph.json`（本仓库非 git、无 .gitignore）；后续若出现 `mirror/` 等其他数据区，同步追加 exclude。
 ```
 
-- [ ] **Step 4: 勾选 tasks.md 1.2**
+- [x] **Step 4: 勾选 tasks.md 1.2**
 
 **判定标准：** Step 2 通过；`codegraph.json` 内容与设计文档 4.1 节一致。
 **回滚：** `rm /home/wangwenrong/work/wangwrtest/codeGraphRga/codegraph.json`（本 change 新建，删除即还原）。
@@ -216,7 +216,7 @@ cat /home/wangwenrong/work/wangwrtest/codeGraphRga/codegraph.json | python3 -m j
 - Consumes: Task 2 的根 `codegraph.json`。
 - Produces: 重建后的根索引（products/ 不入图）——这是允许执行 Task 5 checkout 的**前置闸门**；`fgv100-verification-report.md`（Task 8/9/10/13 追加）。
 
-- [ ] **Step 1: 重建根索引（watcher 常驻，exclude 变更必须整棵重建）**
+- [x] **Step 1: 重建根索引（watcher 常驻，exclude 变更必须整棵重建）**
 
 ```bash
 codegraph index --force /home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -224,7 +224,7 @@ codegraph index --force /home/wangwenrong/work/wangwrtest/codeGraphRga
 
 （`--force` 按设计文档 3.1/第 2 节统一使用；仓库路径位于 /home 之下，该标志同时满足"路径形似 home 目录仍允许索引"的防护。）预期：命令成功结束、state complete。仓库仅 27 文件，秒级完成。
 
-- [ ] **Step 2: V1 路径断言 —— 根索引 0 条 products 路径**
+- [x] **Step 2: V1 路径断言 —— 根索引 0 条 products 路径**
 
 ```bash
 codegraph files -p /home/wangwenrong/work/wangwrtest/codeGraphRga --format flat | grep 'products/' && echo "FAIL: products 路径入图" || echo "PASS: 0 条 products 路径"
@@ -234,7 +234,7 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga | python3 
 
 预期：PASS；pattern 计数 0；fileCount 与基线同量级（≥27，新增的 docs/plans 文件可能让计数略增），state=complete。
 
-- [ ] **Step 3: 记录 V1 首条证据**
+- [x] **Step 3: 记录 V1 首条证据**
 
 创建 `/home/wangwenrong/work/wangwrtest/codeGraphRga/docs/knowledge-base/fgv100-verification-report.md`：
 
@@ -247,13 +247,13 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga | python3 
 ## V1 根索引边界
 
 - [x] <日期> 根目录 `codegraph files --format flat | grep 'products/'` → 0 条 products 路径（PASS）。
-- [ ] checkout 后复验（见 Task 5）。
-- [ ] products 已知符号根查询 0 命中（见 Task 8，需项目索引建成后取样）。
+- [x] checkout 后复验（见 Task 5）。
+- [x] products 已知符号根查询 0 命中（见 Task 8，需项目索引建成后取样）。
 ```
 
 （后两行由 Task 5 / Task 8 勾选并补证据。）
 
-- [ ] **Step 4: 勾选 tasks.md 1.3**
+- [x] **Step 4: 勾选 tasks.md 1.3**
 
 **判定标准（硬性，V1）：** Step 2 三条命令全部符合预期。**不通过禁止进入 Task 5**（checkout），先排查 exclude 配置与重建是否生效。
 **回滚：** `rm /home/wangwenrong/work/wangwrtest/codeGraphRga/codegraph.json && codegraph index --force /home/wangwenrong/work/wangwrtest/codeGraphRga`。
@@ -269,7 +269,7 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga | python3 
 - Consumes: 用户提供的 SVN 地址（全局约束）。
 - Produces: 连通性结论 + 仓库顶层结构初判（Task 5/6 的输入；若 >20G 或含巨型二进制树则触发设计文档方案 B 降级评估）。
 
-- [ ] **Step 1: svn info 探测（只读）**
+- [x] **Step 1: svn info 探测（只读）**
 
 ```bash
 SVN_URL=https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple
@@ -278,7 +278,7 @@ svn info --trust-server-cert-failures unknown-ca "$SVN_URL"
 
 预期：返回 URL、Repository UUID、Last Changed Rev/Date 等字段。
 
-- [ ] **Step 2: svn list 顶层结构探测（只读）**
+- [x] **Step 2: svn list 顶层结构探测（只读）**
 
 ```bash
 SVN_URL=https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple
@@ -287,14 +287,14 @@ svn list --trust-server-cert-failures unknown-ca --depth immediates "$SVN_URL"
 
 预期：列出仓库顶层目录/文件（后续 Task 6/7 判断 SDK 大树的初判依据）。
 
-- [ ] **Step 3: 失败判别与阻塞处理（仅失败时执行）**
+- [x] **Step 3: 失败判别与阻塞处理（仅失败时执行）**
 
 失败按三类判别并**阻塞报告**（spec"导入前置输入"场景：不猜测、不重试、不产生半成品）：
 - 网络/服务器不可达（timeout、connection refused）→ 报告网络原因；
 - 证书类别非 unknown-ca（如 cn-mismatch）→ 报告证书问题，**不得**放宽 `--trust-server-cert-failures` 类别；
 - 401/凭据失败 → 按 open 阶段 design.md 凭据处理说明向用户索取凭据，不传猜测的 `--username/--password`。
 
-- [ ] **Step 4: 探测结论写入导入记录并勾选 tasks.md 2.1**
+- [x] **Step 4: 探测结论写入导入记录并勾选 tasks.md 2.1**
 
 在 `docs/knowledge-base/fgv100-import-record.md` 追加：
 
@@ -320,11 +320,11 @@ svn list --trust-server-cert-failures unknown-ca --depth immediates "$SVN_URL"
 - Consumes: Task 3 通过的 V1 断言（**硬前置**）；Task 4 的连通性结论；Task 1 的目录骨架。
 - Produces: FGV100 工作副本（Task 6/7/8/9 的操作对象）。
 
-- [ ] **Step 0: 前置闸门确认**
+- [x] **Step 0: 前置闸门确认**
 
 确认 Task 3 的 V1 路径断言已 PASS（验证报告已勾选）。未通过则停止，回到 Task 3 排查。**这是设计文档第 2 节顺序约束的落点。**
 
-- [ ] **Step 1: 执行 svn checkout**
+- [x] **Step 1: 执行 svn checkout**
 
 ```bash
 SVN_URL=https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple
@@ -333,7 +333,7 @@ svn checkout --trust-server-cert-failures unknown-ca "$SVN_URL" /home/wangwenron
 
 执行方式：先以 timeout 600000 前台运行；若 10 分钟超时，改为后台运行（`run_in_background`）并等待完成通知。**中断恢复**：checkout 天然断点续传——对同一目录重跑同命令即继续，无需额外断点管理；若目录处于锁定/中间态先跑 `svn cleanup /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100` 再重跑。
 
-- [ ] **Step 2: V2 之 svn info（本地工作副本）**
+- [x] **Step 2: V2 之 svn info（本地工作副本）**
 
 ```bash
 svn info --trust-server-cert-failures unknown-ca /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
@@ -341,7 +341,7 @@ svn info --trust-server-cert-failures unknown-ca /home/wangwenrong/work/wangwrte
 
 预期：成功返回 URL（与 `$SVN_URL` 一致）、Revision、Working Copy Root 等（spec Scenario"导入后工作副本可用"）。
 
-- [ ] **Step 3: V2 之 svn log（历史经由服务器）**
+- [x] **Step 3: V2 之 svn log（历史经由服务器）**
 
 ```bash
 svn log -l 10 --trust-server-cert-failures unknown-ca /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
@@ -349,7 +349,7 @@ svn log -l 10 --trust-server-cert-failures unknown-ca /home/wangwenrong/work/wan
 
 预期：返回最近 10 条提交，每条含作者/日期/说明（spec Scenario"查询提交历史"）。
 
-- [ ] **Step 4: V1 复验 —— checkout 完成瞬间根 watcher 未吞入产品代码**
+- [x] **Step 4: V1 复验 —— checkout 完成瞬间根 watcher 未吞入产品代码**
 
 ```bash
 codegraph files -p /home/wangwenrong/work/wangwrtest/codeGraphRga --format flat | grep 'products/' && echo "FAIL: products 路径入根图" || echo "PASS: 根索引仍无 products 路径"
@@ -357,7 +357,7 @@ codegraph files -p /home/wangwenrong/work/wangwrtest/codeGraphRga --format flat 
 
 预期：PASS。若 FAIL：立即停止后续任务，检查根 `codegraph.json` 是否被改动，修复后重跑 Task 3 Step 1-2。
 
-- [ ] **Step 5: 证据落盘并勾选 tasks.md 2.2**
+- [x] **Step 5: 证据落盘并勾选 tasks.md 2.2**
 
 验证报告 V1 节勾选"checkout 后复验"并粘贴 Step 4 输出；新增 V2 节：
 
@@ -382,7 +382,7 @@ codegraph files -p /home/wangwenrong/work/wangwrtest/codeGraphRga --format flat 
 - Consumes: Task 5 的工作副本。
 - Produces: 规模/语言分布/顶层结构与 SDK 大树清单——Task 7 配置项目 exclude/deprioritize 的**直接输入**；方案 A/B 决策复核点。
 
-- [ ] **Step 1: 体积与文件数**
+- [x] **Step 1: 体积与文件数**
 
 ```bash
 FGV100=/home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
@@ -392,14 +392,14 @@ find "$FGV100" -type f -not -path '*/.svn/*' | wc -l
 
 预期：记录总体积与文件数（排除 `.svn` 元数据）。
 
-- [ ] **Step 2: 语言/扩展名分布 Top20**
+- [x] **Step 2: 语言/扩展名分布 Top20**
 
 ```bash
 FGV100=/home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
 find "$FGV100" -type f -not -path '*/.svn/*' | sed 's/.*\.//' | sort | uniq -c | sort -rn | head -20
 ```
 
-- [ ] **Step 3: 顶层与二级目录结构 + 各目录体积排名（SDK 大树识别）**
+- [x] **Step 3: 顶层与二级目录结构 + 各目录体积排名（SDK 大树识别）**
 
 ```bash
 FGV100=/home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
@@ -407,13 +407,13 @@ find "$FGV100" -maxdepth 2 -not -path '*/.svn*' -type d | sort
 du -sh "$FGV100"/*/ 2>/dev/null | sort -rh | head -15
 ```
 
-- [ ] **Step 4: 方案复核与 SDK 决策**
+- [x] **Step 4: 方案复核与 SDK 决策**
 
 按设计文档第 3 节判定：
 - 若工作副本 >20G 或存在巨型二进制树 → 停下评估降级方案 B（sparse checkout：`--depth emptiness` + 逐目录 `svn update --set-depth`），并把决策记入导入记录后再继续（方案 B 属设计文档预留的降级路径，需在记录中写明理由）；
 - 否则维持方案 A。识别出的芯片厂商 SDK/交叉工具链/构建输出大目录（嵌入式常见候选：`mpp/`、`ko/`、`bin/`、`out/`、`obj/`、`lib/`、`output/`、`release/`——**以实测为准，不硬编码套用**）逐个登记为 Task 7 的 exclude 候选。
 
-- [ ] **Step 5: 写入导入记录并勾选 tasks.md 2.3**
+- [x] **Step 5: 写入导入记录并勾选 tasks.md 2.3**
 
 在 `docs/knowledge-base/fgv100-import-record.md` 追加"## 实测记录（tasks.md 2.3）"，逐条登记 Step 1-3 输出与 Step 4 决策（含每个 exclude 候选目录的体积/文件数/判定理由）。
 
@@ -432,7 +432,7 @@ du -sh "$FGV100"/*/ 2>/dev/null | sort -rh | head -15
 - Consumes: Task 6 的 exclude/deprioritize 候选清单。
 - Produces: 项目独立索引——Task 8/9 查询的对象（查询一律 `codegraph <cmd> -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100 ...`）。
 
-- [ ] **Step 1: 依据实测清单生成项目 codegraph.json**
+- [x] **Step 1: 依据实测清单生成项目 codegraph.json**
 
 对 Task 6 Step 3 列出的每个顶层目录按规则归类：
 - **exclude**（完全不入图）：芯片厂商 SDK 大树、交叉工具链、二进制/构建产物目录（判定依据 = Task 6 登记的体积/文件类型/是否第三方 authored）；
@@ -450,13 +450,13 @@ du -sh "$FGV100"/*/ 2>/dev/null | sort -rh | head -15
 
 若实测显示无任何目录需要排除/降级，则写入 `{"exclude": [], "deprioritize": []}` 并在导入记录注明"实测无需排除"。
 
-- [ ] **Step 2: JSON 校验**
+- [x] **Step 2: JSON 校验**
 
 ```bash
 cat /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100/codegraph.json | python3 -m json.tool
 ```
 
-- [ ] **Step 3: 项目内建立索引（CLI 一次性建立，不启动项目级 watch）**
+- [x] **Step 3: 项目内建立索引（CLI 一次性建立，不启动项目级 watch）**
 
 ```bash
 codegraph init /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
@@ -464,7 +464,7 @@ codegraph init /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveilla
 
 执行方式：先以 timeout 600000 前台运行；超时则后台运行并等待完成（`codegraph init` 幂等，重跑安全）。**预算：≤30 分钟**；超预算进入 Task 10 收紧 exclude 重建。
 
-- [ ] **Step 4: 确认未启动项目级 daemon（设计文档第 6 节：不启动项目级 watch）**
+- [x] **Step 4: 确认未启动项目级 daemon（设计文档第 6 节：不启动项目级 watch）**
 
 ```bash
 codegraph daemon
@@ -472,7 +472,7 @@ codegraph daemon
 
 若列出 fgv100 对应的后台 daemon：交互选择该条目停止（**不要停根项目的 daemon**）。交互不可用时记录为已知事项后继续——项目索引查询只读（WAL 不阻塞），不受影响。
 
-- [ ] **Step 5: V3 —— 索引统计落盘（spec Scenario"索引建成"）**
+- [x] **Step 5: V3 —— 索引统计落盘（spec Scenario"索引建成"）**
 
 ```bash
 codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100 | python3 -c "import json,sys; d=json.load(sys.stdin); print('files=',d['fileCount'],'nodes=',d['nodeCount'],'edges=',d['edgeCount'],'dbBytes=',d['dbSizeBytes'],'langs=',d.get('languages'),'state=',d['index']['state'])"
@@ -480,7 +480,7 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/s
 
 预期：`.codegraph/` 存在且 nodeCount **非零**、state=complete、DB ≤2G。将输出与 Task 6 的语言分布一起写入导入记录"## 项目索引（tasks.md 3.1）"（V3 完成）。
 
-- [ ] **Step 6: 勾选 tasks.md 3.1**
+- [x] **Step 6: 勾选 tasks.md 3.1**
 
 **判定标准：** status 报告非零符号数（spec 硬性 Scenario）；DB ≤2G、建索引 ≤30 分钟（预算）。
 **回滚：** `codegraph uninit /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100`（删除项目 `.codegraph/`）+ `rm .../fgv100/codegraph.json`。
@@ -496,7 +496,7 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/s
 - Consumes: Task 7 的项目索引（查询用 `-p "$FGV100"`）。
 - Produces: V4/V6/V1(符号) 结论；样例符号清单（Task 9 复用其中的多处调用者样例）。
 
-- [ ] **Step 1: 选取 ≥5 个验证样例（含 ≥1 个中文注释密集文件）**
+- [x] **Step 1: 选取 ≥5 个验证样例（含 ≥1 个中文注释密集文件）**
 
 ```bash
 FGV100=/home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
@@ -507,7 +507,7 @@ grep -rlP '[\x80-\xff]' --include='*.c' --include='*.cpp' --include='*.h' "$FGV1
 
 选样规则：核心目录（非 exclude/deprioritize 的业务目录）各选 1-2 个**非 static** 函数，共 ≥5 个；其中 ≥1 个来自上面命中的中文注释密集文件。对每个样例用 `grep -n "<函数名>" <文件>` 确认真实存在后登记符号名与文件路径。
 
-- [ ] **Step 2: 逐样例执行 explore + callers（V4）**
+- [x] **Step 2: 逐样例执行 explore + callers（V4）**
 
 对每个样例符号（示例占位 `<Sym>` 为 Step 1 实选符号名）：
 
@@ -519,7 +519,7 @@ codegraph callers -p "$FGV100" "<Sym>" -l 10
 
 判定：该样例"有效"= explore 返回符号源码（非空、非 not found）**且**能给出调用关系（callers 有结果，或 explore 输出含 call path）。汇总有效数 n/总数 N。
 
-- [ ] **Step 3: V1 符号断验 —— 根索引对 products 符号 0 命中（V1 收口）**
+- [x] **Step 3: V1 符号断验 —— 根索引对 products 符号 0 命中（V1 收口）**
 
 ```bash
 REPO=/home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -528,7 +528,7 @@ codegraph query -p "$REPO" -l 5 "<Sym>"    # <Sym> 取 Step 2 的任一项目符
 
 预期：根查询 0 命中（返回空/无匹配）。在验证报告 V1 节勾选第三项并粘贴输出。
 
-- [ ] **Step 4: 项目索引独立性抽检（spec Scenario"项目索引可独立查询"）**
+- [x] **Step 4: 项目索引独立性抽检（spec Scenario"项目索引可独立查询"）**
 
 ```bash
 REPO=/home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -539,11 +539,11 @@ codegraph query -p "$FGV100" -l 5 "<ROOTSYM>"
 
 预期：第一条返回 ≥1 个根索引符号（已实测 "resume" 命中 5 个）；该符号在项目索引内 0 命中（两索引互不污染）。
 
-- [ ] **Step 5: V6 —— 中文注释样例符号抽取**
+- [x] **Step 5: V6 —— 中文注释样例符号抽取**
 
 对 Step 1 选出的中文注释文件样例，检查 Step 2 的 explore 输出：源码片段中中文注释是否正常呈现、符号名是否正确抽取（乱码/丢符号即异常）。对异常文件用 `file "<文件路径>"` 记录编码（UTF-8/GB 区分）。
 
-- [ ] **Step 6: 结论落盘并勾选 tasks.md 3.2**
+- [x] **Step 6: 结论落盘并勾选 tasks.md 3.2**
 
 验证报告追加（spec Requirement"索引质量验证"的证据）：
 
@@ -576,7 +576,7 @@ codegraph query -p "$FGV100" -l 5 "<ROOTSYM>"
 - Consumes: Task 8 的样例清单与项目索引。
 - Produces: V5 结论（change 4"影响面通知"的数据可行性证明，写入知识库文档供其引用）。
 
-- [ ] **Step 1: 找出被多处调用的函数**
+- [x] **Step 1: 找出被多处调用的函数**
 
 从 Task 8 样例（或再加测若干核心符号）中筛选：
 
@@ -587,7 +587,7 @@ codegraph callers -p "$FGV100" -j -l 20 "<Sym>" | python3 -c "import json,sys; d
 
 重复至找到 callers 计数 ≥2 的符号（≥1 个即满足 V5 样例要求，可多测 2-3 个增强说服力）。
 
-- [ ] **Step 2: 执行 impact（V5）**
+- [x] **Step 2: 执行 impact（V5）**
 
 ```bash
 FGV100=/home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
@@ -596,7 +596,7 @@ codegraph impact -p "$FGV100" -d 2 "<Sym>"
 
 预期：返回直接调用者及第二层受影响代码（多层影响半径），非空。
 
-- [ ] **Step 3: 结论落盘并勾选 tasks.md 3.3**
+- [x] **Step 3: 结论落盘并勾选 tasks.md 3.3**
 
 验证报告追加：
 
@@ -624,7 +624,7 @@ codegraph impact -p "$FGV100" -d 2 "<Sym>"
 
 **触发条件（任一即执行本任务，否则直接勾选 3.4 并注明"无需闭环"）：** V4 有效数 <3/5；V5 无多层结果；索引 DB >2G 或建索引 >30 分钟；V6 异常。
 
-- [ ] **Step 1: 定位并调整配置**
+- [x] **Step 1: 定位并调整配置**
 
 按不达标现象调整 `products/surveillance/fgv100/codegraph.json`：
 - 解析质量问题集中在某 SDK/生成代码目录 → 该目录从 deprioritize 升级为 exclude（或新增 exclude）；
@@ -633,7 +633,7 @@ codegraph impact -p "$FGV100" -d 2 "<Sym>"
 
 每次只改一类配置并记录改动理由（便于归因）。
 
-- [ ] **Step 2: 重建项目索引并复验**
+- [x] **Step 2: 重建项目索引并复验**
 
 ```bash
 codegraph index --force /home/wangwenrong/work/wangwrtest/codeGraphRga/products/surveillance/fgv100
@@ -642,12 +642,12 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/s
 
 然后**仅重跑**失败项对应的验证步骤（Task 8 Step 2/5 或 Task 9 Step 2 的命令，逐条照原命令执行）。
 
-- [ ] **Step 3: 终态判定**
+- [x] **Step 3: 终态判定**
 
 - 复验达标 → 更新验证报告对应行为最新结果；
 - 仍不达标 → 该项定性为"已知限制"写入验证报告（含现象、已尝试的调整、对使用的影响），**不阻塞 change 收尾**（V1/V2 硬性项不适用本豁免；若 V1/V2 在复验中劣化则必须继续修复）。
 
-- [ ] **Step 4: 沉淀最终结论并勾选 tasks.md 3.4**
+- [x] **Step 4: 沉淀最终结论并勾选 tasks.md 3.4**
 
 导入记录追加"## SDK/排除策略最终决策"（含 Task 10 的每轮调整与理由）；验证报告对应条目更新为最终结论。
 
@@ -665,7 +665,7 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/s
 - Consumes: Task 1-10 的最终事实（目录规范、索引策略、导入记录、验证结论、平台蓝图文件）。
 - Produces: 知识库入口文档（spec Requirement"知识库说明文档"；新成员理解布局的唯一入口）。
 
-- [ ] **Step 1: 编写根 README.md**
+- [x] **Step 1: 编写根 README.md**
 
 写入 `/home/wangwenrong/work/wangwrtest/codeGraphRga/README.md`，章节与必含内容如下（数据处引用导入记录/验证报告，不复制数值）：
 
@@ -699,7 +699,7 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/s
 后续 Web 平台（轮询监听、影响面通知、AI 初审等，共 5 个 change）的总体规划见 `.comet/batches/product-code-kb-platform.json`；本仓库当前为其第 1 个 change（底座）的产物。
 ```
 
-- [ ] **Step 2: 校验文档内链有效**
+- [x] **Step 2: 校验文档内链有效**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga 2>/dev/null; ls products/README.md docs/knowledge-base/fgv100-import-record.md docs/knowledge-base/fgv100-verification-report.md .comet/batches/product-code-kb-platform.json
@@ -707,7 +707,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga 2>/dev/null; ls products/READM
 
 预期：README 中引用的四个路径全部存在。
 
-- [ ] **Step 3: 勾选 tasks.md 4.1**
+- [x] **Step 3: 勾选 tasks.md 4.1**
 
 **判定标准（spec Scenario"新成员理解知识库布局"）：** README 覆盖目录规范、如何定位产品项目代码、如何重建索引、SVN 导入/同步方式、平台蓝图入口，且引用路径真实存在。
 **回滚：** `rm /home/wangwenrong/work/wangwrtest/codeGraphRga/README.md`。
@@ -724,7 +724,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga 2>/dev/null; ls products/READM
 - Consumes: Task 11 确定的知识库结构口径。
 - Produces: AI 协作代理的知识库速览（数据区只读、查询带 projectPath）。
 
-- [ ] **Step 1: 两个文件追加同一段速览**
+- [x] **Step 1: 两个文件追加同一段速览**
 
 在 `CLAUDE.md` 末尾与 `AGENTS.md` 的 comet 块之后，追加：
 
@@ -737,7 +737,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga 2>/dev/null; ls products/READM
 - 现有项目：`products/surveillance/fgv100`。目录/命名规范、导入与索引维护方式见根 `README.md` 与 `docs/knowledge-base/`。
 ```
 
-- [ ] **Step 2: 验证追加位置正确**
+- [x] **Step 2: 验证追加位置正确**
 
 ```bash
 tail -15 /home/wangwenrong/work/wangwrtest/codeGraphRga/CLAUDE.md
@@ -746,7 +746,7 @@ head -20 /home/wangwenrong/work/wangwrtest/codeGraphRga/AGENTS.md
 
 预期：CLAUDE.md 末尾出现速览节；AGENTS.md 的 comet 托管块原样保留、速览位于其后。
 
-- [ ] **Step 3: 勾选 tasks.md 4.2**
+- [x] **Step 3: 勾选 tasks.md 4.2**
 
 **判定标准：** 两文件均含速览节；AGENTS.md 的 comet 托管块未被改动。
 **回滚：** 删除追加段落（git 不可用，按行还原；两文件原内容短，可参照本计划记录的原行数 CLAUDE.md 62 行 / AGENTS.md 16 行核对）。
@@ -762,7 +762,7 @@ head -20 /home/wangwenrong/work/wangwrtest/codeGraphRga/AGENTS.md
 - Consumes: Task 3/5/8/9/10 写入的全部验证条目。
 - Produces: 供 verify 阶段使用的完整证据汇总（设计文档第 8 节要求）。
 
-- [ ] **Step 1: 补齐报告头部总表**
+- [x] **Step 1: 补齐报告头部总表**
 
 在 `docs/knowledge-base/fgv100-verification-report.md` 顶部（标题后）插入/更新总表：
 
@@ -779,11 +779,11 @@ head -20 /home/wangwenrong/work/wangwrtest/codeGraphRga/AGENTS.md
 
 （结果列按实际填写；V1/V2 若非 PASS 则 change 不得收尾。）
 
-- [ ] **Step 2: 核对每条验证含"命令 + 输出摘录 + 结论 + 日期"四要素**
+- [x] **Step 2: 核对每条验证含"命令 + 输出摘录 + 结论 + 日期"四要素**
 
 逐节检查 V1-V6：缺输出摘录的条目回到对应 Task 补采（命令清单见 Task 3/5/8/9 各 Step）。
 
-- [ ] **Step 3: 索引统计快照附入（verify 阶段素材）**
+- [x] **Step 3: 索引统计快照附入（verify 阶段素材）**
 
 ```bash
 codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['fileCount'], d['nodeCount'], d['edgeCount'], d['dbSizeBytes'])"
@@ -792,7 +792,7 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/s
 
 两个索引（根 + 项目）的统计各一行附入报告末尾"## 索引统计快照"。
 
-- [ ] **Step 4: 勾选 tasks.md 4.3**
+- [x] **Step 4: 勾选 tasks.md 4.3**
 
 **判定标准：** 总表六行齐备且 V1/V2=PASS；每条验证四要素完整。
 **回滚：** 无。
@@ -808,7 +808,7 @@ codegraph status -j -p /home/wangwenrong/work/wangwrtest/codeGraphRga/products/s
 - Consumes: Task 1-13 全部产物。
 - Produces: 可交付 verify 阶段的完成状态。
 
-- [ ] **Step 1: tasks.md 14 项全勾核对**
+- [x] **Step 1: tasks.md 14 项全勾核对**
 
 ```bash
 grep -c '\- \[x\]' /home/wangwenrong/work/wangwrtest/codeGraphRga/openspec/changes/setup-product-kb-import-fgv100/tasks.md
@@ -817,7 +817,7 @@ grep -n '\- \[ \]' /home/wangwenrong/work/wangwrtest/codeGraphRga/openspec/chang
 
 预期：14；无未勾选项（有则回到对应 Task 补齐）。
 
-- [ ] **Step 2: spec Scenario 终对照（delta specs 逐条）**
+- [x] **Step 2: spec Scenario 终对照（delta specs 逐条）**
 
 按两个 delta spec 的 8 个 Scenario 逐条核对物证：
 - 目录结构/命名（product-kb-structure）：`ls products/` 见 `surveillance/fgv100`；
@@ -830,7 +830,7 @@ grep -n '\- \[ \]' /home/wangwenrong/work/wangwrtest/codeGraphRga/openspec/chang
 - 符号/调用链与影响面可查：验证报告 V4/V5 终态结论存在；
 - 缺少 SVN 地址场景：由全局约束的"用户已提供地址 + 阻塞不猜测"设计覆盖（无需运行时触发）。
 
-- [ ] **Step 3: 完成报告**
+- [x] **Step 3: 完成报告**
 
 向调用方报告：14/14 任务完成、V1-V6 终态、产物清单（根 `codegraph.json`、`products/`、项目 `.codegraph` 与 `codegraph.json`、根 `README.md`、`docs/knowledge-base/` 两份文档、CLAUDE.md/AGENTS.md 增补），并提示进入 verify 阶段。
 
