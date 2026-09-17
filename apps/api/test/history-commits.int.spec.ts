@@ -26,8 +26,10 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
   let cookie: string;
   let pid: number;
   let downPid: number;
+  let scopedPid: number;
   const tmp = mkdtempSync(join(tmpdir(), 'kb-hist-'));
   const repoUrl = () => `file://${join(tmp, 'repo')}`;
+  const repo2Url = () => `file://${join(tmp, 'repo2')}`;
 
   beforeAll(async () => {
     // r1 导入 + r2 修改 → HEAD=2
@@ -38,6 +40,19 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
     execSync(`svn checkout -q "${repoUrl()}/trunk" "${join(tmp, 'co')}"`);
     writeFileSync(join(tmp, 'co', 'a.txt'), 'v2\n');
     execSync(`svn commit -q -m "r2 修改" "${join(tmp, 'co')}"`);
+
+    // 第二个仓库：构造「仓库全局 HEAD 前进、但项目路径未变」的场景（真实 FGV100 即如此：
+    // 分支 projectMixmultiple 停在 r4156，仓库全局 HEAD 已到 r4160，r4157-4160 改的是别的目录）。
+    // r1 导入 trunk；r2 提交到 other/（不触及 trunk）→ 全局 HEAD=2，trunk 的最后变更版本仍是 1。
+    execSync(`svnadmin create "${join(tmp, 'repo2')}"`);
+    mkdirSync(join(tmp, 'seed2'), { recursive: true });
+    writeFileSync(join(tmp, 'seed2', 'b.txt'), 'v1\n');
+    execSync(`svn import -q -m "r1 trunk" "${join(tmp, 'seed2')}" "${repo2Url()}/trunk"`);
+    execSync(`svn checkout -q "${repo2Url()}" "${join(tmp, 'co2')}"`);
+    mkdirSync(join(tmp, 'co2', 'other'), { recursive: true });
+    writeFileSync(join(tmp, 'co2', 'other', 'c.txt'), 'y\n');
+    execSync(`svn add -q "${join(tmp, 'co2', 'other')}"`);
+    execSync(`svn commit -q -m "r2 仓库其他目录" "${join(tmp, 'co2')}"`);
 
     process.env.KB_PG_DB = 'kb_test';
     process.env.KB_PRODUCTS_ROOT = tmp;   // 保险：即使 worker 消费了测试入队的 job，workdir 也落在 tmp，绝不写真实 products/
@@ -67,6 +82,14 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
     await ds.query(`INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
       VALUES ($1, 7, 'bob', now() - interval '2 day', '旧缓存提交', $2)`, [downPid, JSON.stringify(['x.c'])]);
 
+    // 项目 C：指向 repo2 的 trunk 子路径，缓存已补齐到 trunk 的最后变更版本 r1；
+    // repo2 全局 HEAD 已到 r2（改的是 other/）——按路径级 head 判定即「不滞后」。
+    await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
+      SELECT id, 'it-hist-scoped', 'x', $1, 'ready', 'ready' FROM products WHERE slug='it-hist'`, [`${repo2Url()}/trunk`]);
+    scopedPid = (await ds.query(`SELECT id FROM projects WHERE slug='it-hist-scoped'`))[0].id;
+    await ds.query(`INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+      VALUES ($1, 1, 'carol', now() - interval '3 day', 'r1 trunk', $2)`, [scopedPid, JSON.stringify(['b.txt'])]);
+
     app = await NestFactory.create(AppModule, { logger: false });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.use(session({
@@ -80,15 +103,15 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
 
   afterAll(async () => {
     const cfg = loadPlatformConfig(process.cwd());
-    for (const id of [pid, downPid]) {
+    for (const id of [pid, downPid, scopedPid]) {
       const q = new Queue(QUEUE_SVN_SYNC, { connection: { host: cfg.redis.host, port: cfg.redis.port } });
       const job = await q.getJob(syncJobId(id)).catch(() => null);
       if (job) await job.remove().catch(() => undefined);
       await q.close();
     }
-    await ds?.query(`DELETE FROM commits WHERE project_id IN ($1,$2)`, [pid, downPid]).catch(() => undefined);
-    await ds?.query(`DELETE FROM sync_events WHERE project_id IN ($1,$2)`, [pid, downPid]).catch(() => undefined);
-    await ds?.query(`DELETE FROM projects WHERE id IN ($1,$2)`, [pid, downPid]).catch(() => undefined);
+    await ds?.query(`DELETE FROM commits WHERE project_id = ANY($1)`, [[pid, downPid, scopedPid]]).catch(() => undefined);
+    await ds?.query(`DELETE FROM sync_events WHERE project_id = ANY($1)`, [[pid, downPid, scopedPid]]).catch(() => undefined);
+    await ds?.query(`DELETE FROM projects WHERE id = ANY($1)`, [[pid, downPid, scopedPid]]).catch(() => undefined);
     rmSync(tmp, { recursive: true, force: true });
     await app?.close();
     await ds?.destroy();
@@ -120,6 +143,19 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
     expect(r.body.total).toBe(2);
   });
 
+  it('head 取项目路径级版本：仓库其他目录的新提交不算滞后 → syncing=false 且不入队', async () => {
+    // 回归：曾用 svn info 的 Revision（仓库全局 HEAD=2）对比缓存（trunk 最后变更 r1），
+    // 因 r2 改的是 other/，maxRev 永远追不上 HEAD，syncing 恒真且每次请求都重复入队。
+    const r = await request(app.getHttpServer()).get(`/projects/${scopedPid}/commits`).set('Cookie', cookie);
+    expect(r.status).toBe(200);
+    expect(r.body.total).toBe(1);
+    expect(r.body.syncing).toBe(false);
+    const cfg = loadPlatformConfig(process.cwd());
+    const q = new Queue(QUEUE_SVN_SYNC, { connection: { host: cfg.redis.host, port: cfg.redis.port } });
+    expect(await q.getJob(syncJobId(scopedPid))).toBeFalsy();
+    await q.close();
+  });
+
   it('过滤与分页：author/from/to/q、钳位（page≥1、pageSize≤100）、非法日期 400', async () => {
     const byAuthor = await request(app.getHttpServer()).get(`/projects/${pid}/commits?author=alice`).set('Cookie', cookie);
     expect(byAuthor.body.total).toBe(2);
@@ -132,7 +168,7 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
     expect((await request(app.getHttpServer()).get(`/projects/${pid}/commits?from=2099/01/01`).set('Cookie', cookie)).status).toBe(400);
   });
 
-  it('降级：svn 不可达项目列表照常 200（syncing=false，svn info 失败被吞掉）', async () => {
+  it('降级：svn 不可达项目列表照常 200（syncing=false，head 探测失败被吞掉）', async () => {
     const r = await request(app.getHttpServer()).get(`/projects/${downPid}/commits`).set('Cookie', cookie);
     expect(r.status).toBe(200);
     expect(r.body.total).toBe(1);

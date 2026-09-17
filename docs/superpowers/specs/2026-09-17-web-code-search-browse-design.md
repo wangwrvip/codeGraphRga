@@ -44,7 +44,9 @@ GET /projects/:id/symbols/:name/callers | /callees?limit=
 ## 4. SVN 历史（apps/api/src/history）
 
 - `GET /projects/:id/commits?author=&from=&to=&q=&page=&pageSize=50`：查 commits 缓存表（WHERE 拼接全参数化）；响应带 `asOf`（sync_events 最近 ok 时间）。
-- **滞后回源**：`max(revision) < HEAD`（svn info，60s 内存缓存）时返回 202 语义字段 `syncing: true` 并由 api 入队 sync（复用 change 2 管道第④步补 commits）；本次仍返回缓存数据 + asOf。
+- **滞后回源**：`max(revision) < head` 时返回 202 语义字段 `syncing: true` 并由 api 入队 sync（复用 change 2 管道第④步补 commits）；本次仍返回缓存数据 + asOf。
+  - `head` 定义 = **项目路径级**最新版本，取 `svn log <svn_url> --limit 1` 的最新一条（60s 内存缓存），与 worker 第④步同一定义。
+  - **不可用 `svn info` 的 `Revision`**：那是仓库**全局** HEAD。真实 FGV100 即反例——分支 `projectMixmultiple` 停在 r4156，而同一仓库 r4157–4160 改的是其他目录，用全局 HEAD 会让 `max(revision)` 永远追不上，`syncing` 恒真、每次读 `/commits` 都重复入队、前端 `/history` 5 秒轮询不停止。（2026-09-17 E2E 实测发现并修正）
 - `GET /projects/:id/commits/:rev/diff`：`svn diff -c rev` 按需，**LRU 缓存**（key=`project:rev`，50 条，TTL 60s）；解析为文件数组 `[{path, additions, deletions, hunks}]`。
 - `GET /projects/:id/compare?from=&to=`：`svn diff -r a:b` 同上（不缓存）。
 - **降级**：svn 命令失败 → 503 + `{ reason: 'svn 不可达' }`；列表接口不受影响（纯缓存表）。

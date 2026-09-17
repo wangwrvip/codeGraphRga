@@ -72,15 +72,21 @@ export class HistoryService {
     return { total, page: f.page, pageSize: f.pageSize, items, asOf, syncing };
   }
 
-  /** HEAD 判定：60s LRU 缓存；svn/凭据失败 → null（列表降级，永不因 svn 不可达而 5xx） */
+  /** HEAD 判定：取**项目路径级**最新版本（svn log 最新一条），60s LRU 缓存；svn/凭据失败 → null
+   *  （列表降级，永不因 svn 不可达而 5xx）。
+   *  不能用 svn info 的 Revision——那是仓库**全局** HEAD：仓库其他目录的提交（真实 FGV100 的
+   *  r4157-4160 就不在本分支上）会让 maxRev 永远追不上 HEAD，syncing 恒真且每次读都重复入队。
+   *  与 worker 第④步 svn log 的 head 定义保持一致。 */
   private async headRev(row: Awaited<ReturnType<typeof getProjectRow>>): Promise<number | null> {
     const cached = this.headCache.get(String(row.id));
     if (cached !== undefined) return cached;
     try {
       const auth = decryptProjectAuth(loadPlatformConfig(process.cwd()), row);
-      const info = await this.svn.info(row.svn_url, auth);
-      this.headCache.set(String(row.id), info.revision);
-      return info.revision;
+      const entries = await this.svn.log(row.svn_url, { limit: 1 }, auth);
+      const head = entries[0]?.revision;
+      if (head === undefined) return null;
+      this.headCache.set(String(row.id), head);
+      return head;
     } catch {
       return null;
     }
