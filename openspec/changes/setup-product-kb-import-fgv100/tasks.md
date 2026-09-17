@@ -1,8 +1,8 @@
 ## 1. 目录规范与根索引边界
 
-- [ ] 1.1 创建 `products/` 目录骨架（`surveillance/` 实建，`router/`、`industrial-pc/`、`mcu/` 按规范预留说明写入文档而非空目录）
-- [ ] 1.2 配置根 `codegraph.json`：`exclude: ["products/"]`（文件不存在则新建），并在知识库文档中记录根索引职责边界
-- [ ] 1.3 重建根索引并验证排除生效：根目录查询不返回 `products/` 下任何符号
+- [x] 1.1 创建 `products/` 目录骨架（`surveillance/` 实建，`router/`、`industrial-pc/`、`mcu/` 按规范预留说明写入文档而非空目录）
+- [x] 1.2 配置根 `codegraph.json`：`exclude: ["products/"]`（文件不存在则新建），并在知识库文档中记录根索引职责边界
+- [x] 1.3 重建根索引并验证排除生效：根目录查询不返回 `products/` 下任何符号
 
 ## 2. FGV100 SVN 导入
 
