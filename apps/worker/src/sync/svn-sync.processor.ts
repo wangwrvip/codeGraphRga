@@ -114,7 +114,7 @@ export class SvnSyncProcessor {
     }
     await repo.update(project.id, { indexStatus: 'building' });
     await this.codegraph.init(workdir);
-    await this.codegraph.indexAll(workdir);
+    await this.codegraph.indexAll(workdir, { force: mode === 'reindex' });
     await repo.update(project.id, { indexStatus: 'ready' });
     await writeAudit(this.ds, project.id, 'index', 'ok', { op: mode === 'reindex' ? 'rebuild' : 'build' });
   }
