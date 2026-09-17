@@ -1,11 +1,14 @@
+import { APP_GUARD } from '@nestjs/core';
 import { Inject, Injectable, Module, OnApplicationBootstrap } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
-import { loadPlatformConfig } from '@kb/shared';
-import { assertMasterKeyUsable } from '@kb/shared';
-import { DATA_SOURCE, dataSourceProvider } from './bootstrap/data-source.provider';
+import { assertMasterKeyUsable, loadPlatformConfig } from '@kb/shared';
+import { AuthModule } from './auth/auth.module';
+import { RolesGuard } from './auth/roles.guard';
+import { SessionsGuard } from './auth/sessions.guard';
+import { DATA_SOURCE } from './bootstrap/data-source.provider';
+import { DbModule } from './bootstrap/db.module';
 import { runSeed } from './bootstrap/seed';
 import { HealthController } from './health/health.controller';
-// T7 接入：{ provide: APP_GUARD, useClass: SessionsGuard }, { provide: APP_GUARD, useClass: RolesGuard }
 
 @Injectable()
 export class BootstrapLifeCycle implements OnApplicationBootstrap {
@@ -21,7 +24,12 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
 }
 
 @Module({
-  providers: [dataSourceProvider, BootstrapLifeCycle],
+  imports: [DbModule, AuthModule],
+  providers: [
+    BootstrapLifeCycle,
+    { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录 401
+    { provide: APP_GUARD, useClass: RolesGuard },       // 非 admin 403
+  ],
   controllers: [HealthController],
 })
 export class AppModule {}
