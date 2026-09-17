@@ -19,3 +19,8 @@ export interface ProjectViewDto {
 }
 export interface SyncEventViewDto { id: number; kind: string; status: string; detail: unknown; createdAt: string }
 export interface SyncJobDto { jobId: string }
+
+export interface SvnSyncJobData { projectId: number; mode?: 'auto' | 'reindex' }
+export function syncJobId(projectId: number): string {
+  return `project:${projectId}:sync`;
+}

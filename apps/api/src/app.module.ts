@@ -7,6 +7,7 @@ import { RolesGuard } from './auth/roles.guard';
 import { SessionsGuard } from './auth/sessions.guard';
 import { DATA_SOURCE } from './bootstrap/data-source.provider';
 import { DbModule } from './bootstrap/db.module';
+import { SyncQueueService } from './queue/sync-queue.service';
 import { runSeed } from './bootstrap/seed';
 import { HealthController } from './health/health.controller';
 
@@ -27,6 +28,7 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
   imports: [DbModule, AuthModule],
   providers: [
     BootstrapLifeCycle,
+    SyncQueueService,
     { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录 401
     { provide: APP_GUARD, useClass: RolesGuard },       // 非 admin 403
   ],
