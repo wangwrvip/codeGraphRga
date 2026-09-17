@@ -11,7 +11,7 @@ import { runSeed } from './bootstrap/seed';
 import { HealthController } from './health/health.controller';
 import { ProductsModule } from './products/products.module';
 import { ProjectsModule } from './projects/projects.module';
-import { SyncQueueService } from './queue/sync-queue.service';
+import { SyncModule } from './sync/sync.module';
 
 @Injectable()
 export class BootstrapLifeCycle implements OnApplicationBootstrap {
@@ -27,10 +27,9 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
 }
 
 @Module({
-  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule],
+  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule],
   providers: [
     BootstrapLifeCycle,
-    SyncQueueService,
     { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录 401
     { provide: APP_GUARD, useClass: RolesGuard },       // 非 admin 403
   ],
