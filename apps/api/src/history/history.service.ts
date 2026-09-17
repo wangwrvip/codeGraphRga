@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { loadPlatformConfig } from '@kb/shared';
 import { SvnClient } from '@kb/svn-client';
@@ -6,16 +6,20 @@ import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { getProjectRow } from '../common/project-row';
 import { SyncQueueService } from '../queue/sync-queue.service';
 import { decryptProjectAuth } from './project-auth';
+import { parseUnifiedDiff, type DiffFile } from './diff-parser';
 import { LruTtlCache } from './lru-ttl-cache';
 import type { CommitFilter, CommitItem, CommitsPage } from './types';
 
 const HEAD_CACHE_LIMIT = 100;
 const HEAD_CACHE_TTL_MS = 60_000;   // design doc 第 4 节：svn info 60s 内存缓存
+const DIFF_CACHE_LIMIT = 50;
+const DIFF_CACHE_TTL_MS = 60_000;   // design doc 第 4 节：diff -c LRU 50 条 × 60s
 
 @Injectable()
 export class HistoryService {
   private readonly svn = new SvnClient();
   private readonly headCache = new LruTtlCache<number>(HEAD_CACHE_LIMIT, HEAD_CACHE_TTL_MS);
+  private readonly diffCache = new LruTtlCache<DiffFile[]>(DIFF_CACHE_LIMIT, DIFF_CACHE_TTL_MS);
 
   constructor(
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
@@ -81,4 +85,54 @@ export class HistoryService {
       return null;
     }
   }
+
+  /** 单提交 diff：svn diff -c rev ≡ -r rev-1:rev（不改 svn-client）；LRU(50,60s) 缓存；失败 503 */
+  async commitDiff(projectId: number, rev: number): Promise<DiffFile[]> {
+    if (!Number.isInteger(rev) || rev < 1) throw new BadRequestException('revision 必须是正整数');
+    const key = `${projectId}:${rev}`;
+    const hit = this.diffCache.get(key);
+    if (hit) return hit;
+    const row = await getProjectRow(this.ds, projectId);
+    const parsed = await this.svnDiffParsed(row, rev - 1, rev);
+    this.diffCache.set(key, parsed);
+    return parsed;
+  }
+
+  /** 任意两 revision 目录级对比：不缓存（design doc 第 4 节） */
+  async compare(projectId: number, from: number, to: number): Promise<DiffFile[]> {
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0) throw new BadRequestException('from/to 必须是非负整数');
+    if (from >= to) throw new BadRequestException('from 必须小于 to');
+    const row = await getProjectRow(this.ds, projectId);
+    return this.svnDiffParsed(row, from, to);
+  }
+
+  /** svn diff + 解析 + 统一降级：svn/凭据失败 → 503 { reason: 'svn 不可达' }
+   *  URL diff 的 Index 路径相对仓库根（如 'trunk/a.txt'）——按 svn_url 的路径成分剥离为项目相对路径。 */
+  private async svnDiffParsed(row: Awaited<ReturnType<typeof getProjectRow>>, from: number, to: number): Promise<DiffFile[]> {
+    try {
+      const auth = decryptProjectAuth(loadPlatformConfig(process.cwd()), row);
+      const stdout = await this.svn.diff(row.svn_url, from, to, auth);
+      const files = parseUnifiedDiff(stdout);
+      let repoRoot = '';
+      let projectSub = '';
+      try {
+        const u = new URL(row.svn_url);
+        const pathname = decodeURIComponent(u.pathname).replace(/\/+$/, '');
+        const cut = pathname.lastIndexOf('/');
+        repoRoot = cut > 0 ? pathname.slice(0, cut) : '';
+        projectSub = cut > 0 ? pathname.slice(cut + 1) : '';
+      } catch { /* 非 URL 形态跳过剥离 */ }
+      for (const f of files) {
+        let rel = f.path;
+        if (repoRoot && rel.startsWith(repoRoot + '/')) rel = rel.slice(repoRoot.length + 1);
+        if (projectSub && rel.startsWith(projectSub + '/')) rel = rel.slice(projectSub.length + 1);
+        f.path = rel;
+      }
+      return files;
+    } catch (e) {
+      if (e instanceof HttpException) throw e;
+      throw new HttpException({ reason: 'svn 不可达' }, HttpStatus.SERVICE_UNAVAILABLE);
+    }
+  }
 }
+

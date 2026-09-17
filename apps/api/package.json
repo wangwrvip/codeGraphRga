@@ -20,7 +20,8 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "typeorm": "^0.3.20",
-    "@kb/codegraph-client": "workspace:*"
+    "@kb/codegraph-client": "workspace:*",
+    "@kb/svn-client": "workspace:*"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.9",

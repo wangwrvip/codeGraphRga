@@ -7,6 +7,16 @@ import { HistoryService } from './history.service';
 export class HistoryController {
   constructor(private readonly history: HistoryService) {}
 
+  @Get(':id/commits/:rev/diff')
+  commitDiff(@Param('id', ParseIntPipe) id: number, @Param('rev', ParseIntPipe) rev: number) {
+    return this.history.commitDiff(id, rev);
+  }
+
+  @Get(':id/compare')
+  compare(@Param('id', ParseIntPipe) id: number, @Query('from', ParseIntPipe) from: number, @Query('to', ParseIntPipe) to: number) {
+    return this.history.compare(id, from, to);
+  }
+
   @Get(':id/commits')
   commits(
     @Param('id', ParseIntPipe) id: number,
