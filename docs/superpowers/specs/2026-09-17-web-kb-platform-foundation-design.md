@@ -2,6 +2,8 @@
 comet_change: web-kb-platform-foundation
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-17-web-kb-platform-foundation
+status: final
 ---
 
 # Design Doc：Web 平台基座与管理端（web-kb-platform-foundation）

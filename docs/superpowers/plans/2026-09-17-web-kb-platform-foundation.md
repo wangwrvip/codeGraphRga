@@ -2,6 +2,7 @@
 change: web-kb-platform-foundation
 design-doc: docs/superpowers/specs/2026-09-17-web-kb-platform-foundation-design.md
 base-ref: b9fc0d3bc4073f277fa3c678c86390a06947a645
+archived-with: 2026-09-17-web-kb-platform-foundation
 ---
 
 # Web 平台基座与管理端（web-kb-platform-foundation）实施计划
@@ -5246,4 +5247,3 @@ EOF
 - **代码**：`git reset --hard b9fc0d3`（或按任务逐个 revert）；**数据**：`docker compose -f ops/docker-compose.yml down -v`；**工作副本**：本 change 新建的项目副本（如 `products/surveillance/kb-broken/`）可直接删除，FGV100 原副本保持 svn 管理不动。
 - **不变量**：`products/` 只读原则、根索引排除（根 `codegraph.json`）、change 1 的 `.codegraph` 资产、`.comet/` 与 `openspec/` 产物结构在本 change 全程不被修改。
 - **本 change 的非目标**（不做）：检索界面、SVN 历史浏览页、通知渠道、评审流、AI 问答、MCP、commits.impact 填充（列已预留，change 4 使用）、SSE 推送（用 5s 轮询满足 4.3，SSE 留待后续）。
-

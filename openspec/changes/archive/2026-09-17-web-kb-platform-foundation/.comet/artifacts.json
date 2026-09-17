@@ -4,5 +4,6 @@
   "openspec_tasks": "openspec/changes/web-kb-platform-foundation/tasks.md",
   "openspec_delta_spec": "openspec/changes/web-kb-platform-foundation/specs/kb-admin-management/spec.md",
   "handoff_context": "openspec/changes/web-kb-platform-foundation/.comet/handoff/design-context.json",
-  "handoff_markdown": "openspec/changes/web-kb-platform-foundation/.comet/handoff/design-context.md"
+  "handoff_markdown": "openspec/changes/web-kb-platform-foundation/.comet/handoff/design-context.md",
+  "archive_directory": "openspec/changes/archive/2026-09-17-web-kb-platform-foundation"
 }
