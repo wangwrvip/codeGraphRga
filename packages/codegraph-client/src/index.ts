@@ -8,3 +8,4 @@ export { CliCodegraphClient } from './cli-client';
 export function createCodegraphClient(): import('./types').CodegraphClient {
   return new CliCodegraphClient();
 }
+export * from './query-client';
