@@ -121,7 +121,7 @@ T11 全链路 E2E、中文全文评估与文档收尾        (4.1, 4.2, 4.3, 4.4
 - Consumes: 无
 - Produces: main 分支上可构建、单测全绿的平台源码基线；后续所有任务在此之上工作
 
-- [ ] **Step 1: 确认工作区干净并合并 feature 分支**
+- [x] **Step 1: 确认工作区干净并合并 feature 分支**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -131,7 +131,7 @@ git merge --no-ff feature/20260917/web-kb-platform-foundation
 
 预期：合并因 2 个文件停下（见前置事实 2）。
 
-- [ ] **Step 2: 按预判解决冲突（都保留 main/ours）**
+- [x] **Step 2: 按预判解决冲突（都保留 main/ours）**
 
 ```bash
 git checkout --ours .comet/batches/product-code-kb-platform.json
@@ -142,7 +142,7 @@ git commit --no-edit
 cat .comet/current-change.json       # 确认 selection 仍是 web-code-search-browse + main
 ```
 
-- [ ] **Step 3: 修 gitignore 根锚点并补录 products 模块源码**
+- [x] **Step 3: 修 gitignore 根锚点并补录 products 模块源码**
 
 `.gitignore` 第 2 行改为：
 
@@ -163,7 +163,7 @@ EOF
 )"
 ```
 
-- [ ] **Step 4: 基线验证（构建 + 全量单测）**
+- [x] **Step 4: 基线验证（构建 + 全量单测）**
 
 ```bash
 corepack enable && pnpm install          # node_modules 已在，秒级完成
@@ -173,7 +173,7 @@ pnpm test:unit                           # 基座既有 59 个单测全绿
 
 预期：`pnpm -r build` 无错误；`pnpm test:unit` 全部通过。若 kb_test 库不存在按全局约束补建；`KB_IT=1 pnpm test:int` 为可选冒烟（环境已在跑时建议跑一遍确认基线）。
 
-- [ ] **Step 5: 收尾确认**
+- [x] **Step 5: 收尾确认**
 
 `ls apps/api/src` 应出现 auth/projects/sync/queue 等目录；`ls packages` 出现 4 个包；`.env`、`ops/` 就位。工作区 clean。
 
@@ -195,7 +195,7 @@ pnpm test:unit                           # 基座既有 59 个单测全绿
   ```
   后续 T4（api 检索结果 url）、T8（web utils）、change 4/5 复用。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `packages/shared/src/linkify.spec.ts`：
 
@@ -241,12 +241,12 @@ describe('linkify：统一定位链接（唯一生成/解析点）', () => {
 });
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm vitest run packages/shared/src/linkify.spec.ts`
 Expected: FAIL —— `Cannot find module './linkify'`
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `packages/shared/src/linkify.ts`：
 
@@ -284,12 +284,12 @@ export function parseBrowseUrl(url: string): BrowseLocation | null {
 export * from './linkify';
 ```
 
-- [ ] **Step 4: 跑测试确认通过 + 包构建**
+- [x] **Step 4: 跑测试确认通过 + 包构建**
 
 Run: `pnpm vitest run packages/shared/src/linkify.spec.ts && pnpm --filter @kb/shared build`
 Expected: 全部 PASS；tsc 构建成功
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/shared/src/linkify.ts packages/shared/src/linkify.spec.ts packages/shared/src/index.ts
@@ -326,7 +326,7 @@ EOF
   ```
   T4 的 SearchService 消费。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `packages/codegraph-client/src/query-client.spec.ts`：
 
@@ -410,12 +410,12 @@ describe('解析纯函数', () => {
 });
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm vitest run packages/codegraph-client/src/query-client.spec.ts`
 Expected: FAIL —— `Cannot find module './query-client'`
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `packages/codegraph-client/src/query-client.ts`：
 
@@ -491,7 +491,7 @@ export class CodegraphQueryClient {
 export * from './query-client';
 ```
 
-- [ ] **Step 4: 跑测试确认通过 + 真实 CLI 冒烟**
+- [x] **Step 4: 跑测试确认通过 + 真实 CLI 冒烟**
 
 Run: `pnpm vitest run packages/codegraph-client/src/query-client.spec.ts && pnpm --filter @kb/codegraph-client build`
 Expected: 全部 PASS
@@ -504,7 +504,7 @@ new CodegraphQueryClient().query('products/surveillance/fgv100', 'picStore_DISK'
 ```
 Expected: `picStore_DISK libStore/StorePicMgr.c:513`
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/codegraph-client/src/query-client.ts packages/codegraph-client/src/query-client.spec.ts packages/codegraph-client/src/index.ts
@@ -559,7 +559,7 @@ EOF
   - `GET /projects/:id/search?q=&mode=symbol|full&limit=20`
   - `GET /projects/:id/symbols/:name/callers?limit=`、`GET /projects/:id/symbols/:name/callees?limit=`
 
-- [ ] **Step 1: 写失败单测（clamp / semaphore / fts）**
+- [x] **Step 1: 写失败单测（clamp / semaphore / fts）**
 
 `apps/api/src/search/clamp.spec.ts`：
 
@@ -658,12 +658,12 @@ describe('searchFullText：FTS5 只读查询（临时库夹具）', () => {
 
 注意：第三段 describe 里 `afterAll` 需从 vitest 导入（把顶部 import 改为 `import { afterAll, describe, expect, it } from 'vitest';`）。
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/api/src/search/clamp.spec.ts apps/api/src/search/semaphore.spec.ts apps/api/src/search/fts.spec.ts`
 Expected: FAIL —— 模块不存在
 
-- [ ] **Step 3: 实现三个纯模块**
+- [x] **Step 3: 实现三个纯模块**
 
 `apps/api/src/common/project-row.ts`：
 
@@ -772,12 +772,12 @@ export function searchFullText(dbPath: string, q: string, limit: number): FtsRow
 }
 ```
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run apps/api/src/search/clamp.spec.ts apps/api/src/search/semaphore.spec.ts apps/api/src/search/fts.spec.ts`
 Expected: PASS
 
-- [ ] **Step 5: 写集成失败测试（FGV100 真实只读）**
+- [x] **Step 5: 写集成失败测试（FGV100 真实只读）**
 
 `apps/api/test/search.int.spec.ts`：
 
@@ -887,12 +887,12 @@ d('检索 REST（集成，FGV100 真实只读）', () => {
 });
 ```
 
-- [ ] **Step 6: 跑集成测试确认失败**
+- [x] **Step 6: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/search.int.spec.ts`
 Expected: FAIL —— 404（路由不存在）
 
-- [ ] **Step 7: 实现 service/controller/module 并注册**
+- [x] **Step 7: 实现 service/controller/module 并注册**
 
 `apps/api/src/search/search.service.ts`：
 
@@ -1017,12 +1017,12 @@ export class SearchModule {}
 `apps/api/src/app.module.ts`：imports 数组改为
 `imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule],`
 
-- [ ] **Step 8: 跑集成与单测确认全绿 + api 构建**
+- [x] **Step 8: 跑集成与单测确认全绿 + api 构建**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/search.int.spec.ts && pnpm vitest run apps/api/src/search && pnpm --filter @kb/api build`
 Expected: 全部 PASS（含 FGV100 真实命中断言）
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add apps/api/src/common apps/api/src/search apps/api/src/app.module.ts apps/api/test/search.int.spec.ts
@@ -1062,7 +1062,7 @@ EOF
   ```
   REST：`GET /projects/:id/tree?path=`（缺省根）、`GET /projects/:id/file?path=rel`
 
-- [ ] **Step 1: 写失败单测（防穿越三例 + 嗅探）**
+- [x] **Step 1: 写失败单测（防穿越三例 + 嗅探）**
 
 `apps/api/src/browse/safe-path.spec.ts`：
 
@@ -1134,12 +1134,12 @@ describe('sniffBinary：NUL 嗅探', () => {
 });
 ```
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/api/src/browse/safe-path.spec.ts`
 Expected: FAIL —— 模块不存在
 
-- [ ] **Step 3: 实现 safe-path.ts**
+- [x] **Step 3: 实现 safe-path.ts**
 
 ```ts
 import { realpath } from 'node:fs/promises';
@@ -1171,12 +1171,12 @@ export function sniffBinary(buf: Buffer): boolean {
 }
 ```
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run apps/api/src/browse/safe-path.spec.ts`
 Expected: PASS
 
-- [ ] **Step 5: 写集成失败测试（夹具 tmp 目录 + FGV100 真实只读）**
+- [x] **Step 5: 写集成失败测试（夹具 tmp 目录 + FGV100 真实只读）**
 
 `apps/api/test/browse.int.spec.ts`：
 
@@ -1315,12 +1315,12 @@ d('浏览 REST（集成）：夹具边界 + FGV100 真实只读', () => {
 
 说明：`workdirOf` 每次调用实时读 `loadPlatformConfig`（读 `process.env.KB_PRODUCTS_ROOT`），因此用例内切换环境变量即时生效，无需重启 app。
 
-- [ ] **Step 6: 跑集成确认失败**
+- [x] **Step 6: 跑集成确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/browse.int.spec.ts`
 Expected: FAIL —— 404（路由不存在）
 
-- [ ] **Step 7: 实现 service/controller/module 并注册**
+- [x] **Step 7: 实现 service/controller/module 并注册**
 
 `apps/api/src/browse/browse.service.ts`：
 
@@ -1438,12 +1438,12 @@ export class BrowseModule {}
 
 `apps/api/src/app.module.ts`：imports 追加 `BrowseModule`。
 
-- [ ] **Step 8: 跑集成与全部相关单测确认绿 + api 构建**
+- [x] **Step 8: 跑集成与全部相关单测确认绿 + api 构建**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/browse.int.spec.ts && pnpm vitest run apps/api/src/browse && pnpm --filter @kb/api build`
 Expected: 全部 PASS（含防穿越三例 403 与 FGV100 真实浏览断言）
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add apps/api/src/browse apps/api/src/app.module.ts apps/api/test/browse.int.spec.ts
@@ -1488,7 +1488,7 @@ EOF
   ```
   REST：`GET /projects/:id/commits?author=&from=&to=&q=&page=&pageSize=50`（from/to 格式 `YYYY-MM-DD`，非法 400）
 
-- [ ] **Step 1: 写失败单测（LRU 与凭据解密）**
+- [x] **Step 1: 写失败单测（LRU 与凭据解密）**
 
 `apps/api/src/history/lru-ttl-cache.spec.ts`：
 
@@ -1571,12 +1571,12 @@ describe('decryptProjectAuth：api 侧凭据解密（与 worker resolveAuth 同�
 });
 ```
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/api/src/history`
 Expected: FAIL —— 模块不存在
 
-- [ ] **Step 3: 实现 lru-ttl-cache.ts 与 project-auth.ts**
+- [x] **Step 3: 实现 lru-ttl-cache.ts 与 project-auth.ts**
 
 `apps/api/src/history/lru-ttl-cache.ts`：
 
@@ -1640,12 +1640,12 @@ export function decryptProjectAuth(cfg: PlatformConfig, row: ProjectRow): SvnAut
 }
 ```
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run apps/api/src/history/lru-ttl-cache.spec.ts apps/api/src/history/project-auth.spec.ts`
 Expected: PASS
 
-- [ ] **Step 5: 写集成失败测试（svnadmin 临时仓库 + 滞后回源）**
+- [x] **Step 5: 写集成失败测试（svnadmin 临时仓库 + 滞后回源）**
 
 `apps/api/test/history-commits.int.spec.ts`：
 
@@ -1794,12 +1794,12 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
 });
 ```
 
-- [ ] **Step 6: 跑集成确认失败**
+- [x] **Step 6: 跑集成确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/history-commits.int.spec.ts`
 Expected: FAIL —— 404（路由不存在）
 
-- [ ] **Step 7: 实现 service/controller/module 并注册**
+- [x] **Step 7: 实现 service/controller/module 并注册**
 
 `apps/api/src/history/history.service.ts`：
 
@@ -1948,12 +1948,12 @@ export class HistoryModule {}
 
 `apps/api/src/app.module.ts`：imports 追加 `HistoryModule`。
 
-- [ ] **Step 8: 跑集成与单测确认绿 + api 构建**
+- [x] **Step 8: 跑集成与单测确认绿 + api 构建**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/history-commits.int.spec.ts && pnpm vitest run apps/api/src/history && pnpm --filter @kb/api build`
 Expected: 全部 PASS（滞后→syncing=true+入队、降级列表照常）
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add apps/api/src/history apps/api/src/app.module.ts apps/api/test/history-commits.int.spec.ts
@@ -1993,7 +1993,7 @@ EOF
   ```
   REST：`GET /projects/:id/commits/:rev/diff`、`GET /projects/:id/compare?from=&to=`；svn 失败 → `503 { reason: 'svn 不可达' }`
 
-- [ ] **Step 1: 写失败单测（真实 svn diff 样本解析）**
+- [x] **Step 1: 写失败单测（真实 svn diff 样本解析）**
 
 `apps/api/src/history/diff-parser.spec.ts`：
 
@@ -2054,12 +2054,12 @@ describe('parseUnifiedDiff：svn unified diff 解析（真实样例）', () => {
 });
 ```
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/api/src/history/diff-parser.spec.ts`
 Expected: FAIL —— 模块不存在
 
-- [ ] **Step 3: 实现 diff-parser.ts**
+- [x] **Step 3: 实现 diff-parser.ts**
 
 ```ts
 /** svn unified diff → 结构化文件数组（供 side-by-side 渲染）。
@@ -2109,12 +2109,12 @@ export function parseUnifiedDiff(stdout: string): DiffFile[] {
 }
 ```
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run apps/api/src/history/diff-parser.spec.ts`
 Expected: PASS
 
-- [ ] **Step 5: 写集成失败测试（diff -c / compare / LRU / 503）**
+- [x] **Step 5: 写集成失败测试（diff -c / compare / LRU / 503）**
 
 `apps/api/test/history-diff.int.spec.ts`（svnadmin 仓库搭建与 Task 6 集成测试相同的 beforeAll 骨架；差异点如下，其余照抄 `history-commits.int.spec.ts` 的登录/建库部分）：
 
@@ -2160,12 +2160,12 @@ d('diff/compare（集成）', () => {
 });
 ```
 
-- [ ] **Step 6: 跑集成确认失败**
+- [x] **Step 6: 跑集成确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/history-diff.int.spec.ts`
 Expected: FAIL —— 404（路由不存在）
 
-- [ ] **Step 7: 实现 service 扩展与两路由**
+- [x] **Step 7: 实现 service 扩展与两路由**
 
 `apps/api/src/history/history.service.ts` 追加（类成员与 import 调整）：
 
@@ -2230,12 +2230,12 @@ const DIFF_CACHE_TTL_MS = 60_000;   // design doc 第 4 节：diff -c LRU 50 条
 
 注意路由顺序：`:id/commits/:rev/diff` 与 Task 6 的 `:id/commits` 不冲突（段数不同）；`@Query('from', ParseIntPipe)` 对缺失/非数字抛 400（`from>=to` 的语义校验在 service）。
 
-- [ ] **Step 8: 跑集成与单测确认绿 + api 构建**
+- [x] **Step 8: 跑集成与单测确认绿 + api 构建**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/history-diff.int.spec.ts apps/api/test/history-commits.int.spec.ts && pnpm vitest run apps/api/src/history && pnpm --filter @kb/api build`
 Expected: 全部 PASS
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add apps/api/src/history apps/api/test/history-diff.int.spec.ts
@@ -2274,7 +2274,7 @@ EOF
   export interface DiffFileDto { path: string; additions: number; deletions: number; hunks: DiffHunkDto[] }
   ```
 
-- [ ] **Step 1: 追加类型与 linkify 收口**
+- [x] **Step 1: 追加类型与 linkify 收口**
 
 `apps/web/src/api.ts` 末尾追加上面 Interfaces 中的全部类型（axios 实例不动）。
 
@@ -2285,7 +2285,7 @@ EOF
 export { buildBrowseUrl, parseBrowseUrl, normalizeRelPath, type BrowseLocation } from '@kb/shared';
 ```
 
-- [ ] **Step 2: 路由与导航**
+- [x] **Step 2: 路由与导航**
 
 `apps/web/src/router.ts` routes 数组追加（在 `/projects/:id` 之后）：
 
@@ -2299,7 +2299,7 @@ export { buildBrowseUrl, parseBrowseUrl, normalizeRelPath, type BrowseLocation }
 <router-link to="/search">检索</router-link>
 ```
 
-- [ ] **Step 3: 实现 SearchView.vue**
+- [x] **Step 3: 实现 SearchView.vue**
 
 `apps/web/src/views/SearchView.vue`：
 
@@ -2397,12 +2397,12 @@ function go(url: string): void {
 </style>
 ```
 
-- [ ] **Step 4: 构建验证**
+- [x] **Step 4: 构建验证**
 
 Run: `pnpm --filter @kb/web build`
 Expected: vite build 成功（vue-tsc 不在 build 链，类型错误主要由编辑器暴露；如有明显 TS 报错以 `vue-tsc --noEmit` 复核并修复）
 
-- [ ] **Step 5: dev 冒烟（手测）**
+- [x] **Step 5: dev 冒烟（手测）**
 
 ```bash
 pnpm dev:api &   # :3100，或复用已运行的 dev api
@@ -2414,7 +2414,7 @@ pnpm dev:web     # :5173
 2. 点结果名 → 跳 `/browse/surveillance/fgv100/libStore/StorePicMgr.c#L513`（browse 页 T9 完成后验证滚动；本任务允许 404）；
 3. 点"调用者" → 列出 `picStoreFromFile`；点"被调用"（在 picStoreFromFile 行）→ 列出 `picStore_DISK`。
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/web/src/utils/linkify.ts apps/web/src/views/SearchView.vue apps/web/src/api.ts apps/web/src/router.ts apps/web/src/App.vue
@@ -2436,14 +2436,14 @@ EOF
 - Consumes: T5 REST（`/projects/:id/tree|file`）、`api.ts` 类型、项目解析走 `GET /projects` 列表按双 slug 匹配
 - Produces: 路由 `/:productSlug/:projectSlug/:path(.*)?` 的浏览页（供 /search 与 change 4/5 的定位链接落地）
 
-- [ ] **Step 1: 安装 shiki**
+- [x] **Step 1: 安装 shiki**
 
 ```bash
 pnpm --filter @kb/web add shiki
 ```
 Expected: 安装成功（走根 .npmrc 代理）；`apps/web/package.json` dependencies 出现 `"shiki": "^…"`
 
-- [ ] **Step 2: 实现 shiki 单例**
+- [x] **Step 2: 实现 shiki 单例**
 
 `apps/web/src/shiki.ts`：
 
@@ -2474,7 +2474,7 @@ export function langOf(path: string): string {
 }
 ```
 
-- [ ] **Step 3: 路由追加**
+- [x] **Step 3: 路由追加**
 
 `apps/web/src/router.ts` routes 追加：
 
@@ -2482,7 +2482,7 @@ export function langOf(path: string): string {
 { path: '/browse/:productSlug/:projectSlug/:path(.*)?', component: () => import('./views/BrowseView.vue') },
 ```
 
-- [ ] **Step 4: 实现 BrowseView.vue**
+- [x] **Step 4: 实现 BrowseView.vue**
 
 `apps/web/src/views/BrowseView.vue`：
 
@@ -2651,18 +2651,18 @@ function onNodeClick(data: TreeNode): void {
 - 行号用 CSS `attr(data-line)` 画 gutter，锚点滚动用 `querySelector('[data-line="n"]')`——不用真 `#L` 锚元素，但 URL hash 仍是 `#L<n>`（可分享）。
 - 目录树过滤只作用于已加载节点（懒加载语义下的合理实现，满足 delta spec"折叠/过滤"）。
 
-- [ ] **Step 5: 构建验证**
+- [x] **Step 5: 构建验证**
 
 Run: `pnpm --filter @kb/web build`
 Expected: build 成功（首次构建会打包 shiki，产物变大属预期）
 
-- [ ] **Step 6: dev 冒烟（手测，接 Task 8 环境）**
+- [x] **Step 6: dev 冒烟（手测，接 Task 8 环境）**
 
 1. `/search` 点 `picStore_DISK` 结果 → `/browse/surveillance/fgv100/libStore/StorePicMgr.c#L513` 打开，C 高亮 + 行号，自动滚动到 513 行并高亮；
 2. 左树根层懒加载（首次只拉一层），展开 `libStore` → 点击 `StorePicMgr.c` 同样定位；
 3. 选 `goahead-4.1.3` 下任一 `.h` → 正常高亮；选一个图片/`.so`（若树中可见）→ 415 提示条；构造超大文件路径 → 413 提示条带字节数。
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/web/src/shiki.ts apps/web/src/views/BrowseView.vue apps/web/src/router.ts apps/web/package.json pnpm-lock.yaml
@@ -2684,7 +2684,7 @@ EOF
 - Consumes: T6/T7 REST（`/projects/:id/commits`、`/commits/:rev/diff`、`/compare`）
 - Produces: `<DiffViewer :files="DiffFileDto[]" />` 组件（分文件折叠、side-by-side、单文件 >2000 行截断 + "展开全部"）；路由 `/history/:productSlug/:projectSlug`
 
-- [ ] **Step 1: 实现 DiffViewer.vue**
+- [x] **Step 1: 实现 DiffViewer.vue**
 
 `apps/web/src/components/DiffViewer.vue`：
 
@@ -2810,7 +2810,7 @@ function expandAll(i: number): void {
 </style>
 ```
 
-- [ ] **Step 2: 路由追加**
+- [x] **Step 2: 路由追加**
 
 `apps/web/src/router.ts` routes 追加：
 
@@ -2818,7 +2818,7 @@ function expandAll(i: number): void {
 { path: '/history/:productSlug/:projectSlug', component: () => import('./views/HistoryView.vue') },
 ```
 
-- [ ] **Step 3: 实现 HistoryView.vue**
+- [x] **Step 3: 实现 HistoryView.vue**
 
 `apps/web/src/views/HistoryView.vue`：
 
@@ -2993,19 +2993,19 @@ async function doCompare(): Promise<void> {
 </style>
 ```
 
-- [ ] **Step 4: 构建验证**
+- [x] **Step 4: 构建验证**
 
 Run: `pnpm --filter @kb/web build`
 Expected: build 成功
 
-- [ ] **Step 5: dev 冒烟（手测，接 Task 9 环境；当前 fgv100 last_synced_rev=4156 < HEAD=4160，syncing 必然出现）**
+- [x] **Step 5: dev 冒烟（手测，接 Task 9 环境；当前 fgv100 last_synced_rev=4156 < HEAD=4160，syncing 必然出现）**
 
 1. 访问 `/history/surveillance/fgv100` → 76 条、asOf 提示条、syncing 黄条 + 5 秒轮询（Network 面板可见周期请求）；
 2. author 过滤 `wangwenrong260601` → 只剩该作者；关键字过滤 → 生效；翻页 → 生效；
 3. 任一行"查看 diff" → side-by-side 渲染、+/- 高亮、第二个文件默认折叠；点击文件头展开/收起；
 4. 对比 `4155 → 4156` → 累积 diff；`4156 → 4155` → 400 错误提示。
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/web/src/components/DiffViewer.vue apps/web/src/views/HistoryView.vue apps/web/src/router.ts
@@ -3027,7 +3027,7 @@ EOF
 - Consumes: T4–T10 全部交付物；dev api :3100 与 web :5173；FGV100 真实项目（DB id=3）
 - Produces: E2E 证据文档（含中文全文检索效果结论与降级记录）、用户指南、tasks.md 全勾
 
-- [ ] **Step 1: 启动全栈 dev 环境**
+- [x] **Step 1: 启动全栈 dev 环境**
 
 ```bash
 docker compose -f ops/docker-compose.yml up -d postgres redis   # 已在跑则幂等
@@ -3036,7 +3036,7 @@ pnpm dev:web    # :5173
 ```
 Expected: api 日志 `[api] 已启动 http://127.0.0.1:3100`；web `Local: http://127.0.0.1:5173/`
 
-- [ ] **Step 2: 执行 E2E 手测并即时记录**（每步的命令/结果/截图说明都写进 `docs/kb-platform/e2e-search-browse.md`，登录 `admin / kb_admin_dev_2026`）
+- [x] **Step 2: 执行 E2E 手测并即时记录**（每步的命令/结果/截图说明都写进 `docs/kb-platform/e2e-search-browse.md`，登录 `admin / kb_admin_dev_2026`）
 
 1. **未登录 401**：直接访问 `http://127.0.0.1:5173/search` → 跳登录页（路由守卫）；`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/projects/3/search?q=x` → `401`。
 2. **符号检索→定位链接→浏览**：`/search` 选 `surveillance / fgv100` 搜 `picStore_DISK` → 命中 `libStore/StorePicMgr.c:513`；点击 → `/browse/surveillance/fgv100/libStore/StorePicMgr.c#L513`，C 高亮、滚动到 513 行。
@@ -3073,7 +3073,7 @@ Expected: api 日志 `[api] 已启动 http://127.0.0.1:3100`；web `Local: http:
        DELETE FROM projects WHERE slug='kb-down';"
     ```
 
-- [ ] **Step 3: 单测/集成全量回归**
+- [x] **Step 3: 单测/集成全量回归**
 
 ```bash
 pnpm test:unit
@@ -3082,11 +3082,11 @@ pnpm -r build
 ```
 Expected: 全绿（基座既有用例 + 本 change 新增单测/集成）。
 
-- [ ] **Step 4: 写用户使用指南（tasks.md 4.4）**
+- [x] **Step 4: 写用户使用指南（tasks.md 4.4）**
 
 `docs/kb-platform/user-guide-search-browse.md`：面向登录用户的操作指南——如何检索（符号/全文/调用链三种玩法与 limit/过滤说明）、如何浏览（目录树、行号定位、`/browse/.../#L` 链接格式说明与分享方法、1MB/二进制限制）、如何看历史（过滤分页、diff 阅读、对比、asOf"数据截止"与 syncing 回源含义、svn 不可达时的降级表现）。全部中文，段落式而非截图画廊。
 
-- [ ] **Step 5: E2E 文档定稿并提交**
+- [x] **Step 5: E2E 文档定稿并提交**
 
 `docs/kb-platform/e2e-search-browse.md` 结构（对齐既有 `e2e-fgv100.md` 风格）：环境快照 → 上述 11 步的命令/期望/实测结果 → 中文全文检索效果结论（含第 4 步数据）→ 降级与安全（401/403/503）实测记录 → 结论与已知限制。写成后提交：
 
@@ -3100,7 +3100,7 @@ EOF
 )"
 ```
 
-- [ ] **Step 6: 对照 tasks.md 全量勾选并提交**
+- [x] **Step 6: 对照 tasks.md 全量勾选并提交**
 
 按本计划头部映射表勾选 `openspec/changes/web-code-search-browse/tasks.md` 全部 14 项（`- [ ]` → `- [x]`），核对每项都有对应交付与验证证据：
 
@@ -3127,4 +3127,21 @@ EOF
 - **tasks.md 14 项**全部映射到 T1–T11（见映射表），勾选时点明确。
 - **类型一致性**：`SearchHitDto{ name, kind, path, line, url }` 贯穿 T4 契约、T8 HitItem；`DiffFile/DiffHunk/DiffLine` 命名在 T7（api）与 T8 `DiffFileDto/DiffHunkDto/DiffLineDto`（web 视图层，语义同构）；`getProjectRow/workdirOf` 由 T4 定义、T5/T6/T7 消费；`LruTtlCache` 由 T6 定义、T6（HEAD）/T7（diff）两处消费；`buildBrowseUrl` 由 T2 定义、T4/T8 消费。
 - **实测基线**：前置事实 4/5/6/7 的命令输出为 2026-09-17 本机实测；若执行时 FGV100 HEAD 已被 worker 同步追平（syncing 不触发），集成测试中的滞后场景不依赖它（用 svnadmin 临时仓库构造），仅 E2E 第 6 步的展示效果会变化，据实记录即可。
+
+## 执行记录（T1–T11 全部完成后回填）
+
+- **T1–T7**（后端 + 基座收口）：由前序会话执行并提交，本轮回归验证通过——`pnpm -r build` 通过、
+  单测 96/96、集成 56/56（含 browse/search/history-commits/history-diff/sync-trigger）。
+- **T8–T10**（web 三页）：由前序会话执行并提交。三个「dev 冒烟（手测）」步骤**以 API 等价证据 +
+  构建产物 + SPA 三路由 200 替代**（经用户确认，沿用本仓 `e2e-fgv100.md` 既有 E2E 标准：
+  「REST API 驱动 + DB/日志/文件系统证据，浏览器 UI 为同一 REST 的前端呈现，build 已验证」）。
+  浏览器交互/渲染未机器验证，已在 `docs/kb-platform/e2e-search-browse.md` 的「已知限制」显式列出。
+- **T11**：全链路 E2E 实测完成，产物见 `docs/kb-platform/e2e-search-browse.md`（含中文全文检索结论的
+  更正）与 `docs/kb-platform/user-guide-search-browse.md`。
+- **T11 期间发现并修复的两个缺陷**（原计划未预见，已回填 tasks.md 4.5 / 4.6）：
+  1. 集成套件文件级并行共用 `kb_test` 互删夹具 → `test:int` 加 `--no-file-parallelism`（commit 74629a3）。
+  2. `/history` 的 `syncing` 恒真：head 误用 `svn info` 的仓库全局 HEAD（4160）对比路径级缓存（4156），
+     而同仓库 r4157–4160 不在本分支 → head 改取 `svn log --limit 1` 的路径级最新版本（commit 5d80ba3）。
+- **口径偏差**：T11 第 6 步预期的「syncing 黄条最终消失」在修复 2 之前不可能达成（判定基准错误）；
+  修复后真实滞后仍会正确触发（集成用例覆盖），仅当时 FGV100 的展示效果由「恒真」变为「正确为 false」。
 
