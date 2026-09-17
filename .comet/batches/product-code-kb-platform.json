@@ -5,7 +5,7 @@
   "changes": [
     {
       "name": "setup-product-kb-import-fgv100",
-      "status": "selected",
+      "status": "archived",
       "inputs": {
         "svn_url": "https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple"
       },
@@ -85,9 +85,17 @@
     "rejected": "code-graph-rag 作底座（Docker/Memgraph 运维 + 跨语言集成成本）；双引擎并行（成本翻倍）；Joern（仅作 P3 危险函数扫描域候选）"
   },
   "dependencies": {
-    "web-kb-platform-foundation": ["setup-product-kb-import-fgv100"],
-    "web-code-search-browse": ["web-kb-platform-foundation"],
-    "svn-commit-notify-review": ["web-kb-platform-foundation"],
-    "ai-qa-and-mcp": ["web-kb-platform-foundation"]
+    "web-kb-platform-foundation": [
+      "setup-product-kb-import-fgv100"
+    ],
+    "web-code-search-browse": [
+      "web-kb-platform-foundation"
+    ],
+    "svn-commit-notify-review": [
+      "web-kb-platform-foundation"
+    ],
+    "ai-qa-and-mcp": [
+      "web-kb-platform-foundation"
+    ]
   }
 }
