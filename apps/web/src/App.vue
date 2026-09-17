@@ -1,0 +1,27 @@
+<template>
+  <el-container style="min-height: 100vh">
+    <el-header v-if="showNav" style="display: flex; align-items: center; gap: 24px; border-bottom: 1px solid #eee">
+      <b>产品代码知识库</b>
+      <router-link to="/">项目</router-link>
+      <router-link to="/products">产品管理</router-link>
+      <span style="flex: 1"></span>
+      <el-button link @click="logout">退出</el-button>
+    </el-header>
+    <el-main><router-view /></el-main>
+  </el-container>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { api } from './api';
+
+const route = useRoute();
+const router = useRouter();
+const showNav = computed(() => route.path !== '/login');
+
+async function logout() {
+  await api.post('/auth/logout');
+  router.push('/login');
+}
+</script>
