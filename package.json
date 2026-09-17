@@ -12,7 +12,7 @@
     "migrate": "pnpm --filter @kb/db migration:run",
     "test": "vitest run",
     "test:unit": "vitest run --exclude \"**/*.int.spec.ts\"",
-    "test:int": "KB_IT=1 vitest run \"**/*.int.spec.ts\"",
+    "test:int": "KB_IT=1 vitest run int.spec",
     "smoke": "bash ops/smoke.sh"
   },
   "devDependencies": {

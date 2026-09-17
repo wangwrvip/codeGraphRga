@@ -5,9 +5,19 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "migration:run": "typeorm-ts-node-esm migration:run -d src/migrate-cli.ts",
-    "migration:revert": "typeorm-ts-node-esm migration:revert -d src/migrate-cli.ts"
+    "migration:run": "typeorm-ts-node-commonjs migration:run -d src/migrate-cli.ts",
+    "migration:revert": "typeorm-ts-node-commonjs migration:revert -d src/migrate-cli.ts"
   },
-  "dependencies": { "pg": "^8.13.1", "reflect-metadata": "0.2.2", "typeorm": "^0.3.20" },
-  "devDependencies": { "@types/node": "^22.10.2", "ts-node": "^10.9.2", "typescript": "^5.7.2" }
+  "dependencies": {
+    "pg": "^8.13.1",
+    "reflect-metadata": "0.2.2",
+    "typeorm": "^0.3.20",
+    "dotenv": "^16.4.7",
+    "@kb/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2"
+  }
 }
