@@ -3,6 +3,9 @@ import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // 集成用例（*.int.spec.ts）共用同一个 kb_test 库，且各自在 beforeAll/afterAll 里建删夹具
+  // （如 browse 删 fgv100、master-key 删所有 cred_enc 非空的项目）。文件级并行会让它们互删对方夹具，
+  // 表现为随机 404 / 行查不到；test:int 因此加 --no-file-parallelism 串行执行。改动该命令前请先读这段。
   test: {
     include: ['apps/**/*.spec.ts', 'packages/**/*.spec.ts'],
     environment: 'node',
