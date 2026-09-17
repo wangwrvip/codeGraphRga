@@ -1,5 +1,5 @@
 # 知识库数据区：SVN 工作副本（GB 级，不入 git，由 svn 管理）
-products/
+/products/
 # 后备：SVN 全量镜像区（如未来引入 svnsync）
 mirror/
 # codegraph 本地索引与守护进程文件（机器本地、可重建）
