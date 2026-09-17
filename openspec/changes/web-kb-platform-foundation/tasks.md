@@ -17,7 +17,7 @@
 - [x] 3.2 packages/codegraph-client：CodeGraph.init/indexAll/status 封装 + 单测
 - [x] 3.3 BullMQ svn-sync 任务：jobId 加锁、退避重试 3 次、失败置 error、sync_events 审计（含凭据解密记录）
 - [x] 3.4 导入后自动建索引；索引失败与 svn 状态解耦，提供重建索引入口
-- [ ] 3.5 集成测试：临时 svnadmin 仓库跑通 checkout→索引→update 全链路
+- [x] 3.5 集成测试：临时 svnadmin 仓库跑通 checkout→索引→update 全链路
 
 ## 4. 管理端 API 与前端
 
