@@ -47,4 +47,11 @@
 
 （>1MB 二进制、.svn、常见构建目录由 codegraph 内建跳过，无需配置。）
 
+## 项目索引（tasks.md 3.1）
+
+- 命令：`codegraph init products/surveillance/fgv100`（CLI 一次性建立，未启动项目级 watch——无 daemon pid 残留，符合设计）。
+- 耗时：13.4s（预算 30 分钟）；总 wall 40s。
+- **V3 统计**：files=3,043、nodes=62,483、edges=137,597、DB=146.5MB（≤2G 预算）、state=complete、languages=[c, cpp, javascript, typescript, xml]。
+- 项目级 `codegraph.json`：exclude 10 个厂商/生成目录（见上表），deprioritize product_test/。
+
 
