@@ -3,6 +3,17 @@
 > 本 change 无单元测试代码；测试即设计文档第 5 节验证协议。V1/V2 硬性，V4-V6 质量性。
 > 每条验证记录：命令 + 输出摘录 + 结论 + 日期。
 
+## 总表（2026-09-17 定稿）
+
+| # | 验证项 | 结果 | 分级 | 证据位置 |
+|---|---|---|---|---|
+| V1 | 根索引边界（路径 0 + 符号 0 命中 + checkout 后复验 + 独立性抽检） | **PASS** | 硬性 | 本文件 V1 节 |
+| V2 | 工作副本 info/log | **PASS** | 硬性 | 本文件 V2 节 |
+| V3 | 结构测量（files/nodes/edges/DB/语言分布） | 已记录 | 记录型 | 导入记录 |
+| V4 | 符号/调用链 **6/6**（线 ≥3/5） | **达标** | 质量性 | 本文件 V4 节 |
+| V5 | 影响面多层（picStore_DISK 3 层 21 符号跨 3 模块） | **达标** | 质量性 | 本文件 V5 节 |
+| V6 | 中文编码（UTF-8 样例符号抽取正常） | **正常** | 质量性 | 本文件 V6 节 |
+
 ## V1 根索引边界
 
 - [x] 2026-09-17 根目录 `codegraph files --format flat | grep 'products/'` → **0 条 products 路径（PASS）**；`--pattern 'products/**'` → "No files found matching the criteria."（0 文件）。重建命令：`codegraph index --force <仓库根>`（1,588 nodes / 6,253 edges / 345ms），`status -j`：fileCount=27，state=complete。
@@ -39,3 +50,8 @@
 - [x] 2026-09-17 `svn checkout --trust-server-cert-failures unknown-ca --non-interactive <SVN_URL> products/surveillance/fgv100` → **Checked out revision 4160**。
 - [x] 2026-09-17 `svn info`（本地目录）成功：URL=https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple，Working Copy Root=products/surveillance/fgv100，Revision=r4160。
 - [x] 2026-09-17 `svn log -l 10` 成功，含作者/时间/说明（首条：r4156 | wangwenrong260601 | 2026-08-31 | "gb28281 use sip_sharemeory"；r4155 "resolve FGV100 gb28281 bug"——确证 FGV100 产品代码）。
+
+## 索引统计快照（2026-09-17，verify 阶段素材）
+
+- 根索引（仓库根，元结构）：27 files, 1588 nodes, 6253 edges, 7.4 MB, state=complete
+- 项目索引（products/surveillance/fgv100）：3043 files, 62483 nodes, 137597 edges, 146.5 MB, state=complete
