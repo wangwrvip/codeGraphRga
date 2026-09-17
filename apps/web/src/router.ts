@@ -11,7 +11,7 @@ const router = createRouter({
     { path: '/projects/:id', component: () => import('./views/ProjectDetailView.vue') },
     { path: '/search', component: () => import('./views/SearchView.vue') },
     { path: '/browse/:productSlug/:projectSlug/*', component: () => import('./views/BrowseView.vue') },
-    { path: '/history/:slug', component: () => import('./views/HistoryView.vue') },
+    { path: '/history/:productSlug/:projectSlug', component: () => import('./views/HistoryView.vue') },
   ],
 });
 
