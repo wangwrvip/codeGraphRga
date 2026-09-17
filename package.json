@@ -4,7 +4,7 @@
   "packageManager": "pnpm@9.15.0",
   "engines": { "node": ">=22.5" },
   "scripts": {
-    "dev:pg": "docker compose -f ops/docker-compose.yml up -d postgres redis",
+    "dev:pg": "docker compose --env-file .env -f ops/docker-compose.yml up -d postgres redis",
     "dev:api": "pnpm --filter @kb/api start:dev",
     "dev:worker": "pnpm --filter @kb/worker start:dev",
     "dev:web": "pnpm --filter @kb/web dev",

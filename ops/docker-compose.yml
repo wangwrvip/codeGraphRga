@@ -1,0 +1,91 @@
+services:
+  postgres:
+    # 使用本机已有镜像（daemon 代理 192.168.9.98:7890 已失效，无法拉取 16-alpine；如需升级版改 tag 并修 daemon 代理后重拉）
+    image: postgres:15
+    environment:
+      POSTGRES_USER: ${KB_PG_USER:-kb}
+      POSTGRES_PASSWORD: ${KB_PG_PASSWORD:-kb_dev_password}
+      POSTGRES_DB: ${KB_PG_DB:-kb}
+    ports:
+      - "127.0.0.1:${KB_PG_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KB_PG_USER:-kb} -d ${KB_PG_DB:-kb}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:latest
+    ports:
+      - "127.0.0.1:${KB_REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile.node
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+    command: ["node", "apps/api/dist/main.js"]
+    environment: &appenv
+      KB_PG_HOST: postgres
+      KB_PG_PORT: "5432"
+      KB_PG_USER: ${KB_PG_USER:-kb}
+      KB_PG_PASSWORD: ${KB_PG_PASSWORD:-kb_dev_password}
+      KB_PG_DB: ${KB_PG_DB:-kb}
+      KB_REDIS_HOST: redis
+      KB_REDIS_PORT: "6379"
+      KB_MASTER_KEY: ${KB_MASTER_KEY}
+      KB_SESSION_SECRET: ${KB_SESSION_SECRET}
+      KB_ADMIN_USER: ${KB_ADMIN_USER:-}
+      KB_ADMIN_PASSWORD: ${KB_ADMIN_PASSWORD:-}
+      KB_PRODUCTS_ROOT: /data/products
+      KB_API_PORT: "3000"
+      NODE_ENV: production
+    ports:
+      - "${KB_API_PORT:-3000}:3000"
+    volumes:
+      - ../products:/data/products
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile.node
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+    command: ["node", "apps/worker/dist/main.js"]
+    environment: *appenv
+    volumes:
+      - ../products:/data/products
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  web:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile.web
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+    ports:
+      - "${KB_WEB_PORT:-8080}:8080"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
