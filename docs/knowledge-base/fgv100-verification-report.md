@@ -7,7 +7,26 @@
 
 - [x] 2026-09-17 根目录 `codegraph files --format flat | grep 'products/'` → **0 条 products 路径（PASS）**；`--pattern 'products/**'` → "No files found matching the criteria."（0 文件）。重建命令：`codegraph index --force <仓库根>`（1,588 nodes / 6,253 edges / 345ms），`status -j`：fileCount=27，state=complete。
 - [x] 2026-09-17 checkout 后复验：`codegraph files --format flat | grep 'products/'` → 0 条（PASS），checkout 写入瞬间根 watcher 未吞入产品代码。
-- [ ] products 已知符号根查询 0 命中（见 Task 8，需项目索引建成后取样）。
+- [x] 2026-09-17 products 已知符号根查询 0 命中：`codegraph query -p <根> "picStore_DISK"` 与 `"VI_start_ipc"` 均 "No results found"（PASS，V1 收口）。
+- [x] 2026-09-17 索引独立性抽检：根查 `resume` 命中 RESUME_WORDS（.claude/skills/comet/scripts/comet-runtime.mjs:13175）；项目索引查 `resume` 0 命中——两索引互不污染（spec Scenario"项目索引可独立查询"PASS）。
+
+## V4 符号与调用链
+
+| # | 符号 | 文件 | explore 源码 | 调用路径 | 有效 |
+|---|---|---|---|---|---|
+| 1 | RtspServerProc | hi_dvr_bs_svn/src/main.c:123 | 是 | 是（calls→PidLog；同域 rtsp_server 相关符号爆炸半径） | ✓ |
+| 2 | picStore_DISK | libStore/StorePicMgr.c:513 | 是 | 是（callers: picStoreFromFile StorePicMgr.c:583） | ✓ |
+| 3 | UpdatePicContainerInfo | libStore/StorePicMgr.c:211 | 是 | 是（callers: GetPicAvailableContainer:300，count=2） | ✓ |
+| 4 | VI_start_ipc | liveStream/liveStream.c:30 | 是 | 是（callers: VIO_Start dvr_live.c:189；跨文件同名定义 dvr_live.c:41 亦被识别） | ✓ |
+| 5 | checkIpcOnlineStatus | liveStream/liveStream.c:223 | 是 | 是（callers: main liveStream.c:449） | ✓ |
+| 6 | stopAIDetect | liveStream/liveStream.c:290 | 是 | 是（callers: main liveStream.c:449） | ✓ |
+
+- 结论（2026-09-17）：**6/6 有效**（判定线 ≥3/5）→ **达标**。C/C++ 跨文件调用边与爆炸半径工作正常。
+
+## V6 中文编码
+
+- 样例 `hi_dvr_bs_svn/src/main.c`、`libStore/StorePicMgr.c`：`file` 判定 UTF-8；`codegraph node GetTickCount` 正确定位 NVR_UI/nvr100-200/qt_init/dvr/dvr_video.c:324（同名 36 定义中返回完整源码），`explore picStore_DISK` 源码片段正常（StorePicMgr.c:513），无乱码/丢符号。
+- 结论：**正常**（本仓库中文注释文件为 UTF-8 编码，符号抽取不受影响）。GBK 编码文件未在抽样中出现，如后续遇到按 Task 10 协议处理。
 
 ## V2 工作副本
 
