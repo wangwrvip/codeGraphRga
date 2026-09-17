@@ -14,7 +14,7 @@
 
 - [x] 3.1 视 2.3 结论配置项目级 `codegraph.json`（exclude 厂商 SDK 大目录 / deprioritize 通用名目录），在 `products/surveillance/fgv100/` 内执行 `codegraph init` 建索引
 - [x] 3.2 验证符号/调用链检索：对核心模块代表性函数执行 `codegraph explore` / `callers`，确认返回源码与调用路径；记录 C/C++ 覆盖情况（含中文注释文件）
-- [ ] 3.3 验证影响面查询：对已知被多处调用的函数执行 `codegraph impact`，确认影响半径可用；结论写入验证报告
+- [x] 3.3 验证影响面查询：对已知被多处调用的函数执行 `codegraph impact`，确认影响半径可用；结论写入验证报告
 - [ ] 3.4 若 3.2/3.3 发现解析质量问题，调整 exclude/deprioritize 后重建索引并复验，最终结论沉淀
 
 ## 4. 知识库文档与收尾

@@ -28,6 +28,12 @@
 - 样例 `hi_dvr_bs_svn/src/main.c`、`libStore/StorePicMgr.c`：`file` 判定 UTF-8；`codegraph node GetTickCount` 正确定位 NVR_UI/nvr100-200/qt_init/dvr/dvr_video.c:324（同名 36 定义中返回完整源码），`explore picStore_DISK` 源码片段正常（StorePicMgr.c:513），无乱码/丢符号。
 - 结论：**正常**（本仓库中文注释文件为 UTF-8 编码，符号抽取不受影响）。GBK 编码文件未在抽样中出现，如后续遇到按 Task 10 协议处理。
 
+## V5 影响面
+
+- [x] 2026-09-17 `UpdatePicContainerInfo`：callers=2（GetPicAvailableContainer:300、picStore_DISK:513），`impact -d 2` 返回 3 个受影响符号（含自身）。
+- [x] 2026-09-17 `picStore_DISK`：`impact -d 3` 返回 **21 个受影响符号**，横跨 3 模块——libStore/StorePicMgr.c（picStoreFromFile:583）→ hi_dvr_bs_svn/src/dvr/dvr_pic.c（ff_pic_capture:34）→ dvr_md.c（ipc_alarm_capture:262、ipc_timing_capture:275、ipc_Manual_capture:289，抓图告警链路完整覆盖）。
+- 结论：**影响半径可用**（判定线 ≥1 样例多层调用者，实际远超）——change 4"影响面通知"的数据可行性得到实证：一次提交若触及存图函数，可自动列出跨模块受影响调用链。
+
 ## V2 工作副本
 
 - [x] 2026-09-17 `svn checkout --trust-server-cert-failures unknown-ca --non-interactive <SVN_URL> products/surveillance/fgv100` → **Checked out revision 4160**。
