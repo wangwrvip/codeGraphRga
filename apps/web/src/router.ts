@@ -9,6 +9,9 @@ const router = createRouter({
     { path: '/', component: () => import('./views/ProjectListView.vue') },
     { path: '/products', component: () => import('./views/ProductManageView.vue'), meta: { admin: true } },
     { path: '/projects/:id', component: () => import('./views/ProjectDetailView.vue') },
+    { path: '/search', component: () => import('./views/SearchView.vue') },
+    { path: '/browse/:productSlug/:projectSlug/*', component: () => import('./views/BrowseView.vue') },
+    { path: '/history/:slug', component: () => import('./views/HistoryView.vue') },
   ],
 });
 

@@ -1,0 +1,46 @@
+{
+  "hash": "f2d03b94",
+  "configHash": "ebd5d218",
+  "lockfileHash": "388d913d",
+  "browserHash": "137da0ce",
+  "optimized": {
+    "element-plus": {
+      "src": "../../../../node_modules/.pnpm/element-plus@2.14.5_vue@3.5.42_typescript@5.9.3_/node_modules/element-plus/es/index.mjs",
+      "file": "element-plus.js",
+      "fileHash": "25158eab",
+      "needsInterop": false
+    },
+    "element-plus/es/locale/lang/zh-cn": {
+      "src": "../../../../node_modules/.pnpm/element-plus@2.14.5_vue@3.5.42_typescript@5.9.3_/node_modules/element-plus/es/locale/lang/zh-cn.mjs",
+      "file": "element-plus_es_locale_lang_zh-cn.js",
+      "fileHash": "4edbaa62",
+      "needsInterop": false
+    },
+    "vue": {
+      "src": "../../../../node_modules/.pnpm/vue@3.5.42_typescript@5.9.3/node_modules/vue/dist/vue.runtime.esm-bundler.js",
+      "file": "vue.js",
+      "fileHash": "7f0a273f",
+      "needsInterop": false
+    },
+    "vue-router": {
+      "src": "../../../../node_modules/.pnpm/vue-router@4.6.4_vue@3.5.42_typescript@5.9.3_/node_modules/vue-router/dist/vue-router.mjs",
+      "file": "vue-router.js",
+      "fileHash": "d7bd42af",
+      "needsInterop": false
+    },
+    "axios": {
+      "src": "../../../../node_modules/.pnpm/axios@1.20.0/node_modules/axios/index.js",
+      "file": "axios.js",
+      "fileHash": "ef893928",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-WQHYXAIK": {
+      "file": "chunk-WQHYXAIK.js"
+    },
+    "chunk-G3PMV62Z": {
+      "file": "chunk-G3PMV62Z.js"
+    }
+  }
+}

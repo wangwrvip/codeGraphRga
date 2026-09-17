@@ -3,6 +3,7 @@
     <el-header v-if="showNav" style="display: flex; align-items: center; gap: 24px; border-bottom: 1px solid #eee">
       <b>产品代码知识库</b>
       <router-link to="/">项目</router-link>
+      <router-link to="/search">检索</router-link>
       <router-link v-if="isAdmin" to="/products">产品管理</router-link>
       <span style="flex: 1"></span>
       <el-button link @click="logout">退出</el-button>
