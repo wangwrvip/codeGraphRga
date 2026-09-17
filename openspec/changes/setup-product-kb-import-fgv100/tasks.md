@@ -7,7 +7,7 @@
 ## 2. FGV100 SVN 导入
 
 - [x] 2.1 【前置：用户提供 SVN 仓库地址与凭据】连通性验证 `svn info <url>`，失败则阻塞报告（含证书/凭据问题的处理说明）
-- [ ] 2.2 `svn checkout` 导入至 `products/surveillance/fgv100/`，完成后 `svn info`、`svn log -l 10` 验证工作副本可用
+- [x] 2.2 `svn checkout` 导入至 `products/surveillance/fgv100/`，完成后 `svn info`、`svn log -l 10` 验证工作副本可用
 - [ ] 2.3 实测记录代码规模/语言分布/目录结构（是否含厂商 SDK 大树），写入导入记录
 
 ## 3. 项目索引与质量验证
