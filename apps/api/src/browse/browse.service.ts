@@ -13,12 +13,20 @@ const SNIFF_BYTES = 8_192;
 export class BrowseService {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
-  /** 目录树懒加载：每层只回直接子项，目录在前、各自按名排序；.svn/.codegraph 等隐藏目录不进树 */
+  /** 目录树懒加载：每层只回直接子项，目录在前、各自按名排序；.svn/.codegraph 等隐藏目录不进树。
+   *  与 file 一样必须过物理收口：readdir 会跟随最终组件的符号链接，缺了它会列出 workdir 之外的目录。 */
   async tree(projectId: number, rel: string): Promise<{ dirs: string[]; files: Array<{ name: string; size: number }> }> {
     const row = await getProjectRow(this.ds, projectId);
     const workdir = workdirOf(row);
     const dir = this.safeAbs(workdir, rel ?? '');
-    const entries = await readdir(dir, { withFileTypes: true });
+    await this.guard(dir, workdir);
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch (e) {
+      // 指向文件的符号链接：realpath 在 workdir 内故 guard 放行，readdir 此处才报 ENOTDIR
+      this.mapFsError(e);
+    }
     const dirs: string[] = [];
     const files: Array<{ name: string; size: number }> = [];
     for (const e of entries) {
@@ -70,18 +78,25 @@ export class BrowseService {
     }
   }
 
-  /** 物理收口错误映射：PathEscapeError → 403；ENOENT → 404；其余原样上抛 */
+  /** 物理收口错误映射：realpath 越界 → 403，不存在 → 404 */
   private async guard(abs: string, workdir: string): Promise<void> {
     try {
       await assertRealpathInside(abs, workdir);
     } catch (e) {
-      if (e instanceof PathEscapeError) {
-        throw new HttpException('路径越界', HttpStatus.FORBIDDEN);
-      }
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new HttpException('文件不存在', HttpStatus.NOT_FOUND);
-      }
-      throw e;
+      this.mapFsError(e);
     }
+  }
+
+  /** fs 错误统一映射（guard 与 readdir 共用）：PathEscapeError → 403；
+   *  ENOENT / ENOTDIR → 404（ENOTDIR：路径指向了文件，tree 语义下即"不是目录"）；其余原样上抛。 */
+  private mapFsError(e: unknown): never {
+    if (e instanceof PathEscapeError) {
+      throw new HttpException('路径越界', HttpStatus.FORBIDDEN);
+    }
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new HttpException('文件不存在', HttpStatus.NOT_FOUND);
+    }
+    throw e;
   }
 }

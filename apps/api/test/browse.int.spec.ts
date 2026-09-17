@@ -36,6 +36,8 @@ d('浏览 REST（集成）：夹具边界 + FGV100 真实只读', () => {
     writeFileSync(join(fixtureWd, 'big.txt'), 'x'.repeat(1_048_577));
     writeFileSync(join(fixtureWd, 'bin.dat'), Buffer.from([0x00, 0x01, 0x02]));
     symlinkSync(join(fixtureRoot, 'outside'), join(fixtureWd, 'evil-link'));
+    // 指向 workdir 内**文件**的符号链接：realpath 收口会放行，但 readdir 会 ENOTDIR（应映射 404 而非 500）
+    symlinkSync(join(fixtureWd, 'hello.c'), join(fixtureWd, 'link-to-file'));
 
     process.env.KB_PG_DB = 'kb_test';
     process.env.KB_MASTER_KEY ||= Buffer.alloc(32, 8).toString('base64');
@@ -111,6 +113,19 @@ d('浏览 REST（集成）：夹具边界 + FGV100 真实只读', () => {
     expect((await request(app.getHttpServer()).get(`/projects/${fixturePid}/file?path=${encodeURIComponent('evil-link')}`).set('Cookie', cookie)).status).toBe(403);
     expect((await request(app.getHttpServer()).get(`/projects/${fixturePid}/file?path=nope.c`).set('Cookie', cookie)).status).toBe(404);
     expect((await request(app.getHttpServer()).get(`/projects/${fixturePid}/file`).set('Cookie', cookie)).status).toBe(400);
+  });
+
+  it('tree 也做 realpath 收口：symlink 外指 → 403（不列目录内容）；不存在 → 404；指向文件 → 404', async () => {
+    // 回归：tree 曾只做词法 safeAbs、漏掉物理 realpath 收口，readdir 会跟随符号链接
+    // 列出 workdir 之外的目录内容（本夹具的目标目录里就有 secret.txt）。
+    const esc = await request(app.getHttpServer()).get(`/projects/${fixturePid}/tree?path=evil-link`).set('Cookie', cookie);
+    expect(esc.status).toBe(403);
+    expect(JSON.stringify(esc.body)).not.toContain('secret.txt');
+
+    expect((await request(app.getHttpServer()).get(`/projects/${fixturePid}/tree?path=nope`).set('Cookie', cookie)).status).toBe(404);
+    expect((await request(app.getHttpServer()).get(`/projects/${fixturePid}/tree?path=${encodeURIComponent('../../..')}`).set('Cookie', cookie)).status).toBe(403);
+    // 指向文件的 symlink：realpath 在 workdir 内故放行，readdir 报 ENOTDIR → 404（曾为 500）
+    expect((await request(app.getHttpServer()).get(`/projects/${fixturePid}/tree?path=link-to-file`).set('Cookie', cookie)).status).toBe(404);
   });
 
   it('FGV100 真实只读：tree 根层含 libStore；file StorePicMgr.c lineCount≥513', async () => {

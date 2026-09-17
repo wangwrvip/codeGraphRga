@@ -22,8 +22,7 @@ export class SearchService {
   async search(projectId: number, q: string, mode: 'symbol' | 'full', limit: number): Promise<SearchHitDto[]> {
     if (!q || !q.trim()) throw new BadRequestException('q 必填且非空');
     if (mode !== 'symbol' && mode !== 'full') throw new BadRequestException('mode 只支持 symbol|full');
-    const row = await getProjectRow(this.ds, projectId);
-    const workdir = workdirOf(row);
+    const { row, workdir } = await this.readyProject(projectId);
     const hits: Array<SearchHit | { name: string; kind: string; path: string; line: number }> = mode === 'symbol'
       ? await this.semaphores.run(projectId, () => this.cg.query(workdir, q, { limit }))
       : this.fullText(row, workdir, q, limit);
@@ -32,16 +31,22 @@ export class SearchService {
 
   async refs(projectId: number, symbol: string, kind: 'callers' | 'callees', limit: number): Promise<SearchHitDto[]> {
     if (!symbol?.trim()) throw new BadRequestException('symbol 必填');
-    const row = await getProjectRow(this.ds, projectId);
-    const workdir = workdirOf(row);
+    const { row, workdir } = await this.readyProject(projectId);
     const refs: SymbolRef[] = await this.semaphores.run(projectId, () =>
       kind === 'callers' ? this.cg.callers(workdir, symbol, { limit }) : this.cg.callees(workdir, symbol, { limit }));
     return refs.map((r) => this.toDto(row, r.name, r.kind, r.path, r.line));
   }
 
-  /** mode=full：FTS5 直读（设计第 2 节）；索引未就绪/缺失 → 409 */
-  private fullText(row: ProjectRow, workdir: string, q: string, limit: number) {
+  /** 统一前置：项目存在 + 索引就绪。三个端点都依赖项目的 .codegraph 索引
+   *  （符号/调用链走 CLI，全文面直读 FTS5），未就绪一律 409 而非让 CLI 失败成 500。 */
+  private async readyProject(projectId: number): Promise<{ row: ProjectRow; workdir: string }> {
+    const row = await getProjectRow(this.ds, projectId);
     if (row.index_status !== 'ready') throw new HttpException('项目索引未就绪', HttpStatus.CONFLICT);
+    return { row, workdir: workdirOf(row) };
+  }
+
+  /** mode=full：FTS5 直读（设计第 2 节）；索引库缺失/不可读 → 409（就绪性已由 readyProject 前置） */
+  private fullText(row: ProjectRow, workdir: string, q: string, limit: number) {
     try {
       return searchFullText(join(workdir, '.codegraph', 'codegraph.db'), q, limit);
     } catch (e) {

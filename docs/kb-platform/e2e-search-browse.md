@@ -24,8 +24,10 @@ GET /projects/3/commits                 → 401         （集成用例覆盖）
 POST /auth/login {admin}                → 200 + httpOnly Set-Cookie
 ```
 
-SPA 侧 `/search`、`/browse/**`、`/history/**` 三条路由均返回 200 + `<div id="app">`（vite dev 的 SPA fallback），
-路由守卫的跳转行为未机器验证（见「已知限制」）。
+SPA 侧 `curl` 对 `/search`、`/browse/**`、`/history/**` 均返回 200 + `<div id="app">`。
+**但这条证据只能证明 vite dev 的 SPA fallback 生效，证明不了前端路由匹配正确**——`/browse/**` 的路由当时
+其实永不匹配（浏览器里是空白页），而 `curl` 照样回 200。该缺陷由代码审查发现并修复（见「本轮审查修复」），
+现由 `apps/web/src/routes.spec.ts` 锁定 URL 契约（含 `#L` 行定位链接）。路由守卫的跳转行为仍未机器验证。
 
 ### 2. 符号检索 → 定位链接
 
@@ -174,6 +176,56 @@ GET /projects/3/compare?from=4156&to=4155   → 400 {"message":"from 必须小�
 
 回归：`pnpm -r build` 通过；`pnpm test:unit` 96/96；`KB_IT=1 pnpm test:int` 56/56。
 
+## 代码审查修复轮（`review_mode: standard`，范围 e6a2372..HEAD）
+
+审查发现 3 个 CRITICAL，全部已修且带回归用例——**三个都是测试全绿时依然存在的缺陷**，值得记录：
+
+### CRITICAL-1 `/browse/**` 路由永不匹配（整页空白）
+
+`apps/web/src/router.ts` 用的是 `/browse/:productSlug/:projectSlug/*`。vue-router 4.6.4 里**裸 `*` 编译出的
+模式匹配任何路径都不命中**（`resolve()` 返回 `matched: []`）；而 `:path(.*)*` 会得到**数组**参数，BrowseView 的
+`routePath()` 会渲染出空路径。正确写法是计划里原本写的 `:path(.*)?`（字符串参数）。
+影响面：检索结果跳转、目录树点击、以及对外分享的 `#L` 定位链接全部失效——即本 change 的头号入口。
+**为什么没被测试发现**：vite 的 SPA fallback 对任何路径都回 200，`curl` 级别的「三路由可达」检查看不出来。
+现由 `apps/web/src/routes.spec.ts` 用 `createMemoryHistory` 直接断言 URL 契约（含 `#L` 与多级子目录）。
+
+### CRITICAL-2 DiffViewer 在每个 hunk 下重复渲染整个文件
+
+模板在 `v-for hunk` 内层调用按**整文件**构建的函数，N 个 hunk 就把文件渲染 N 遍，`@@` 头还被当成代码行；
+截断也变成「把每份副本各截一次」。已把行构建抽成 `apps/web/src/utils/diff-rows.ts` 纯函数并改为按文件渲染一次，
+`diff-rows.spec.ts` 用多 hunk 夹具逐行精确比对（重复渲染必然被抓到）。
+
+### CRITICAL-3 `tree` 漏掉 realpath 收口（符号链接越界）
+
+`browse.service.ts` 的 `file()` 有 `guard()`，`tree()` 只有词法 `safeAbs`——而 `readdir` 会跟随最终组件的
+符号链接，因此 `GET /tree?path=<外指符号链接>` 能列出 workdir 之外的目录内容。集成夹具里可稳定复现
+（目标目录含 `secret.txt`，修复前返回 200 并列出）。另修 `readdir` 的 ENOENT/ENOTDIR 未处理导致的
+`?path=nope` **500**（应 404）。已补 `tree` 的三个边界用例。
+注：真实 FGV100 的目录符号链接都是相对路径（`-> ../src`，未逃逸），绝对链接指向 /tmp 的文件，
+故当前数据集不可直接利用；但计划明确要求「三重收口」，且任何含外指目录链接的项目都可被利用。
+
+### 其余已修（Important）
+
+- head 探测改用短超时实例（10s，而非继承 `SVN_TIMEOUT_MS=600s`）并加 15s 失败负缓存——否则 svn 卡死时
+  读路径会被拖到 10 分钟且每个请求都重新 spawn。用例在 PATH 前置假 `svn` 计数，直接观测调用次数
+  （禁用负缓存时该用例失败：两次请求 spawn 2 次）。
+- `LRU` 用例原只断言「两次响应相等」（没缓存时同样成立）；改为把上游 `svn_url` 改坏后断言同 rev 仍 200、
+  未缓存 rev 才 503——真正区分出缓存是否被使用。
+- 符号检索/调用链补「索引未就绪 → 409」前置（原先只有全文面拦截，符号面会冒成 500）；`limit` 钳位用例
+  补齐上下界（原先只断言 `<=50`，默认 20 也满足）。
+- `apps/web/.vite/deps/*`（16 文件、9.8 MB 构建缓存）误入库：加 `.gitignore` 规则并 `git rm --cached`。
+
+### 已接受、不修（Minor，理由记录）
+
+- `linkify.buildBrowseUrl` 未对 `path` 做百分号编码：含 `?`/`#`/`%` 的文件名会破坏往返。FGV100 当前无此类文件，
+  属潜在问题，改动面涉及 shared 契约，留待后续 change。
+- `history.service` 中按 `svn_url` 剥离仓库根的代码为死代码（实测 svn diff 输出的是 URL 相对路径）；
+  保留无害但注释不准确，后续清理。
+- 隐藏项过滤同时隐藏隐藏**文件**，且 `isFile()/isDirectory()` 对符号链接均为假 → FGV100 的 63 个符号链接
+  在树中不可见。此为计划既有取舍，作为已知行为记录。
+- `search` 侧 codegraph CLI 失败仍冒 500（未映射 503）：需要 CLI 失败夹具，影响面小（5xx 语义略不准），
+  留待后续 change。
+
 ## 结论
 
 三件套后端语义与安全边界全部实测通过：符号检索与定位链接闭环、调用链双向自洽、目录树懒加载与
@@ -182,9 +234,12 @@ GET /projects/3/compare?from=4156&to=4155   → 400 {"message":"from 必须小�
 
 ## 已知限制
 
-1. **浏览器交互未机器验证**：Shiki 高亮渲染效果、el-tree 展开动画、`#L` 滚动落点、syncing 轮询在
-   Network 面板的周期性、点击结果跳转等**视觉/交互**步骤，本机无 playwright/puppeteer/chromium，未能机器验证。
-   其数据面已由上述 API 证据与构建产物覆盖；建议人工浏览器复核一遍（步骤 2/3/5/6 的前端表现）。
+1. **浏览器交互与渲染未机器验证（盲区里查出两处功能性缺陷，已修）**：本机无 playwright/puppeteer/chromium，
+   Shiki 高亮渲染、el-tree 展开、`#L` 滚动落点、syncing 轮询的 Network 观察、点击结果跳转等步骤均未机器验证。
+   **这不是「仅视觉未验证」**：本轮代码审查正是在这个盲区里查出两个**功能性**缺陷——`/browse/**` 路由永不匹配
+   （浏览器里整页空白）、`DiffViewer` 在每个 hunk 下重复渲染整个文件。二者均已修复并补了回归用例
+   （`apps/web/src/routes.spec.ts`、`apps/web/src/utils/diff-rows.spec.ts`），但**人工浏览器复核仍是必要的收尾动作**
+   （建议至少走一遍步骤 2/3/5/6/8/9 的前端表现）。
 2. **中文全文检索为整段精确匹配**（步骤 4），无分词/子串/跨标点匹配；符号检索与路径定位不受影响。
 3. **head 探测成本**：`syncing` 判定由一次 `svn info` 改为一次 `svn log --limit 1`（60s LRU 缓存内），
    换取 api 与 worker 的 head 定义一致。

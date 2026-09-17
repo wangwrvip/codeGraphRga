@@ -1,18 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { api } from './api';
 import { authState, ensureAuthState, resetAuthState } from './auth-state';
+import { routes } from './routes';
 
 const router = createRouter({
   history: createWebHistory(),
-  routes: [
-    { path: '/login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
-    { path: '/', component: () => import('./views/ProjectListView.vue') },
-    { path: '/products', component: () => import('./views/ProductManageView.vue'), meta: { admin: true } },
-    { path: '/projects/:id', component: () => import('./views/ProjectDetailView.vue') },
-    { path: '/search', component: () => import('./views/SearchView.vue') },
-    { path: '/browse/:productSlug/:projectSlug/*', component: () => import('./views/BrowseView.vue') },
-    { path: '/history/:productSlug/:projectSlug', component: () => import('./views/HistoryView.vue') },
-  ],
+  routes,
 });
 
 router.beforeEach(async (to) => {

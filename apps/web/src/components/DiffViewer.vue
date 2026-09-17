@@ -5,22 +5,24 @@
         <b>{{ collapsed.has(fi) ? '▸' : '▾' }} {{ f.path }}</b>
         <span class="add">+{{ f.additions }}</span>
         <span class="del">-{{ f.deletions }}</span>
-        <span class="loc">（{{ rowCount(f) }} 行）</span>
+        <span class="loc">（{{ contentRowCount(f) }} 行）</span>
       </div>
       <template v-if="!collapsed.has(fi)">
-        <div v-for="(h, hi) in f.hunks" :key="hi" class="hunk">
-          <div class="hunk-head">@@ -{{ h.oldStart }},{{ h.oldLines }} +{{ h.newStart }},{{ h.newLines }} @@</div>
-          <div class="grid">
-            <div v-for="(row, ri) in visibleRows(f)" :key="hi + ':' + ri" class="row">
+        <!-- 按文件渲染一次：行序列由 buildRows 统一构建（含各 hunk 头）。
+             切勿在 hunk 循环里调用按文件构建的函数——那会把整个文件渲染 N 遍。 -->
+        <div class="grid">
+          <template v-for="(row, ri) in visibleRows(f, expandedAll.has(fi))" :key="ri">
+            <div v-if="row.hunk !== undefined" class="hunk-head">{{ row.hunk }}</div>
+            <div v-else class="row">
               <span class="ln" :class="{ del: row.del !== undefined }">{{ row.lnDel ?? '' }}</span>
               <pre class="cell" :class="{ del: row.del !== undefined }">{{ row.del ?? row.ctx ?? '' }}</pre>
               <span class="ln" :class="{ add: row.add !== undefined }">{{ row.lnAdd ?? '' }}</span>
               <pre class="cell" :class="{ add: row.add !== undefined }">{{ row.add ?? row.ctx ?? '' }}</pre>
             </div>
-          </div>
+          </template>
         </div>
-        <el-alert v-if="isTruncated(f)" :closable="false" type="info"
-          :title="`该文件共 ${rowCount(f)} 行，已截断显示前 ${TRUNCATE} 行`">
+        <el-alert v-if="isTruncated(f, expandedAll.has(fi))" :closable="false" type="info"
+          :title="`该文件共 ${contentRowCount(f)} 行，已截断显示前 ${TRUNCATE} 行`">
           <el-button size="small" @click="expandAll(fi)">展开全部</el-button>
         </el-alert>
       </template>
@@ -30,10 +32,10 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import type { DiffFileDto, DiffHunkDto } from '../api';
+import type { DiffFileDto } from '../api';
+import { TRUNCATE, contentRowCount, isTruncated, visibleRows } from '../utils/diff-rows';
 
 const props = defineProps<{ files: DiffFileDto[] }>();
-const TRUNCATE = 2000;   // design doc 第 5 节：单文件 >2000 行截断 + 展开
 
 const collapsed = ref<Set<number>>(new Set());
 const expandedAll = ref<Set<number>>(new Set());
@@ -43,58 +45,6 @@ watch(() => props.files, (fs) => {
   collapsed.value = new Set(fs.map((_, i) => i).slice(1));
   expandedAll.value = new Set();
 }, { immediate: true });
-
-interface Row { del?: string; add?: string; ctx?: string; lnDel?: number; lnAdd?: number }
-
-/** side-by-side 配对：hunk 内连续 - 块与 + 块按行号对齐成行，余量单边呈现 */
-function rowsOf(h: DiffHunkDto): Row[] {
-  const rows: Row[] = [];
-  let i = 0;
-  let oldNo = h.oldStart;
-  let newNo = h.newStart;
-  while (i < h.lines.length) {
-    const l = h.lines[i];
-    if (l.t === ' ') { rows.push({ ctx: l.s, lnDel: oldNo++, lnAdd: newNo++ }); i++; continue; }
-    const dels: string[] = []; const adds: string[] = [];
-    while (h.lines[i]?.t === '-') { dels.push(h.lines[i].s); oldNo++; i++; }
-    while (h.lines[i]?.t === '+') { adds.push(h.lines[i].s); newNo++; i++; }
-    const n = Math.max(dels.length, adds.length);
-    for (let k = 0; k < n; k++) {
-      rows.push({
-        del: dels[k], add: adds[k],
-        lnDel: dels[k] !== undefined ? oldNo - dels.length + k : undefined,
-        lnAdd: adds[k] !== undefined ? newNo - adds.length + k : undefined,
-      });
-    }
-  }
-  return rows;
-}
-
-function allRows(f: DiffFileDto): Row[] {
-  const out: Row[] = [];
-  for (const h of f.hunks) {
-    out.push({ ctx: `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@` });
-    out.push(...rowsOf(h));
-  }
-  return out;
-}
-
-function rowCount(f: DiffFileDto): number {
-  return allRows(f).length;
-}
-
-function visibleRows(f: DiffFileDto): Row[] {
-  const rows = allRows(f);
-  return expandedAll.value.has(filesIndex(f)) ? rows : rows.slice(0, TRUNCATE);
-}
-
-function filesIndex(f: DiffFileDto): number {
-  return props.files.indexOf(f);
-}
-
-function isTruncated(f: DiffFileDto): boolean {
-  return rowCount(f) > TRUNCATE && !expandedAll.value.has(filesIndex(f));
-}
 
 function toggle(i: number): void {
   const next = new Set(collapsed.value);

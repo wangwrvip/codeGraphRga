@@ -20,6 +20,7 @@ d('检索 REST（集成，FGV100 真实只读）', () => {
   let ds: DataSource;
   let cookie: string;
   let pid: number;
+  let pendingPid: number;
 
   beforeAll(async () => {
     process.env.KB_PG_DB = 'kb_test';
@@ -39,6 +40,12 @@ d('检索 REST（集成，FGV100 真实只读）', () => {
       ON CONFLICT DO NOTHING`);
     pid = (await ds.query(`SELECT p.id FROM projects p JOIN products pr ON pr.id=p.product_id WHERE pr.slug='surveillance' AND p.slug='fgv100'`))[0].id;
 
+    // 索引未就绪的同产品项目：用于断言三个检索端点统一 409（而非让 CLI 失败冒成 500）
+    await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
+      SELECT id, 'it-search-pending', 'pending', 'https://svn.example/p', 'creating', 'pending' FROM products WHERE slug='surveillance'
+      ON CONFLICT DO NOTHING`);
+    pendingPid = (await ds.query(`SELECT p.id FROM projects p JOIN products pr ON pr.id=p.product_id WHERE pr.slug='surveillance' AND p.slug='it-search-pending'`))[0].id;
+
     app = await NestFactory.create(AppModule, { logger: false });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.use(session({
@@ -51,7 +58,7 @@ d('检索 REST（集成，FGV100 真实只读）', () => {
   }, 120_000);
 
   afterAll(async () => {
-    await ds?.query(`DELETE FROM projects WHERE slug='fgv100' AND product_id IN (SELECT id FROM products WHERE slug='surveillance')`).catch(() => undefined);
+    await ds?.query(`DELETE FROM projects WHERE slug IN ('fgv100','it-search-pending') AND product_id IN (SELECT id FROM products WHERE slug='surveillance')`).catch(() => undefined);
     await app?.close();
     await ds?.destroy();
   });
@@ -79,13 +86,29 @@ d('检索 REST（集成，FGV100 真实只读）', () => {
     expect(c.status).toBe(200);
   });
 
-  it('校验：q 空 400、mode 非法 400、limit 钳位生效、项目不存在 404', async () => {
+  it('校验：q 空 400、mode 非法 400、limit 钳位生效（上下界都验）、项目不存在 404', async () => {
     expect((await request(app.getHttpServer()).get(`/projects/${pid}/search?q=`).set('Cookie', cookie)).status).toBe(400);
     expect((await request(app.getHttpServer()).get(`/projects/${pid}/search?q=x&mode=regex`).set('Cookie', cookie)).status).toBe(400);
-    const clamped = await request(app.getHttpServer()).get(`/projects/${pid}/search?q=a&limit=0`).set('Cookie', cookie);
-    expect(clamped.status).toBe(200);
-    expect(clamped.body.length).toBeLessThanOrEqual(50);
+
+    // 原先只断言 <=50——默认 20 也满足，区分不了"钳位生效"与"参数被忽略"。
+    // 现在分别锁定上下界（FGV100 语料中 "a" 的命中远多于 50 条）。
+    const one = await request(app.getHttpServer()).get(`/projects/${pid}/search?q=a&limit=1`).set('Cookie', cookie);
+    expect(one.status).toBe(200);
+    expect(one.body).toHaveLength(1);
+
+    const zero = await request(app.getHttpServer()).get(`/projects/${pid}/search?q=a&limit=0`).set('Cookie', cookie);
+    expect(zero.body).toHaveLength(1);      // 下界钳到 1：既不是 0，也不是默认 20
+
+    const huge = await request(app.getHttpServer()).get(`/projects/${pid}/search?q=a&limit=999`).set('Cookie', cookie);
+    expect(huge.body).toHaveLength(50);     // 上界钳到 50
+
     expect((await request(app.getHttpServer()).get('/projects/999999/search?q=x').set('Cookie', cookie)).status).toBe(404);
+  });
+
+  it('索引未就绪的项目：符号/全文/调用链一律 409（不再让 CLI 失败冒成 500）', async () => {
+    expect((await request(app.getHttpServer()).get(`/projects/${pendingPid}/search?q=x`).set('Cookie', cookie)).status).toBe(409);
+    expect((await request(app.getHttpServer()).get(`/projects/${pendingPid}/search?q=x&mode=full`).set('Cookie', cookie)).status).toBe(409);
+    expect((await request(app.getHttpServer()).get(`/projects/${pendingPid}/symbols/x/callers`).set('Cookie', cookie)).status).toBe(409);
   });
 
   it('全文检索：中文 docstring 整段命中（FGV100 实测词）', async () => {

@@ -7,5 +7,7 @@ mirror/
 # 平台运行时产物
 node_modules/
 dist/
+# vite 依赖预打包缓存（机器本地、dev 启动时自动重建）
+.vite/
 .env
 *.local

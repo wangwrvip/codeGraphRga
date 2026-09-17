@@ -24,3 +24,4 @@
 - [x] 4.4 文档：用户使用指南（检索/浏览/历史）
 - [x] 4.5 测试基建：int 集成套件串行化（`test:int` 加 `--no-file-parallelism`）——修复多 spec 并行共用 kb_test 互删夹具：browse 删共享 `fgv100` 致 search 后半段 404，master-key 删 `cred_enc` 非空项目致 worker 凭据用例取不到 `it-cred`
 - [x] 4.6 修正 `/history` 的 syncing 判定（E2E 实测发现）：head 由 `svn info` 的仓库全局 HEAD 改为项目路径级最新版本（`svn log --limit 1`）——修复仓库其他目录的提交（真实 FGV100 r4157-4160 不在此分支）导致 `syncing` 恒真、每次读 `/commits` 重复入队、前端 `/history` 5 秒轮询不停止
+- [x] 4.7 代码审查修复轮（`review_mode: standard`，范围 e6a2372..HEAD）：3 个 CRITICAL——`/browse` 路由 `*` 永不匹配（改 `:path(.*)?`）、DiffViewer 在 hunk 循环内重复渲染整文件、`tree` 漏 realpath 收口致符号链接可列 workdir 外目录（并补 ENOTDIR→404）；Important——head 探测改短超时+失败负缓存、LRU/钳位/未就绪 409 三处用例补强、`.vite` 构建缓存出库

@@ -96,10 +96,23 @@ d('diff/compare（集成，svnadmin 临时仓库）', () => {
     ]);
   });
 
-  it('LRU：同 rev 二次命中（行为等价，结果一致）', async () => {
-    const r1 = await request(app.getHttpServer()).get(`/projects/${pid}/commits/2/diff`).set('Cookie', cookie);
-    const r2 = await request(app.getHttpServer()).get(`/projects/${pid}/commits/2/diff`).set('Cookie', cookie);
-    expect(r2.body).toEqual(r1.body);
+  it('LRU：同 rev 二次命中确实来自缓存（svn_url 改坏后同 rev 仍 200，未缓存 rev 才 503）', async () => {
+    const first = await request(app.getHttpServer()).get(`/projects/${pid}/commits/2/diff`).set('Cookie', cookie);
+    expect(first.status).toBe(200);
+
+    // 原先只断言两次响应相等——没有缓存时同样成立，证明不了 LRU 被使用。
+    // 把上游改坏即可区分：命中缓存的 rev 不再碰 svn，仍 200；未缓存的 rev 只能走 svn，必然 503。
+    await ds.query(`UPDATE projects SET svn_url='https://127.0.0.1:1/svn/nope' WHERE id=$1`, [pid]);
+    try {
+      const hit = await request(app.getHttpServer()).get(`/projects/${pid}/commits/2/diff`).set('Cookie', cookie);
+      expect(hit.status).toBe(200);
+      expect(hit.body).toEqual(first.body);
+
+      const miss = await request(app.getHttpServer()).get(`/projects/${pid}/commits/99/diff`).set('Cookie', cookie);
+      expect(miss.status).toBe(503);   // 证明 svn 确实已不可达 → 上面的 200 只能来自 LRU
+    } finally {
+      await ds.query(`UPDATE projects SET svn_url=$1 WHERE id=$2`, [repoUrl(), pid]);
+    }
   });
 
   it('compare：两 revision 累积 diff；from>=to → 400', async () => {

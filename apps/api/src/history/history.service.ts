@@ -11,14 +11,19 @@ import { LruTtlCache } from './lru-ttl-cache';
 import type { CommitFilter, CommitItem, CommitsPage } from './types';
 
 const HEAD_CACHE_LIMIT = 100;
-const HEAD_CACHE_TTL_MS = 60_000;   // design doc 第 4 节：svn info 60s 内存缓存
+const HEAD_CACHE_TTL_MS = 60_000;   // design doc 第 4 节：head 探测 60s 内存缓存
+const HEAD_FAIL_TTL_MS = 15_000;    // 探测失败的负缓存：svn 卡死/不可达时避免每个 /commits 都重新 spawn
+const HEAD_PROBE_TIMEOUT_MS = 10_000;   // 不用默认 SVN_TIMEOUT_MS=600s：丢包/卡死的服务器会把读路径拖到 10 分钟
 const DIFF_CACHE_LIMIT = 50;
 const DIFF_CACHE_TTL_MS = 60_000;   // design doc 第 4 节：diff -c LRU 50 条 × 60s
 
 @Injectable()
 export class HistoryService {
   private readonly svn = new SvnClient();
+  /** head 探测专用实例：短超时。列表是读路径，不能沿用 diff 的 600s 超时 */
+  private readonly svnProbe = new SvnClient({ timeoutMs: HEAD_PROBE_TIMEOUT_MS });
   private readonly headCache = new LruTtlCache<number>(HEAD_CACHE_LIMIT, HEAD_CACHE_TTL_MS);
+  private readonly headFailCache = new LruTtlCache<number>(HEAD_CACHE_LIMIT, HEAD_FAIL_TTL_MS);
   private readonly diffCache = new LruTtlCache<DiffFile[]>(DIFF_CACHE_LIMIT, DIFF_CACHE_TTL_MS);
 
   constructor(
@@ -76,18 +81,22 @@ export class HistoryService {
    *  （列表降级，永不因 svn 不可达而 5xx）。
    *  不能用 svn info 的 Revision——那是仓库**全局** HEAD：仓库其他目录的提交（真实 FGV100 的
    *  r4157-4160 就不在本分支上）会让 maxRev 永远追不上 HEAD，syncing 恒真且每次读都重复入队。
-   *  与 worker 第④步 svn log 的 head 定义保持一致。 */
+   *  与 worker 第④步 svn log 的 head 定义保持一致。
+   *  探测用短超时实例 + 失败负缓存：svn 不可达时不能让每个读请求都白等一次完整超时。 */
   private async headRev(row: Awaited<ReturnType<typeof getProjectRow>>): Promise<number | null> {
-    const cached = this.headCache.get(String(row.id));
+    const key = String(row.id);
+    const cached = this.headCache.get(key);
     if (cached !== undefined) return cached;
+    if (this.headFailCache.get(key) !== undefined) return null;   // 近期探测失败 → 直接按降级处理
     try {
       const auth = decryptProjectAuth(loadPlatformConfig(process.cwd()), row);
-      const entries = await this.svn.log(row.svn_url, { limit: 1 }, auth);
+      const entries = await this.svnProbe.log(row.svn_url, { limit: 1 }, auth);
       const head = entries[0]?.revision;
-      if (head === undefined) return null;
-      this.headCache.set(String(row.id), head);
+      if (head === undefined) { this.headFailCache.set(key, 1); return null; }
+      this.headCache.set(key, head);
       return head;
     } catch {
+      this.headFailCache.set(key, 1);
       return null;
     }
   }

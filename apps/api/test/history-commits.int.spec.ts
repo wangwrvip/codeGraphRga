@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { execSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -174,6 +174,36 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
     expect(r.body.total).toBe(1);
     expect(r.body.syncing).toBe(false);
     expect(r.body.items[0].revision).toBe(7);
+  });
+
+  it('head 探测失败有负缓存：svn 不可达时第二次请求不再 spawn svn', async () => {
+    // head 探测每次都会 spawn 一个 svn 进程 → 在 PATH 前置一个假 svn 并计数，直接观测调用次数。
+    // 没有负缓存时，每个 /commits 请求都会重新 spawn（且要等完整超时），这是读路径上的放大风险。
+    await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
+      SELECT id, 'it-hist-probe', 'x', 'https://127.0.0.1:1/svn/nope-probe', 'ready', 'ready' FROM products WHERE slug='it-hist'`);
+    const probePid = (await ds.query(`SELECT id FROM projects WHERE slug='it-hist-probe'`))[0].id;
+
+    const stubDir = join(tmp, 'stubbin');
+    const logFile = join(tmp, 'svn-calls.log');
+    mkdirSync(stubDir, { recursive: true });
+    writeFileSync(join(stubDir, 'svn'), `#!/bin/sh\necho "$@" >> "${logFile}"\nexit 1\n`, { mode: 0o755 });
+    const calls = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).length : 0);
+
+    const origPath = process.env.PATH;
+    process.env.PATH = `${stubDir}:${origPath}`;
+    try {
+      const r1 = await request(app.getHttpServer()).get(`/projects/${probePid}/commits`).set('Cookie', cookie);
+      expect(r1.status).toBe(200);
+      expect(r1.body.syncing).toBe(false);        // 探测失败 → 按降级处理（不 5xx）
+      expect(calls()).toBeGreaterThanOrEqual(1);  // 证明假 svn 确实被调用到（否则下面的断言恒真）
+      const afterFirst = calls();
+
+      await request(app.getHttpServer()).get(`/projects/${probePid}/commits`).set('Cookie', cookie);
+      expect(calls()).toBe(afterFirst);           // 负缓存命中：第二次不再 spawn
+    } finally {
+      process.env.PATH = origPath;
+      await ds.query(`DELETE FROM projects WHERE id=$1`, [probePid]).catch(() => undefined);
+    }
   });
 });
 
