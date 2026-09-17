@@ -4,5 +4,6 @@
   "openspec_tasks": "openspec/changes/setup-product-kb-import-fgv100/tasks.md",
   "openspec_delta_spec": "openspec/changes/setup-product-kb-import-fgv100/specs/product-kb-structure/spec.md",
   "handoff_context": "openspec/changes/setup-product-kb-import-fgv100/.comet/handoff/design-context.json",
-  "handoff_markdown": "openspec/changes/setup-product-kb-import-fgv100/.comet/handoff/design-context.md"
+  "handoff_markdown": "openspec/changes/setup-product-kb-import-fgv100/.comet/handoff/design-context.md",
+  "archive_directory": "openspec/changes/archive/2026-09-17-setup-product-kb-import-fgv100"
 }

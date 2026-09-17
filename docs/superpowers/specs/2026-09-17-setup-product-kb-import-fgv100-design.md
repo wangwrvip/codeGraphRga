@@ -2,6 +2,8 @@
 comet_change: setup-product-kb-import-fgv100
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-17-setup-product-kb-import-fgv100
+status: final
 ---
 
 # Design Doc：产品知识库底座与 FGV100 导入（setup-product-kb-import-fgv100）

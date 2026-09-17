@@ -2,6 +2,7 @@
 change: setup-product-kb-import-fgv100
 design-doc: docs/superpowers/specs/2026-09-17-setup-product-kb-import-fgv100-design.md
 base-ref: none  # 本仓库当前非 git 仓库，无基线提交；若 build 阶段先 git init，以首次提交为基线
+archived-with: 2026-09-17-setup-product-kb-import-fgv100
 ---
 
 # 产品知识库底座与 FGV100 SVN 导入 实施计划
