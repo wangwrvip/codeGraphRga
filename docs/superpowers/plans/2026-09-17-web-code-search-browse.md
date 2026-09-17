@@ -2,6 +2,7 @@
 change: web-code-search-browse
 design-doc: docs/superpowers/specs/2026-09-17-web-code-search-browse-design.md
 base-ref: 3dca7635096d1c75d19a2a3b9bb9fa4df44c6fe1
+archived-with: 2026-09-17-web-code-search-browse
 ---
 
 # 检索/浏览/SVN 历史（web-code-search-browse）实施计划
@@ -3144,4 +3145,3 @@ EOF
      而同仓库 r4157–4160 不在本分支 → head 改取 `svn log --limit 1` 的路径级最新版本（commit 5d80ba3）。
 - **口径偏差**：T11 第 6 步预期的「syncing 黄条最终消失」在修复 2 之前不可能达成（判定基准错误）；
   修复后真实滞后仍会正确触发（集成用例覆盖），仅当时 FGV100 的展示效果由「恒真」变为「正确为 false」。
-

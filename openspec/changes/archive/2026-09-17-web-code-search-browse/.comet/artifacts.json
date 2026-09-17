@@ -4,5 +4,6 @@
   "openspec_tasks": "openspec/changes/web-code-search-browse/tasks.md",
   "openspec_delta_spec": "openspec/changes/web-code-search-browse/specs/code-browse/spec.md",
   "handoff_context": "openspec/changes/web-code-search-browse/.comet/handoff/design-context.json",
-  "handoff_markdown": "openspec/changes/web-code-search-browse/.comet/handoff/design-context.md"
+  "handoff_markdown": "openspec/changes/web-code-search-browse/.comet/handoff/design-context.md",
+  "archive_directory": "openspec/changes/archive/2026-09-17-web-code-search-browse"
 }

@@ -2,6 +2,8 @@
 comet_change: web-code-search-browse
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-17-web-code-search-browse
+status: final
 ---
 
 # Design Doc：检索/浏览/SVN 历史（web-code-search-browse）
