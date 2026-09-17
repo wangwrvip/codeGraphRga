@@ -1,0 +1,24 @@
+{
+  "name": "@kb/db",
+  "version": "0.1.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "migration:run": "typeorm-ts-node-commonjs migration:run -d src/migrate-cli.ts",
+    "migration:revert": "typeorm-ts-node-commonjs migration:revert -d src/migrate-cli.ts"
+  },
+  "dependencies": {
+    "pg": "^8.13.1",
+    "reflect-metadata": "0.2.2",
+    "typeorm": "^0.3.20",
+    "dotenv": "^16.4.7",
+    "@kb/shared": "workspace:*",
+    "@nestjs/common": "^10.4.15"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2"
+  }
+}

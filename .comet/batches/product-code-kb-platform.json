@@ -21,7 +21,7 @@
     },
     {
       "name": "web-kb-platform-foundation",
-      "status": "open-complete",
+      "status": "archived",
       "goal": "Web 平台基座与管理端：pnpm monorepo（apps/api、apps/worker、apps/web、packages/*）、PostgreSQL/Redis、BullMQ 任务骨架、用户名密码+session 两级鉴权、产品/项目/SVN 地址 CRUD、导入触发（svn checkout 任务化）、同步状态监控。",
       "scope": "monorepo 脚手架、docker-compose（api/worker/web/pg/redis）、数据模型（products/projects/users/sync_events）、SVN 凭据按项目独立且含可选证书（用户名/密码/自签 CA 或客户端证书，创建项目时同表单采集，支持多项目多账号，AES-256-GCM 加密，主密钥环境变量注入）、codegraph npm 库嵌入（@colbymchenry/codegraph）。",
       "non_goals": "检索界面、SVN 历史浏览、通知、评审、AI 问答、MCP（属后续 change）。",

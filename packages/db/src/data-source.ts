@@ -1,0 +1,26 @@
+import { DataSource, type DataSourceOptions } from 'typeorm';
+import type { PlatformConfig } from '@kb/shared';
+import { entities } from './entities';
+import { InitFoundation1760000000000 } from './migrations/1760000000000-InitFoundation';
+import { ProjectsSlugComposite1760000000001 } from './migrations/1760000000001-ProjectsSlugComposite';
+
+export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001];
+
+export function createDataSource(
+  pg: PlatformConfig['pg'],
+  opts: { database?: string; logging?: boolean } = {},
+): DataSource {
+  return new DataSource({
+    type: 'postgres',
+    host: pg.host,
+    port: pg.port,
+    username: pg.user,
+    password: pg.password,
+    database: opts.database ?? pg.database,
+    entities,
+    migrations,
+    // synchronize 仅 dev 首启逃生门；生产（NODE_ENV=production）强制 false，建表一律走迁移
+    synchronize: process.env.KB_DB_SYNCHRONIZE === 'true' && process.env.NODE_ENV !== 'production',
+    logging: opts.logging ?? false,
+  } satisfies DataSourceOptions);
+}

@@ -2,6 +2,7 @@
 change: web-kb-platform-foundation
 design-doc: docs/superpowers/specs/2026-09-17-web-kb-platform-foundation-design.md
 base-ref: b9fc0d3bc4073f277fa3c678c86390a06947a645
+archived-with: 2026-09-17-web-kb-platform-foundation
 ---
 
 # Web 平台基座与管理端（web-kb-platform-foundation）实施计划
@@ -125,7 +126,7 @@ tasks.md 实为 18 个条目，映射（部分条目跨任务，勾选落在最�
 **判定标准：** `corepack enable && pnpm --version` 输出 9.15.0；`pnpm install` 无 ERR 且生成 `pnpm-lock.yaml`；`pnpm exec eslint .` 退出码 0；`pnpm exec vitest run --passWithNoTests` 退出码 0。
 **回滚：** `git checkout -- package.json pnpm-workspace.yaml .npmrc tsconfig.base.json eslint.config.mjs .swcrc vitest.config.ts && rm -rf packages node_modules pnpm-lock.yaml`（本任务新增文件均可直接删）。
 
-- [ ] **Step 1：启用 pnpm 并确认基线**
+- [x] **Step 1：启用 pnpm 并确认基线**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -134,7 +135,7 @@ corepack enable && pnpm --version   # 预期 9.15.0
 node --version                       # 预期 v22.23.2
 ```
 
-- [ ] **Step 2：写工作区根文件**
+- [x] **Step 2：写工作区根文件**
 
 `package.json`：
 
@@ -252,7 +253,7 @@ export default defineConfig({
 });
 ```
 
-- [ ] **Step 3：写 4 个内部包的 package.json 与 tsconfig**
+- [x] **Step 3：写 4 个内部包的 package.json 与 tsconfig**
 
 每个包 `tsconfig.json` 统一为：
 
@@ -318,7 +319,7 @@ export default defineConfig({
 }
 ```
 
-- [ ] **Step 4：安装并验证**
+- [x] **Step 4：安装并验证**
 
 ```bash
 pnpm install                     # 预期：无 ERR，生成 pnpm-lock.yaml（代理已配 .npmrc）
@@ -326,7 +327,7 @@ pnpm exec eslint .               # 预期：退出码 0（暂无源文件）
 pnpm exec vitest run --passWithNoTests   # 预期：no test files found，退出码 0
 ```
 
-- [ ] **Step 5：Commit**
+- [x] **Step 5：Commit**
 
 ```bash
 git add package.json pnpm-workspace.yaml .npmrc tsconfig.base.json eslint.config.mjs .swcrc vitest.config.ts pnpm-lock.yaml packages
@@ -360,7 +361,7 @@ EOF
 **判定标准：** `pnpm test:unit` 中 shared 的 11 个用例全绿（加解密往返/篡改 tag 抛错/错误密钥抛错/密钥长度校验/决策矩阵/slug 合法性/掩码）。`pnpm --filter @kb/shared build` 产出 `dist/`。
 **回滚：** `git rm -r packages/shared && pnpm install`。
 
-- [ ] **Step 1：写常量与纯函数（先写实现文件，测试在 Step 2）**
+- [x] **Step 1：写常量与纯函数（先写实现文件，测试在 Step 2）**
 
 `packages/shared/src/constants.ts`：
 
@@ -557,7 +558,7 @@ export * from './dto';
 export * from './crypto/credential-crypto';
 ```
 
-- [ ] **Step 2：写失败测试**
+- [x] **Step 2：写失败测试**
 
 `packages/shared/src/crypto/credential-crypto.spec.ts`：
 
@@ -626,14 +627,14 @@ describe('maskUsername', () => {
 });
 ```
 
-- [ ] **Step 3：跑测试确认通过（本任务是纯函数，先写实现后写测试，直接验证全绿；若红先修实现）**
+- [x] **Step 3：跑测试确认通过（本任务是纯函数，先写实现后写测试，直接验证全绿；若红先修实现）**
 
 ```bash
 pnpm test:unit          # 预期：shared 11 个用例全部 PASS
 pnpm --filter @kb/shared build   # 预期：dist/ 生成
 ```
 
-- [ ] **Step 4：Commit**
+- [x] **Step 4：Commit**
 
 ```bash
 git add packages/shared
@@ -659,7 +660,7 @@ EOF
 **判定标准：** `pnpm dev:pg` 后 `docker compose -f ops/docker-compose.yml ps` 两个服务 healthy；`docker compose -f ops/docker-compose.yml exec postgres pg_isready -U kb` 返回 accepting connections；`docker compose -f ops/docker-compose.yml exec redis redis-cli ping` 返回 PONG。
 **回滚：** `docker compose -f ops/docker-compose.yml down -v && git rm ops`（数据卷一并删除，不影响 products/）。
 
-- [ ] **Step 1：写 `ops/.env.example`（使用时复制为仓库根 `.env`，`.gitignore` 已排除）**
+- [x] **Step 1：写 `ops/.env.example`（使用时复制为仓库根 `.env`，`.gitignore` 已排除）**
 
 ```bash
 # 复制为仓库根 .env：cp ops/.env.example .env 并填值
@@ -679,7 +680,7 @@ KB_API_PORT=3000
 KB_WEB_PORT=8080
 ```
 
-- [ ] **Step 2：写 `ops/docker-compose.yml`（无 profile 服务=dev 数据面；`--profile full`=部署全栈）**
+- [x] **Step 2：写 `ops/docker-compose.yml`（无 profile 服务=dev 数据面；`--profile full`=部署全栈）**
 
 ```yaml
 services:
@@ -774,7 +775,7 @@ volumes:
   pgdata:
 ```
 
-- [ ] **Step 3：写 `ops/nginx.conf` 与两个 Dockerfile**
+- [x] **Step 3：写 `ops/nginx.conf` 与两个 Dockerfile**
 
 `ops/nginx.conf`（反代去掉 `/api` 前缀，api 路由不含前缀）：
 
@@ -836,7 +837,7 @@ COPY ops/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 ```
 
-- [ ] **Step 4：起 dev 数据面并验证**
+- [x] **Step 4：起 dev 数据面并验证**
 
 ```bash
 cp ops/.env.example .env   # 然后填入 KB_MASTER_KEY/KB_SESSION_SECRET/KB_ADMIN_PASSWORD/KB_PRODUCTS_ROOT
@@ -846,7 +847,7 @@ docker compose -f ops/docker-compose.yml exec postgres pg_isready -U kb   # 预�
 docker compose -f ops/docker-compose.yml exec redis redis-cli ping         # 预期 PONG
 ```
 
-- [ ] **Step 5：Commit**
+- [x] **Step 5：Commit**
 
 ```bash
 git add ops
@@ -879,7 +880,7 @@ EOF
 **判定标准：** `pnpm migrate` 对 dev 库执行成功；`docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c '\dt'` 列出 6 表 + `typeorm_migrations`；`KB_IT=1 pnpm test:int` 中 migrate 集成用例（对 `kb_test` 重复迁移幂等）PASS；`pnpm --filter @kb/db build` 通过。
 **回滚：** `pnpm --filter @kb/db migration:revert`（撤销迁移）+ `git rm -r packages/db`；极端情况 `docker compose -f ops/docker-compose.yml down -v` 重建库。
 
-- [ ] **Step 1：写 6 个实体**
+- [x] **Step 1：写 6 个实体**
 
 `packages/db/src/entities/user.entity.ts`：
 
@@ -1017,7 +1018,7 @@ export const entities = [UserEntity, ProductEntity, ProjectEntity, SyncEventEnti
 export { CommitEntity, ProductEntity, ProjectEntity, SessionEntity, SyncEventEntity, UserEntity };
 ```
 
-- [ ] **Step 2：写迁移（正式 SQL，`synchronize` 之外的唯一建表途径）**
+- [x] **Step 2：写迁移（正式 SQL，`synchronize` 之外的唯一建表途径）**
 
 `packages/db/src/migrations/1760000000000-InitFoundation.ts`：
 
@@ -1162,7 +1163,7 @@ export * from './entities';
 export * from './data-source';
 ```
 
-- [ ] **Step 3：对 dev 库执行迁移**
+- [x] **Step 3：对 dev 库执行迁移**
 
 ```bash
 pnpm install     # 新增 dotenv/ts-node 依赖
@@ -1172,7 +1173,7 @@ docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c '\dt'
 pnpm migrate     # 重复执行预期：No migrations are pending（幂等）
 ```
 
-- [ ] **Step 4：写迁移集成测试（对 kb_test 库验证 up/down 幂等）**
+- [x] **Step 4：写迁移集成测试（对 kb_test 库验证 up/down 幂等）**
 
 `packages/db/test/migrate.int.spec.ts`：
 
@@ -1215,7 +1216,7 @@ docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c 'CREATE DAT
 pnpm test:int   # 预期：2 个用例 PASS（需 dev pg 已起）
 ```
 
-- [ ] **Step 5：Commit 并勾选 tasks.md 2.1**
+- [x] **Step 5：Commit 并勾选 tasks.md 2.1**
 
 ```bash
 pnpm --filter @kb/db build   # 预期 dist/ 生成
@@ -1250,7 +1251,7 @@ EOF
 **判定标准：** `KB_IT=1 pnpm test:int` 下 master-key 集成用例 PASS（有密文+无密钥 → 进程以非 0 退出由启动钩子抛错语义保证，集成测试直接断言函数抛错）；`pnpm dev:api` 启动后 `curl -s localhost:3000/health` 返回 `"pg":"up"`；删掉 `.env` 里 `KB_MASTER_KEY` 且 projects 表为空 → 仍可启动（warn）；向 projects 插入一条带 `cred_enc` 的假行后重启 → 拒启退出码非 0。无 `KB_SESSION_SECRET` → 拒启。
 **回滚：** `git rm -r apps/api && pnpm install`。
 
-- [ ] **Step 1：写 apps/api 脚手架文件**
+- [x] **Step 1：写 apps/api 脚手架文件**
 
 `apps/api/package.json`：
 
@@ -1301,7 +1302,7 @@ EOF
 { "sourceRoot": "src", "compilerOptions": { "deleteOutDir": true, "tsConfigPath": "tsconfig.json" } }
 ```
 
-- [ ] **Step 2：写主密钥拒启逻辑（先写测试）**
+- [x] **Step 2：写主密钥拒启逻辑（先写测试）**
 
 `apps/api/src/bootstrap/master-key.spec.ts`（集成：真实 PG，可验证 SQL 行为；纯决策矩阵已在 T2 覆盖）：
 
@@ -1370,7 +1371,7 @@ export async function assertMasterKeyUsable(ds: DataSource, masterKey: string | 
 }
 ```
 
-- [ ] **Step 3：写 seed、数据源 provider、健康检查、AppModule、main**
+- [x] **Step 3：写 seed、数据源 provider、健康检查、AppModule、main**
 
 `apps/api/src/bootstrap/data-source.provider.ts`：
 
@@ -1535,7 +1536,7 @@ async function bootstrap(): Promise<void> {
 void bootstrap();
 ```
 
-- [ ] **Step 4：验证判定标准**
+- [x] **Step 4：验证判定标准**
 
 ```bash
 pnpm install
@@ -1551,7 +1552,7 @@ docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c "DELETE FRO
 sed -i 's/^KB_MASTER_KEY=$/KB_MASTER_KEY=<原值>/' .env
 ```
 
-- [ ] **Step 5：Commit 并勾选 tasks.md 2.2**
+- [x] **Step 5：Commit 并勾选 tasks.md 2.2**
 
 ```bash
 sed -i 's/- \[ \] 2.2/- [x] 2.2/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -1580,7 +1581,7 @@ EOF
 **判定标准：** `pnpm dev:worker` 日志输出 `[worker] 已连接 BullMQ 队列 svn-sync`；`pnpm smoke` 输出 `PASS`；故意停掉 redis 再跑 smoke → FAIL 退出码非 0。
 **回滚：** `git rm -r apps/worker ops/smoke.sh`。
 
-- [ ] **Step 0：把 assertMasterKeyUsable 下沉到 shared**
+- [x] **Step 0：把 assertMasterKeyUsable 下沉到 shared**
 
 将 T5 的 `apps/api/src/bootstrap/master-key.ts` 内容移动为 `packages/shared/src/crypto/master-key-bootstrap.ts`（代码不变，`DataSource` 改为 `import type`），`apps/api/src/bootstrap/master-key.ts` 改为一行 re-export：`export { assertMasterKeyUsable } from '@kb/shared';`，`packages/shared/src/index.ts` 追加 `export * from './crypto/master-key-bootstrap';`。同步把 T5 测试文件的 import 改为 `import { assertMasterKeyUsable } from '@kb/shared';`，重跑 `KB_IT=1 pnpm test:int -- 'master-key'` 确认仍 PASS。
 
@@ -1592,7 +1593,7 @@ export { DATA_SOURCE, dataSourceProvider } from '@kb/db/nest';
 
 worker 侧则直接 `import { dataSourceProvider } from '@kb/db/nest';`（T6 的 app.module.ts 已按此写）。
 
-- [ ] **Step 1：写 apps/worker 脚手架**
+- [x] **Step 1：写 apps/worker 脚手架**
 
 `apps/worker/package.json`：
 
@@ -1701,7 +1702,7 @@ await assertMasterKeyUsable(this.ds, cfg.masterKey);
 
 （`onModuleInit` 签名改 `async`。）
 
-- [ ] **Step 2：写冒烟脚本 `ops/smoke.sh`（tasks.md 1.3）**
+- [x] **Step 2：写冒烟脚本 `ops/smoke.sh`（tasks.md 1.3）**
 
 ```bash
 #!/usr/bin/env bash
@@ -1720,7 +1721,7 @@ n="$($COMPOSE exec -T redis redis-cli EXISTS bull:svn-sync:meta)"
 echo "[smoke] PASS: api 健康、pg/redis up、worker 已连队列"
 ```
 
-- [ ] **Step 3：验证**
+- [x] **Step 3：验证**
 
 ```bash
 pnpm install
@@ -1733,7 +1734,7 @@ curl -s localhost:3000/health | grep -q '"redis":"down"' && echo "redis 故障�
 docker compose -f ops/docker-compose.yml start redis
 ```
 
-- [ ] **Step 4：Commit 并勾选 tasks.md 1.1/1.2/1.3**
+- [x] **Step 4：Commit 并勾选 tasks.md 1.1/1.2/1.3**
 
 ```bash
 sed -i 's/- \[ \] 1.1/- [x] 1.1/; s/- \[ \] 1.2/- [x] 1.2/; s/- \[ \] 1.3/- [x] 1.3/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -1767,7 +1768,7 @@ EOF
 **判定标准：** `KB_IT=1 pnpm test:int -- 'auth-matrix'` 全绿：未登录访问受保护接口 401；登录后 user 角色访问 `@Roles('admin')` 接口 403 且无副作用；admin 200；`/auth/login`、`/health` 免鉴权可达；session 过期行被 get 判为未登录；滑动过期使 expires_at 后移。`pnpm dev:api && curl -si localhost:3000/auth/me` 返回 401（无 cookie）。
 **回滚：** `git rm -r apps/api/src/auth apps/api/test && git checkout apps/api/src/app.module.ts`。
 
-- [ ] **Step 1：写装饰器与 PG Session Store**
+- [x] **Step 1：写装饰器与 PG Session Store**
 
 `apps/api/src/auth/public.decorator.ts`（T5 已建，确认存在）；`apps/api/src/auth/roles.decorator.ts`：
 
@@ -1838,7 +1839,7 @@ export function newSid(): string {
 }
 ```
 
-- [ ] **Step 2：写两个全局 Guard**
+- [x] **Step 2：写两个全局 Guard**
 
 `apps/api/src/auth/sessions.guard.ts`：
 
@@ -1896,7 +1897,7 @@ export class RolesGuard implements CanActivate {
 }
 ```
 
-- [ ] **Step 3：写 auth.controller 与 session 中间件挂载**
+- [x] **Step 3：写 auth.controller 与 session 中间件挂载**
 
 `apps/api/src/auth/auth.controller.ts`：
 
@@ -2035,7 +2036,7 @@ app.use(
 
 `apps/api/src/app.module.ts` 最终形态：providers 追加 `AuthModule`、`{ provide: APP_GUARD, useClass: SessionsGuard }`、`{ provide: APP_GUARD, useClass: RolesGuard }`（顺序：Sessions 先、Roles 后）。
 
-- [ ] **Step 4：写守卫矩阵集成测试**
+- [x] **Step 4：写守卫矩阵集成测试**
 
 `apps/api/test/auth-matrix.int.spec.ts`：
 
@@ -2161,7 +2162,7 @@ d('守卫矩阵（集成：真实 PG）', () => {
 - 测试内 `app = await NestFactory.create(TestModule, { logger: false })` 只出现一次（上面的草稿里有两处 `app =` 赋值，删掉第一处）；
 - bcrypt cost 用 4（测试提速）；生产 seed 用 12（T5 seed.ts 已是 12）。
 
-- [ ] **Step 5：验证**
+- [x] **Step 5：验证**
 
 ```bash
 pnpm install
@@ -2173,7 +2174,7 @@ curl -si -X POST localhost:3000/auth/login -H 'Content-Type: application/json' \
   -d "{\"username\":\"$KB_ADMIN_USER\",\"password\":\"$KB_ADMIN_PASSWORD\"}" | head -1   # 预期 200（.env 已配 seed admin）
 ```
 
-- [ ] **Step 6：Commit 并勾选 tasks.md 2.3**
+- [x] **Step 6：Commit 并勾选 tasks.md 2.3**
 
 ```bash
 sed -i 's/- \[ \] 2.3/- [x] 2.3/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -2206,7 +2207,7 @@ EOF
 **判定标准：** `pnpm test:unit -- 'svn-client'` 全绿——命令组装三态（匿名=仅基础 flags；凭据=+`--username/--password`；证书=+`--config-option servers:global:ssl-trust-file=<临时文件>` 且命令结束后临时文件被删）；错误四分类（样例 stderr 命中 network/cert/auth/other）；超时触发 kill 并抛 SvnError('other')；log XML 解析（真实样例含 `-v` 的 path 列表）。`pnpm --filter @kb/svn-client build` 通过。
 **回滚：** `git rm -r packages/svn-client`。
 
-- [ ] **Step 1：写 types/args/errors**
+- [x] **Step 1：写 types/args/errors**
 
 `packages/svn-client/src/types.ts`：
 
@@ -2280,7 +2281,7 @@ function firstLine(s: string): string {
 }
 ```
 
-- [ ] **Step 2：写失败测试（命令组装走 spawn mock；分类与解析走纯样例）**
+- [x] **Step 2：写失败测试（命令组装走 spawn mock；分类与解析走纯样例）**
 
 `packages/svn-client/src/args.spec.ts`：
 
@@ -2460,7 +2461,7 @@ describe('SvnClient 命令组装（mock spawn）', () => {
 });
 ```
 
-- [ ] **Step 3：写实现使测试转绿**
+- [x] **Step 3：写实现使测试转绿**
 
 `packages/svn-client/src/log-xml.ts`：
 
@@ -2592,14 +2593,14 @@ export * from './log-xml';
 export * from './client';
 ```
 
-- [ ] **Step 4：跑测试与构建**
+- [x] **Step 4：跑测试与构建**
 
 ```bash
 pnpm test:unit -- 'svn-client'   # 预期：args 3 + errors 5 + log-xml 2 + client 6 全 PASS
 pnpm --filter @kb/svn-client build
 ```
 
-- [ ] **Step 5：Commit 并勾选 tasks.md 3.1**
+- [x] **Step 5：Commit 并勾选 tasks.md 3.1**
 
 ```bash
 sed -i 's/- \[ \] 3.1/- [x] 3.1/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -2630,7 +2631,7 @@ EOF
 **判定标准：** `pnpm test:unit -- 'codegraph-client'` 全绿（CLI 客户端对 spawn 的参数组装、status JSON 解析、ok/exists 判定）；`pnpm --filter @kb/codegraph-client build` 通过；本机 `codegraph --version` 存在时 `node -e` 脚本对 `products/surveillance/fgv100` 调 `status()` 返回 `ok:true`（只读操作，烟测）。
 **回滚：** `git rm -r packages/codegraph-client`。
 
-- [ ] **Step 1：确认 @colbymchenry/codegraph 的实际导出（决定适配器走向）**
+- [x] **Step 1：确认 @colbymchenry/codegraph 的实际导出（决定适配器走向）**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -2641,7 +2642,7 @@ node -e "import('@colbymchenry/codegraph').then(m => console.log(String(m.defaul
 
 把打印出的导出名记入提交信息。若库名/导出与预期不符：保留 CLI 实现（事实源），`createCodegraphClient()` 直接返回 `CliCodegraphClient`，并在 `types.ts` 注释说明"npm 库 API 确认后再切换适配器"。**无论哪种结果，CLI 实现都是本任务的交付物与测试对象。**
 
-- [ ] **Step 2：写失败测试**
+- [x] **Step 2：写失败测试**
 
 `packages/codegraph-client/src/cli-client.spec.ts`：
 
@@ -2704,7 +2705,7 @@ describe('CliCodegraphClient', () => {
 });
 ```
 
-- [ ] **Step 3：写实现**
+- [x] **Step 3：写实现**
 
 `packages/codegraph-client/src/types.ts`：
 
@@ -2790,7 +2791,7 @@ export function createCodegraphClient(): CodegraphClient {
 
 （`require` 写法在 ESM 下不成立——实现时改为直接 `import { CliCodegraphClient } from './cli-client';` 后 `return new CliCodegraphClient();`，保留注释。）
 
-- [ ] **Step 4：跑测试 + 本机烟测（只读）**
+- [x] **Step 4：跑测试 + 本机烟测（只读）**
 
 ```bash
 pnpm test:unit -- 'codegraph-client'   # 预期：4 用例 PASS
@@ -2802,7 +2803,7 @@ node --input-type=module -e "
 "   # 预期：{"ok":true,"exists":true}——FGV100 已有健康索引（接管路径事实依据）
 ```
 
-- [ ] **Step 5：Commit 并勾选 tasks.md 3.2**
+- [x] **Step 5：Commit 并勾选 tasks.md 3.2**
 
 ```bash
 sed -i 's/- \[ \] 3.2/- [x] 3.2/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -2837,7 +2838,7 @@ EOF
 **判定标准：** `pnpm test:unit -- 'svn-sync|jobid'` 全绿（凭据解密：mock cipher 对假三元组返回明文并调用 audit；匿名项目 auth=undefined；commits upsert 的 fromRev 起点为 last_synced_rev+1；enqueueSync 对 active job 去重——mock BullMQ Queue）；`pnpm dev:api && pnpm dev:worker` 后用 curl 创建假项目并入队（对不可达地址），观察 worker 日志出现 3 次尝试（间隔约 5s/10s/20s 指数退避）后最终 error（T18 做完整版）。
 **回滚：** `git rm apps/api/src/queue apps/worker/src/sync && git checkout apps/api/src/app.module.ts apps/worker/src/sync/worker.service.ts`。
 
-- [ ] **Step 1：写 shared 侧 job 数据类型**
+- [x] **Step 1：写 shared 侧 job 数据类型**
 
 `packages/shared/src/dto.ts` 追加：
 
@@ -2850,7 +2851,7 @@ export function syncJobId(projectId: number): string {
 
 （`packages/shared/src/index.ts` 已 re-export dto。）
 
-- [ ] **Step 2：写 api 侧队列服务（jobId 幂等，先写测试）**
+- [x] **Step 2：写 api 侧队列服务（jobId 幂等，先写测试）**
 
 `apps/api/src/queue/jobid.spec.ts`（设计第 7 节：jobId 幂等用 mock BullMQ）：
 
@@ -2972,7 +2973,7 @@ export class SyncQueueService implements OnModuleDestroy {
 
 说明：`Queue` 的 `connection` 用类属性初始化器会在构造时调 `this.conn()`——TS 允许（方法在原型上）；若执行时编译报"字段初始化顺序"，把 queue 改为在 `onModuleInit` 里创建。测试里 Queue 被 mock，无影响。
 
-- [ ] **Step 3：写 worker 侧审计助手与 processor（先写测试）**
+- [x] **Step 3：写 worker 侧审计助手与 processor（先写测试）**
 
 `apps/worker/src/sync/svn-sync.processor.spec.ts`：
 
@@ -3094,7 +3095,7 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
 
 实现注意（执行时按此落地）：`existsSync` 判定工作副本存在性放在 `processor` 内 `import { existsSync } from 'node:fs'` 直接调用，测试用 `vi.spyOn(existsSync, 'existsSync')` 拦截——`esm` 下 spy 只读属性可能失败；届时改用 `SvnSyncProcessor` 的构造参数注入 `fsProbe: (dir: string) => boolean = (dir) => existsSync(join(dir, '.svn'))`，测试传 stub。**推荐直接用构造参数注入，避免 spy 兼容性问题**（默认参数保持生产行为）。
 
-- [ ] **Step 4：写 processor 实现**
+- [x] **Step 4：写 processor 实现**
 
 `apps/worker/src/sync/audit.ts`：
 
@@ -3247,7 +3248,7 @@ export class SvnSyncProcessor {
 }
 ```
 
-- [ ] **Step 5：worker 装配与 final-failure 终态化**
+- [x] **Step 5：worker 装配与 final-failure 终态化**
 
 修改 `apps/worker/src/sync/worker.service.ts`（替换 T6 的临时回调）：
 
@@ -3309,7 +3310,7 @@ export class SyncWorkerService implements OnModuleInit, OnModuleDestroy {
 }
 ```
 
-- [ ] **Step 6：跑测试并手工验证重试语义**
+- [x] **Step 6：跑测试并手工验证重试语义**
 
 ```bash
 pnpm test:unit -- 'jobid|svn-sync'   # 预期：4 + 5 用例 PASS
@@ -3328,7 +3329,7 @@ docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c "SELECT sta
 docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c "DELETE FROM projects WHERE slug='smoke'; DELETE FROM products WHERE slug='it';"
 ```
 
-- [ ] **Step 7：Commit 并勾选 tasks.md 3.3**
+- [x] **Step 7：Commit 并勾选 tasks.md 3.3**
 
 ```bash
 sed -i 's/- \[ \] 3.3/- [x] 3.3/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -3359,7 +3360,7 @@ EOF
 **判定标准：** `pnpm test:unit -- 'takeover'` 全绿：健康索引 → 不调 indexAll 且 indexStatus=ready；无索引 → init+indexAll 后 ready；索引抛错 → 任务整体成功（不 reject）、indexStatus=error；reindex 模式跳过健康检查强制重建。T9 的本机烟测已证明 FGV100 `.codegraph` `status().ok=true`（接管前提成立）。
 **回滚：** `git checkout apps/worker/src/sync/svn-sync.processor.ts && git rm apps/worker/src/sync/takeover.spec.ts`。
 
-- [ ] **Step 1：写接管路径测试**
+- [x] **Step 1：写接管路径测试**
 
 `apps/worker/src/sync/takeover.spec.ts`：
 
@@ -3458,7 +3459,7 @@ describe('索引接管与重建（FGV100 接管路径，设计第 5 节 ③）',
 
 实现注意：上面的 `vi.spyOn(...audit...)` 拦截写法依赖 `audit` 是 prototype 方法。执行时若 spy 受阻，改为直接把 `writeAudit` 模块 mock 掉：`vi.mock('./audit', () => ({ writeAudit: vi.fn(async (_ds, _p, kind, status, detail) => { events.push({ kind, status, detail }); }) }))`——推荐此法，删掉手写 spy。
 
-- [ ] **Step 2：核对 T10 `stepIndex` 实现与上述断言一致（reindex 用 force）**
+- [x] **Step 2：核对 T10 `stepIndex` 实现与上述断言一致（reindex 用 force）**
 
 T10 的 `stepIndex` 中 reindex 分支调用 `this.codegraph.indexAll(workdir, { force: true })`；确认代码为：
 
@@ -3481,13 +3482,13 @@ private async stepIndex(project: ProjectEntity, workdir: string, mode: 'auto' | 
 }
 ```
 
-- [ ] **Step 3：跑测试**
+- [x] **Step 3：跑测试**
 
 ```bash
 pnpm test:unit -- 'takeover'   # 预期：4 用例 PASS
 ```
 
-- [ ] **Step 4：Commit 并勾选 tasks.md 3.4**
+- [x] **Step 4：Commit 并勾选 tasks.md 3.4**
 
 ```bash
 sed -i 's/- \[ \] 3.4/- [x] 3.4/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -3514,7 +3515,7 @@ EOF
 **判定标准：** `KB_IT=1 pnpm test:int -- 'sync-pipeline'` 全绿（8 用例，见下）。其中"并发触发去重"用真实 Redis 验证（同 jobId 两连发只有 1 个任务被处理）。
 **回滚：** `git rm apps/worker/test/sync-pipeline.int.spec.ts`（测试文件，无运行时影响）。
 
-- [ ] **Step 1：写全链路集成测试**
+- [x] **Step 1：写全链路集成测试**
 
 `apps/worker/test/sync-pipeline.int.spec.ts`（完整可执行文件）：
 
@@ -3692,7 +3693,7 @@ d('同步管道全链路（集成：真实 PG + Redis + svnadmin 临时仓库）
 - `root` 用 `execSync('git rev-parse --show-toplevel').toString().trim()` 动态获取；
 - 最后一个清理用例改为 afterAll 中按 `DELETE FROM sync_events WHERE project_id IN (SELECT id FROM projects WHERE slug LIKE 'it-%')` → commits → projects 顺序清理。
 
-- [ ] **Step 2：跑集成测试**
+- [x] **Step 2：跑集成测试**
 
 ```bash
 pnpm dev:pg
@@ -3700,7 +3701,7 @@ docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c 'CREATE DAT
 KB_IT=1 pnpm test:int -- 'sync-pipeline'   # 预期：5-8 用例全 PASS（索引步骤受 codegraph CLI 影响不影响判定）
 ```
 
-- [ ] **Step 3：Commit 并勾选 tasks.md 3.5**
+- [x] **Step 3：Commit 并勾选 tasks.md 3.5**
 
 ```bash
 sed -i 's/- \[ \] 3.5/- [x] 3.5/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -3735,7 +3736,7 @@ EOF
 **判定标准：** `KB_IT=1 pnpm test:int -- 'projects-api'` 全绿：admin 建项目（带凭据+证书）→ 201 且响应含 `hasCredentials:true/usernameMasked:'s***'/hasCert:true`；DB 行无明文 `password` 字符串；GET 列表与详情同样只回掩码；user 角色 POST /admin/projects → 403 且表计数不变；slug 非法 → 400；非法证书（超 100KB/无 BEGIN）→ 400；PATCH 清除凭据 → hasCredentials:false。
 **回滚：** `git rm -r apps/api/src/products apps/api/src/projects apps/api/test && git checkout apps/api/src/app.module.ts`。
 
-- [ ] **Step 1：写 products 模块**
+- [x] **Step 1：写 products 模块**
 
 `apps/api/src/products/dto.ts`：
 
@@ -3818,7 +3819,7 @@ export class ProductsController {
 }
 ```
 
-- [ ] **Step 2：写 projects 模块（凭据加密 + 掩码视图）**
+- [x] **Step 2：写 projects 模块（凭据加密 + 掩码视图）**
 
 `apps/api/src/projects/dto.ts`：
 
@@ -4038,7 +4039,7 @@ providers: [dataSourceProvider, BootstrapLifeCycle, SyncQueueService, ProductsSe
 
 （或按 Nest 惯例改为 `imports: [AuthModule, ProductsModule, ProjectsModule]`——执行时以模块化为准，本文为省篇幅列扁平形态，两者皆可，保持一处注册即可。）
 
-- [ ] **Step 3：写掩码/权限集成测试**
+- [x] **Step 3：写掩码/权限集成测试**
 
 `apps/api/test/projects-api.int.spec.ts`：
 
@@ -4173,14 +4174,14 @@ d('管理端 REST：凭据加密落库与掩码（集成）', () => {
 });
 ```
 
-- [ ] **Step 4：跑测试**
+- [x] **Step 4：跑测试**
 
 ```bash
 pnpm dev:pg && docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c 'CREATE DATABASE kb_test' 2>/dev/null || true
 KB_IT=1 pnpm test:int -- 'projects-api'   # 预期：7 用例全 PASS
 ```
 
-- [ ] **Step 5：Commit 并勾选 tasks.md 2.4（跨任务条目至此全部覆盖）**
+- [x] **Step 5：Commit 并勾选 tasks.md 2.4（跨任务条目至此全部覆盖）**
 
 ```bash
 sed -i 's/- \[ \] 2.4/- [x] 2.4/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -4214,7 +4215,7 @@ EOF
 - 判定标准（集成）：admin 触发 import → 202 且 jobId 形如 `project:{id}:sync`；进行中重复触发 → 202 且队列中该 jobId 任务数仍为 1（Redis 断言）；user 触发 → 403；events 返回倒序且含 T10 写入的审计行；未登录 → 401。
 **回滚：** `git rm apps/api/src/sync apps/api/src/projects/projects.read.controller.ts apps/api/test/sync-trigger.int.spec.ts && git checkout apps/api/src/app.module.ts`。
 
-- [ ] **Step 1：写 sync 触发控制器**
+- [x] **Step 1：写 sync 触发控制器**
 
 `apps/api/src/sync/sync.controller.ts`：
 
@@ -4270,7 +4271,7 @@ export class SyncController {
 
 注意：三个触发端点都返回 `{ jobId }` 对象（对应 shared 的 `SyncJobDto`），前端 `r.data.jobId` 依赖此形态。
 
-- [ ] **Step 2：写登录用户只读控制器**
+- [x] **Step 2：写登录用户只读控制器**
 
 `apps/api/src/projects/projects.read.controller.ts`：
 
@@ -4287,7 +4288,7 @@ export class ProjectsReadController {
 }
 ```
 
-- [ ] **Step 3：写触发与去重集成测试**
+- [x] **Step 3：写触发与去重集成测试**
 
 `apps/api/test/sync-trigger.int.spec.ts`：
 
@@ -4397,7 +4398,7 @@ d('同步触发与查询（集成）', () => {
 
 注意（执行时落实）：`AppModule` 里 `SyncQueueService` 连的是默认 redis db（0），测试断言也在 db 0——去掉草稿里 db 15 的残留注释，统一 db 0；afterAll 里 obliterate 只清测试产生的 job（用 `q.remove(jobId)` 更精确，避免误清）。
 
-- [ ] **Step 4：跑测试**
+- [x] **Step 4：跑测试**
 
 ```bash
 pnpm dev:pg
@@ -4406,7 +4407,7 @@ pnpm dev:api & sleep 12
 curl -si -X POST localhost:3000/admin/projects/9999/import -b /dev/null | head -1   # 预期 401
 ```
 
-- [ ] **Step 5：Commit 并勾选 tasks.md 4.1**
+- [x] **Step 5：Commit 并勾选 tasks.md 4.1**
 
 ```bash
 sed -i 's/- \[ \] 4.1/- [x] 4.1/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -4433,7 +4434,7 @@ EOF
 **判定标准：** `pnpm dev:web` 起动后浏览器打开 `http://127.0.0.1:5173`：未登录访问 `/` 跳 `/login`；用 seed 管理员登录后进入 `/`；`Set-Cookie` 为 httpOnly；刷新后仍保持登录（session 有效）。`pnpm --filter @kb/web build` 产出 `dist/`。dev 代理 `/api` → `127.0.0.1:3000` 生效（登录请求命中真实 api）。
 **回滚：** `git rm -r apps/web && pnpm install`。
 
-- [ ] **Step 1：写脚手架**
+- [x] **Step 1：写脚手架**
 
 `apps/web/package.json`：
 
@@ -4636,7 +4637,7 @@ async function submit() {
 </script>
 ```
 
-- [ ] **Step 2：验证**
+- [x] **Step 2：验证**
 
 ```bash
 pnpm install && pnpm dev:api &      # api 先起
@@ -4650,7 +4651,7 @@ pnpm --filter @kb/web build   # 预期：dist/ 生成
 
 （浏览器手动复核跳转：无 cookie 打开 `/` 应跳 `/login`；登录后进入列表页占位。）
 
-- [ ] **Step 3：Commit**（tasks.md 1.1 待 T16 前端完成后再勾，见映射表）
+- [x] **Step 3：Commit**（tasks.md 1.1 待 T16 前端完成后再勾，见映射表）
 
 ```bash
 git add apps/web pnpm-lock.yaml
@@ -4680,7 +4681,7 @@ EOF
 **判定标准：** `pnpm --filter @kb/web build` 通过；浏览器手工走查：登录 → 列表按产品分组、徽标正确渲染 `creating/syncing/ready/error` 四态与 `pending/building/ready/error` 四态；点"导入"出现 jobId 提示且 5s 内状态徽标变化（对 file:// 集成项目验证）；详情页时间线展示 T10 的审计行、detail JSON 可展开；产品页可建产品/建项目，非法 slug 前端即拦截；user 角色登录时管理按钮不可见（`/auth/me` role 判断）。
 **回滚：** `git checkout apps/web`。
 
-- [ ] **Step 1：写共用组件**
+- [x] **Step 1：写共用组件**
 
 `apps/web/src/components/StatusBadge.vue`：
 
@@ -4786,7 +4787,7 @@ async function save() {
 </script>
 ```
 
-- [ ] **Step 2：写三页**
+- [x] **Step 2：写三页**
 
 `apps/web/src/views/ProjectListView.vue`（按产品分组 + 5s 轮询）：
 
@@ -4971,7 +4972,7 @@ onMounted(load);
 </script>
 ```
 
-- [ ] **Step 3：构建与手工走查**
+- [x] **Step 3：构建与手工走查**
 
 ```bash
 pnpm --filter @kb/web build   # 预期：无类型错误，dist/ 生成
@@ -4986,7 +4987,7 @@ docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c \
   "INSERT INTO users (username, password_hash, role) VALUES ('viewer', '$2a$12$$(同 admin 方式生成一次)', 'user');"  # 或用 bcryptjs 生成
 ```
 
-- [ ] **Step 4：Commit 并勾选 tasks.md 1.1、4.2、4.3**
+- [x] **Step 4：Commit 并勾选 tasks.md 1.1、4.2、4.3**
 
 ```bash
 sed -i 's/- \[ \] 1.1/- [x] 1.1/; s/- \[ \] 4.2/- [x] 4.2/; s/- \[ \] 4.3/- [x] 4.3/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -5021,7 +5022,7 @@ EOF
 
 **回滚：** 管理端暂无删除项目接口——`docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c "DELETE FROM sync_events WHERE project_id=<id>; DELETE FROM projects WHERE slug='fgv100';"`；FGV100 工作副本与索引无需回滚（只做了 svn update，属维护操作）。若 svn update 引入了不想要的 HEAD 变更：`svn update -r 4160 products/surveillance/fgv100`。
 
-- [ ] **Step 1：准备并记录环境基线**
+- [x] **Step 1：准备并记录环境基线**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -5033,7 +5034,7 @@ pnpm smoke                  # PASS
 svn info products/surveillance/fgv100 | grep Revision   # 记录基线 revision（预期 4160）
 ```
 
-- [ ] **Step 2：浏览器执行闭环并同步记录证据**
+- [x] **Step 2：浏览器执行闭环并同步记录证据**
 
 按判定标准 2-6 逐步操作，每步把（请求/响应、worker 日志行、DB 查询结果、截图）写入 `docs/kb-platform/e2e-fgv100.md` 的证据表。DB 核对命令：
 
@@ -5044,14 +5045,14 @@ docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c \
   "SELECT id, kind, status, detail, created_at FROM sync_events WHERE project_id=(SELECT id FROM projects WHERE slug='fgv100') ORDER BY id;"
 ```
 
-- [ ] **Step 3：收尾确认**
+- [x] **Step 3：收尾确认**
 
 ```bash
 stat -c '%y' products/surveillance/fgv100/.codegraph   # 与 Step 1 前对比，未被重建
 git status --short products/ 2>/dev/null || echo "products/ 不入 git（预期）"
 ```
 
-- [ ] **Step 4：Commit 并勾选 tasks.md 5.1**
+- [x] **Step 4：Commit 并勾选 tasks.md 5.1**
 
 ```bash
 sed -i 's/- \[ \] 5.1/- [x] 5.1/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -5085,7 +5086,7 @@ EOF
 
 **回滚：** 同 T17 删除 `kb-broken` 项目行与其 `products/surveillance/kb-broken/` 工作副本（`svn` 导入产物，直接 `rm -rf` 可——该目录为本 change 平台产物，非 change 1 资产；删除前 `ls` 确认路径）。
 
-- [ ] **Step 1：注入失败并记录**
+- [x] **Step 1：注入失败并记录**
 
 ```bash
 # 管理端建 kb-broken（URL=https://127.0.0.1:9/svn/nope）→ 点导入
@@ -5096,7 +5097,7 @@ docker compose -f ops/docker-compose.yml exec postgres psql -U kb -c \
 
 记录：3 次尝试时间戳间隔（≈0s/5s/15s）、final 行、`projects.status/error_msg`。
 
-- [ ] **Step 2：恢复并记录**
+- [x] **Step 2：恢复并记录**
 
 ```bash
 curl -si -X PATCH localhost:3000/admin/projects/<kb-broken-id> \
@@ -5105,7 +5106,7 @@ curl -si -X PATCH localhost:3000/admin/projects/<kb-broken-id> \
 # 管理端点"同步"→ 观察 checkout → ready；证据写入 runbook
 ```
 
-- [ ] **Step 3：Commit 并勾选 tasks.md 5.2**
+- [x] **Step 3：Commit 并勾选 tasks.md 5.2**
 
 ```bash
 sed -i 's/- \[ \] 5.2/- [x] 5.2/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -5133,7 +5134,7 @@ EOF
 **判定标准：** `deploy.md` 含：dev 拓扑与 deploy 拓扑两条启动路径（含确切命令）；`KB_MASTER_KEY/KB_SESSION_SECRET/KB_ADMIN_*` 生成与注入方式（`.env` + compose 环境变量）；npm 代理与 Docker 构建期代理说明；`pnpm migrate` 与生产 `synchronize=false` 约定；数据备份（pgdata 卷）与回滚路径（删 apps/packages/ops + 卷，products/ 不受影响）；冒烟 `pnpm smoke`。`CLAUDE.md`/`AGENTS.md` 各增 ≤15 行速览（目录、启动、端口、队列、拒启语义），并保持两文件一致。
 **回滚：** `git checkout CLAUDE.md AGENTS.md && git rm docs/kb-platform/deploy.md`。
 
-- [ ] **Step 1：写 `docs/kb-platform/deploy.md`**
+- [x] **Step 1：写 `docs/kb-platform/deploy.md`**
 
 内容骨架（执行时展开为完整中文手册）：
 
@@ -5159,7 +5160,7 @@ EOF
 - 回滚：删 apps/packages/ops + `docker compose down -v`；products/ 数据区不受影响（只读原则未破坏）
 ```
 
-- [ ] **Step 2：更新 `CLAUDE.md` / `AGENTS.md`**
+- [x] **Step 2：更新 `CLAUDE.md` / `AGENTS.md`**
 
 在两文件的"产品知识库速览"节后各追加（内容一致）：
 
@@ -5171,7 +5172,7 @@ EOF
 - 安全语义：SVN 凭据 AES-256-GCM（api 加密/worker 解密）、API 只回掩码、主密钥缺失且有密文则拒启；products/ 数据区只读原则不变，工作副本路径仍为 `products/<产品>/<项目>/`。
 ```
 
-- [ ] **Step 3：Commit 并勾选 tasks.md 5.3**
+- [x] **Step 3：Commit 并勾选 tasks.md 5.3**
 
 ```bash
 sed -i 's/- \[ \] 5.3/- [x] 5.3/' openspec/changes/web-kb-platform-foundation/tasks.md
@@ -5211,7 +5212,7 @@ EOF
 
 **回滚（整体）：** 本 change 全部新增都在 `apps/ packages/ ops/ docs/kb-platform/` 与根配置文件；整体回滚 = 删上述目录 + 还原根配置 + `docker compose -f ops/docker-compose.yml down -v`。`products/` 与 change 1 产物不受影响。
 
-- [ ] **Step 1：跑全量测试与冒烟并留存输出**
+- [x] **Step 1：跑全量测试与冒烟并留存输出**
 
 ```bash
 pnpm test:unit | tee /tmp/kb-unit.log
@@ -5221,7 +5222,7 @@ pnpm smoke
 grep -c 'PASS\|✓' /tmp/kb-unit.log /tmp/kb-int.log
 ```
 
-- [ ] **Step 2：写验证汇总并确认 tasks.md 全勾**
+- [x] **Step 2：写验证汇总并确认 tasks.md 全勾**
 
 ```bash
 grep -n '\- \[ \]' openspec/changes/web-kb-platform-foundation/tasks.md   # 预期：无输出（18 条全勾）
@@ -5229,7 +5230,7 @@ grep -n '\- \[ \]' openspec/changes/web-kb-platform-foundation/tasks.md   # 预�
 
 `docs/kb-platform/verification-summary.md` 汇总上表 + 两个测试日志摘要 + T17/T18 链接。
 
-- [ ] **Step 3：Commit（收尾）**
+- [x] **Step 3：Commit（收尾）**
 
 ```bash
 git add docs/kb-platform/verification-summary.md openspec/changes/web-kb-platform-foundation/tasks.md
@@ -5246,4 +5247,3 @@ EOF
 - **代码**：`git reset --hard b9fc0d3`（或按任务逐个 revert）；**数据**：`docker compose -f ops/docker-compose.yml down -v`；**工作副本**：本 change 新建的项目副本（如 `products/surveillance/kb-broken/`）可直接删除，FGV100 原副本保持 svn 管理不动。
 - **不变量**：`products/` 只读原则、根索引排除（根 `codegraph.json`）、change 1 的 `.codegraph` 资产、`.comet/` 与 `openspec/` 产物结构在本 change 全程不被修改。
 - **本 change 的非目标**（不做）：检索界面、SVN 历史浏览页、通知渠道、评审流、AI 问答、MCP、commits.impact 填充（列已预留，change 4 使用）、SSE 推送（用 5s 轮询满足 4.3，SSE 留待后续）。
-

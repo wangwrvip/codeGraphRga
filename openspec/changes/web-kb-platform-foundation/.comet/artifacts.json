@@ -1,8 +1,0 @@
-{
-  "openspec_proposal": "openspec/changes/web-kb-platform-foundation/proposal.md",
-  "openspec_design": "openspec/changes/web-kb-platform-foundation/design.md",
-  "openspec_tasks": "openspec/changes/web-kb-platform-foundation/tasks.md",
-  "openspec_delta_spec": "openspec/changes/web-kb-platform-foundation/specs/kb-admin-management/spec.md",
-  "handoff_context": "openspec/changes/web-kb-platform-foundation/.comet/handoff/design-context.json",
-  "handoff_markdown": "openspec/changes/web-kb-platform-foundation/.comet/handoff/design-context.md"
-}

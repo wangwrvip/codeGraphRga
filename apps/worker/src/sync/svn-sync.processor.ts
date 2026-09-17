@@ -1,0 +1,127 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Job } from 'bullmq';
+import type { DataSource } from 'typeorm';
+import { ProjectEntity } from '@kb/db';
+import { projectWorkdir, type CredentialCipher, type SvnSyncJobData } from '@kb/shared';
+import type { SvnAuth, SvnClient } from '@kb/svn-client';
+import type { CodegraphClient } from '@kb/codegraph-client';
+import { writeAudit } from './audit';
+
+type FsProbe = (dir: string) => boolean;
+
+export class SvnSyncProcessor {
+  constructor(
+    private readonly ds: DataSource,
+    private readonly cipher: CredentialCipher | null,   // 主密钥可用时由 worker 装配；缺失为 null
+    private readonly svn: SvnClient,
+    private readonly codegraph: CodegraphClient,
+    private readonly productsRoot: string,
+    private readonly hasWorkingCopy: FsProbe = (dir) => existsSync(join(dir, '.svn')),
+  ) {}
+
+  async process(job: Job<SvnSyncJobData>): Promise<void> {
+    const repo = this.ds.getRepository(ProjectEntity);
+    const project = await repo.findOneByOrFail({ id: job.data.projectId });
+    const workdir = projectWorkdir(this.productsRoot, await this.productSlug(project.productId), project.slug);
+
+    await repo.update(project.id, { status: 'syncing', errorMsg: null });
+    await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'start', jobId: String(job.id), mode: job.data.mode ?? 'auto' });
+
+    // ① 解密凭据（api 加密 / worker 解密；每次解密写 cred 审计）
+    const auth = await this.resolveAuth(project);
+
+    // ② svn checkout | update（失败抛 SvnError → BullMQ 指数退避重试 3 次）
+    const op = this.hasWorkingCopy(workdir) ? 'update' : 'checkout';
+    try {
+      if (op === 'update') {
+        await this.svn.update(workdir, auth);
+      } else {
+        await this.svn.checkout(project.svnUrl, workdir, auth);
+      }
+      await writeAudit(this.ds, project.id, 'svn', 'ok', { op, workdir });
+    } catch (err) {
+      await writeAudit(this.ds, project.id, 'svn', 'error', {
+        op,
+        kind: (err as { kind?: string }).kind ?? 'other',
+        message: String((err as Error).message).slice(0, 300),
+      });
+      throw err; // 交由 BullMQ 重试；重试耗尽由 worker.on('failed') 终态化
+    }
+
+    // ③ 索引（失败不抛出——数据与索引解耦）
+    try {
+      await this.stepIndex(project, workdir, job.data.mode ?? 'auto');
+    } catch (err) {
+      await repo.update(project.id, { indexStatus: 'error' });
+      await writeAudit(this.ds, project.id, 'index', 'error', { message: String((err as Error).message).slice(0, 300) });
+      // 刻意不 rethrow：svn 数据同步不受索引失败阻断
+    }
+
+    // ④ svn log → commits upsert → last_synced_rev 推进
+    const entries = await this.svn.log(project.svnUrl, { fromRev: (project.lastSyncedRev ?? 0) + 1 }, auth);
+    for (const e of entries) {
+      await this.ds.query(
+        `INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (project_id, revision) DO UPDATE SET author=EXCLUDED.author, commit_date=EXCLUDED.commit_date,
+           message=EXCLUDED.message, changed_files=EXCLUDED.changed_files`,
+        // M-5：防御性截断——超长 author（>128 列宽）/message 会让整条同步永久失败
+        [project.id, e.revision, e.author.slice(0, 128), e.date, e.message.slice(0, 20000), JSON.stringify(e.changedFiles)],
+      );
+    }
+    const head = entries.reduce((m, e) => Math.max(m, e.revision), project.lastSyncedRev ?? 0);
+
+    // ⑤ 终态回写
+    const patch: Partial<ProjectEntity> = { status: 'ready' };
+    if (head > (project.lastSyncedRev ?? 0)) patch.lastSyncedRev = head;
+    await repo.update(project.id, patch);
+    await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'done', head });
+  }
+
+  /** api 加密的 {username,password} blob → worker 解密组装 SvnAuth；匿名项目返回 undefined */
+  private async resolveAuth(project: ProjectEntity): Promise<SvnAuth | undefined> {
+    if (!project.credEnc) return undefined;
+    if (!this.cipher) throw new Error('主密钥不可用，无法解密凭据（检查 KB_MASTER_KEY）');
+    const plaintext = this.cipher.decrypt({
+      enc: project.credEnc,
+      iv: project.credIv as string,
+      tag: project.credTag as string,
+    });
+    const { username, password } = JSON.parse(plaintext) as { username: string; password: string };
+    let certPem: string | undefined;
+    if (project.hasCert && project.certEnc) {
+      certPem = this.cipher.decrypt({
+        enc: project.certEnc, iv: project.certIv as string, tag: project.certTag as string,
+      });
+    }
+    // 审计只记事实（用户名掩码/是否证书），不落明文
+    await writeAudit(this.ds, project.id, 'cred', 'ok', {
+      op: 'decrypt', usernameMasked: project.credUsernameMasked, hasCert: !!certPem,
+    });
+    return { username: username || undefined, password, certPem };
+  }
+
+  /** 健康索引跳过（FGV100 接管路径）；reindex 或缺失时 init+indexAll 重建 */
+  private async stepIndex(project: ProjectEntity, workdir: string, mode: 'auto' | 'reindex'): Promise<void> {
+    const repo = this.ds.getRepository(ProjectEntity);
+    if (mode === 'auto') {
+      const st = await this.codegraph.status(workdir);
+      if (st.ok) {
+        await repo.update(project.id, { indexStatus: 'ready' });
+        await writeAudit(this.ds, project.id, 'index', 'info', { op: 'skip-healthy' }); // FGV100 接管路径
+        return;
+      }
+    }
+    await repo.update(project.id, { indexStatus: 'building' });
+    await this.codegraph.init(workdir);
+    await this.codegraph.indexAll(workdir, { force: mode === 'reindex' });
+    await repo.update(project.id, { indexStatus: 'ready' });
+    await writeAudit(this.ds, project.id, 'index', 'ok', { op: mode === 'reindex' ? 'rebuild' : 'build' });
+  }
+
+  private async productSlug(productId: number): Promise<string> {
+    const rows: Array<{ slug: string }> = await this.ds.query('SELECT slug FROM products WHERE id=$1', [productId]);
+    return rows[0]?.slug ?? `product-${productId}`;
+  }
+}
