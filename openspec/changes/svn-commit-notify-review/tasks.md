@@ -34,3 +34,9 @@
 - [ ] 6.1 集成测试：svnadmin 临时仓库模拟多提交（hook+轮询两路）→ 聚合通知 → 评审闭环 → 超时提醒
 - [ ] 6.2 FGV100 真实提交全闭环实测（含 AI 初审两种引擎各一次）
 - [ ] 6.3 文档：评审流程指南、通知配置手册（企微/钉钉/邮件）、AI 引擎配置与边界说明
+
+## 7. 项目级配置面（范围扩展，2026-09-18 经用户确认追加）
+
+> 原计划《全局约束》白名单第 11 项声明可改 `apps/api/src/projects/{dto,view,service}`，但原 22 个任务无一认领；而 `commit-watch-notify` 的「间隔项目级可配」「静默时段」、`code-review-workflow` 的「时限与提醒渠道项目级可配」「自动评审开关」等 SHALL 要求依赖该配置面，T4 亦查出 hook token 无配置入口。
+
+- [ ] 7.1 项目级配置读写：扩展 `PATCH /admin/projects/:id`（watch 间隔钳位 [10,86400] / 静默时段 / 自动评审 / 默认评审人 / 评审时限与升级 / AI 引擎与开关 / hook token 由管理员提供且长度 ≥16、只回掩码）；同步 `toViewRow`、`toProjectView` 与 DTO 三处投影；`/api/hooks/` 增加限速

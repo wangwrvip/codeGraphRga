@@ -2335,7 +2335,46 @@ EOF
 
 ---
 
+### Task 23: 项目级配置 API（范围扩展——2026-09-18 协调者追加，经用户确认）
+
+**背景**：本计划《全局约束》白名单第 11 项允许改 `apps/api/src/projects/{dto.ts,projects.view.ts,projects.service.ts}`，但原 22 个任务**无一认领**，导致 T2 建好的项目级配置列没有读写入口。而 delta spec 多条 SHALL 要求依赖它：`commit-watch-notify` 的「间隔项目级可配」「静默时段」，`code-review-workflow` 的「时限与提醒渠道项目级可配」「自动评审开关」，以及 T4 查出的「hook token 无配置入口」。用户于 2026-09-18 确认追加本任务。
+
+**Files:**
+- Modify: `apps/api/src/projects/dto.ts`（`UpdateProjectDto` 追加新配置字段与校验）、`apps/api/src/projects/projects.service.ts`（`update()` 追加 SET 分支；`toViewRow` 追加新列映射）、`apps/api/src/projects/projects.view.ts`（`toProjectView` 追加白名单字段）
+- Create: `apps/api/src/projects/projects-config.spec.ts`（纯函数/校验单测）、`apps/api/test/projects-config.int.spec.ts`（集成）
+- Modify: `ops/nginx.conf`（`/api/hooks/` 限速）——若判定 nginx 不可行，改为应用层守卫并在报告说明取舍
+
+**Interfaces:**
+- `PATCH /admin/projects/:id`（既有端点，仅扩字段）接受并可回显：
+  - `watchIntervalSec`：整数，**钳位 [10, 86400]**，`null` 表示回落全局默认
+  - `quietHours`：`{ from: "HH:mm", to: "HH:mm", tz: string } | null`，格式非法 → 400
+  - `autoReview`：布尔
+  - `defaultReviewerIds`：整数数组（用户 id）
+  - `reviewTimeoutHours` / `reviewEscalateHours`：正整数或 null
+  - `aiReviewEnabled`：布尔；`aiEngine`：`'llm-rag' | 'claude-headless'`
+  - `llmSummaryEnabled`：布尔
+  - `hookToken`：**由管理员提供**（不接受服务端生成后回读，避免明文外发路径），长度 **≥ 16**，否则 400；传 `null` 表示清除（置回未配置，hook 端点恢复 404）
+- 响应投影：上述字段按值回显；**`hookTokenMasked` 只回掩码**（复用 T4 的 `maskHookToken` 语义），**绝不下发 `*_enc/_iv/_tag` 或明文**
+- 权限：沿用既有 `@Roles('admin')`（`PATCH /admin/projects/:id` 既有语义不变）
+
+**全局约束提醒**：对既有文件**只做追加**，既有分支/字段不动；`hookToken` 用 AES-256-GCM 三元组，api 加密 / worker 解密；审计不落明文；全中文。
+
+- [ ] **Step 1: 写失败测试**（`projects-config.spec.ts` 校验收紧 + `projects-config.int.spec.ts` 集成：PATCH 各字段落库与回显、钳位、非法值 400、`hookToken` 加密落库且响应只回掩码、清除 token 后 hook 端点恢复 404）
+- [ ] **Step 2: 跑测试确认失败**
+- [ ] **Step 3: 实现** dto + `update()` SET 分支 + `toViewRow`/`toProjectView` 投影
+- [ ] **Step 4: 跑测试确认通过**
+- [ ] **Step 5: 实现 `/api/hooks/` 限速**（nginx 或应用层；若无法自动化验证，在报告写明取舍与手工验证方式）
+- [ ] **Step 6: 跑全量单测 + 集成 + `pnpm -r build` 确认无回归**
+- [ ] **Step 7: 勾选并提交**（Task 23：由协调者验收后勾选并提交）
+
+**Consumes**：T2 的 `projects` 新列与 `ProjectEntity`；T4 的 `maskHookToken` 与 hook 端点语义。
+**Produces**：项目级配置的读写入口，使 `commit-watch-notify` / `code-review-workflow` 的「项目级可配」SHALL 要求可被验收。
+
+---
+
 ## 回滚方案
+
+> 范围扩展（2026-09-18）：新增 Task 23（项目级配置 API），随本 change 一并回滚。
 
 - 本 change 全部工作在 `main` 的线性提交区间内。功能回滚：`git revert <T1 首个提交>^..<T22 末次提交>`。
 - 新增目录整体消失即可回到 change 3 交付状态：`packages/{llm-client,shared/src/{diff,svn-path,impact,notify,glob,quiet-hours,render-batch,ai}.ts}`、`apps/worker/src/{watch,impact,notify,review,ai}`、`apps/api/src/{hooks,impact,reviews,notifications,subscriptions,users}`、`apps/web/src/views/{ReviewListView,ReviewDetailView,SubscriptionsView,NotificationsView}.vue` 与 `components/ImpactPanel.vue`、迁移 `1760000000002-CommitNotifyReview.ts`。
