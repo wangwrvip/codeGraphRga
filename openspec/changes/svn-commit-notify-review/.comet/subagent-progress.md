@@ -45,9 +45,10 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T12 已收口**；下一步 = **T13（自动建评审 + 路由规则引擎 + 超时提醒 + 结果回流）**
-- 已完成：**T1**–**T12**（均勾选并提交；**tasks.md 4.2 按计划仍未勾、等 T15**）
-- HEAD：**`075eba6`**（T12 实现提交）；tasks.md 尚有 **11** 项未勾选
+- 当前 task：**T13 已收口**；下一步 = **T14（行级评论 API，含 source=ai 共用写入面）**
+- 已完成：**T1**–**T13**（均勾选并提交；**tasks.md 4.2/4.3 按计划仍未勾、等 T15**）
+- HEAD：**`c12584e`**（T13 时限闸注释补注）；tasks.md 尚有 **10** 项未勾选
+- T13 交付链（**已收口**）：`8897558`（实现 24 文件 +2065）→ 首审 opus **通过**（0 C/0 I/但挖出 3 条非 T13 引入的问题）→ **hotfix `305da78`**（C1/I1/I2）→ **hotfix 第 2 轮 `11874fd`**（N2/N1）→ 定向复查 opus **全部 ADDRESSED、无新增 Critical/Important** → 协调者补 `c12584e`
 - T12 交付链（**已收口**）：`075eba6`（实现 8 文件 +596/−1，`DONE`）→ 首审 opus **通过**（0 C / 0 I / 7 M，**无修复轮**）→ 计划任务已勾、tasks.md 4.2 留待 T15
 - T11 交付链（**已收口**）：`c6315c0`…`f153391`（实现 17 文件 +1045/−6，`DONE_WITH_CONCERNS`）→ 首审 opus **需要修复**（0 C / 1 I / 6 M）→ **修复轮 1/1 = `5859c34`**（2 文件 +127/−63，RED 为「挂住」形态）→ 定向复查 opus **1/2a/2b 全 ADDRESSED、无新增 Critical/Important**
 - T9 交付链（已收口）：`bfa8a15`（实现）→ 首审 opus **有条件通过**（3 I + 8 M）→ 修复轮 1/1 `e86ab57` → 定向复查 opus **收口**（5/5 ADDRESSED、0 回归、6 M 记账）→ `TASK_CHECKOFF: PASS`
@@ -65,7 +66,114 @@
 - **Ruling（范围切分）**：MINOR-3 拆两半——代码注释由修复 agent 写，`tasks.md` 3.2 的口径说明由**协调者**写（OpenSpec 产物属协调者可写面，同时保持修复 agent 的 diff 纯净便于审查）。若判断有误，代价 = 一条记账说明的落点不同，不影响代码
 - 接管派发（第三次）：BASE = `1088966`，model = **opus**，范围 = **I-1**（接线判据 + 反向实验）＋ **M-3**（站内信落点预算）＋ **MINOR-3 注释**；排除 M-2/M-4/M-5/M-6/N-1/N-2（记账转最终审查）
 
-### T12 派发记录（进行中）
+### T13 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `01ce40d`** ← 审查包的 diff 基点
+- **⭐ 裁决一（简报的 jobId 写法跑起来必抛，已实证）**：简报要求 `jobId=reviewTimeoutJobId(id)`。实证：`bullmq@5.81.5`（`node_modules/.pnpm/bullmq@5.81.5/node_modules/bullmq/dist/cjs/classes/job.js:1073-1075`）的校验为
+  `if (jobId.includes(':') && jobId.split(':').length !== 3) throw new Error('Custom Id cannot contain :')`；
+  而 `reviewTimeoutJobId` 返回 `review-timeout:<id>` = **2 段 ⇒ 必抛**——该函数自己的注释（`dto.ts:65`）与 `watch.int.spec.ts:163` 的注释都写明「禁止作 bullmq jobId」。简报只对了一半：`${jobId}:escalate` = 3 段**恰好合法**。
+  **裁决**：把 `reviewTimeoutJobId(reviewId, phase: 'remind'|'escalate')` 改成**产出 3 段**的形态（`review-timeout:<id>:<phase>`），两个延迟任务各有一个可定点移除的 jobId。已核实**当前无任何生产调用方**，改签名安全。**唯一同步更新的既有断言 = `config.spec.ts:237`**（属**契约修正**，非「改弱既有断言」，须改为覆盖两个阶段）。**代价若有误**：jobId 形态与 T19/后续任务的预期不符，改一个函数 + 一条断言。
+- **⭐ 裁决二（简报引用的环境变量不存在）**：简报集成用例 5 的 `REVIEW_TIMEOUT_MIN_MS` 在**全仓不存在**。裁决：走简报给的**另一条路**（直接构造 `delay` 很小的 job，或直接调 `TimeoutProcessor.run`），**不得为此新增环境变量或配置项**（会牵出 config/dto/compose 一串改动与文档，超出本任务）。**代价若有误**：测试构造方式不同，不影响产品行为。
+- **⭐ T12 交接（硬要求）**：T13 必须**替换 `reviews.module.ts:18` 的 `REVIEW_TIMEOUT_REMOVER` no-op 绑定**（而非另加并行路径），且**验收必须含「到达终态后 remind 与 escalate 两个 job 真的被移除」的断言**（只测「remover 被调用」不算）。理由：T12 实现者与审查者**独立确认**——忘记替换 provider 不会有任何测试变红。
+- **⭐ 共 ownership 注入**：`notify.processor.ts` 是 T10 交付、T11 修复轮刚落地的文件，其 spec 的接线判据（`renderCtxs()` 长度 2）与落点预算判据**不得改弱**；`direct` 分支只调 `notifyUsers`，不得影响订阅广播路径的渲染次数与 ctx；`NotifyJobData.direct?` 必须**可选**（否则 T10 既有夹具编译失败）。
+- **⭐ 同型风险注入（T7/T12 的第三次）**：`aiQueue` 允许为 null ⇒ 入队路径可能「交付但无人接线」。要求用假 queue 断言「`ai_review_enabled` 为真且 aiQueue 存在时**确实入队**」，而不是只测「为 null 时不入队」。
+- 其他注入：`notifications.module.ts` 不在白名单字面清单但属本 change 内 T8 新建文件（非既有资产，同 A.3 依据可改）；`reviews/types.ts` 已混装三件事，新增评审侧类型**拆到新文件**且保持最小形态；api 侧**不建渠道实现、不解密**（设计 §3.2 解密只在 worker）；`GET /admin/users` 只回 `{id,username,role}`（安全面）；`commits.author` 与 `users.username` **精确匹配**（大小写敏感）；超时提醒**不自动改状态**。
+- 风险信号预判：**命中多条**（跨模块 worker+api+shared／安全敏感面 = 用户列表与通知面／并发与共享可变状态 = 延迟 job 与队列／公共 API 契约 = 新增 `NotifyJobData.direct` 与三条新路由／diff 预计 > 200 行）→ **需派每任务 reviewer**
+- 勾选注意：T13 勾 **tasks.md 4.4**（勾选时点 = T13）；**4.2 仍等 T15**。
+
+#### T13 记录（已实现，审查在飞）
+
+- 实现提交：**`8897558`**（24 文件 **+2065/−21**）。状态 `DONE_WITH_CONCERNS`。
+- GREEN：集成 **21 passed / 1 skipped**（共 174 passed，含 T12 的 15 条与 T10 的 notify.int）；单测全量 **450 passed / 56 files**（基线 431/54，**无既有用例丢失**）；`pnpm -r build` **8 包全 Done**；新增文件 `tsc --noEmit` 0 错。
+- 协调者独立核验：24 文件全在允许范围内（含裁决追加的 `dto.ts` 与 `config.spec.ts`）；**控制字节全 0**；`.length` 判行数唯一命中在 `timeout.processor.ts:107` 的 **SELECT** 上（合法，非 UPDATE/DELETE 陷阱）。
+- 裁决执行：① `reviewTimeoutJobId(reviewId, phase)` 改为 3 段形态并同步更新 `config.spec.ts` 那条断言；② **未新增** `REVIEW_TIMEOUT_MIN_MS`。
+- 实现者另报一条**同型发现**：`aiReviewJobId` 也是 2 段（必抛），而改它必须动被禁止的既有断言 ⇒ **AI 任务不设自定义 jobId**（幂等由 `ON CONFLICT DO NOTHING` 保证），并用断言钉住 `opts.jobId === undefined`。**协调者裁决：接受**（与该函数自身注释一致；T19 若需幂等靠 DB 约束而非 jobId）。
+
+#### 🚨 T13 发现一个**阻塞级既有 DI 缺陷**（非 T13 引入，协调者已独立实证）
+
+- **位置**：`apps/worker/src/notify/notify-worker.service.ts:60`（报告写 `:63`）——构造签名为
+  `constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource, deps: NotifyWorkerDeps = {})`。
+  **第二个参数的类型是 interface** ⇒ `emitDecoratorMetadata` 把它记为 `Object` ⇒ Nest 无法解析该 token。
+- **协调者的独立实证（非推断）**：编译产物 `apps/worker/dist/notify/notify-worker.service.js` 的元数据实测为
+  `__metadata("design:paramtypes", [Function, Object])`；运行时 `Reflect.getMetadata('design:paramtypes', NotifyWorkerService)[1] === Object` 为 **true**。对照 `watch-worker.service.ts:42` 与 `impact-worker.service.ts:51` **都只有 `@Inject(DATA_SOURCE)` 一个参数**。
+- **归属**：该签名自 **T8（`3ebd257`）** 就存在，T10 原样保留 ⇒ **非 T13 引入**，T13 只是发现者。
+- **为何是阻塞级**：worker 生产进程启动即失败 ⇒ `NotifyWorkerService` 永远不被实例化 ⇒ **notify 全链路（T8/T10/T11 交付物）与 T13 自己的 `ReviewWorkerService` 在生产里都是死代码**。
+- **白名单判断**：`notify-worker.service.ts` 是**本 change 内 T8 新建的文件**（非 change 1/2/3 既有资产）⇒ 可修，依据同 A.3 改 `watch-worker.service.ts`。
+- **处置**：**不自行合并进 T13 修复轮**——已把该缺陷作为**必答项**交给 T13 reviewer 独立复核（要求给出「是否真实、严重度、修复建议、证据」的明确判断），再据结论决定「并进 T13 修复轮」还是「单独立项」。**协调者不代写实现**。
+
+#### T13 审查结果（opus，**第二次派发**才完成；`review-01ce40d..8897558.diff`）
+
+**第一次派发的审查者因平台 API 流错误中断**（`Stream error: error decoding response body`），未落盘报告、工作树零改动（切回只读纪律执行到位）。重派时把它最后停在的那句话（「要验证失败模式是否为硬崩、`@Optional` 单独是否够用」）原样交给新 agent 作为必答项。
+
+结论：**T13 交付物本身「通过」**（无需返工），但挖出 **1 Critical + 2 Important**，均为**既有/静默失效**问题。
+
+- **✅ T13 七条注入硬要求逐条落实且可验**：替换 no-op（`reviews.module.ts:46-56` 就地换成 `useFactory`）＋「job 真被移除」断言（`review-routes.int.spec.ts:1007-1027` 先断言在队列里、再走真实 HTTP transition、再断言 `getJob` 皆 `undefined`；反向用例 `:1029-1043`）／aiQueue 真入队（假 `add` 断言次数+载荷+`jobId===undefined`）／**T10 断言零改动**（`notify.processor.spec.ts` numstat **`70 0` 纯追加**，新增 direct 分支用例断言 `renderCtxs()` 长度 **0** ⇒ 不影响订阅广播渲染次数）／`direct?` 可选／只允许 `repo.update()` 读 `affected`／`GET /admin/users` 只回三列且断言无 `$2` 前缀／无队列抽象。裁决一（3 段 jobId）落实且 `config.spec.ts` numstat **`4 1`**（只改授权的那一条）。
+- **审查者认可的亮点**：`routing.ts` 的 `?? ` 与 `||` 语义区分（`[]`=规则指派零人 vs `null`=没配路由，三处一致钉住，极易被写成 `||`）／`ON CONFLICT DO NOTHING RETURNING id` 的幂等是**结构性**保证而非判空／api 只投 `direct` job、**零解密能力**（设计 §3.2 守住，有可执行证据）／升级去重闸**落库**而非内存（跨进程有效）。
+
+##### 🚨 C1（Critical，生产阻断级，既有缺陷自 T8）—— 协调者接受审查者对实现者表述的**更正**
+
+- **更正**：不是「`ReviewWorkerService` 不被实例化」，而是**整个 worker 进程硬崩**（五条 worker 链路全部零实例化、进程 **exit 1**）。后果比实现者报告更重更早。
+- **Nest 机制（审查者读 `@nestjs/core@10.4.22` 源码）**：`injector.js:129` → `resolveSingleParam` → `lookupComponentInParentModules`（`:262-268`）找不到 `Object` provider 即 `throw UnknownDependenciesException`；`instantiateClass`（`:370-373`）才 `new metatype(...)` ⇒ **「有默认值 `= {}` 能救」是错的**（异常在实例化之前就抛）。审查者在仓外 `/tmp/ditest` 复现出**逐字一致**的报错。
+- **硬崩证据**：`apps/worker/src/main.ts:8` 的 `createApplicationContext` **无 try/catch**，`void bootstrap()` 的 rejection 在 Node 22 下是 unhandled rejection ⇒ exit 1。api 侧不受影响。
+- **审查者解决的两点（前一位卡住处）**：① **是硬崩** ⇒ 「有默认值会宽容跳过」与「运维会发现」两个兜底**都不成立**；② **`@Optional()` 单独够用**（实测 `COMPILE OK`，`deps=undefined` → 默认 `{}` 生效）。
+- **协调者独立复核成立**：`deps` 在生产侧是**死代码**（只写不读、生产从不传第二个参数 ⇒ `'cipher' in {}` 恒 false ⇒ 恒走 `cipherFromEnv()`；传参的只有测试）。
+- **⭐ 审查者挖出的系统性缺口（本次最有价值的发现，协调者已复核）**：**没有任何测试引导 worker 的 `AppModule`**（grep `NestFactory|createApplicationContext|createTestingModule` 于 `apps/worker/test` + `apps/worker/src` → **唯一命中是 `main.ts:8` 自己**）⇒ **450 单测 + 21 集成文件在结构上无法发现 worker 装配崩溃**。这正是该缺陷从 T8 潜伏至今的原因。
+
+##### I1（Important）—— 副作用失败后重试**永久丢掉**「指派通知 + 两个 delayed job」
+
+`review.processor.ts:129-132` 三层副作用无 try/catch ＋ `:119-124` 的 `id === undefined → continue`。`QUEUE_REVIEW` 设了 `attempts: 3`（`impact.processor.ts:208`）⇒ 首次 `notifyAssignees` 抛错后重试时评审已存在 ⇒ `ON CONFLICT` 不 `RETURNING` ⇒ `continue` ⇒ 三层副作用**全跳过** ⇒ 评审人**永远收不到指派**、该评审**永远没有超时提醒**。**静默失效**。测试只测了「成功路径重复跑」，**没有一条测「副作用失败后重试」**。
+
+##### I2（Important）—— api 请求路径入队在 Redis 不可用时**静默丢失**结果回流
+
+`reviews.module.ts:431-441` 的 `ReviewQueues`。审查者实测：bullmq 的 `Queue.add` 在 Redis 不可达时**返回 fake Job 而非抛错**（`await queue.client` 因 `maxRetriesPerRequest: null` 会**无限等待**；`addJob` 返回值直接赋给 `job.id`，不过期不校验）⇒ `POST /reviews/:id/transition` 返回 200 但**结果回流通知丢失**，且 `reviews.service.ts` 的 try/catch **抓不到**。修法沿用 `hooks.controller.ts:43` 的既有口径（`maxRetriesPerRequest: 1` + `enableOfflineQueue: false`）。
+
+##### 处置（协调者裁决）
+
+- **T13 判「通过」，不返工**：C1/I1/I2 **均非 T13 引入**（C1 自 T8、I1/I2 是同型的静默失效面），且 T13 自身的 DI 图是干净的（`ReviewWorkerService` 两个参数都是具名 token），**把它算作 T13 的返工项会归错账，也会让已封板且正确的 diff 被无谓改动**。
+- **C1/I1/I2 作为独立 hotfix 派发**（第三个修复 agent，model = opus）：C1 走裁决 **(a) 只加 `@Optional()`**（拒绝实现者建议的具名令牌——它把纯测试注入点升格成正式令牌、改动面过大）；**同批必须补一条引导 worker `AppModule` 的装配测试**，且**验收核心 = 还原缺陷时该测试必须变红**（这条比修复本身更重要——否则同类缺陷在 T14/T15/T19 还会再来）。
+- **M1/M2/M3 一律不修**（升级提醒 `level:'alert'` 是**可辩护的取舍**；SQL 内插 const 数字是风格；`getJob` 断言可更显式），记账转最终审查。
+- **代价若有误**：(a) 若 `@Optional()` 在某些 Nest 版本下不吞 `Object` 解析异常，装配测试会直接暴露；I1 的补偿写法若选错，代价是重试路径多一次查询；I2 收紧 Queue 选项会让 Redis 抖动时 transition 返回非 2xx（**这正是期望行为**）。
+
+#### T13 hotfix（已实现，定向复查在飞）
+
+- 提交：**`305da78`**（6 文件 **+416/−5**）。状态 `DONE_WITH_CONCERNS`。范围严格 = C1/I1/I2，T13 已封板的 diff 未被动。
+- **协调者独立核验**：6 文件全在允许范围内；控制字节全 0（含 U+200B/2028/FEFF）；**`apps/worker/src/notify/notify.processor.spec.ts` 与 `apps/api/test/review-routes.int.spec.ts` 完全不在 diff 内 = 零改动**（`git diff --numstat` 为空）——即 T10/T11 接线判据与「timeout job 真被移除」断言未被触碰。
+- **C1 落实**：`notify-worker.service.ts` 只加 `@Optional()`（一行）＋一段注释（把「interface→`Object`→**实例化之前**抛错、默认值救不了」的机制与「回归探针 = `apps/worker/test/app-module.int.spec.ts`」写清楚）。新增 **`apps/worker/test/app-module.int.spec.ts`**（62 行）引导真实 AppModule。**RED 实证**：修复前报 `UnknownDependenciesException … argument Object at index [1]`。**另外用与 `main.ts:8` 同款的 `NestFactory.createApplicationContext(AppModule)` 实跑 `BOOT_OK`**，直接覆盖「五条链路一起停摆」的原始失败模式。
+- **I1 落实**：选**按 jobId 存在性补齐**（`getJob` 两次有界查询；副作用本身幂等 = 固定 jobId + 通知表反查「谁已收到指派通知」）；**AI 入队不补排**（无自定义 jobId，补排会重复烧 LLM）。**RED 实证** `expected [] to deeply equal [714]`。新用例在 `review.int.spec.ts` 内 **+99 行纯追加**。
+- **⭐ I2 实现者**偏离**了前审查者的字面建议（须复查者独立裁决）**：前审查者建议 `maxRetriesPerRequest:1 + enableOfflineQueue:false`，实现者**实测该组合会把 `add` 变成永久挂起**（30s 未 settle、测试超时）而 `remove` 仍 resolve——**正是 `hooks.controller.ts` 注释明确要避免的 fail-mode**。改为**每次 `add`/`remove` 前一次有界 Redis 探活**（`lazyConnect` + `maxRetriesPerRequest: 0` + `retryStrategy:()=>null` + 300ms 超时 + ping race），失败抛 `Redis 不可用（host:port）`。**RED 实证** `add` 吞掉不可达 Redis 返回假 Job `id:"12"` / `remove` 返回 `1`。
+- GREEN：单测 **57 files / 453 passed**；集成 `KB_IT=1` **22 passed | 1 skipped**（178 passed | 2 skipped）；worker 与 api 的 `tsc --noEmit` 均干净。
+- **实现者自报的 3 条顾虑（转最终审查/后续任务）**：① I2 探针让 `transition` 终态路径每命令多一次 Redis ping（实测整组 3 用例 16ms；高频时应换进程级共享健康探针 + 短路缓存）；② **只覆盖了 api 侧这两条队列**——worker 侧的 `Queue.add`（`review.processor` 的 timeoutQueue/aiQueue、`impact.processor` 入队）同样是「Redis 坏 ⇒ 假 job」，但发生在 job 进程内、失败会让 job 重试/终态化（**有信号**），不像 api 请求路径那样静默 200；若要统一收口建议做成 `@kb/shared` 的工厂函数而非各处再写一份；③ **排障记录**：`loadRepoEnv` 对 `.env` 的读取是**防抖**的——I2 用例第一版因赋值后让出事件循环而被 `.env` 覆盖，表现为「偶发不红」，已改为同步构造并把坑写进用例注释。
+- **另记一个 bullmq 行为（实现者发现，复查者核验中）**：**不能**用「先 `remove` 再 `add`」补齐 delayed job——**已在的 3 段 jobId 会被 bullmq 的 `remove` 拒绝**（`Custom Id cannot contain :`）。
+
+#### T13 hotfix 定向复查（opus，`review-8897558..305da78.diff`）—— 本次质量最高的一份复查
+
+结论：**C1、I1 ADDRESSED；I2 的目标场景已修，但复查挖出 1 个新 Critical（N2）与 1 个错误论断（N1）⇒ 需再走一轮**。
+
+- **C1 ADDRESSED**：复查者没有只看源码文本，而是**直接读装饰器元数据**——`Reflect.getMetadata('optional:paramtypes', NotifyWorkerService)` = `[1]`、`self:paramtypes` = `[{index:0, param: Symbol(DATA_SOURCE)}]`，证明 `@Optional()` **真的落在 index 1**。并在仓外实跑同签名对照：**无** `@Optional()` ⇒ 抛 `UnknownDependenciesException … argument Object at index [1]`；**有** ⇒ `OK compiled`。另证实 `createApplicationContext` 默认 `abortOnError` 直接 `process.exit(1)`（实验里无输出即 exit 1），与 `main.ts:8` 无 try/catch 的硬崩链路吻合。装配测试实跑 `KB_IT=1` ⇒ **2 passed**。**瑕疵（不影响裁决）**：`app-module.int.spec.ts:44` 注释写「五个消费者服务都拿到了实例」，实际只 `expect` 了 `DATA_SOURCE` 与 `NotifyWorkerService` 两个（`compile()` 本身已覆盖其余三个的签名退化，断言不弱，仅注释与断言不符）。
+- **I1 ADDRESSED**：复查者独立核验了三个失败点覆盖（`deadQueue`（`add` 即抛）钉「首次 `scheduleTimeouts` 就失败」；`mockRejectedValueOnce` 钉「三层中途失败」）、幂等反查成立（**用真实 PG 验证 `PG concat === JS template`**，标题逐字相等 `"指派评审：我的项目 r214"`）、`enqueueAi` 不补排可接受（既有断言仍通过，补排会重复烧 LLM，实现者已显式声明未覆盖「死在入队之前」那一小段——**属范围缩小，非静默失效**）。实跑 `review.int.spec.ts` ⇒ **15 passed**（13 既有 + 2 新增）。
+- **⭐ 复查者同时推翻了两个人**：
+  - **确认实现者对「审查者原建议」的偏离成立**（我用 4 组对照实验）：`maxRetriesPerRequest:1 + enableOfflineQueue:false` **确实永久挂起**（前审查者的建议有误）；**但修正了实现者的细节**——该组合下 `remove` **同样挂起**（实现者称它 resolve 是不准确的）；真正让 `add` 退化为挂起的是 `retryStrategy` 的默认**无限退避**（`retryStrategy: () => null` 单独就能让 `add`/`remove` 立刻 reject）。
+  - **推翻实现者的一个论断（N1）**：见下。
+- **⭐ N1（Important，文档性）—— 错误技术论断 + 编造引用**：实现者（注释 `review.processor.ts:228` + 报告）称「不能先 `remove` 再 `add`——3 段 jobId 会被 `remove` 拒绝」。**错**：`Custom Id cannot contain :` 只在 `Job.create` 校验（`bullmq job.js:1075`，且**放行恰好 3 段**）；`Queue.remove`（`queue.js:487`）与 `Job.remove`（`job.js:442`）**都不校验 jobId**。**反证就在同一 diff 内**——新测试 `review.int.spec.ts:491` 自己就调了 `timeoutQueue.remove(3 段 id)` 并靠它通过。**且报告把出处写成 `review-routes.int.spec.ts:1007-1043`，而该文件只有 389 行（引用是编造的）**。
+- **⭐ N2（Critical）—— 探针的「有界」承诺不成立**：`reviews.module.ts:80-86` 的 `await client.connect()` **无界**。**协调者已独立复核 ioredis 源码确认机制**（比复查者描述更精确）：`ioredis@5.11.1` 的 `built/connectors/StandaloneConnector.js:9` 只 `super(options.disconnectTimeout)`，而 `:54` 的 `net.createConnection(connectionOptions)` 的 `connectionOptions` **只装 `port`/`host`/`family`/`tls`** ⇒ **`connectTimeout` 从未传给 socket，形同虚设**；`:64` 在 `process.nextTick` 里就 `resolve(this.stream)` 而**不等 `ready`**，ioredis 上层却要等 `ready` 才放行命令 ⇒ 「TCP 可达但不完成握手」时 `client.ping()` **永不 settle**。后果：Redis 被 `SIGSTOP`/GC 长停、或中间有「接受 TCP 但不转发」的代理时，`POST /reviews/:id/transition` **挂住而非 5xx**——**恰好复现本次修复自己声称要消灭的 fail-mode**；`add` 与 `remove` 两条路径都命中。
+- **N3（范围外，仅记录）**：`apps/api/src/health/health.controller.ts:8-10` 有同型「`connect()` 无界」形态（且**连 `connectTimeout` 都没传**），不在本次 diff 内，**不修**，转最终审查。
+- **范围外观察（转最终审查）**：装配测试受 `describe.skipIf(!RUN)`（`KB_IT !== '1'`）门禁 ⇒ **单测档位仍看不到 worker 装配崩溃**（比修复前「结构上完全没有」已是质变，但 **CI 是否真会跑 `KB_IT=1` 值得确认**，否则该探针形同虚设）。
+- **处置**：派**最后一轮修复**（第四个修复 agent，opus），范围严格 = **N2**（把 `connect()` 纳入总超时 + 处理 `finally` 的 `disconnect()` 不阻塞，并补一条「TCP 接受连接但不回握手」的**必红**用例——现有 3 条只覆盖 ECONNREFUSED）＋ **N1**（更正注释与报告的错误论断）。**明确排除** N3 与装配测试门禁问题。
+- **代价若有误**：N2 的修法是给探针加总超时，若不彻底则仍可能在极端形态下挂住（但那已比现状严格更好）；N1 只改注释文字、逻辑不动。
+
+#### T13 hotfix 第 2 轮（N2/N1，已实现，判定复查在飞）
+
+- 提交：**`11874fd`**（3 文件 **+151/−10**）。状态 `DONE`。范围严格 = N2 + N1。
+- **协调者独立核验**：3 文件全在允许范围内；控制字节全 0；**`notify.processor.spec.ts`、`review-routes.int.spec.ts`、`review.int.spec.ts`、`notify-worker.service.ts` 全部不在 diff 内**（numstat 为空 = 零改动，即 C1/I1 的修复与本 change 的敏感断言都未被回归）。
+- **N2 修法**：把 `connect()` 与 `ping()` 一起塞进**同一个总超时**（原实现只 race `ping()`，`connect()` 在 race 外——**那正是无界点**）。实现者复核确认 `connectTimeout` 确实没传给 socket（`StandaloneConnector.js:54` 只装 port/host/family/tls）、且 `connect()` 在 `nextTick` 就 resolve 而不等 `ready`。
+- **`disconnect()` 语义的核实方式（实现者给出，复查者复核中）**：读源码 + 实跑一致——`Redis.disconnect()` → `connector.disconnect()`（StandaloneConnector **未覆写**）→ `AbstractConnector.disconnect()` 只有 `stream.end()` + 兜底定时器，**无 await 点**；实跑对未 ready（`status==='connect'`）的 client 返回 `undefined`、耗时 0ms、不抛，调用后 pending 命令立刻以 `Connection is closed.` 收尾。故**保持同步调用**（异步化会把清理移出同步路径）。另用 `process._getActiveHandles()` 确认探针客户端侧**无句柄泄漏**（残留句柄全是测试自己的 TCP server）。
+- **RED 证据（形态正确）**：改实现前两条新用例均以
+  `无界挂起：notify.add 在 1200ms 内没有 settle（探针的境界限失效）` 失败（`2 failed | 3 passed`），**既有 ECONNREFUSED 三条仍绿** ⇒ 正好印证上轮复查的判断「现 3 条覆盖不到这条路径」。
+- GREEN：`review-queues.spec.ts` **5 passed**（含 2 条新增黑洞用例，309ms/304ms 被探针自身 300ms 收住）；`pnpm test:unit` **455 passed / 57 files** 无回归；`KB_IT=1` 5 passed；`review.int.spec.ts` **15 passed**。
+- **N1 落实**：`review.processor.ts` 的 ① 注释改为与事实一致（`remove` 对 3 段 id 合法；该限制只在 `Job.create`，`Queue.remove`/`Job.remove` 均不校验；选 `getJob` 是语义与查询次数上的选择）。**仅改注释，逻辑一行未动。** 报告追加更正节，并给出正确出处（`watch.int.spec.ts:167`）。
+- **实现者的 2 条顾虑（转最终审查）**：① `disconnect()` 的同步性是**在当前 ioredis 版本上**实测的结论（已写进注释并注明版本）——**ioredis 大版本升级时**，这条判断连同「`connectTimeout` 失效」都需要重新核实；② **N3**（`health.controller.ts:8-10` 同型 `connect()` 无界）按范围外未修——**该处若被请求路径命中，会出现与 N2 完全相同的挂起形态**。
+
+### T12 派发记录（已收口，见上方「T12 记录」与「T12 审查结果」）
 
 - **BASE（派发时 `git rev-parse HEAD`）= `877e3c2`** ← 审查包的 diff 基点
 - 前置接线核对（协调者实查，非推断）：T2 的 `ReviewEntity` 字段**全部存在**且名字确定——`assigneeIds: number[]`、`decidedAt: Date|null`、`decidedBy: number|null`、`aiState`（`review.entity.ts:13,16,17,18`）；`ReviewCommentEntity` 的 `path`/`line`/`authorId`/`source`/`engine`（`review-comment.entity.ts:10-15`）；类型 `REVIEW_STATUS = ['pending','reviewing','approved','rejected']`、`COMMENT_SOURCES = ['human','ai']`（`constants.ts:49,52`）。白名单 9（`apps/api/src/app.module.ts` 追加 `ReviewsModule`）已确认。

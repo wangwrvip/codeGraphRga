@@ -64,7 +64,14 @@
 - [x] 4.1 数据模型：reviews / review_comments（含 source 字段区分人工/AI）/ subscriptions；路由规则表
 - [ ] 4.2 评审状态机服务（pending→reviewing→approved/rejected，权限校验：仅指派人/admin）+ 自动建评审 + 结果通知提交人
 - [ ] 4.3 行级评论 API 与前端（复用 diff 组件，评论锚定行）
-- [ ] 4.4 路由规则引擎（pattern→评审人）+ 超时提醒（delayed job，可升级）
+- [x] 4.4 路由规则引擎（pattern→评审人）+ 超时提醒（delayed job，可升级）
+  - **⭐ T13 交付的硬约束（T14/T15/T19 必读）**：
+    1. **状态流转的唯一出口是 `ReviewsService.transition()`**——自动建评审、结果通知、评论、前端都走它，**不得**绕过直接写 `reviews.status`。
+    2. **`REVIEW_TIMEOUT_REMOVER` 已由 T13 替换为真实实现**（`reviews.module.ts` 用 `useFactory` 接队列），并有一条「终态后 remind 与 escalate **两个 job 真的被移除**」的集成断言把守。改该注入面时必须保住这条断言。
+    3. **`NotifyJobData.direct?`**（可选）是 api→worker 的定向通知通道：api **不建渠道实现、不解密**（设计 §3.2 解密只在 worker），只投 `direct` job，由 worker 的 `notifyUsers` 推送。
+    4. **队列 jobId 的 3 段约束**：`reviewTimeoutJobId(reviewId, phase)` 产出 `review-timeout:<id>:<phase>`。bullmq 对自定义 jobId 的校验是「含 `:` 则**分段必须恰好为 3**」（`Job.create`，`job.js:1073-1075`），否则抛 `Custom Id cannot contain :`。**`Queue.remove(jobId)` 与 `Job.remove()` 不校验**，故 `remove` 可直接用 3 段 id。
+    5. **`aiReviewJobId` 等 2 段函数禁止当 bullmq jobId 用**（见 `dto.ts` 各自注释）；AI 任务靠 `ON CONFLICT` 等 DB 约束保证幂等，**不设自定义 jobId**。
+    6. **api 侧入队必须走有界 Redis 探活**（`withFailFastRedis`，包住 `add`/`remove`）：探针的**总超时同时包住 `connect()` 与 `ping()`**——只 race `ping()` 是不够的，因为 ioredis 不把 `connectTimeout` 传给 socket，且 `connect()` 在 `nextTick` 就 resolve 而不等 `ready`（「TCP 可连但不回握手」时会无界挂起）。新增 api 侧队列入口时沿用同一包装。
 - [ ] 4.5 前端：评审列表/详情页、订阅设置页、通知中心
 
 ## 5. AI 初审
