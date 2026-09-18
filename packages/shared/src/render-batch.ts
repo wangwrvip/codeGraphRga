@@ -8,6 +8,15 @@ export interface BatchRev {
   author: string;
   date: string;
   message: string;
+  /**
+   * AI 一句话摘要（T11，**仅供参考**，由 `notify/summary.ts` 填写）。
+   *
+   * 三条约定：
+   * - **可选**：缺席时 `renderBatch` 的产物与本字段不存在时**逐字相同**（T9 的既有产物零变化）；
+   * - 它是**增量信息**，不是替换项：原 `message` 行照旧渲染（提交信息才是事实来源）；
+   * - 与 `message` 走**同一个**归一与转义口径（LLM 产出同样是不可信远端文本）。
+   */
+  summary?: string;
 }
 
 /** 渲染上下文。纯函数：全部输入显式传入，不从进程环境读任何东西。 */
@@ -114,12 +123,20 @@ function impactLine(impact: CommitImpact | null | undefined): string {
   return parts.join('；');
 }
 
+/** AI 摘要行的固定标记：摘要只作参考，必须让人一眼看出它不是提交信息本身（design §10 的风险对策） */
+const AI_SUMMARY_NOTE = 'AI 摘要仅供参考';
+
 /**
- * 单条 revision 的正文块（不含前导换行）：摘要行 + 可选影响面行 + 评审链接行。
+ * 单条 revision 的正文块（不含前导换行）：rev 行 + 可选 AI 摘要行 + 可选影响面行 + 评审链接行。
  * 远端文本一律经 `inline` 归一与转义后再拼。
  */
 function revBlock(r: BatchRev, impacts: RenderCtx['impacts'], base: string, projectId: number): string {
   const lines = [`- **r${r.revision}** ${inline(r.author)} · ${inline(r.date)} · ${inline(r.message)}`];
+  // AI 摘要**不得覆盖**原 message**：原行照旧，摘要另起一行并自带「仅供参考」标记。
+  // 空白摘要视为没有（否则会渲染出一行只有标记的空摘要）。
+  if (typeof r.summary === 'string' && r.summary.trim() !== '') {
+    lines.push(`  AI 摘要：${inline(r.summary)}（${AI_SUMMARY_NOTE}）`);
+  }
   const impact = impactLine(impacts?.[r.revision]);
   if (impact) lines.push(`  ${impact}`);
   lines.push(`  评审：[查看评审](${reviewUrl(base, projectId, r.revision)})`);

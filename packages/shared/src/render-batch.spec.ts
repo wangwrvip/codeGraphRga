@@ -290,3 +290,38 @@ describe('renderBatch 上下文（T9 审查 M-3）', () => {
     expect(msg.markdown).toContain('/reviews?rev=1&projectId=7');
   });
 });
+
+describe('renderBatch AI 摘要行（T11）：有 summary 才多一行，缺席时产物逐字不变', () => {
+  it('有 summary → 多一行带「AI 摘要仅供参考」标记的摘要行，且原 message 行仍在', () => {
+    const msg = renderBatch([{ ...rev(1), summary: '调整抖动缓冲以修复丢帧' }], ctx());
+
+    // 摘要行是本 revision 的**参考信息**：必须自带「AI 生成」标记（design §10 的风险对策）
+    expect(msg.markdown).toContain('AI 摘要仅供参考');
+    expect(msg.markdown).toContain('调整抖动缓冲以修复丢帧');
+    // 原 message 仍是事实来源，不得被摘要顶掉
+    expect(msg.markdown).toContain('提交 1');
+    expect(noBlankLine(msg.markdown)).toBe(true);
+    // 归属该 rev 的列表项（缩进续行），而不是另起一个顶层 bullet
+    expect(msg.markdown.split('\n').some((l) => l.startsWith('  ') && l.includes('AI 摘要仅供参考'))).toBe(true);
+    // 摘要行在评审链接行之前（正文块顺序：rev 行 → 摘要 → 影响面 → 评审链接）
+    const lines = msg.markdown.split('\n');
+    expect(lines.findIndex((l) => l.includes('AI 摘要仅供参考'))).toBeLessThan(lines.findIndex((l) => l.includes('评审：')));
+  });
+
+  it('summary 缺席 → 与不带该字段时逐字相同（T9 既有产物零变化）', () => {
+    const plain = renderBatch([rev(1), rev(2)], ctx());
+    const explicit = renderBatch([{ ...rev(1) }, { ...rev(2) }], ctx());
+
+    expect(explicit.markdown).toBe(plain.markdown);
+    expect(plain.markdown).not.toContain('AI 摘要');
+  });
+
+  it('摘要与 message 同一转义口径：LLM 产出的 markdown 链接拼不出可点链接', () => {
+    const msg = renderBatch([{ ...rev(1), summary: '见 [点这里](https://evil.example.com)' }], ctx());
+
+    expect(msg.markdown).not.toContain('](https://evil.example.com)');
+    expect(msg.markdown).not.toContain('[点这里]');
+    // 正文里唯一的链接仍只能是渲染层自己的评审链接
+    expect(msg.markdown.match(/\]\(/g) ?? []).toHaveLength(1);
+  });
+});
