@@ -4,6 +4,7 @@ import {
   REVIEW_STATUS,
   loadPlatformConfig,
   reviewTimeoutJobId,
+  toProjectRelativePath,
   type AiEngine,
   type AiReviewJobData,
   type PlatformConfig,
@@ -57,6 +58,8 @@ const TERMINAL_STATUSES: ReadonlySet<ReviewStatus> = new Set(REVIEW_STATUS.slice
 interface ProjectRow {
   id: number;
   name: string;
+  /** svn 项目 URL：把 changed_files 的仓库根相对路径剥成项目相对（见 changedFiles） */
+  svn_url: string;
   auto_review: boolean;
   default_reviewer_ids: number[] | null;
   review_timeout_hours: number | null;
@@ -114,7 +117,7 @@ export class ReviewProcessor {
     const existing: number[] = [];
 
     for (const revision of revisions) {
-      const files = await this.changedFiles(projectId, revision);
+      const files = await this.changedFiles(project, revision);
       // `?? ` 而不是 `||`：routeReviewers 的 `[]` 是「这条规则明确指派给零人」，
       // 与 `null`（没配路由，回落项目默认）语义不同，不能被 falsy 判断合并掉
       const assignees = routeReviewers(routes, files) ?? project.default_reviewer_ids ?? [];
@@ -289,7 +292,7 @@ export class ReviewProcessor {
 
   private async project(projectId: number): Promise<ProjectRow | null> {
     const rows = (await this.ds.query(
-      `SELECT id, name, auto_review, default_reviewer_ids, review_timeout_hours, review_escalate_hours,
+      `SELECT id, name, svn_url, auto_review, default_reviewer_ids, review_timeout_hours, review_escalate_hours,
               ai_review_enabled, ai_engine
          FROM projects WHERE id=$1`,
       [projectId],
@@ -306,13 +309,21 @@ export class ReviewProcessor {
     return rows.map((r) => ({ pattern: r.pattern, reviewerIds: r.reviewer_ids ?? [], priority: r.priority }));
   }
 
-  /** commits.changed_files 已是**项目相对路径**（写入时由 svn-path 归一），直接喂路由匹配 */
-  private async changedFiles(projectId: number, revision: number): Promise<string[]> {
+  /**
+   * 该 revision 的**项目相对**变更文件集合（路由匹配的输入）。
+   *
+   * 必须在这里归一：`commits.changed_files` 是同步管道从 `svn log` 原样落库的，而 svn log 给的是
+   * **仓库根相对**路径（T20 在临时仓库与真实 FGV100 的 dev 库上都实测到 `/trunk/.../x.c` 形态）；
+   * `matchPath` / `matchAny` 的契约、以及影响面 `impact.files[].path` 都是项目相对。
+   * 不归一的话管理端按提示写的 `driver/**` 这类规则在生产里永不命中，而指派会静默回落到项目默认
+   * 评审人——「路由配了但没用」不会有任何报错。svn_url 已是项目目录时该函数是空操作。
+   */
+  private async changedFiles(project: ProjectRow, revision: number): Promise<string[]> {
     const rows = (await this.ds.query(`SELECT changed_files FROM commits WHERE project_id=$1 AND revision=$2`, [
-      projectId,
+      project.id,
       revision,
     ])) as Array<{ changed_files: string[] | null }>;
-    return rows[0]?.changed_files ?? [];
+    return (rows[0]?.changed_files ?? []).map((p) => toProjectRelativePath(project.svn_url, p));
   }
 
   /** 审计失败不得打断建评审（与 NotifyProcessor.audit 同款兜底） */

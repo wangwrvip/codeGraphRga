@@ -7,6 +7,7 @@ import {
   isQuietAt,
   loadPlatformConfig,
   renderBatch,
+  toProjectRelativePath,
   writeInbox,
   type BatchRev,
   type ChannelKind,
@@ -81,10 +82,27 @@ interface CommitRow {
 interface ProjectRow {
   name: string;
   slug: string;
+  /** svn 项目 URL：把 `commits.changed_files` 的仓库根相对路径剥成项目相对（见 changedFilesOf） */
+  svn_url: string;
   product_slug: string;
   quiet_hours: QuietHours | null;
   /** T11：项目级 AI 摘要开关（迁移 1760000000002，默认 false） */
   llm_summary_enabled: boolean;
+}
+
+/**
+ * 把某条提交的 `changed_files` 归一成**项目相对路径**再喂给订阅匹配。
+ *
+ * 为什么必须归一（T20 实测的跨任务接缝）：写 `changed_files` 的是同步管道的
+ * `svn log`（`svn-sync.processor.ts`），它给的是**仓库根相对**路径（FGV100 实测形如
+ * `/trunk/NVR_APP/branches/projectMixmultiple/libStore/x.c`）；而 `matchPath` 的契约
+ * （`@kb/shared/glob.ts` 文件头）与影响面（`commits.impact.files[].path`，走
+ * `toProjectRelativePath`）都是**项目相对**。不归一的话，管理端按 UI 提示写的
+ * `app/video/**` 这类 pattern 在生产里**永不命中**——通知静默漏发，而整条链路没有任何报错。
+ * svn_url 已是项目目录（FGV100 即如此）时该函数是空操作。
+ */
+function changedFilesOf(project: ProjectRow, files: string[] | null): string[] {
+  return (files ?? []).map((p) => toProjectRelativePath(project.svn_url, p));
 }
 
 interface PrefRow {
@@ -182,7 +200,7 @@ export class NotifyProcessor {
     )) as Array<{ user_id: number; path_pattern: string }>;
     const userIds = selectSubscribers(
       subs.map((s) => ({ userId: s.user_id, pathPattern: s.path_pattern ?? '' })),
-      rows.map((r) => r.changed_files ?? []),
+      rows.map((r) => changedFilesOf(project, r.changed_files)),
     );
 
     const quiet = isQuietAt(new Date(), project.quiet_hours);
@@ -329,7 +347,7 @@ export class NotifyProcessor {
 
   private async project(projectId: number): Promise<ProjectRow | null> {
     const rows = (await this.ds.query(
-      `SELECT p.name, p.slug, p.quiet_hours, p.llm_summary_enabled, pr.slug AS product_slug
+      `SELECT p.name, p.slug, p.svn_url, p.quiet_hours, p.llm_summary_enabled, pr.slug AS product_slug
          FROM projects p JOIN products pr ON pr.id = p.product_id WHERE p.id=$1`,
       [projectId],
     )) as ProjectRow[];
