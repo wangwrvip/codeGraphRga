@@ -45,9 +45,10 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T14 已收口**；下一步 = **T15（web 评审列表页 + 评审详情页，DiffViewer + 行级评论 + 权限显隐）**
-- 已完成：**T1**–**T14**（均勾选并提交；**tasks.md 4.2/4.3 按计划仍未勾、等 T15**）
-- HEAD：**`a3b6850`**（T14 修复轮）；tasks.md 尚有 **10** 项未勾选（4.2/4.3/4.5 的勾选时点均含 T15）
+- 当前 task：**T15 已收口**；下一步 = **T16（web 订阅设置页 + 通知中心，含站内信读取/已读 API）**
+- 已完成：**T1**–**T15**（均勾选并提交；**tasks.md 4.2/4.3 已随 T15 整条勾选**）
+- HEAD：**`4dee494`**（T15 审查更正）；tasks.md 尚有 **9** 项未勾选（4.5 的勾选时点 = T16）
+- T15 交付链（**已收口**）：`0c57245`（实现 14 文件 +1178/−5，**实现者未完成即停下、协调者接手收口**）→ 首审 opus **通过**（0 C / 2 I / 5 M）→ 协调者更正 `4dee494`（5 文件 +24/−17）→ 定向复查 sonnet **更正全部成立、无新增 Critical/Important**
 - T14 交付链（**已收口**）：`1ab56d5`（实现 5 文件 +784/−3，`DONE`）→ 首审 opus **需要修复**（0 C / 1 I / 8 M）→ **修复轮 1/1 `a3b6850`**（2 文件 +21/−11）→ 定向复查 sonnet **全 ADDRESSED、无新增 Critical/Important**
 - T13 交付链（**已收口**）：`8897558`（实现 24 文件 +2065）→ 首审 opus **通过**（0 C/0 I/但挖出 3 条非 T13 引入的问题）→ **hotfix `305da78`**（C1/I1/I2）→ **hotfix 第 2 轮 `11874fd`**（N2/N1）→ 定向复查 opus **全部 ADDRESSED、无新增 Critical/Important** → 协调者补 `c12584e`
 - T12 交付链（**已收口**）：`075eba6`（实现 8 文件 +596/−1，`DONE`）→ 首审 opus **通过**（0 C / 0 I / 7 M，**无修复轮**）→ 计划任务已勾、tasks.md 4.2 留待 T15
@@ -163,8 +164,6 @@
 - **代价若有误**：N2 的修法是给探针加总超时，若不彻底则仍可能在极端形态下挂住（但那已比现状严格更好）；N1 只改注释文字、逻辑不动。
 
 #### T14 派发记录（进行中）
-
-### T14 派发记录（进行中）
 
 - **BASE（派发时 `git rev-parse HEAD`）= `e8a806c`** ← 审查包的 diff 基点
 - **⭐ 裁决（简报引用了一个不存在的类型）**：简报的 `addAi(reviewId, engine, findings: Finding[])` 引用 `Finding`，但**全仓不存在**（只有 `FindingSeverity`，`constants.ts:61`）。它是 **T17** 才创建的类型（计划 `:1906` 落 `packages/shared/src/ai.ts`，`:1918` 给定义）。**裁决**：**不预先创建** `ai.ts`（否则 T17 变成重复定义）、**不引用** `Finding`；改为在 `review-comments.service.ts` 定义**最小本地入参形状**（字段与 `Finding` **结构等价**），并注释注明「与 T17 的 `Finding` 结构等价，T19 可直接传、T17 落地后可改为直接引用」；`severity` 用已导出的 `FINDING_SEVERITIES`/`FindingSeverity`。**代价若有误**：T17 落地时多一次「改为引用 shared」的小改动，无行为影响。
@@ -293,6 +292,22 @@
   1. `max_tokens` 公式 vs 用例 4：公式「未传预算」得 4096、用例 4 要 1024。→ **未给预算直接下发 1024，给了预算才 ×4 且不低于 1024**，与全局约束「默认 ≥1024、调用方预算 ~4× 放大」一致。**代价若有误**：默认预算偏高/偏低一档，改一个表达式即可。
   2. sessionId 复用 vs 用例 7：「省略则按 baseUrl+model 复用」与「不传 → 两次请求头不同」冲突。→ **省略即每次新生成 UUID**；T17 需同会话时必须**显式传 `sessionId`**（已写入交接）。**代价若有误**：T17 若依赖隐式复用会拿到不同会话，需在其任务里显式传参——方向是「更可见」而非「静默错」。
 - **实现者上报的 3 条交接（协调者裁决：均记账转最终审查/后续任务，不阻塞本轮）**：① ~~`chatStream` 的 deadline 不覆盖 body 读取阶段~~ —— **该条框架已作废：修复轮 `5859c34` 查明「deadline 在响应头处即清除」影响的是 `chat` 与 `chatStream` **两者**（`chat` 对端卡住会永久挂起），且已修到「覆盖整次调用直到 body 读完」。**T17 请读最新口径**（见本文件下方「T11 修复轮」与 `tasks.md` 3.3 的 T17/T18 交接），不要按本条旧框架设计。**其余仍成立**：「只有 reasoning 没有 content」时静默产出 0 增量（与 `chat` 的抛错语义不对称）属超范围、未实现，留给 T17 判空；② 每批次摘要对**全部** revision 串行调 LLM（`maxRevs` 只约束渲染条数），长批次拉长 notify 耗时，建议后续加「只给前 N 条摘要」；③ `@kb/shared` 在 `llm-client` 里声明于 `devDependencies`（运行时实际取值），系照抄简报指定的 `codegraph-client` 形态且仓库有同款先例（`svn-client`）。
+
+#### T15 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `448fb63`** ← 审查包的 diff 基点
+- 前置接线核对（协调者实查，非推断）：
+  - **`ImpactPanel.vue` 与 `fetchCommitImpact()` 确实无生产调用方**（`apps/web/src/api.ts:31` 只有定义、全仓零引用）⇒ 简报末尾「来自 T7 的必办」**为真**。
+  - `DiffViewer.vue` 已被 `HistoryView.vue:67` 使用 ⇒ 成熟既有组件，**不改**。
+  - `routes.ts` 的 `/browse/:productSlug/:projectSlug/:path(.*)?` 是**通配路由且排在最后** ⇒ 两条 `/reviews` 必须插在它之前（简报用例 4 的顺序断言即钉此）。
+  - 既有 `routes.spec.ts` 用 `createMemoryHistory` 在 node 下断言匹配（见 `routes.ts` 顶部注释）⇒ 照其风格。
+- **⭐ 注入的两条硬要求（T7 遗留）**：① **必须挂载 `ImpactPanel` 并接 `fetchCommitImpact()`，且用测试确认它真被渲染**——这是本 change「交付物无调用方、套件不会红」失败模式的**第三例**（前两例：T12 的 no-op hook、T13 的 aiQueue）；② **两种降级语义不同构**：影响面**恒 200**（合成 `level:'unavailable'`）、diff 在 svn 不可达时 **503**，同页并存须分别呈现。
+- **注入的跨任务约束**：`ReviewDetail.impact` 必须是 `CommitImpact | null`（T14 修复轮 I-1，勿退化）；客户端权限显隐只是体验、**服务端 403 才是权威**；评论 body 只传 `path`/`line`/`body`（其余被 `whitelist` 剥掉）；新增列表 API 沿用「登录可读、控制器不加 `@Roles()`、用户 id 只从 `req.session.userId`」；裸 `query()` 行数陷阱。
+- **⭐ 约束口径的精确澄清（回应 T14 的做法争议）**：`reviews/types.ts` 的禁令——**判断标准是「是否新增种类」而非「是否新增内容」**：同类请求体 DTO **可以**放该文件（T14 审查已裁定合理内聚），其他种类（服务侧视图类型、令牌、hook 类型）须放别处。
+- 白名单外授权：`apps/web/src/routes.spec.ts` **仅追加**断言，须在 commit message 说明，**不得改弱既有断言**。
+- **不做机器验证的部分须如实标注**：浏览器交互与渲染沿用本仓既有 E2E 标准（REST 驱动 + 构建产物 + 路由断言），**不得**为此引入 Playwright/E2E 框架；报告须列明哪些是「构建+断言级」、哪些未做机器验证。
+- 风险信号预判：**命中**跨模块（web+api 双改）／公共 API 契约（新增列表 API + 前端消费面）／diff 预计 > 200 行 → **需派每任务 reviewer**
+- 勾选注意：T15 勾 **tasks.md 4.2 与 4.3 两条整条**（4.5 的勾选时点是 T16）。
 
 #### T11 审查结果（opus，审查包 `review-1305254..f153391.diff`，5 commits / 67701 bytes）
 
@@ -625,3 +640,102 @@ B `projects.service.ts:126` 同写法，但随后 `return this.get(id)` 重新�
 - `project.entity.ts` 两行重复 import（为保 diff 纯追加）
 - 两个数组列缺实体级默认值；两个 DESC 索引无法在实体元数据表达；`reviews.decided_by` / `review_comments.author_id` 无 FK
 - `migrate-commit-notify.int.spec.ts` 的「精确集合」断言是**未来迁移的绊线**
+
+#### ⚠ T15 实现者未完成即停下（协调者接手收口）
+
+**实现者报回来的不是回报契约，而是一段被截断的上下文分析摘要**，并明确留着未解决的阻塞：两个 SSR 挂载用例因
+`Failed to resolve module specifier "vue" from "data:text/javascript;base64,..."` 失败（`data:` URL 无法解析裸模块名），
+**未提交任何内容**。工作树留下全部实现（4 个 API 文件 + 4 个 web 改动 + 7 个新文件）。
+
+**它做了什么（有价值的部分，保留）**：列表 API（`list()` + `ListReviewsQueryDto` + 6 条集成用例）、`api.ts` 的 6 个取数函数与 4 个类型、
+`routes.ts` 的两条路由（插在 `/browse/...` 通配**之前**，附静默失败模式的长注释）、`review-view-model.ts` 的 20 条纯函数用例、
+`ReviewCommentList.vue`/`ReviewListView.vue`/`ReviewDetailView.vue`、`App.vue` 导航项。
+这些经协调者实跑验证：**web 51 passed / 7 failed**（7 条红全部是两个挂载 spec）。
+
+**⭐ 协调者裁决：删除它自建的挂载框架，改用仓库既有口径**
+
+它为了满足「用测试确认 ImpactPanel 真被渲染」，在**没有组件测试基建**的仓库里自建了一套
+`@vue/compiler-sfc` + `@swc/core` + `@vue/server-renderer` 的 SSR 挂载框架
+（`apps/web/src/views/sfc-harness.ts` 5359B + `apps/web/src/utils/element-stubs.ts` 5131B + 2 个挂载 spec），
+并卡在一个**与需求无关**的模块解析问题上。
+
+**依据（两条，均为仓库自身的事实）**：
+1. `apps/web/src/build-script.spec.ts` 白纸黑字写着：「**本仓的 .vue 组件不做单测（无组件测试基建）**，构建期的 `vue-tsc` 是组件模板与 props 类型**唯一的自动化防线**」；`vitest.config.ts:11` 是 `environment: 'node'`，无 jsdom / @vue/test-utils。
+2. T15 简报 Step 4 也写着「浏览器交互与渲染**不**做机器验证（沿用本仓既有 E2E 标准：REST 驱动 + 构建产物 + 路由断言）」。
+
+⇒ 在无基建的仓库里要求「真实渲染证明」，**正确的等价物是 `vue-tsc`（模板/props 类型）+ 取数接线的可测断言**，
+而不是自建框架。**这是「用错误的工具满足一条被误读的要求」**。删除 4 个文件：
+`sfc-harness.ts`、`element-stubs.ts`、`ReviewListView.spec.ts`、`ReviewDetailView.spec.ts`。
+
+**损失评估（协调者核过）**：7 条挂载用例要验的**实质**已被 `review-view-model.spec.ts` 的 20 条纯函数用例覆盖
+——两种降级语义的同构/不同构（`:107-135`：impact `null`→unavailable、合成 `level:'unavailable'`（200 那次）→ready、
+diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐（`:21-42`，含「未登录」「role 空串」边界）、
+评论分组（`:44-61`）。挂载用例只是在证明「模板把这个分支渲染出来了」——那正是 `vue-tsc` 的职责。
+
+**⭐ 补上真正该钉住的那条（T7 遗留问题的核心）**：新增 `apps/web/src/views/review-detail-wiring.spec.ts`（6 条**源码断言**），
+照仓库既有先例 `impact-types.spec.ts`（同样是 `readFileSync` + 正则断言接线纪律）的口径：
+断言详情页**真的 import 并挂载** `ImpactPanel` / `DiffViewer`、**真的调用** `fetchCommitImpact` 且入参取自该评审的
+`projectId`/`revision`、两种降级各自渲染（`impactSectionState` 与 `diffSectionState` 互不遮蔽）、
+`canOperateReview` 显隐且注释点明服务端权威、提交评论只传 `path`/`line`/`body`（`authorId`/`source`/`engine` 会被 whitelist 剥掉）。
+
+**⭐ 反向验证（判据非形式化的证据）**：把 `<ImpactPanel v-else :impact="impact" />` 临时改成 `<div v-else />` 后，
+该用例**立刻变红**（`× 真的引用了 ImpactPanel 并在模板里挂载它`）；随后已还原。
+⇒ 这条断言**真能咬住「接线被拆掉」**，正是 T7「交付物无调用方且套件不红」那个失败模式的对症防线。
+
+**⭐ `vue-tsc` 抓到 2 个真实类型问题（证明它不是橡皮图章）**：
+1. `ReviewListView.vue:97` 报 `TS2345`：`buildReviewsQuery` 的返回类型被声明成 `Record<string, string | number | boolean>`，
+   把 `page`/`pageSize` 的类型信息抹掉，传给 `fetchReviews` 时报错。**修法不是加 `as`**，而是让返回类型带上
+   调用方需要的精确形状（新增 `ReviewsListQuery`，与 `api.ts` 签名同形）。
+2. 修的过程中我自己引入了一个**同名冲突**：`review-view-model.ts:15` 已有 `ReviewsQuery = Pick<ReviewsPage, ...>`（那是
+   **响应**形状），我又定义了同名 interface。测试侥幸全绿但 `vue-tsc` 会报重复标识符 ⇒ 改名为 `ReviewsListQuery` 并加注释区分出入参。
+   **教训记此**：`vitest run` 全绿**不等于**类型正确——本仓的类型防线只在构建期 `vue-tsc`。
+
+**协调者独立验证（全部实跑，非转述）**：
+- `npx vitest run apps/web/src` → **57 passed / 7 files**（含新增的 6 条接线断言）
+- `pnpm --filter @kb/web build`（`vue-tsc --noEmit && vite build`）→ **通过**（修掉上述类型问题后）
+- `npx vitest run`（全量单测）→ **485 passed | 202 skipped / 83 files**
+- `KB_IT=1 … review-comments.int.spec.ts --no-file-parallelism` → **22 passed**（含 6 条列表 API 新用例）
+- 控制字节扫描：14 个改动/新建文件**全 0**
+- 提交：**`0c57245`**（14 文件 +1178/−5），**未勾任何 checkbox**（`tasks.md` 由协调者验收后整条勾选）
+
+**Ruling（保留实现者的其余工作）**：未推翻列表 API、页面组件、`review-view-model` 及其 20 条用例——它们经实跑验证正确，
+且是 T15 的实质交付。只推翻「自建挂载框架」这一项工具选择。**代价若有误**：若将来确需组件级渲染验证，
+应作为**独立任务**引入 jsdom/@vue/test-utils（含依赖与 CI 成本评估），而不是让某个任务顺带自建。
+
+#### T15 审查结果（opus，`review-448fb63..0c57245.diff`）
+
+结论：**通过**（附 2 条 Important，均落在「本仓明确放弃机器验证」与「不改 DiffViewer」两堵墙上 ⇒ 正解是**如实记账**而非返工）。
+
+- **⭐ 必答一：协调者删除自建挂载框架的处置 —— 审查者判「正当」，且证据比协调者自述更强**：
+  ① 前提事实全部为真（`vitest.config.ts:11` 是 `environment: 'node'`；`apps/web/package.json` **无** jsdom/@vue/test-utils/@vue/server-renderer/@vue/compiler-sfc/@swc/core）；
+  ② **保留该框架需新增 3–4 个 devDependency**，而 `@vue/server-renderer` 只在 vue 的 `peerDependenciesMeta.optional` 里、pnpm 严格布局下取不到 —— **这才是实现者卡住的直接原因，不是「URL 拼错」这种一行可修的问题**；
+  ③ 该框架撞的是本仓**已写明的书面决定**（`build-script.spec.ts` 守类型 + 简报 Step 4 明确「渲染不做机器验证」）；
+  ④ 它当时是**一条躺在工作树里跑不过的红用例**（从未提交；若按简报 Step 5 的 `git add apps/web/src` 会把红灯一并提交）。
+- **审查者做的 5 组反向验证（全部一次变红）**：改断言正则为 `TORN-OUT`／删模板里的 `<ImpactPanel>` 整行（保留 import）／换 `<div v-else />`／注释掉 `fetchCommitImpact(...)` 调用／入参换成常量 `(1,1)`。⇒ **置换后的 6 条源码断言不是形式化断言**。
+- **7 条挂载用例的实质逐项比对（审查者按内容核，不采信协调者说法）**：权限显隐三态 ✅（纯函数版**更强**，多「未登录」「role 空串」两个边界）／评论分组 ✅／行级锚点去重「只取人工」✅／两种降级**在纯函数层** ✅ 但**页面分支绑定**未覆盖／查询串拼接 ✅／状态中文名与分页 ✅。⇒ **唯一缺口是「渲染/页面分支绑定」这一层——而那正是本仓明确放弃用测试覆盖的一层**。
+- **⚠️ Important 1（`plan-mandated`）**：硬要求 1 的「用测试确认它**真被渲染**」未被置换后的断言**等价满足**（源码正则从不执行 render；`ImpactPanel` 的模板在测试中零覆盖，只在 `vue-tsc` 下经过）。缓解：6 条中 3 条经反向验证非形式化，退化风险低；且该层是本仓明确放弃的。**正解 = 记入 T21/T22 已知限制。**
+- **⚠️ Important 2（`plan-mandated`）**：「点击 diff 行 → 打开评论输入框」**未实现为点击行为**。审查者论证**在「不改 DiffViewer」前提下无法干净实现**：`DiffViewer.vue` 的行号是 `<span class="ln">`、**无 `data-line` 也无点击事件**，上层覆盖组件拿不到行号 DOM；且其文件头 `@click="toggle(fi)"` 在**冒泡路径**上，外层挂行点击代理会与折叠开关抢事件。**正解 = 如实降级 + 记文档。**
+- **⚠️ 审查者证伪了协调者/实现者写在注释里的一处因果（本轮最有价值的发现）**：`routes.ts`/`routes.spec.ts` 注释称「`/reviews` 必须排在 `/browse/...` 通配之前，否则会被吃成产品 reviews/项目 12」。审查者用仓库自身的 **`vue-router@4.6.4`** 实测：放**之后**仍 `resolve('/reviews/12') → ['/reviews/:id']`（换裸 `*`、`:path(.*)*`、`/:a/:b/:path(.*)?` 结论都不变）⇒ **该版本 scorer 让静态段优先于参数段，顺序不是正确性前提**。**但该断言仍非「不保护任何东西」**：删掉两条路由整行 ⇒ `routes.spec.ts` 立刻 **3 条失败**。⇒「顺序」那一维冗余，其余是真守卫。
+
+##### 协调者的处置与更正（提交 `4dee494`）
+
+按审查者的正解执行「如实记账 + 更正错误陈述」，**不返工**（两条 Important 都不是实现错误）：
+
+1. **⭐ 独立复现并更正错误的因果**：协调者自己跑 `createRouter` + `createMemoryHistory` 复现——**通配在前时 `resolve('/reviews/12')` 仍匹配 `/reviews/:id`**（裸段通配亦然）⇒ 审查者的证伪**成立**。据此改写 `routes.ts` 与 `routes.spec.ts` 的注释为实测结论，并把顺序断言标注为「**顺序约定，非正确性守卫**」，同时写明真正的守卫是三条匹配断言。**代价若有误**：将来若换 vue-router 大版本改变 scorer 行为，该注释需重核——已在注释里点明版本号。
+2. **两条已知限制写入 `tasks.md`**：① 「真被渲染」无渲染级验证（口径 = 接线断言 + `vue-tsc`），并记录自建框架被删除的理由与「若将来确需应作为独立任务引入 jsdom 含成本评估」；② 「点击 diff 行」未实现及其**约束下不可行的理由**。另写入 6.3 的「必写进已知限制」三条（含路由顺序被证伪这一条，防止后来人再传播）。
+3. **更正 `ReviewCommentList.vue` 的误导性注释**：原文读起来像「已做到点击 diff 行的等价替代」，改为**显式记明未做**与原因。
+4. **删除两处死导出**：`review-view-model.ts` 的 `ReviewsQuery`（零消费方，**且是协调者此前同名冲突的来源**）与 `reviewKey`（零调用，注释称「同时被两处使用」与事实不符），并清理随之未使用的 `ReviewListItem` import。
+
+**协调者独立验证**：`npx vitest run apps/web/src` → **57 passed**；`pnpm --filter @kb/web build`（`vue-tsc` + `vite build`）→ **通过**；`npx vitest run` → **485 passed | 202 skipped**；控制字节全 0；提交 **`4dee494`**（5 文件 +24/−17）。
+**Ruling（两级处置）**：审查者的**事实性证伪**（路由因果）**采纳并更正**；审查者的**两条 Important 的正解**（记账而非返工）**采纳**——理由：两者都源于本仓已书面放弃的验证层与明令的修改禁令，返工等于推翻仓库既有决定或违反约束。**代价若有误**：渲染级验证缺口与「点击 diff 行」缺口会带到 T21/T22 文档，属**已知且显式声明**的限制，非静默缺陷。
+
+#### T15 定向复查（sonnet，复核范围 = 三项更正 + `0c57245..4dee494`）
+
+结论：**三项更正全部「成立」，无新增 Critical/Important**（1 条 Nit + 2 条范围外提示）。
+
+- **更正 1（路由因果）成立**：复查者用仓库自带 `vue-router@4.6.4` 在 `/tmp/rr-verify/` **独立复现**——三档通配（`/browse/:productSlug/:projectSlug/:path(.*)?`、`:path(.*)*`、`/:a/:b/:path(.*)?`）下 `resolve('/reviews/12')` 一律命中 `/reviews/:id` 且 `productSlug===undefined`。**「删掉两条路由整行会有 3 条变红」核实为真**（`:55`/`:62`/`:71`），并指出**第 3 条正是原来那条错误因果的真实守卫**——标注把功劳正确归还给了它。**未丢失任何真实守卫**。
+- **⭐ 复查者报的一条 Nit（协调者已修）**：我在 `routes.ts` 把**裸 `*`** 与其他通配并列为「结论都不变」，但实测**裸 `*` 在 `createRouter` 时直接抛错**（`Catch all routes ("*") must now be defined using a param with a custom regexp`）⇒ 对 `*` 而言不是「仍匹配」而是**根本构造不出来**。**已改写该句**：限定为「参数式通配」，并注明裸 `*` 在本版本构造时即抛错、不在此列。**代价若有误**：无（纯措辞精度）。
+- **更正 2（两条记账 + 注释）成立**：复查者**逐条落到代码核对**——`ReviewDetailView.vue:68` 的 import、`:33` 的 `<ImpactPanel>` 挂载、`:151` 的 `fetchCommitImpact(projectId, revision)` 确为「已挂载 + 已接线」；`vitest.config.ts:11` 确为 `environment: 'node'`；`apps/web/package.json` devDeps 确无 jsdom/@vue/test-utils/@vue/server-renderer。**并核对了 `DiffViewer.vue` 的两条事实**：行号确为无 `:data-*`/`id`/`@click` 的 `<span class="ln">`（`:17`/`:19`）；`.file-head` 的 `@click="toggle(fi)"`（`:4`）确在 `.file`/`.diff`（`:3`/`:2`）的祖先链上 ⇒ 外层挂行点击代理会与折叠开关抢事件。**两条理由均成立**。
+- **更正 3（死代码）成立**：`ReviewsQuery`/`reviewKey` 全仓零引用（含 `.spec.ts`/`.vue`；`reviewKey` 唯一命中是检查点文档）；`pnpm --filter @kb/web build` **EXIT=0**（6.28s）⇒ 删除后无 `TS2307/TS6133` 类报错。
+- **⚠ 复查者的处置得当（记一笔）**：它发现我给的 `review-0c57245..4dee494.diff` **在磁盘上不存在**（review-package 那次未写成功），于是改用等价的 `git --no-pager diff 0c57245..4dee494` 完成复查，且全程未改动工作树/索引/HEAD/分支。**这是正确的应对**（不因缺料而降低验证强度，也不自行改动）。
+- **范围外提示（转最终审查）**：`tasks.md:16` 那条既有的「**未修的渲染期抛错风险**」仍挂着——`impact-rows.ts` 的 `callersNote` 裸读 `file.callers.length`，而 `ImpactPanel.vue` 对每个文件**无条件**调用；`files` 元素内 `callers` 非数组时会**打掉整个评审页**。**注意：T15 把 `ImpactPanel` 真正挂上了详情页，使这条既有风险的暴露面从「无人调用」变成「每次打开评审详情页」** ⇒ 优先级实质上升，宜在最终审查或 **T16 之前**处理。

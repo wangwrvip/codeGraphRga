@@ -64,8 +64,8 @@
 ## 4. 评审工作流
 
 - [x] 4.1 数据模型：reviews / review_comments（含 source 字段区分人工/AI）/ subscriptions；路由规则表
-- [ ] 4.2 评审状态机服务（pending→reviewing→approved/rejected，权限校验：仅指派人/admin）+ 自动建评审 + 结果通知提交人
-- [ ] 4.3 行级评论 API 与前端（复用 diff 组件，评论锚定行）
+- [x] 4.2 评审状态机服务（pending→reviewing→approved/rejected，权限校验：仅指派人/admin）+ 自动建评审 + 结果通知提交人
+- [x] 4.3 行级评论 API 与前端（复用 diff 组件，评论锚定行）
 - [x] 4.4 路由规则引擎（pattern→评审人）+ 超时提醒（delayed job，可升级）
   - **⭐ T13 交付的硬约束（T14/T15/T19 必读）**：
     1. **状态流转的唯一出口是 `ReviewsService.transition()`**——自动建评审、结果通知、评论、前端都走它，**不得**绕过直接写 `reviews.status`。

@@ -10,8 +10,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/search', component: () => import('./views/SearchView.vue') },
   // 评审页（T15）。放在这里是为了与其它具名页聚在一起——**不是**因为「必须排在 /browse 之前」：
   // 实测（vue-router 4.6.4）把这两条挪到 `/browse/:productSlug/:projectSlug/:path(.*)?` **之后**，
-  // `resolve('/reviews/12')` 仍匹配 `/reviews/:id`（换成裸 `*`、`:path(.*)*`、`/:a/:b/:path(.*)?`
-  // 等更宽的通配结论都不变）——该版本的 scorer 让静态段优先于参数段，故顺序不构成正确性前提。
+  // `resolve('/reviews/12')` 仍匹配 `/reviews/:id`（`:path(.*)*` 与 `/:a/:b/:path(.*)?` 等更宽的
+  // **参数式**通配结论同样不变；注：裸 `*` 在本版本**构造时即抛错**——vue-router 4 要求通配写成
+  // 带自定义正则的参数——所以它不在此列）——该版本 scorer 让静态段优先于参数段，故顺序不构成正确性前提。
   // 保留一条顺序断言的**实际价值**只是「防止后来人误以为顺序有约束而做出错误改动」，不是正确性守卫。
   { path: '/reviews', component: () => import('./views/ReviewListView.vue') },
   { path: '/reviews/:id', component: () => import('./views/ReviewDetailView.vue') },

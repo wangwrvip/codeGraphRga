@@ -1807,7 +1807,7 @@ KB_IT=1 pnpm vitest run apps/api/test/review-comments.int.spec.ts --no-file-para
 ```
 Expected: 全绿。浏览器交互与渲染**不**做机器验证（沿用本仓既有 E2E 标准：REST 驱动 + 构建产物 + 路由断言，UI 为同一 REST 的前端呈现），在 T21/T22 的文档"已知限制"里显式列出。
 
-- [ ] **Step 5: 勾选并提交**（Task 15：由协调者验收后勾选并提交）
+- [x] **Step 5: 勾选并提交**（Task 15：由协调者验收后勾选并提交）
 
 勾选 tasks.md `4.2`、`4.3`（整条）。
 
