@@ -16,3 +16,46 @@ export const SYNC_EVENT_STATUS = ['ok', 'error', 'info'] as const;
 export type SyncEventStatus = (typeof SYNC_EVENT_STATUS)[number];
 export const USER_ROLES = ['admin', 'user'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
+
+// —— svn-commit-notify-review：提交监听 / 影响面 / 通知 / 评审 / AI 初审 ——
+// 队列名与默认阈值是全 change 的词汇表，后续任务一律从这里取值，不得就地硬编码。
+export const QUEUE_WATCH = 'svn-watch';
+export const QUEUE_IMPACT = 'commit-impact';
+export const QUEUE_NOTIFY = 'commit-notify';
+export const QUEUE_REVIEW = 'commit-review';
+export const QUEUE_AI_REVIEW = 'ai-review';
+export const QUEUE_REVIEW_TIMEOUT = 'review-timeout';
+
+export const WATCH_DEFAULT_INTERVAL_SEC = 60;
+export const WATCH_MIN_INTERVAL_SEC = 10;
+export const WATCH_MAX_PROJECTS_PER_TICK = 50;
+export const WATCH_WAKE_TICK_SEC = 10;
+export const HOOK_WAKE_KEY_PREFIX = 'kb:hook:wake:';
+export const HOOK_WAKE_TTL_SEC = 3600;
+export const NOTIFY_MAX_REVS_PER_MESSAGE = 20;
+export const NOTIFY_CHANNEL_RETRY = 3;
+export const NOTIFY_RETRY_BACKOFF_MS = 500;
+export const REVIEW_DEFAULT_TIMEOUT_HOURS = 24;
+export const REVIEW_JOB_ATTEMPTS = 3;
+export const AI_CONTEXT_DEFAULT_BUDGET = 8192;
+export const AI_DIFF_DEFAULT_BUDGET = 4096;
+export const LLM_DEFAULT_MAX_TOKENS = 1024;
+export const LLM_BUDGET_MULTIPLIER = 4;
+export const LLM_REQUEST_TIMEOUT_MS = 120_000;
+
+export const IMPACT_LEVELS = ['symbol', 'file', 'unavailable'] as const;
+export type ImpactLevel = (typeof IMPACT_LEVELS)[number];
+export const REVIEW_STATUS = ['pending', 'reviewing', 'approved', 'rejected'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUS)[number];
+export const AI_STATES = ['pending', 'done', 'unavailable'] as const;
+export type AiState = (typeof AI_STATES)[number];
+export const COMMENT_SOURCES = ['human', 'ai'] as const;
+export type CommentSource = (typeof COMMENT_SOURCES)[number];
+export const CHANNEL_KINDS = ['wecom', 'dingtalk', 'email'] as const;
+export type ChannelKind = (typeof CHANNEL_KINDS)[number];
+export const NOTIFY_LEVELS = ['info', 'alert'] as const;
+export type NotifyLevel = (typeof NOTIFY_LEVELS)[number];
+export const AI_ENGINES = ['llm-rag', 'claude-headless'] as const;
+export type AiEngine = (typeof AI_ENGINES)[number];
+export const FINDING_SEVERITIES = ['info', 'warn', 'error'] as const;
+export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
