@@ -19,6 +19,10 @@
 | 7 | **白名单例外**：`svn-sync.processor.ts` 的游标追平缺陷（上游 change 2 缺陷） | 计划「明确不改」清单含 `apps/worker/src/sync/svn-sync.processor.ts` | **授权打补丁（3 行守卫）**：游标追平时 `fromRev = lastSyncedRev+1` 会大于仓库全局 HEAD，`svn log -r N:HEAD` 报 `E160006: No such revision` → 轮询稳态每轮失败、项目被置 error 且每 tick 告警，watch 整体不可用。已在真机复核并界定触发条件（**项目路径最新 == 仓库 HEAD** 时必现；真实 FGV100 因仓库有其它分支提交把全局 HEAD 推高而幸免，故此前未暴露）。该缺陷同样影响平台既有「同步」按钮。已把该文件作为白名单第 13 项例外写进计划、从「明确不改」移除、回滚说明注明。 | 若不该改：多 3 行改动进入既有资产，回滚需一并回退；若不改：本 change 核心功能（轮询稳态）无法验收，且平台同步按钮在专属仓库场景持续报错 |
 | 8 | **三渠道实现落点**（T8 执行中提出） | 简报 Files 把 wecom/dingtalk/email/smtp 放 `apps/worker/src/notify/channels/`，但简报第 48 行契约要求 `POST .../channels/:kind/test` **真发一条**，而 api 不能 import worker（两 app dependencies 互不包含、全仓无 api→worker import 先例） | **裁决落 `packages/shared/src/notify/channels/`，api 与 worker 共用一份**（与 T6 搬迁 diff 解析器同构，避免两份 `verifyConfig` 漂移）。已写入计划留痕（commit `1e60d9e`） | 若该搬而未搬：只能放宽契约（test 端点不真发 → 用户配错 secret 也不知道）；若不该搬：多一个 shared 模块，可回退 |
 | 9 | **T8 审查建议「外发前拒绝私网/环回地址」——协调者否决该半条** | 审查者发现存储型 SSRF（test 端点对 admin 配置的任意 host 真实外发，email 的 host:port 无限制），建议加私网 CIDR 拦截 | **否决 CIDR 拦截**：本 change 的渠道**本来就是内网的**（企微自建应用、内网 SMTP），拦私网会把功能拦死。改为「限速（归 tasks.md 7.1，显式含本端点）+ admin 可信边界写进 6.3 手册」。**SSRF 发现成立、处方误伤设计意图** | 若不该否决：内网渠道被自家防护拦死，功能不可用；若该否决而未否决：admin-only 的低成本内网扫描面留存（已落 7.1 限速） |
+| 10 | **T9 简报自相矛盾①：评审链接要 `projectId`，但 `RenderCtx` 无该字段**（派发前预检发现） | 简报 `RenderCtx` 定义只有 `projectName/productSlug/projectSlug/impacts/webBaseUrl`；同简报 `render-batch.spec.ts` 用例 4 却要求「每个 revision 一条 `{webBaseUrl}/reviews?rev=<r>&projectId=<id>`」 | **以测试文本为准，放宽接口**：`RenderCtx` 补 `projectId: number`。理由：评审列表页按项目过滤（design doc §6）**必须**有 projectId 才能生成该链接；测试是把需求写死的那一侧，接口是笔误的一侧。 | 若不该补：评审链接缺 projectId → 前端过滤失效或链接 404；若该补而未补：implementer 必然二选一（改弱测试 / 自行加字段），两种都不该由它承担 |
+| 11 | **T9 简报自相矛盾②：聚合上限 env 可配，但纯函数签名只读常量**（派发前预检发现；触及用户硬要求「可配置不能固定」） | T1 已建 `cfg.notify.maxRevsPerMessage`（读 `KB_NOTIFY_MAX_REVS_PER_MESSAGE`，config.ts:82 且有覆盖用例）；但简报 `renderBatch(revs, ctx)` 签名无上限入参 → 只能 import 常量，**env 覆盖对渲染永不生效** | **放宽签名保纯函数**：`RenderCtx` 补可选 `maxRevs?: number`，缺省取 `NOTIFY_MAX_REVS_PER_MESSAGE`。调用方（T10）传 `cfg.notify.maxRevsPerMessage`。纯函数性与可配性同时保住。 | 若不该补：`KB_NOTIFY_MAX_REVS_PER_MESSAGE` 成为**假配置**（文档承诺可调、实际无效），违背用户「可配置不能固定」；若该补而未补：T10 拿到 config 却无处可用，事后补要改签名与全部调用方 |
+
+**裁决 10/11 的性质**：两条都是**任务简报内部不自洽**（需求侧写死在一处、接口定义写在另一处且更窄），不是设计分歧。均按「测试/已定需求赢、接口让路」收口，故不构成用户决策点，不暂停（用户已两次明确要求任务间不得暂停）。已在 T9 派发 prompt 中显式授权放宽这两个字段。
 
 ### 跨任务档案/接口共享（已核，无冲突）
 
@@ -41,10 +45,103 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T9**（**未派发**——用户要求「执行下个任务前跟我说下，我手动 /compact」；T9 简报已备好 116 行）
+- 当前 task：**T9 已派发**（2026-09-18 压缩后，用户指令「继续」；派发前完成预检 → 裁决 10/11）
+- 风险信号预判：**命中 2 条**（公共 API 契约 —— 三个 shared 导出被 T10/T13 消费且 gr「订阅与评审路由共用同一个匹配器」；diff > 200 行，测试占大头）→ **需派每任务 reviewer**（计划用 opus）
 - 已完成：**T1**–**T8**（均勾选并提交）
-- HEAD：见 `git log`；tasks.md 尚有 **14** 项未勾选
+- HEAD：`1addc96`；tasks.md 尚有 **14** 项未勾选
 - 协调者独立验证（T7 修复轮后）：build exit 0（web 侧含 `vue-tsc`）/ 单测 249 / 集成 15 文件 98 用例
+
+### T9 派发记录
+
+- **BASE（派发时 `git rev-parse HEAD`）= `1addc96`** ← 审查包的 diff 基点；派发时工作树除未跟踪的 `.comet/current-change.json` 外干净
+- 工具口径：简报由 `~/.claude/plugins/cache/claude-plugins-official/superpowers/6.3.0/skills/subagent-driven-development/scripts/task-brief <plan> <N>` 生成。**注意：T9 简报已被我在尾部追加「派发方补充（裁决 10/11）」一节，不得对 N=9 重跑 task-brief**（会覆盖该节）。T10 起照常生成。
+
+- 任务唯一文本：`### Task 9: 聚合渲染 renderBatch + glob 匹配器 + 静默 isQuietAt + 订阅过滤`；映射 tasks.md **3.2**（**不单独勾** —— 计划要求 3.2 整条等 T10 接线完才勾，与 T3/T5 同型）
+- 简报：`.superpowers/sdd/2026-09-18-svn-commit-notify-review/task-9-brief.md`（116 行，已含裁决 10/11 的口头授权）
+- 已核既有资产（避免重复造）：`RenderedMessage`/`ChannelTarget`/`NotifierChannel` 在 `shared/src/notify.ts`（T8 已建，**不需再定义**）、`CommitImpact` 在 `shared/src/impact.ts`、`NOTIFY_MAX_REVS_PER_MESSAGE=20` 在 `shared/src/constants.ts`、`buildBrowseUrl` 在 `shared/src/linkify.ts`、`cfg.notify.maxRevsPerMessage` 在 `shared/src/config.ts:82`
+- 落点分工：三个纯函数进 `packages/shared`（api/worker 共用），`selectSubscribers` 留 `apps/worker/src/notify/filter.ts`；**不动** T8 的 `notify-worker.service.ts`（T10 才接线）
+- 已注入跨任务提醒：T5 教训「消费可选字段一律真值判断」（容器空串）；链接来源单一（复用 impact 里已生成的 `symbol.url`，不二次拼）
+
+### T9 记录（进行中：已实现，审查在飞）
+
+- 实现提交：**`bfa8a15`**（9 文件 **+616/−0**，全在允许清单内；测试 331 行 / 实现 282 行 / `index.ts` +3）
+  新增：`shared/src/{glob,quiet-hours,render-batch}.ts` + 三个同名 spec、`worker/src/notify/filter.ts` + spec
+- RED：4 套件模块不存在（模块级失败）；GREEN：`vitest run packages/shared apps/worker/src/notify` **149 passed/19 files**、`pnpm test:unit` **342 passed/49 files**、`pnpm -r build` 7 包全 Done
+- 用例数 32（简报清单 25 + 实现者增补 7 条边界）；实现者另做 **3 处变异验证、7 条被杀**（自证新断言能咬住错误实现）
+- 风险信号自报 **3 项**：跨包改动（shared + worker）／diff 616 行 > 200／新增公共导出（非破坏）→ **已派每任务 reviewer（opus）**，审查包 `review-1addc96..bfa8a15.diff`（697 行）
+
+**协调者独立验证（不采信报告）**：提交与 9 个文件在当前工作树可见；`git status` 除本检查点与未跟踪的 `.comet/current-change.json` 外干净；9 个文件 `file` 全部判为 UTF-8/ASCII 文本、**控制字节扫描 0 命中**（实现者报告的一起 NUL 事故已自述修复，此处经独立复核确认）；改动范围与允许清单逐项吻合。
+
+**裁决 10/11 已落实**（读码确认）：`RenderCtx` 含 `projectId: number` 与 `maxRevs?: number`（缺省常量）；`webBaseUrl` 空串按未配处理生成相对链接；影响面链接直接复用 `symbol.url` 未二次拼接 ✓
+
+#### 实现者提出的 3 个未决点 + 协调者裁定
+
+| # | 未决点 | 裁定 | 判错代价 |
+|---|--------|------|---------|
+| ① | `**` 直译 `.*` → `app/**/x.c` **不**匹配 `app/x.c`（实现者用测试把字面语义固化为契约） | **要求改为标准语义**（`/**/` 匹配**零或多**层目录）：gitignore / minimatch / bash globstar 全是零或多，管理端手写 `src/**/*.c` 的人必然期望 `src/main.c` 也命中；本 change 最坏失败是「哑」，此处正属**静默漏报**。判据（不指定实现）：`app/**/x.c` 要命中 `app/x.c`、`app/a/x.c`、`app/a/b/x.c`；`app/**` 命中 `app/a/b/c.c`（不变）；简报 8 条用例全部保持原结论。那条固化字面语义的用例**改断言**而非删除。 | 不改：订阅/评审路由**静默少命中**，且被契约测试锁死，后续任务会照此信任；改了：一次正则改写 + 一条断言翻转（可逆） |
+| ② | `isQuietAt` 在 `from === to` 与非法 `HH:mm` 一律 `false` | **接受**（fail-open = 宁多推不误吞），与「哑 > 吵」的优先级一致；简报未定义，实现者的选择方向正确。记 MINOR 备查。 | 若反转：配置写错时整夜静默，正是本功能最该防的失败 |
+| ③ | T10 必须把 `cfg.notify.maxRevsPerMessage` 传进 `ctx.maxRevs`，否则该 env 在渲染路径永不生效；另：**空变更文件批次下「路径订阅」用户不会被选中**（整项目订阅仍会） | **带入 T10 派发**（连同裁决 11 的落地验证）。②的失败方向与③的站内信兜底问题由 T10 收口。 | 若漏传：`KB_NOTIFY_MAX_REVS_PER_MESSAGE` 成为假配置，重演裁决 11 的缺口 |
+
+**裁决 12（=②）已接受，不再进修复轮。裁决 ① 待 reviewer 返回后，与 reviewer 的 CRITICAL/IMPORTANT 一并进唯一一轮修复**（遵守「修复轮只收 Critical/Important + 上限 1 轮」；不单独为 ① 开轮次）。
+
+### T9 审查结果（opus，审查包 `review-1addc96..bfa8a15.diff`）
+
+- 结论：**有条件通过**，无 CRITICAL；**3 IMPORTANT + 8 MINOR**；审查者自证「未重跑 RED/变异（需改源码），改为逐条审读 32 条断言确认非恒真」，并在**仓外** `/tmp/kbprobe`（软链 node_modules + 覆写 alias 指向仓内源码）做定向实验，**仓内零改动**
+- **裁决 ① 获独立复核**：审查者独立得出同一结论，并补充两条我未发现的失败：`**/*.c` 不匹配根级 `a.c`、`**/video/**` 不匹配 `video/a.c`；且指出 T13 路由会因漏命中**静默回落默认评审人**。措辞上它把这条定性为「**裁决项而非实现者过错**」（计划 Step 3 逐字要求 `.*`）——与我的裁定一致
+- 裁决 12（非法 `HH:mm` → false）**被独立接受**；但审查者指出**同函数内方向相反的其实是非法 tz**（见 M-5）
+- 审查者另确认：裁决 10/11 均已落实且有断言；链接来源单一；简报 25 条用例全部落地无恒真断言；`quiet-hours` 用 `formatToParts`+`hourCycle:'h23'` 偏离简报写法**合理**（规避 ICU 24:00 坑）
+
+**协调者独立核实的结构性事实（改变了 I-2 的修法选项）**：
+`notifications.body` 列类型是 **`TEXT`**（`packages/db/src/migrations/1760000000002-CommitNotifyReview.ts:58`），**无列宽约束**；真实列宽只有 `title VARCHAR(200)` 与 `link VARCHAR(512)`。
+⇒ `INBOX_MAX_BODY = 1000` 是 T8 自定的**防御性约定**（口径抄自 watch-worker 的内联 INSERT），**不是 schema 限制**。另读码确认：`render-batch.ts:85` 的折叠行位于**最后一行**（前缀截断必吃掉它），且 `:80` 的 `${r.message}` 完全未转义。
+
+### T9 修复轮（1/1，已完成）+ 定向复查（完成）
+
+派发时 BASE = **`bfa8a15`**。范围**严格限于**：I-1（glob `**` 标准语义）／I-2（正文预算 + 完整性信号）／I-3（远端文本归一与转义）／M-4（与 I-3 **同一转义助手的第二个调用点**，非搭车：两处口径不一致就是没修完）／M-3（仅把 `productSlug`/`projectSlug` 改可选，去掉「必填但不读」的死参数）。
+
+- 修复提交：**`e86ab57`**（4 文件 **+256/−20**）；复查包 `review-bfa8a15..e86ab57.diff`
+- RED（修复者把两个实现文件回退到 `bfa8a15` 实测）：**9 failed**，含 `expected false to be true`（`app/**/x.c` vs `app/x.c`）、`expected 7025 to be less than or equal to 1000`、`not to contain '](https://evil.example.com)'`、`not to contain 'U+0000'`
+- GREEN：`vitest run packages/shared apps/worker/src/notify` **160 passed**；`pnpm test:unit` **353 passed/49 files**（基线 342 → +11）；`pnpm -r build` 7 包全 Done
+- 落实要点：I-1 用 `**` 后紧跟 `/` → `(?:.*/)?`（连同该 `/` 消费）；I-2 **新增可选 `RenderCtx.maxChars`**，把折叠行**计入预算**后贪心收条 ⇒ 给了预算即构造上不超限（满载 20 rev 带 1000 预算 → **724 字符 / 列 2 条 / 折叠行在前缀内 / 0 空行**），**未传预算逐字保持旧行为**（有专测）；I-3+M-4 收敛到**单个私有 `inline()`**，覆盖 message/author/date/**符号名**，并把**非空白控制字符**也换成空格——理由：NUL 会让 Postgres TEXT 的 INSERT **直接失败**，而站内信是「永不失败」的落点
+- **协调者独立核验**：提交只有 4 文件、**未夹带** `tasks.md`/检查点；4 文件控制字节 **0 命中**、git 判为文本
+
+**⭐ 本次工具链事故的实测结论（已存长期记忆，后续派发必须写进 prompt）**：
+工具参数里**直接写一个 U+0000 转义会落成真实控制字节**。协调者实测：content 写 `A` 夹一个 U+0000 转义再写 `B` → 文件里就真是 NUL 字节（`od -c` 见 `A \0 B`）；在反斜杠前再加一个反斜杠则不产生。
+**精确机制（协调者实测）**：harness 只解码**合法**的 `\uXXXX`（后 4 位是十六进制）；非法的（如 `\uXXXX` 字面）与 `\xXX` **原样保留**。所以 `\x00` 与 `\uXXXX`（非十六进制）在散文里是安全的写法。
+**本检查点自己中过招**：我曾在此文件写下该转义，于是本文件一度含真实 NUL、git 判为 `Bin`、`grep` 视其为二进制——**记录这条教训的句子本身就是事故现场**。后果是实质故障而非观感：git 判该文件为 `Bin`（diff 不可读）、Postgres TEXT 列**拒绝含 NUL 的 INSERT**。**本 change 已因此出过两次事故**（T9 §7 一次、本次修复轮一次）。防范：需要控制字符时用 `String.fromCharCode(0)` 构造，写完必扫 `grep -cP '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'`。**「测试全绿」不会暴露它**——两次都是靠控制字节扫描才发现的。
+
+修复者自述的**残留（已交复查独立判断）**：① 预算小于 ~30 字符（标题 + 折叠行）时输出仍会超限；② `projectName`（标题）与 `r.revision` 未走转义。
+
+**明确排除、一律记账**（避免重演 T5「搭车 Minor 引发唯一回归」）：M-1／M-2／M-5／M-6／M-8。
+**M-7 的处置**：审查者独立复核确认「`cfg.notify.maxRevsPerMessage` 生产读取方为 0，且 T10 计划正文第 1262 行没写 `maxRevs`」→ 已由协调者写进 **T10 简报正文**（补充节 B），并要求 T10 加「env 覆盖生效」用例。
+
+**定向复查（opus）判定：收口。** 5 项全部 **ADDRESSED**，未发现 CRITICAL/IMPORTANT 级回归。复查者自称「所有判定均来自实测（读码 + 定向实验），非读断言」，实验在仓外 `/tmp/kbrr/`：
+
+| 项 | 判定 | 关键证据（复查者实测） |
+|---|------|----------------------|
+| I-1 | ADDRESSED | 44 例新旧真值表：恰 11 例 `false→true`、**0 例 `true→false`**；简报 8 条原样保留；固化用例是**改断言**（1→2 条、留注释、旧 true 保留） |
+| I-2 | ADDRESSED | 满载 20 rev 在 budget 1…3000 逐值扫描：**budget ≥ 30 时 0 超限**；720 组新旧字节对照里**合法 `maxRevs` 全 0 差异**（80 处差异全来自 `-1`/`1.5`，即 R-3） |
+| I-3 | ADDRESSED | 用「**不认反斜杠**的朴素链接提取器」扫输出：`[点这里](evil)` 与 `a](evil)` 两种形状下**只命中渲染层自己的评审链接**——这是比读断言强得多的验证 |
+| M-4 | ADDRESSED | `link()` 走同一个 `inline()`；`operator[]` ⇒ `[operator\[\]](…)`；url 为 undefined ⇒ 纯文本 |
+| M-3 | ADDRESSED | 改可选 + 新用例；`renderBatch` 全仓暂无生产调用方，放宽不破坏调用点 |
+
+复查者另独立复核为真：`pnpm test:unit` **49 files / 353 passed / 0 failed**（+11 只增不减）；提交恰 4 文件；控制字节 0 命中；**既有断言无一条被放宽或删除**。
+
+**复查新增 6 条 MINOR（记账转最终审查，见 tasks.md 3.2）**：R-1（`**/` 放大匹配器**既有**超线性回溯：`**/`×10 + 30 段路径 >25s；`isValidPattern` 放行约 170 组 —— **我不同意其 MINOR 定级**，理由与可达性已写入 tasks.md，请最终审查复核）／R-2（转义在**邮件** `text/plain` 上确定性地露出反斜杠：`fix(auth): x` → `fix\(auth\): x`）／R-3（`maxRevs` 非法值行为被改动，与报告的「M-2 未动」不等价）／R-4（url 含 `(`/`)`/空格时链接消失，根治在 `buildBrowseUrl` 缺 percent-encoding）／R-5（`slice(0,200)` 可切代理对，但不会让 INSERT 失败）／**R-6（已当场修）**：T10 简报调用示例缺 `maxChars` → 我已补进简报正文。
+
+**⭐ 关于复查者「为何可以收口」的说明（我接受）**：唯一的行为面改动都落在获授权的轴上（`**/` 语义裁决、**默认为关**的新增预算、I-3 转义）；无预算路径在合法取值下逐字节未变。
+
+### T9 deferred minor（记账，转最终审查）
+
+| # | 内容 | 处置理由 |
+|---|------|---------|
+| M-1 | `isValidPattern` 接受 `'/'`（归一为空串 ⇒ **语义反转成整项目订阅**）、`'./app/**'`/尾随空格（**永不命中**） | MINOR：属「写入前校验」体验面，不影响已存在数据的匹配正确性 |
+| M-2 | `maxRevs` 未夹紧正整数（`-1` → 少列一条、`1.5` → 列 1 条） | MINOR：只有 env 手改成非法值才触发 |
+| M-5 | **非法 tz 退化 UTC 且无任何信号**，方向与同函数非法 `HH:mm` 的 fail-open **相反**，落在「哑」侧（实测北京 10:00 判为静默 ⇒ 推送被吞） | MINOR（简报用例 6 如此要求，实现者无过错）。**但这是 T9 唯一「方向反了」的地方**，交最终审查裁决：是否改为「非法 tz 视为配置无效 → 不静默」或至少给审计信号 |
+| M-6 | 目录前缀语义叠加通配符 ⇒ `app/*` 命中 `app/video/deep/a.c`、`'*'` 等于整项目 | MINOR：方向偏「吵」非「哑」，与既定优先级一致 |
+| M-8 | 标题在邮件（Subject）与钉钉（卡片标题）里重复出现 | MINOR：纯观感 |
+
+（M-3／M-4／M-7 已分别进修复轮与 T10 简报，不在此表。）
 
 ### T8 收口
 

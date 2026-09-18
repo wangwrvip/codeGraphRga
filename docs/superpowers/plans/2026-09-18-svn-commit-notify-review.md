@@ -1197,7 +1197,7 @@ Expected: FAIL。
 Run: `pnpm vitest run packages/shared apps/worker/src/notify && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 5: 勾选并提交**（Task 9：由协调者验收后勾选并提交）
+- [x] **Step 5: 勾选并提交**（Task 9：由协调者验收后勾选并提交）
 
 （tasks.md `3.2` 整条要等 T10 才勾。）
 
