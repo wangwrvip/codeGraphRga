@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NOTIFY_MAX_REVS_PER_MESSAGE } from './constants';
 import type { CommitImpact, ImpactSymbol } from './impact';
+import { INBOX_MAX_BODY } from './notify/inbox';
 import { renderBatch, type BatchRev, type RenderCtx } from './render-batch';
 
 const BASE = 'https://kb.example.com';
@@ -40,6 +41,27 @@ function ctx(over: Partial<RenderCtx> = {}): RenderCtx {
 
 /** 「不留空行」的统一判定：正文任何一行都不是空白行 */
 const noBlankLine = (markdown: string): boolean => markdown.split('\n').every((l) => l.trim() !== '');
+
+/** 满载批次：极限条数（maxRevs）且每条都带影响面（2 符号 + 1 调用方）——最坏长度形状 */
+function fullBatch(n: number): { revs: BatchRev[]; impacts: Record<number, CommitImpact | null> } {
+  const revs: BatchRev[] = Array.from({ length: n }, (_, i) => ({
+    revision: i + 1,
+    author: '张三',
+    date: `2026-09-18T10:${String(i % 60).padStart(2, '0')}:00Z`,
+    message: `修复丢帧：调整抖动缓冲与重传阈值，补充回归用例（第 ${i + 1} 次）`,
+  }));
+  const impacts: Record<number, CommitImpact | null> = {};
+  for (const r of revs) {
+    impacts[r.revision] = impact(
+      [
+        sym(`handleFrame${r.revision}`, 'app/video/frame.cpp', 120),
+        sym(`resetBuffer${r.revision}`, 'app/video/buffer.cpp', 88),
+      ],
+      [sym(`onFrame${r.revision}`, 'app/video/pipeline.cpp', 42)],
+    );
+  }
+  return { revs, impacts };
+}
 
 describe('renderBatch：同批 revisions → 一条 markdown', () => {
   it('5 个 revision 渲染成一条：标题含项目名与 rev 数，正文含每个 rev 的 rev/作者/时间/摘要', () => {
@@ -156,5 +178,115 @@ describe('renderBatch：同批 revisions → 一条 markdown', () => {
     expect(msg.title).toContain('0 个新提交');
     expect(msg.markdown).not.toContain('另有');
     expect(noBlankLine(msg.markdown)).toBe(true);
+  });
+});
+
+describe('renderBatch 正文预算：与站内信落点（INBOX_MAX_BODY）对齐（T9 审查 I-2）', () => {
+  it('满载批次的正文落在落点上限内，且完整性信号在前缀截断后仍可见', () => {
+    const { revs, impacts } = fullBatch(NOTIFY_MAX_REVS_PER_MESSAGE);
+    const msg = renderBatch(revs, ctx({ impacts, maxChars: INBOX_MAX_BODY }));
+
+    // 构造上即完整：整条正文就在预算内，写入面的 clip(body, INBOX_MAX_BODY) 拿不到「丢内容」的机会
+    expect(msg.markdown.length).toBeLessThanOrEqual(INBOX_MAX_BODY);
+
+    // 验收核心：取「站内信实际会存下的那段前缀」，完整性信号必须还在里面
+    const persisted = msg.markdown.slice(0, INBOX_MAX_BODY);
+    expect(persisted).toMatch(/…另有 \d+ 个提交/); // 正文若少于全部 rev，折叠标记一定写出来
+    expect(persisted).toContain(`${revs.length} 个新提交`); // 标题行的批次总数（第一行，必在预算内）
+    // 折叠标记不是被截出来的：它是渲染时就写进前缀里的
+    expect(msg.markdown).toContain('…另有');
+  });
+
+  it('未传 maxChars → 行为不变：不按字符折叠（渠道侧正文不受站内信上限约束）', () => {
+    const { revs, impacts } = fullBatch(NOTIFY_MAX_REVS_PER_MESSAGE);
+    const msg = renderBatch(revs, ctx({ impacts }));
+
+    expect(msg.markdown).toContain(`r${NOTIFY_MAX_REVS_PER_MESSAGE}`);
+    expect(msg.markdown).not.toContain('另有');
+    expect(msg.markdown.length).toBeGreaterThan(INBOX_MAX_BODY);
+  });
+
+  it('预算小到一条 rev 都放不下时也不静默：正文退化为标题 + 折叠行，仍在上限内', () => {
+    const { revs, impacts } = fullBatch(5);
+    const msg = renderBatch(revs, ctx({ impacts, maxChars: 60 }));
+
+    expect(msg.markdown).toContain('…另有 5 个提交');
+    expect(msg.markdown.length).toBeLessThanOrEqual(60);
+  });
+});
+
+describe('renderBatch 远端文本：归一与转义（T9 审查 I-3 / M-4）', () => {
+  it('多行 commit message 折叠成单行：不留空行、不注入额外列表项', () => {
+    const msg = renderBatch(
+      [{ ...rev(1), message: '修复丢帧\n\n- 详细说明第一行\n- 第二行' }],
+      ctx(),
+    );
+
+    expect(noBlankLine(msg.markdown)).toBe(true); // 保住实现自己声明并固化的「正文不留空行」契约
+    expect(msg.markdown).toContain('修复丢帧 - 详细说明第一行 - 第二行');
+    // 注入的「- xxx」不再是独立行（渲染层用自己的 bullet 前缀，续行不得另起一行）
+    expect(msg.markdown.split('\n').some((l) => l.startsWith('- 详细说明'))).toBe(false);
+  });
+
+  it('message 里的 markdown 链接与代码标记被转义：恶意摘要无法产生可点链接', () => {
+    const msg = renderBatch(
+      [{ ...rev(1), message: '看看 [点这里](https://evil.example.com) 和 `code`' }],
+      ctx(),
+    );
+
+    expect(msg.markdown).not.toContain('](https://evil.example.com)');
+    expect(msg.markdown).not.toContain('[点这里]');
+    expect(msg.markdown).not.toContain('`code`');
+    // 渲染层自己的链接仍必须是唯一的链接形式（本用例的 fixture 只有评审链接）
+    const links = msg.markdown.match(/\]\(/g) ?? [];
+    expect(links.length).toBe(1);
+  });
+
+  it('作者与时间同样归一：含换行的作者名不得另起一行', () => {
+    const msg = renderBatch([{ ...rev(1), author: '李四\n- 假的列表项' }], ctx());
+
+    expect(noBlankLine(msg.markdown)).toBe(true);
+    expect(msg.markdown).toContain('李四 - 假的列表项');
+  });
+
+  it('非空白控制字符（NUL/ESC）不进正文：Postgres TEXT 列拒收 NUL，落点会写不进去', () => {
+    const nul = String.fromCharCode(0);
+    const esc = String.fromCharCode(27);
+    const msg = renderBatch([{ ...rev(1), message: `坏${nul}字符${esc}红` }], ctx());
+
+    expect(msg.markdown).not.toContain(nul);
+    expect(msg.markdown).not.toContain(esc);
+    expect(msg.markdown).toContain('坏 字符 红'); // 控制字符一律换成空格（不是删除）
+  });
+
+  it('单条 message 有长度上限：一条超长摘要不能独占整条正文', () => {
+    const msg = renderBatch([{ ...rev(1), message: 'x'.repeat(500) }], ctx());
+
+    expect(msg.markdown.length).toBeLessThan(400);
+    expect(msg.markdown).toContain('…');
+  });
+
+  it('符号名与 message 同一转义口径；url 非法时降级为纯文本（M-4）', () => {
+    const bracket: ImpactSymbol = { ...sym('operator[]'), path: 'app/a.cpp', url: '/browse/x/y/app/a.cpp#L9' };
+    // 上游异常：url 缺失（类型上不该发生，但渲染层不能渲染出 (undefined)）
+    const noUrl: ImpactSymbol = { ...sym('ghost'), url: undefined as unknown as string };
+    const msg = renderBatch([rev(1)], ctx({ impacts: { 1: impact([bracket, noUrl]) } }));
+
+    // C++ 的 operator[] 不再提前闭合链接文本
+    expect(msg.markdown).not.toContain('[operator[]](');
+    expect(msg.markdown).toContain('/browse/x/y/app/a.cpp#L9');
+    // url 非法 → 纯文本，不留 (undefined)
+    expect(msg.markdown).not.toContain('(undefined)');
+    expect(msg.markdown).toContain('ghost');
+  });
+});
+
+describe('renderBatch 上下文（T9 审查 M-3）', () => {
+  it('productSlug / projectSlug 可选：渲染不读取它们，调用方不必填无意义数据', () => {
+    const minimal: RenderCtx = { projectName: 'FGV100', projectId: 7, impacts: {} };
+    const msg = renderBatch([rev(1)], minimal);
+
+    expect(msg.markdown).toContain('r1');
+    expect(msg.markdown).toContain('/reviews?rev=1&projectId=7');
   });
 });

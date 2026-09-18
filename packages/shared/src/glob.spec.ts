@@ -40,10 +40,26 @@ describe('glob：订阅过滤与评审路由共用的匹配器', () => {
     expect(matchPath('app/(x).c', 'app/x.c')).toBe(false);
   });
 
-  it('** 是「跨目录的任意字符」，不吞并相邻字面量', () => {
-    // 契约把 ** 直译为 .*：'app/**/x.c' 中间那个 '/' 仍是字面量，故不命中 'app/x.c'
-    expect(matchPath('app/**/x.c', 'app/a/x.c')).toBe(true);
-    expect(matchPath('app/**/x.c', 'app/x.c')).toBe(false);
+  it('** 后紧跟 / 时匹配零层或多层目录（标准 glob 语义，T9 审查 I-1 裁决）', () => {
+    // 语义决策留痕：本实现曾把 ** 直译为 .*，于是 'app/**/x.c' 不命中 'app/x.c'、'**/*.c' 漏掉根级 a.c。
+    // 使用者（管理端手写 pattern 的人）的直觉来自 gitignore / minimatch / bash globstar，三者都是「零或多层」；
+    // 漏匹配正好落在本 change 认定的最坏失败「哑」上（该通知没通知），且该匹配器与评审路由共用。
+    // 故改为标准语义：'**/' → '(?:.*/)?'。该用例保留（这里曾有语义决策），只把断言改为标准语义。
+    expect(matchPath('app/**/x.c', 'app/x.c')).toBe(true); // 零层
+    expect(matchPath('app/**/x.c', 'app/a/x.c')).toBe(true); // 一层
+    expect(matchPath('app/**/x.c', 'app/a/b/x.c')).toBe(true); // 多层
+    expect(matchPath('app/**/x.c', 'app/a/b/y.c')).toBe(false); // 仍需以 x.c 收口，不吞并相邻字面量
+    expect(matchPath('**/*.c', 'a.c')).toBe(true); // 根级文件
+    expect(matchPath('**/*.c', 'app/a.c')).toBe(true);
+    expect(matchPath('**/video/**', 'video/a.c')).toBe(true); // 目录本身在根级
+    expect(matchPath('**/video/**', 'app/video/a.c')).toBe(true);
+    expect(matchPath('**/video/**', 'app/videox/a.c')).toBe(false);
+  });
+
+  it('** 不紧跟 / 时仍是「跨目录的任意字符」', () => {
+    expect(matchPath('app/**', 'app/a/b/c.c')).toBe(true);
+    expect(matchPath('app/**', 'app/a.c')).toBe(true);
+    expect(matchPath('app/**/x.c', 'app/a.c')).toBe(false); // '**/' 之外的字面量仍须命中
   });
 
   it('路径与 pattern 都按 POSIX 相对路径归一（反斜杠/首部斜杠/重复斜杠）', () => {
