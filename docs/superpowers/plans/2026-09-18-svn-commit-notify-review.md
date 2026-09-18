@@ -227,7 +227,7 @@ T22 文档收尾（评审指南 / 通知配置手册 / AI 引擎与边界）+ ta
   export function reviewTimeoutJobId(reviewId: number): string     // `review-timeout:{reviewId}`
   ```
 
-- [ ] **Step 1: 确认环境基线（本仓第一个动作，先跑基线再动代码）**
+- [x] **Step 1: 确认环境基线（本仓第一个动作，先跑基线再动代码）**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -241,7 +241,7 @@ pnpm test:unit                 # 预期：基座单测全绿（记录条数作�
 
 预期：`pnpm -r build` 无错误；`pnpm test:unit` 全绿。把单测通过数记进 T22 的收尾报告。
 
-- [ ] **Step 2: 写失败单测（`packages/shared/src/config.spec.ts`）**
+- [x] **Step 2: 写失败单测（`packages/shared/src/config.spec.ts`）**
 
 用例清单（每条都要真实断言，不要 `expect(true)`）：
 
@@ -253,27 +253,27 @@ pnpm test:unit                 # 预期：基座单测全绿（记录条数作�
 4. `KB_WEB_BASE_URL 未配时 webBaseUrl 为 undefined；配了则去掉尾部斜杠`
 5. `jobId 契约：watchJobId(7)==='watch:7'、watchNowJobId(7)==='watch-now:7'、impactJobId(7,'b1')==='impact:7:b1'、reviewTimeoutJobId(9)==='review-timeout:9'、aiReviewJobId(9)==='ai-review:9'、watchScanJobId()==='watch-scan'`
 
-- [ ] **Step 3: 跑单测确认失败**
+- [x] **Step 3: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/shared/src/config.spec.ts`
 Expected: FAIL——`config.watch` 为 `undefined`（TypeError）或 jobId 函数未定义。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 按上面 `Produces` 的逐项清单，往 `constants.ts`、`config.ts`、`dto.ts` 追加。`config.ts` 的读取行加在既有字段之后；`webBaseUrl` 读取时 `process.env.KB_WEB_BASE_URL?.replace(/\/+$/, '')`。不新建文件、不动既有字段与 `defaultProductsRoot`。
 
-- [ ] **Step 5: 跑单测确认通过**
+- [x] **Step 5: 跑单测确认通过**
 
 Run: `pnpm vitest run packages/shared/src/config.spec.ts && pnpm test:unit`
 Expected: 新用例全绿，且既有单测数量与 Step 1 基线一致（无回归）。
 
-- [ ] **Step 6: 同步容器环境透传与仓库根 `.env`**
+- [x] **Step 6: 同步容器环境透传与仓库根 `.env`**
 
 `ops/docker-compose.yml` 的 api 与 worker 两个服务的 `environment:` 段追加（照抄既有写法，`${VAR:-默认}`）：
 `KB_WATCH_INTERVAL_SEC`、`KB_WATCH_MAX_PROJECTS_PER_TICK`、`KB_WATCH_WAKE_TICK_SEC`、`KB_NOTIFY_MAX_REVS_PER_MESSAGE`、`KB_REVIEW_TIMEOUT_HOURS`、`KB_AI_CONTEXT_BUDGET`、`KB_AI_DIFF_BUDGET`、`KB_LLM_MAX_TOKENS`、`KB_CLAUDE_HEADLESS_PROXY`、`KB_CLAUDE_BINARY`、`KB_WEB_BASE_URL`、`KB_LLM_BASE_URL`、`KB_LLM_API_KEY`、`KB_LLM_MODEL`。
 另在**本地 `.env`**（不入库）追加同名变量注释块，`KB_WEB_BASE_URL=http://127.0.0.1:5173` 供 dev 手测。
 
-- [ ] **Step 7: 提交**
+- [x] **Step 7: 提交**
 
 ```bash
 git add packages/shared/src/constants.ts packages/shared/src/config.ts packages/shared/src/dto.ts \
