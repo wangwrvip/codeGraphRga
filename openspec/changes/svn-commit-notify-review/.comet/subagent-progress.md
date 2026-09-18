@@ -14,6 +14,7 @@
 | 2 | 勾选职责越权 | 计划末尾写「每个任务的最后一步都是「勾选 tasks.md 中本任务完成的条目，并与本任务的代码一起提交」」 | **以 Comet 扩展为准**：implementer **不得**勾选 plan 或 tasks.md；由协调者在按 `review_mode` 验收后勾选、提交并跑 `comet state task-checkoff`。派发 prompt 中显式禁止。 | 若 implementer 误勾选，会出现「未验收先勾选」；协调者勾选前核对工作树可纠正 |
 | 3 | T1 改档范围过窄（派发方错误） | 计划白名单第 12 项允许改 `ops/docker-compose.yml`（api/worker 追加 `KB_*` 透传）与 `.env`；我在 T1 派发 prompt 里写「只有简报 Files 一节的 4 个 shared 文件」，把 compose/env 排除了 | **以计划白名单为准**：T1 补齐 `ops/docker-compose.yml`（锚点块追加，一次覆盖 api+worker）与 `.env`（新 `KB_*` 键）。implementer 当时按我的窄约束执行、未越权，行为正确。 | 若不该补：多一次纯追加提交，可 revert；若该补而未补：`--profile full` 容器读不到新变量、静默回落默认值 |
 | 4 | T2 迁移漏索引（计划层遗漏，协调者裁定补） | 计划未要求 `subscriptions(project_id)` 索引；T10 扇出查询 `WHERE project_id=$1` 用不上唯一约束 `(user_id, project_id, path_pattern)`（前导列是 `user_id`） | **在 0002 合入前补上** `ix_subscriptions_project`。理由：该表在每批提交的通知扇出热路径上，而迁移一旦被别处应用就不能再改，事后只能另开迁移——现在补是唯一干净窗口。 | 若不该补：小表上多一个索引，可忽略；若该补而未补：扇出热路径顺序扫描，事后修复需新增迁移 |
+| 5 | T3 偏离简报指定的 BullMQ API（计划层 API 选择错误） | 简报 Step 3 要求用 `queue.add(..., {repeat})` + `getRepeatableJobs()` + `removeRepeatableByKey()` 实现「间隔变更即重建」 | **保留 Job Scheduler 实现**（`upsertJobScheduler`/`getJobSchedulers`/`removeJobScheduler`，`schedulerId` 即 `watchJobId(id)`）。审查者在真 Redis 上复核：简报口径确实会堆出同项目两条调度，且**简报期望的 `jobId`（`watch:1`）在 repeatable API 下无法成立**（带冒号 key 抛错且留孤儿）；而「旧 API 完全不可用」是过度概括（显式无冒号 key 本可原地覆盖）——故更正记录口径而非推翻实现。可观测契约（job 名/载荷/schedulerId）全程一致。 | 若该换而未换：同项目重复轮询，且 T4/T5 会照简报继续用已 deprecated 的 API；若不该换：白换一次 API 调用方式，可逆 |
 
 ### 跨任务档案/接口共享（已核，无冲突）
 
@@ -35,37 +36,51 @@
 
 ## 当前状态
 
-- 阶段：`task-review` → **修复轮 1/5**（T2）
-- 当前 task：**T2**（implementer=a394ef7，本轮上限 1 轮）
-- 已完成：**T1**（`94df416`+`6f0a506`+`86b2e89`，勾选于 `05f1ed6`）
+- 阶段：`task-review` → **修复轮 1/5**（T3）
+- 当前 task：**T3**（implementer=a0e554f，本轮上限 1 轮）
+- 已完成：**T1**（`94df416`+`6f0a506`+`86b2e89`，勾选于 `05f1ed6`）、**T2**（`0587b8b`+`ba72536`，勾选于 `cccfa56`）
 
-### T2 记录
+### T3 记录
 
-- 任务唯一文本：`### Task 2: 迁移 1760000000002 + 全部新实体`
-- 映射 OpenSpec task：**4.1**（新建 reviews/review_comments/subscriptions 等数据模型）
-- 实现提交：`0587b8b`（12 文件 +497/-3）
-- RED/GREEN：RED 7/7 失败（`relation "reviews" does not exist`）；GREEN 新迁移测试 7/7 + 全量集成 11 文件/66 用例 + 单测 123/123 + build 7 包。`up`/`down` **双向实跑**（kb_test 走 runMigrations/undoLastMigration；dev 库 14表↔7表、projects 32列↔19列），审查者独立 psql 复核终态一致 → 证据「有效」
-- 审查结论：Spec ✅ / Quality Approved / 总体**通过**；无 Critical、无 Important。审查者独立裁定「13 列而非 12 列」正确（简报内部笔误）
-- 修复轮 1/5：协调者裁定补 `subscriptions(project_id)` 前导索引（见裁决 4）
-  - 修复提交 `ba72536`（3 文件 +17/-1）：`up()` 加 `ix_subscriptions_project`、`down()` 对称 `DROP INDEX IF EXISTS`（位于删表循环之前）、`SubscriptionEntity` 补 `@Index`、测试查 `pg_indexes` 断言先红后绿
-  - 修复轮 RED/GREEN：RED「subscriptions 有 project_id 前导索引」失败（`expected [] to have a length of 1 but got +0`），其余 7 个仍绿 → GREEN 新用例 **8/8**；集成 **67**、单测 123、build 7 包；dev 库 up/down 重跑 **14表/32列 → 7表/19列 → 14表/32列**，索引 down 后消失、up 后出现
-  - 定向复查：**全部已落实**，修复 diff 内无新破坏；复查者独立推演计数口径与 `InitFoundation` 19 列 + 0002 13 列吻合
-  - 低危观察（非破坏）：新用例对「已应用过 0002 的 kb_test」首轮会红，需 undo/up 刷新——是「修补已被应用的迁移」这一裁定的固有代价，非代码缺陷
+- 任务唯一文本：`### Task 3: 游标推进纯函数 + watch 调度器`
+- 映射 OpenSpec task：**1.1**（watch 调度器 + 游标推进）——按计划「T5 时整条勾选」的约定，T3 不单独勾 1.1
+- 实现提交：`11838b7`（cursor 纯函数）+ `170bf97`（调度器）；4 新增文件 / 650 行（约 410 行测试）
+- RED/GREEN：单测 35/35（cursor 17 + scheduler 18）；全量单测 158/158；build 全过；eslint/tsc 干净。审查者独立复算条数与工作区自洽 → 证据「有效」
+- 审查结论：Spec ✅ / Quality Approved / 总体**通过**；无 Critical
+- **⭐ 偏离复核（裁决 5）**：偏离成立但**理由被过度概括**——审查者在真 Redis 上逐条复现（无 `id`、md5 key、改间隔堆两条均成立），但指出 `repeat.key` 是公开选项、显式无冒号 key 本可原地覆盖；真正的硬理由是**简报期望的 `jobId`（`watch:1`）在 repeatable API 下无法成立**（带冒号 key 抛错且留孤儿）。Job Scheduler 的 `schedulerId` 天然就是 `watch:1`。裁决：保留实现，更正记录口径（裁决 5）
+- 修复轮 1/5：Important（`removeJobScheduler` 返回值报反 + mock 固化错误语义；偏离表述口径更正）+ 两条审查者建议顺手落的改进（对账跳过条件补 `name` 比对；`fallbackSec` 有限性归一）
+- **残留独立确认**：PG `projects.watch_interval_sec` 两行均 `NULL`；Redis `*watch*`/`repeat*` 键 0 条（仅存既有的 `bull:svn-sync:*`）；`products/` 今日无文件 mtime 变化；审查者自身探针亦已 obliterate
 
 **deferred minor（留 T22 收尾）**：
-- `down()` 步骤顺序与简报字面描述相反（结果等价，改无收益）
-- `project.entity.ts` 两行重复 import（为保 diff 纯追加）
-- 两个数组列缺实体级默认值；两个 DESC 索引无法在实体元数据表达；`reviews.decided_by`/`review_comments.author_id` 无 FK（T14/T16 展示作者需空回退）
-- `migrate-commit-notify.int.spec.ts` 的「精确集合」断言是**未来迁移的绊线**（后续 change 加列会误报，届时更新期望集合即可，非回归）
+- `WATCH_MAX_INTERVAL_SEC` 定义在 worker 内未提到 `@shared`（将来管理端钳位需同源，届时再移）
+- `advanceCursor` 不拒负数/非整数修订号
+- 报告 §2/§3 两处对不上的数字（noguard 变异计数 4 vs 6；「改动前 157」应为 123）——不影响结论
 
 **给后续任务的提醒（必须带进对应任务派发）**：
-- **T3**：`Number(process.env.X ?? 默认)` 遇空串得 `0` 而非 `NaN`，钳位必须 `Math.max(min, v)`，不能只做「NaN 时取默认」。
-- **T3+（凡读写项目新配置）**：新列**不会**自动出现在 API 响应里——`toProjectView` 是显式白名单；必须同时改 `projects.service.ts` 的 `toViewRow`（`SELECT p.*` 映射）、`toProjectView` 与 DTO，否则接口拿不到/回显不出新配置（并注意别把 `hook_token_enc` 等泄漏出去）。
+- **T3 的坑**：`T4/T5 不得再用简报里的 `repeat` / `getRepeatableJobs` / `removeRepeatableByKey` 口径**（已 deprecated 且裸摘要 key 无身份）——统一用 `upsertJobScheduler` / `getJobSchedulers` / `removeJobScheduler`，`schedulerId` 即 `watchJobId(id)`。`removeJobScheduler` **成功返回 true、id 不存在返回 false**。
+- **T5**：① 建/启项目路径**必须显式调 `syncProjectSchedule`**，否则该项目静默不被轮询直到重启（可考虑加廉价周期对账）；② `advanceCursor(null, …)` 的 `null → 0` 语义意味着首次启用若直接算 `(last+1):HEAD` 会把**整段历史**当新提交，必须兜住；③ 调度器装配：构造函数 `(@Inject(DATA_SOURCE) ds, queue, cfg)`，`queue` 传 `null` 时 `onModuleInit` 自建 `Queue(QUEUE_WATCH, …)`。
+- **T3+（凡读写项目新配置）**：新列**不会**自动出现在 API 响应里——`toProjectView` 是显式白名单；必须同时改 `projects.service.ts` 的 `toViewRow`（`SELECT p.*` 映射）、`toProjectView` 与 DTO。
 - **T13/T14/T18**：消费可选的 LLM/代理字段时**一律用真值判断**（容器路径可能给空串）；T1 已做归一化以缓解，但仍应防御。
 
 ## 风险任务记录（review_mode: standard）
 
-| Task | 命中风险信号 | 是否派每任务 reviewer | 轮次 |
-|------|-------------|---------------------|------|
-| T1 | 跨模块协调 / 凭证透传（弱）/ 公共 API 契约（弱）/ diff>200 / `DONE_WITH_CONCERNS` | **是**（结论通过） | 1/1（修复轮 1/5 → 复查「全部已落实」） |
-| T2 | **数据/schema 迁移** / 公共 API 契约（包内）/ diff>200 | **是**（结论通过） | 1/1（修复轮 1/5） |
+| Task | 命中风险信号 | 每任务 reviewer | 轮次 |
+|------|-------------|----------------|------|
+| T1 | 跨模块协调 / 凭证透传（弱）/ 公共 API 契约（弱）/ diff>200 / `DONE_WITH_CONCERNS` | **是**（通过） | 1/1（复查「全部已落实」） |
+| T2 | **数据/schema 迁移** / 公共 API 契约（包内）/ diff>200 | **是**（通过） | 1/1（复查「全部已落实」） |
+| T3 | 跨模块协调 / **并发·锁·共享可变状态** / 公共 API 契约 / diff>200 / `DONE_WITH_CONCERNS` | **是**（通过，opus） | 1/1（修复轮进行中） |
+
+### 已完成任务（明细）
+
+**T2**（`0587b8b` + `ba72536`）
+- 任务唯一文本：`### Task 2: 迁移 1760000000002 + 全部新实体`；映射 OpenSpec task **4.1**
+- RED/GREEN：RED 7/7 失败（`relation "reviews" does not exist`）→ GREEN 迁移测试 8/8 + 集成 67 + 单测 123 + build 7 包；`up`/`down` **双向实跑**（dev 库 14表↔7表、projects 32列↔19列）
+- 审查：Spec ✅ / Quality Approved / 通过；审查者独立裁定「13 列而非 12 列」正确（简报笔误）
+- 修复轮 1/5：协调者裁定补 `subscriptions(project_id)` 前导索引（`ba72536`）；定向复查判定「全部已落实」
+- 低危观察：新用例对「已应用过 0002 的 kb_test」首轮会红，需 undo/up 刷新（裁定 4 的固有代价，非缺陷）
+
+**T2 的 deferred minor（留 T22）**：
+- `down()` 步骤顺序与简报字面描述相反（结果等价，改无收益）
+- `project.entity.ts` 两行重复 import（为保 diff 纯追加）
+- 两个数组列缺实体级默认值；两个 DESC 索引无法在实体元数据表达；`reviews.decided_by` / `review_comments.author_id` 无 FK
+- `migrate-commit-notify.int.spec.ts` 的「精确集合」断言是**未来迁移的绊线**

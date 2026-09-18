@@ -497,7 +497,7 @@ EOF
   }
   ```
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测**
 
 `cursor.spec.ts` 用例：
 1. `advanceCursor(null, []) === 0`（空仓库空跑不推进）
@@ -514,23 +514,23 @@ EOF
 4. `项目删除 → 其 repeatable job 被移除`（对账时以 DB 为准）
 5. `watch-scan 全局只有一个、不随项目数增长`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/worker/src/watch`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 - `cursor.ts`：三个纯函数，无 import IO。
 - `watch-scheduler.service.ts`：`onModuleInit` 建 `Queue(QUEUE_WATCH, { connection: cfg.redis })` 后调 `syncSchedules()`。`syncSchedules()`：`SELECT id, watch_interval_sec FROM projects ORDER BY id` → 计算期望 jobId→every 映射 → `queue.getRepeatableJobs()` 取现状 → 差集删除（`removeRepeatableByKey`）→ 差异重建（`queue.add('project-watch', { projectId }, { jobId: watchJobId(id), repeat: { every: sec*1000 }, removeOnComplete: true, removeOnFail: 100 })`）；最后确保 `queue.add('wake-scan', {}, { jobId: watchScanJobId(), repeat: { every: WATCH_WAKE_TICK_SEC*1000 }, removeOnComplete: true, removeOnFail: 100 })` 存在。重复调用必须幂等（第二次对账不产生任何 add/remove）。
   - **不要**在这里读 `limitProjects`（单轮上限用在 T5 的扫描/对账，不在调度器）。
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run apps/worker/src/watch && pnpm test:unit`
 Expected: 全绿、无回归。
 
-- [ ] **Step 5: 勾选并提交**
+- [x] **Step 5: 勾选并提交**
 
 勾选 tasks.md `1.1` 的"watch 调度器（BullMQ repeatable）+ 游标推进单测"部分（整条要等 T5 才能勾）。
 
