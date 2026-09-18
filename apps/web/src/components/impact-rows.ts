@@ -42,9 +42,15 @@ export function fileTag(file: ImpactFile): { text: string; reason?: string } | n
  * 空 `callers` 有两种含义，**必须分开呈现**：
  * - `level:'file'` → 文件级降级，压根没去取调用方（用 `reason` 说明），不能说成「无调用方」；
  * - `level:'symbol'` → 真取过了确实没有（「无调用方」）。
+ *
+ * `callers` 非数组时（形状防御，同 `symbolCount`/`panelState`）按空数组处理，即走上面的空态分支。
+ * 本函数由 `ImpactPanel` 对**每个文件无条件**调用，且发生在**渲染期**：裸读 `file.callers.length`
+ * 会抛 `TypeError`，打掉**整个评审页**（T15 已把本组件挂在评审详情页），而不只是调用方段落。
+ * 归空数组可把故障限制在本段落内——非数组意味着调用方取不到，与「空」的既有降级同构。
  */
 export function callersNote(file: ImpactFile): { empty: boolean; text: string } {
-  if (file.callers.length > 0) return { empty: false, text: '' };
+  const callers = Array.isArray(file.callers) ? file.callers : [];
+  if (callers.length > 0) return { empty: false, text: '' };
   if (file.level === 'file') return { empty: true, text: file.reason ?? '文件级降级，未取调用方' };
   return { empty: true, text: '无调用方' };
 }

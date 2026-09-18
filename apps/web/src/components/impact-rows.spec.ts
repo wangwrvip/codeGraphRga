@@ -74,6 +74,30 @@ describe('影响面面板派生逻辑', () => {
     expect(callersNote(symbolLevel)).toEqual({ empty: false, text: '' });
   });
 
+  it('callersNote：callers 非数组（jsonb 被写坏 / 形状变更）→ 按空数组降级，不抛错；level="file" 走降级文案', () => {
+    // 组件渲染的是 HTTP 响应，运行期无字段校验；T15 把 ImpactPanel 挂上评审详情页后，
+    // callersNote 对每个文件**无条件**执行，裸读 file.callers.length 会在渲染期 TypeError、
+    // 打掉整个评审页。加固口径与 symbolCount 一致（Array.isArray ? : []），
+    // 非数组按「无调用方」的既有降级语义处理，也就是当空数组看待。
+    const brokenFileLevel = { path: 'a.c', level: 'file', reason: '文件级降级，未取调用方', symbols: [], callers: null } as unknown as ImpactFile;
+    expect(() => callersNote(brokenFileLevel)).not.toThrow();
+    expect(callersNote(brokenFileLevel)).toEqual({ empty: true, text: '文件级降级，未取调用方' });
+  });
+
+  it('callersNote：callers 非数组 → 普通（level="symbol"）走「无调用方」，不抛错', () => {
+    const brokenSymbolLevel = { path: 'b.c', level: 'symbol', symbols: [sym('f', 'b.c', 1)], callers: 'oops' } as unknown as ImpactFile;
+    expect(() => callersNote(brokenSymbolLevel)).not.toThrow();
+    expect(callersNote(brokenSymbolLevel)).toEqual({ empty: true, text: '无调用方' });
+  });
+
+  it('callersNote：callers 缺失（undefined）→ 按空数组降级，不抛错（两路文案分别为降级说明与「无调用方」）', () => {
+    const missingFileLevel = { path: 'a.c', level: 'file', reason: '文件级降级，未取调用方', symbols: [] } as unknown as ImpactFile;
+    const missingSymbolLevel = { path: 'b.c', level: 'symbol', symbols: [sym('f', 'b.c', 1)] } as unknown as ImpactFile;
+    expect(() => callersNote(missingFileLevel)).not.toThrow();
+    expect(callersNote(missingFileLevel)).toEqual({ empty: true, text: '文件级降级，未取调用方' });
+    expect(callersNote(missingSymbolLevel)).toEqual({ empty: true, text: '无调用方' });
+  });
+
   it('symbolCount：汇总各类计数（文件数 / 符号数 / 调用方数），文件级降级计 0 调用方', () => {
     const impact: CommitImpact = {
       level: 'symbol', computed_at: 'x',
