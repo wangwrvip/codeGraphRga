@@ -16,6 +16,7 @@
 | 4 | T2 迁移漏索引（计划层遗漏，协调者裁定补） | 计划未要求 `subscriptions(project_id)` 索引；T10 扇出查询 `WHERE project_id=$1` 用不上唯一约束 `(user_id, project_id, path_pattern)`（前导列是 `user_id`） | **在 0002 合入前补上** `ix_subscriptions_project`。理由：该表在每批提交的通知扇出热路径上，而迁移一旦被别处应用就不能再改，事后只能另开迁移——现在补是唯一干净窗口。 | 若不该补：小表上多一个索引，可忽略；若该补而未补：扇出热路径顺序扫描，事后修复需新增迁移 |
 | 5 | T3 偏离简报指定的 BullMQ API（计划层 API 选择错误） | 简报 Step 3 要求用 `queue.add(..., {repeat})` + `getRepeatableJobs()` + `removeRepeatableByKey()` 实现「间隔变更即重建」 | **保留 Job Scheduler 实现**（`upsertJobScheduler`/`getJobSchedulers`/`removeJobScheduler`，`schedulerId` 即 `watchJobId(id)`）。审查者在真 Redis 上复核：简报口径确实会堆出同项目两条调度，且**简报期望的 `jobId`（`watch:1`）在 repeatable API 下无法成立**（带冒号 key 抛错且留孤儿）；而「旧 API 完全不可用」是过度概括（显式无冒号 key 本可原地覆盖）——故更正记录口径而非推翻实现。可观测契约（job 名/载荷/schedulerId）全程一致。 | 若该换而未换：同项目重复轮询，且 T4/T5 会照简报继续用已 deprecated 的 API；若不该换：白换一次 API 调用方式，可逆 |
 | 6 | **范围扩展**：项目级配置读写入口无任务认领（计划层遗漏） | 计划白名单第 11 项声明可改 `apps/api/src/projects/{dto,view,service}`，但 22 个任务的 Files 中**无一**认领；而 delta spec 多条 SHALL 要求依赖该面（watch 间隔与静默时段项目级可配、评审时限与升级项目级可配、自动评审开关），T4 亦查出 hook token 无配置入口 | **追加 Task 23（项目级配置 API），经用户 2026-09-18 确认**。plan 末尾新增 T23 定义、tasks.md 新增第 7 节 7.1；delta spec 无需改（它本就要求项目级可配）。T23 置于 T22 之后执行。 | 若不该加：多一个纯追加的 API 任务，可 revert；若该加而未加：上述 SHALL 要求未达成，verify 会报缺口、归档需带已知缺陷 |
+| 7 | **白名单例外**：`svn-sync.processor.ts` 的游标追平缺陷（上游 change 2 缺陷） | 计划「明确不改」清单含 `apps/worker/src/sync/svn-sync.processor.ts` | **授权打补丁（3 行守卫）**：游标追平时 `fromRev = lastSyncedRev+1` 会大于仓库全局 HEAD，`svn log -r N:HEAD` 报 `E160006: No such revision` → 轮询稳态每轮失败、项目被置 error 且每 tick 告警，watch 整体不可用。已在真机复核并界定触发条件（**项目路径最新 == 仓库 HEAD** 时必现；真实 FGV100 因仓库有其它分支提交把全局 HEAD 推高而幸免，故此前未暴露）。该缺陷同样影响平台既有「同步」按钮。已把该文件作为白名单第 13 项例外写进计划、从「明确不改」移除、回滚说明注明。 | 若不该改：多 3 行改动进入既有资产，回滚需一并回退；若不改：本 change 核心功能（轮询稳态）无法验收，且平台同步按钮在专属仓库场景持续报错 |
 
 ### 跨任务档案/接口共享（已核，无冲突）
 
@@ -37,9 +38,24 @@
 
 ## 当前状态
 
-- 阶段：`task-review` → **修复轮 1/5**（T3）
-- 当前 task：**T3**（implementer=a0e554f，本轮上限 1 轮）
-- 已完成：**T1**（`94df416`+`6f0a506`+`86b2e89`，勾选于 `05f1ed6`）、**T2**（`0587b8b`+`ba72536`，勾选于 `cccfa56`）
+- 阶段：`implementing`（T5 因上游缺陷 BLOCKED，已裁定并重新派发）
+- 当前 task：**T5**（implementer=a423867，BLOCKED → 已带裁定恢复）
+- 已完成：**T1**、**T2**、**T3**、**T4**（均勾选并提交）
+
+
+### T5 记录（进行中）
+
+- 任务唯一文本：`### Task 5: watch 链路串联`
+- 映射 OpenSpec task：**1.1 + 1.3**（两条在 T5 一起勾选）
+- 实现提交：`83e3483`（6 文件 / +1197 −2）；单测 22/22、全量单测 191/191、build 全绿
+- **BLOCKED**：`watch.int.spec.ts` 4/7 失败，全部由上游缺陷导致（见裁决 7）；implementer 已验证「打 3 行补丁后集成 7/7 全绿」并还原工作区
+- 已接受其 4 条偏离（理由均复核通过）：① 唤醒 job 不设 `jobId`（bullmq 只接受冒号分段恰为 3 的自定义 id）② 咨询锁用 QueryRunner（会话级锁，池换连接会导致锁永久不放）③ `WatchDeps` 增补 `watchQueue`/`cfg?`/`redis?` ④ `app.module.ts` 只登记 `WatchWorkerService`（简报的 providers 会让 DI 解析失败、启动即崩）
+- 三条坑处置：坑 2 已兜住（首轮 `null→0` 只立基线不产生新提交）✓；坑 3 不适用（未改载荷形状）；**坑 1 交回协调者 → 归入 Task 23**
+
+**T5 交接给后续任务（必须带进对应派发）**：
+- **T11 / T12**：`aiReviewJobId` / `reviewTimeoutJobId` **不能当 bullmq 的 `jobId` 用**（冒号分段不为 3 会抛 `Custom Id cannot contain :`）。
+- **T23**：建/启项目路径**必须显式调 `syncProjectSchedule`**（调用点在 `apps/api/src/projects/*`），否则新建项目在 worker 重启前静默不被轮询。
+- **后续（deferred）**：api 触发同步与 watch 触发同步只靠 `status='syncing'` 互斥、存在 TOCTOU 窗口（并发 `svn update` 报 E155004，可见可自愈）；worker 启动期 DI 无自动化覆盖。
 
 ### T3 记录
 

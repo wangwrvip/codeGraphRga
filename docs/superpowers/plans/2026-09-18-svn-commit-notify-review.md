@@ -53,8 +53,9 @@ base-ref: 632b932c2e35e934172bf435c6722012e5539482
   10. `apps/api/src/history/diff-parser.ts` —— 改为对 `@kb/shared` 的**纯 re-export**（理由见 T6：worker 与 api 必须共用同一个 diff 解析器，否则两份实现必然漂移；`apps/api/src/history/diff-parser.spec.ts` 8 个既有用例全绿即为"零行为变化"的证据）。
   11. `apps/api/src/projects/{dto.ts,projects.view.ts,projects.service.ts}` —— 追加项目新配置字段的入参校验 / 视图投影 / `update()` 的 SET 分支（既有分支不动）。
   12. `apps/web/src/{api.ts,routes.ts,App.vue}`、根 `vitest.config.ts`（追加 `@kb/llm-client` 别名）、`ops/docker-compose.yml`（api/worker 容器追加新 `KB_*` 环境透传）、`apps/{api,worker}/package.json`（追加 `@kb/llm-client` 依赖）。
+  13. **`apps/worker/src/sync/svn-sync.processor.ts`（2026-09-18 追加白名单例外，经协调者裁定）** —— 仅在第④步 `svn log` 前加「游标已追平则跳过」的守卫，不改其它任何逻辑。理由：游标追平时 `fromRev = lastSyncedRev + 1` 会大于仓库全局 HEAD，`svn log -r N:HEAD` 报 `E160006: No such revision`（T5 实测），导致**轮询稳态每轮失败 → 项目被置 error 并每 tick 告警**，watch 功能整体不可用；该缺陷亦影响平台既有的「同步」按钮（项目路径即仓库 HEAD 时）。属既有缺陷、非本 change 引入，但本 change 的验收离不开它。
 
-  **明确不改**：`apps/worker/src/sync/svn-sync.processor.ts`、`apps/worker/src/sync/worker.service.ts`、`apps/api/src/queue/sync-queue.service.ts`、`apps/api/src/history/{history.service.ts,history.controller.ts,history.module.ts,lru-ttl-cache.ts,project-auth.ts,types.ts}`、`apps/api/src/{browse,search,auth,products}/*`、`packages/svn-client/*`、`packages/codegraph-client/src/{cli-client.ts,types.ts,index.ts}`。
+  **明确不改**：`apps/worker/src/sync/worker.service.ts`、`apps/api/src/queue/sync-queue.service.ts`、`apps/api/src/history/{history.service.ts,history.controller.ts,history.module.ts,lru-ttl-cache.ts,project-auth.ts,types.ts}`、`apps/api/src/{browse,search,auth,products}/*`、`packages/svn-client/*`、`packages/codegraph-client/src/{cli-client.ts,types.ts,index.ts}`。
 - **不改既有迁移文件**：`packages/db/src/migrations/1760000000000-InitFoundation.ts`、`1760000000001-ProjectsSlugComposite.ts` 一字不动。本 change 只**新增** `packages/db/src/migrations/1760000000002-CommitNotifyReview.ts`（含完整 `down()`）。
 - **凭据语义**：通知渠道配置与 hook token 都用 AES-256-GCM 三元组（复用 `createCredentialCipher`），**api 加密 / worker 解密**；API 响应只回 `{ kind, enabled, maskedHint, configured }`，绝不下发 `*_enc/*_iv/*_tag` 或明文。审计（`sync_events.detail`）一律不落明文。
 - **静默与告警**：`level === 'alert'`（同步失败、引擎故障等）**不受静默时段限制**；`level === 'info'`（新提交批次）在静默期内只写站内信不推送。
@@ -2375,6 +2376,7 @@ EOF
 ## 回滚方案
 
 > 范围扩展（2026-09-18）：新增 Task 23（项目级配置 API），随本 change 一并回滚。
+> 白名单例外（2026-09-18）：`svn-sync.processor.ts` 的第④步守卫（3 行）随本 change 回滚；回滚后「游标追平即报错」的既有缺陷会复现（平台既有行为，非本 change 引入）。
 
 - 本 change 全部工作在 `main` 的线性提交区间内。功能回滚：`git revert <T1 首个提交>^..<T22 末次提交>`。
 - 新增目录整体消失即可回到 change 3 交付状态：`packages/{llm-client,shared/src/{diff,svn-path,impact,notify,glob,quiet-hours,render-batch,ai}.ts}`、`apps/worker/src/{watch,impact,notify,review,ai}`、`apps/api/src/{hooks,impact,reviews,notifications,subscriptions,users}`、`apps/web/src/views/{ReviewListView,ReviewDetailView,SubscriptionsView,NotificationsView}.vue` 与 `components/ImpactPanel.vue`、迁移 `1760000000002-CommitNotifyReview.ts`。
