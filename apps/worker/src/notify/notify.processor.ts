@@ -17,13 +17,21 @@ import {
   type RenderCtx,
   type NotifyJobData,
 } from '@kb/shared';
+import type { LlmClient } from '@kb/llm-client';
 import { selectSubscribers } from './filter';
+import { llmFromConfig, summarizeCommits } from './summary';
 import { writeAudit } from '../sync/audit';
 
 export interface NotifyDeps {
   ds: DataSource;
   /** 项目级渠道开关：项目未配渠道 → 空 Map（只走站内信）。生产接 NotifyWorkerService.channelsFor */
   channelsOf: (projectId: number) => Promise<Map<ChannelKind, NotifierChannel>>;
+  /**
+   * LLM 客户端（T11 注入面）。
+   * - 省略（`undefined`）→ 按平台配置 `PlatformConfig.llm` 自建；三要素不齐则为 null；
+   * - 显式 `null` → 本进程确定不做摘要（未配 KB_LLM_* 的部署、或测试夹具）。
+   */
+  llm?: LlmClient | null;
 }
 
 export interface NotifyFailure {
@@ -73,6 +81,8 @@ interface ProjectRow {
   slug: string;
   product_slug: string;
   quiet_hours: QuietHours | null;
+  /** T11：项目级 AI 摘要开关（迁移 1760000000002，默认 false） */
+  llm_summary_enabled: boolean;
 }
 
 interface PrefRow {
@@ -136,12 +146,15 @@ export class NotifyProcessor {
   private readonly ds: DataSource;
   private readonly channelsOf: (projectId: number) => Promise<Map<ChannelKind, NotifierChannel>>;
   private readonly cfg: PlatformConfig;
+  private readonly llm: LlmClient | null;
 
   constructor(deps: NotifyDeps) {
     this.ds = deps.ds;
     this.channelsOf = deps.channelsOf;
     // 与 ImpactProcessor 同款：配置在构造期读一次（进程级不变），测试用 env 覆盖即可命中
     this.cfg = loadPlatformConfig(process.cwd());
+    // 省略注入面 → 按平台配置自建（生产路径）；显式 null → 本进程不做摘要
+    this.llm = deps.llm !== undefined ? deps.llm : llmFromConfig(this.cfg);
   }
 
   /** 批次一条聚合消息；每人一条；站内信永远写入 */
@@ -171,14 +184,18 @@ export class NotifyProcessor {
     );
 
     const quiet = isQuietAt(new Date(), project.quiet_hours);
+    // T11：AI 摘要必须在**两遍渲染之前**生成——两遍（渠道正文 + 站内信正文）共用同一份 revs，
+    // 因此每条 revision 只调一次 LLM，且渠道与落点看到的是同一段摘要（不会一边有一边没有）。
+    // 摘要失败一律在 summarizeCommits 内部降级为原 message，不影响下面的投递路径。
+    const revs = await this.summarize(project, rows);
     const ctx = this.renderCtx(project, projectId, rows);
     const result = await this.deliver(
       projectId,
       userIds,
       // 渠道正文：无落点预算（正文可能很长，由 maxRevs 折叠）
-      renderBatch(toBatchRevs(rows), ctx),
+      renderBatch(revs, ctx),
       // 站内信正文：必须带预算，保证落点不静默截断（见类注释）
-      renderBatch(toBatchRevs(rows), { ...ctx, maxChars: INBOX_MAX_BODY }),
+      renderBatch(revs, { ...ctx, maxChars: INBOX_MAX_BODY }),
       quiet,
       // 站内信 link 是**站内相对路径**（绝对链接由渲染层的 msg.url 承担）
       `/reviews?projectId=${projectId}`,
@@ -310,7 +327,7 @@ export class NotifyProcessor {
 
   private async project(projectId: number): Promise<ProjectRow | null> {
     const rows = (await this.ds.query(
-      `SELECT p.name, p.slug, p.quiet_hours, pr.slug AS product_slug
+      `SELECT p.name, p.slug, p.quiet_hours, p.llm_summary_enabled, pr.slug AS product_slug
          FROM projects p JOIN products pr ON pr.id = p.product_id WHERE p.id=$1`,
       [projectId],
     )) as ProjectRow[];
@@ -331,6 +348,19 @@ export class NotifyProcessor {
       // 条数上限显式传：不传则 KB_NOTIFY_MAX_REVS_PER_MESSAGE 在渲染路径永不生效
       maxRevs: this.cfg.notify.maxRevsPerMessage,
     };
+  }
+
+  /**
+   * T11：按**项目级开关**决定是否生成 AI 摘要（design §3.4 的「摘要」列）。
+   *
+   * 开关为假、或本进程没有可用 LLM（未配 KB_LLM_*）→ 原样返回，一次请求都不发：
+   * 「项目没开摘要」不该白烧内网额度，「平台没配 LLM」也不该是个错误。
+   * 生成本身不抛错（见 `summarizeCommits`），因此这里也不需要 try/catch。
+   */
+  private async summarize(project: ProjectRow, rows: CommitRow[]): Promise<BatchRev[]> {
+    const revs = toBatchRevs(rows);
+    if (!project.llm_summary_enabled) return revs;
+    return summarizeCommits(revs, { llm: this.llm, enabled: true });
   }
 
   /** 审计写入是失败路径的一部分，自身失败（如 DB 抖动）不得打挂通知 */

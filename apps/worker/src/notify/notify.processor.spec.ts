@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { INBOX_MAX_BODY, loadPlatformConfig, type BatchRev, type ChannelKind, type NotifierChannel, type RenderedMessage, type RenderCtx } from '@kb/shared';
+import type { LlmChatRequest, LlmClient } from '@kb/llm-client';
 import { NotifyProcessor, dispatchNotifyJob } from './notify.processor';
 
 // —— 接线观测面（T10 审查 I-1） ——
@@ -109,11 +110,31 @@ const subRow = (userId: number, pathPattern = '') => ({ user_id: userId, path_pa
 const prefRow = (userId: number, kind: string, address: string) => ({ user_id: userId, kind, address });
 
 /** 构造被测处理器：channelsOf 是唯一需要注入的装配面（生产接 NotifyWorkerService.channelsFor） */
-function makeProcessor(script: DsScript, channels: Map<ChannelKind, NotifierChannel>) {
+function makeProcessor(
+  script: DsScript,
+  channels: Map<ChannelKind, NotifierChannel>,
+  // T11 追加的注入面：缺省 null = 「本进程不做 AI 摘要」。显式传 null（而非省略）
+  // 是为了让 T10 的既有用例与仓库 .env 里的 KB_LLM_* 彻底解耦——那些用例不该因为
+  // 本机配了 LLM 而有任何行为差异。
+  llm: LlmClient | null = null,
+) {
   const fake = makeDs(script);
   const channelsOf = vi.fn(async () => channels);
-  const processor = new NotifyProcessor({ ds: fake.ds, channelsOf });
+  const processor = new NotifyProcessor({ ds: fake.ds, channelsOf, llm });
   return { processor, channelsOf, ...fake };
+}
+
+/** 注入式 LLM 客户端：摘要层只走 chat，其余面（chatStream/health）由用例断言不得被碰 */
+function fakeLlm(impl: (req: LlmChatRequest) => Promise<string>) {
+  const chat = vi.fn(impl);
+  const client = {
+    chat,
+    chatStream: () => {
+      throw new Error('摘要层不得走流式');
+    },
+    health: async () => true,
+  } as unknown as LlmClient;
+  return { client, chat };
 }
 
 const noChannels = new Map<ChannelKind, NotifierChannel>();
@@ -688,5 +709,111 @@ describe('站内信写入面归口：worker 侧不再内联 INSERT INTO notifica
     const src = read('notify-worker.service.ts');
     expect(src).not.toMatch(/INSERT\s+INTO\s+notifications/i);
     expect(src).toMatch(/writeInboxToAdmins/);
+  });
+});
+
+// —— AI 摘要接线（T11） ——
+//
+// 本层要钉住的**不是**摘要质量（那是 T11 单元用例与 LLM 自己的事），而是三处极易写错的接线：
+// 1. 摘要必须发生在 `renderBatch` **之前**（两遍渲染都要拿到摘要，且只调一次 LLM）；
+// 2. 项目级开关 `llm_summary_enabled` 为假时**一次都不调** LLM（不能白烧内网额度）；
+// 3. 摘要失败/未配 LLM 时，通知照常发出、原 message 照常展示——摘要不得成为通知的失败面。
+describe('NotifyProcessor 的 AI 摘要接线（T11）：渲染前生成、失败降级、渲染次数不变', () => {
+  const sumOf = (msg: string) => `一句话摘要：${msg}`;
+
+  it('项目开启 llm_summary_enabled → 每条 rev 调一次 LLM，摘要行进渠道与站内信正文，原 message 仍在', async () => {
+    const wecom = fakeChannel('wecom');
+    const llm = fakeLlm(async (req) => sumOf(req.user));
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow({ llm_summary_enabled: true })],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+      llm.client,
+    );
+
+    await processor.runBatch(7, [101], 'b-llm-1');
+
+    // 一次批次 = 一次摘要：渲染两遍是「同一份输入渲染两次」，不是「摘要两次」
+    expect(llm.chat).toHaveBeenCalledTimes(1);
+    expect(llm.chat.mock.calls[0][0].user).toBe('r101 的提交说明');
+    for (const md of [wecom.sent[0].msg.markdown, inbox[0].body]) {
+      expect(md).toContain('AI 摘要仅供参考');
+      expect(md).toContain(sumOf('r101 的提交说明'));
+      // 判据锚在「· 」上：摘要行里也含 message 文本，只有原 rev 行才有 `· <message>`
+      expect(md).toContain('· r101 的提交说明');
+    }
+    // T10 的接线契约不变：仍是渠道 + 站内信两遍渲染，ctx 数不变
+    expect(renderCtxs()).toHaveLength(2);
+  });
+
+  it('项目未开启（llm_summary_enabled=false）→ 一次 LLM 都不调，正文无摘要痕迹', async () => {
+    const wecom = fakeChannel('wecom');
+    const llm = fakeLlm(async () => sumOf('不该被调用'));
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow({ llm_summary_enabled: false })],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+      llm.client,
+    );
+
+    await processor.runBatch(7, [101], 'b-llm-2');
+
+    expect(llm.chat).not.toHaveBeenCalled();
+    expect(inbox[0].body).not.toContain('AI 摘要');
+    expect(inbox[0].body).toContain('r101 的提交说明');
+  });
+
+  it('摘要失败 → 退回原 message，渠道与站内信照常投递，整体不抛错', async () => {
+    const wecom = fakeChannel('wecom');
+    const llm = fakeLlm(async () => {
+      throw new Error('LLM 请求超时（120000ms）');
+    });
+    const { processor, inbox, audits } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow({ llm_summary_enabled: true })],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+      llm.client,
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-llm-3');
+
+    expect(r).toEqual({ subscribers: 1, pushed: 1, fallbackInbox: 0, quiet: false, failures: [] });
+    expect(wecom.send).toHaveBeenCalledTimes(1);
+    expect(inbox[0].body).not.toContain('AI 摘要');
+    expect(inbox[0].body).toContain('r101 的提交说明');
+    // 摘要失败不是渠道失败：不得污染 T10 的逐渠道失败审计
+    expect(audits.filter((a) => (a as { phase?: string }).phase === 'channel-failed')).toHaveLength(0);
+  });
+
+  it('项目开了摘要但本进程没有 LLM（未配 KB_LLM_* 的部署）→ 静默降级为原 message，通知照发', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow({ llm_summary_enabled: true })],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+      null, // llm=null：llmFromConfig 判定三要素不齐后就是这个形态
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-llm-4');
+
+    expect(r).toMatchObject({ subscribers: 1, pushed: 1 });
+    expect(inbox[0].body).not.toContain('AI 摘要');
+    expect(inbox[0].body).toContain('r101 的提交说明');
   });
 });
