@@ -575,7 +575,7 @@ EOF
   - 命中 → `SET kb:hook:wake:{projectId} "1" EX 3600` → 202 `{ "ok": true }`。
   - **不触发业务、不碰游标**；重复调用只覆盖同一个键。
 
-- [ ] **Step 1: 写失败单测 `hook-token.spec.ts`**
+- [x] **Step 1: 写失败单测 `hook-token.spec.ts`**
 
 1. `safeTokenEqual('abc','abc') === true`
 2. `safeTokenEqual('abc','abd') === false`
@@ -584,12 +584,12 @@ EOF
 5. `safeTokenEqual('','') === true`（空串相等；控制器侧另有"未配置 → 404"的守卫，此函数不做语义判断）
 6. `maskHookToken('supersecrettoken') === 'su***en'`（前 2 后 2）
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/api/src/hooks/hook-token.spec.ts`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 3: 写失败集成测试 `apps/api/test/hooks.int.spec.ts`**
+- [x] **Step 3: 写失败集成测试 `apps/api/test/hooks.int.spec.ts`**
 
 照抄 `apps/api/test/history-commits.int.spec.ts` 的骨架（`NestFactory.create(AppModule)` + `ValidationPipe` + `session` 中间件 + `PgSessionStore` + `supertest` + `KB_PG_DB='kb_test'`）。beforeAll 里：建产品/项目（`svn_url` 指向 `file://` 假地址即可，本任务不碰 svn），用 `createCredentialCipher(process.env.KB_MASTER_KEY!)` 加密 `'it-hook-token'` 写入 `hook_token_enc/iv/tag`，另一个项目**不配** token。用 `ioredis` 连 dev Redis，afterAll `DEL kb:hook:wake:*`。
 
@@ -603,24 +603,24 @@ Expected: FAIL——模块不存在。
 7. `未登录也能调（@Public）：不带 cookie 时上面的 202 用例已覆盖；另断言带 cookie 与不带 cookie 行为一致`
 8. `端点不产生 sync_events 记录、不改 last_synced_rev`（调用前后各查一次，断言相等）
 
-- [ ] **Step 4: 跑集成测试确认失败**
+- [x] **Step 4: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/hooks.int.spec.ts --no-file-parallelism`
 Expected: FAIL——`Cannot POST /api/hooks/svn/3`（404 由 Nest 路由缺失产生，与"应返回 202"的用例断言不同）。
 
-- [ ] **Step 5: 实现**
+- [x] **Step 5: 实现**
 
 - `hook-token.ts`：`crypto.timingSafeEqual`（先比 `Buffer.byteLength`）。
 - `hooks.controller.ts`：`@Public()` + `@HttpCode(HttpStatus.ACCEPTED)`。构造 `ioredis` 客户端（从 `loadPlatformConfig(process.cwd()).redis`）；`onModuleDestroy` 里 `quit()`。逻辑顺序：读项目行（走 `getProjectRow`，它抛 404）→ `hook_token_enc` 为空 → 抛 404 → 解密 → `safeTokenEqual` 失败 → 抛 404 → `redis.set(key, '1', 'EX', 3600)` → 返回 `{ ok: true }`。所有失败路径抛出 `HttpException('Not Found', 404)`，**消息统一为 `'Not Found'`**。
 - `hooks.module.ts`：`imports: [DbModule]`，`controllers: [HooksController]`。
 - `app.module.ts`：`imports` 数组追加 `HooksModule`（白名单 9）。
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/hooks.int.spec.ts --no-file-parallelism && pnpm vitest run apps/api/src/hooks && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 7: 勾选并提交**（Task 4：由协调者验收后勾选并提交）
+- [x] **Step 7: 勾选并提交**（Task 4：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 1.2「hook webhook 端点（唤醒信号 + 幂等验证）」
