@@ -1884,7 +1884,7 @@ pnpm --filter @kb/web build
 ```
 Expected: 全绿。
 
-- [ ] **Step 6: 勾选并提交**（Task 16：由协调者验收后勾选并提交）
+- [x] **Step 6: 勾选并提交**（Task 16：由协调者验收后勾选并提交）
 
 勾选 tasks.md `4.5`（整条）。
 

@@ -74,7 +74,10 @@
     4. **队列 jobId 的 3 段约束**：`reviewTimeoutJobId(reviewId, phase)` 产出 `review-timeout:<id>:<phase>`。bullmq 对自定义 jobId 的校验是「含 `:` 则**分段必须恰好为 3**」（`Job.create`，`job.js:1073-1075`），否则抛 `Custom Id cannot contain :`。**`Queue.remove(jobId)` 与 `Job.remove()` 不校验**，故 `remove` 可直接用 3 段 id。
     5. **`aiReviewJobId` 等 2 段函数禁止当 bullmq jobId 用**（见 `dto.ts` 各自注释）；AI 任务靠 `ON CONFLICT` 等 DB 约束保证幂等，**不设自定义 jobId**。
     6. **api 侧入队必须走有界 Redis 探活**（`withFailFastRedis`，包住 `add`/`remove`）：探针的**总超时同时包住 `connect()` 与 `ping()`**——只 race `ping()` 是不够的，因为 ioredis 不把 `connectTimeout` 传给 socket，且 `connect()` 在 `nextTick` 就 resolve 而不等 `ready`（「TCP 可连但不回握手」时会无界挂起）。新增 api 侧队列入口时沿用同一包装。
-- [ ] 4.5 前端：评审列表/详情页、订阅设置页、通知中心
+- [x] 4.5 前端：评审列表/详情页、订阅设置页、通知中心
+  - **⭐ T16 记账（交最终审查与 T22 文档）**：`badgeUnread` 是**只写不读**的 ref（`NotificationsView.vue:65`/`:109` 赋值，组件模板从不读它）；角标渲染在 `App.vue:11`，用 `App.vue` 自己的 `unread` ref（`:31`，`watchEffect` 独立取数）。⇒ **「通知中心内标已读 ⇒ 导航角标更新」这条接线不存在**，角标会**滞后到下一次路由跳转**才更新。根因（角标自治、跨组件不同源）**早于本 change 存在**，T16 只是新增了无人读的中间变量并放大了可见后果。
+    - **最小改法（若最终审查决定修）**：新增 `apps/web/src/unread-state.ts`（比照仓内既有 `auth-state.ts` 先例）导出模块级 `ref(0)` 与 `refreshUnread()`；`App.vue` 改读共享 ref、`NotificationsView` 的 `badgeUnread` 改为 import 它（约 15 行、跨 2 既有 + 1 新文件）。
+    - **⚠ 在此之前 `badgeUnread` 应视为无效接线**——它的赋值使代码读起来像「角标已联动」，实际不联动，**比完全不写更容易误导后来人**；且 `NotificationsView.vue:47-50` 的注释声称「角标立刻跟上，不必等下一次跳转」**与事实不符，注释本身尚未修正**。
 
 ## 5. AI 初审
 

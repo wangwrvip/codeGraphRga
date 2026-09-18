@@ -45,9 +45,10 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T15 已收口**；下一步 = **T16（web 订阅设置页 + 通知中心，含站内信读取/已读 API）**
+- 当前 task：**T16 已收口**；下一步 = **T17（AIReviewer 抽象 + llm-rag 实现）**
 - 已完成：**T1**–**T15**（均勾选并提交；**tasks.md 4.2/4.3 已随 T15 整条勾选**）
-- HEAD：**`4dee494`**（T15 审查更正）；tasks.md 尚有 **9** 项未勾选（4.5 的勾选时点 = T16）
+- HEAD：**`83e823d`**（T16 修复轮）；tasks.md 尚有 **8** 项未勾选
+- T16 交付链（**已收口**）：`45a69f5`（实现 11 文件 +996/−6，`DONE_WITH_CONCERNS`）→ **首审报告不可信**（假 Critical + 行号错位，协调者推翻）→ **独立重审**（推翻其 Critical/多数 Important，但找到 1 条它漏掉的真 Important）→ 修复轮 `83e823d`（4 文件 +250/−1）→ 定向复查 **全部 ADDRESSED、无新增 Critical/Important**
 - T15 交付链（**已收口**）：`0c57245`（实现 14 文件 +1178/−5，**实现者未完成即停下、协调者接手收口**）→ 首审 opus **通过**（0 C / 2 I / 5 M）→ 协调者更正 `4dee494`（5 文件 +24/−17）→ 定向复查 sonnet **更正全部成立、无新增 Critical/Important**
 - T14 交付链（**已收口**）：`1ab56d5`（实现 5 文件 +784/−3，`DONE`）→ 首审 opus **需要修复**（0 C / 1 I / 8 M）→ **修复轮 1/1 `a3b6850`**（2 文件 +21/−11）→ 定向复查 sonnet **全 ADDRESSED、无新增 Critical/Important**
 - T13 交付链（**已收口**）：`8897558`（实现 24 文件 +2065）→ 首审 opus **通过**（0 C/0 I/但挖出 3 条非 T13 引入的问题）→ **hotfix `305da78`**（C1/I1/I2）→ **hotfix 第 2 轮 `11874fd`**（N2/N1）→ 定向复查 opus **全部 ADDRESSED、无新增 Critical/Important** → 协调者补 `c12584e`
@@ -780,3 +781,102 @@ diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐�
   3. 报告写 `ImpactPanel.vue`「已有 `?? []` 兜底」**易被读成风险已兜住**：实际 `:42` 的 `?? []` **不进 `callersNote` 的入参**，且**挡不住字符串** ⇒ 挡不住本轮真正的静默错。结论（该文件不改）仍正确。
   4. 报告 `:82` 表格描述 `symbolCount` 的那行文本与代码不符（代码 `:65-66` 已有可选链）——属报告文字错位，代码正确。
   5. **Minor 6（既有盲区，本轮未扩大）**：新用例两路 `reason` 用了与 `??` 默认值**同字面值**的字符串 ⇒ 锁不住「`reason` 透传」语义；`:62-64` 同病。已一并记入 `tasks.md` 6.5.1。
+
+#### T16 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `93c11d5`** ← 审查包的 diff 基点
+- 前置接线核对（协调者实查）：
+  - `notifications` 实体字段齐备：`id`/`userId`/`projectId`(可空)/`title`(200)/`body`(TEXT)/`link`(512,可空)/`level`(默认 info)/**`readAt`(read_at, timestamptz 可空)**/`createdAt`。
+  - **⚠ 简报对 T10 端点措辞含糊，实际路径为**：`@Controller('subscriptions')` 的 `GET`/`POST`/`DELETE :id`，与 **`@Controller('me/notify-prefs')`**（**不是** `notifications/prefs` 之类）的 `GET`/`PUT :kind`/`DELETE :kind` ⇒ 前端取数必须打这两个真实前缀。
+  - T8 的 `NotificationsService` 现有 `write`/`writeToAdmins`（内部走 `@kb/shared` 的 `writeInbox`/`writeInboxToAdmins`）⇒ 本任务**追加** `list`/`markRead`/`markAllRead`，**不另建写入面**。
+- **注入的跨任务约束**：① 裸 `query()` 的 UPDATE/DELETE 二元组陷阱——**`markRead` 的「非本人 404」与 `markAllRead` 的 `updated` 计数直接依赖它**，写错会变成「越权已读静默成功」；② 用户 id 只从 `req.session.userId`，控制器不加 `@Public()`/`@Roles()`；③ `markRead` 非本人 **404**（不泄露存在性，同 T10 订阅删除口径）；④ `notifications.module.ts` 可改（本 change 内 T8 新建文件）。
+- **注入的测试基建约束（T15 教训）**：本仓 `.vue` **不做单测**、构建期 `vue-tsc` 是模板/props 类型唯一防线 ⇒ **不得引入任何组件测试框架或新依赖**；若要钉 web 侧接线，照 `impact-types.spec.ts` / `review-detail-wiring.spec.ts` 的**源码断言**口径。**并在派发中点明「T15 期间有人自建 SSR 挂载框架、协调者已裁定删除——不要重蹈」。**
+- **注入的既有陷阱**：追加路由前必读 `routes.spec.ts` 既有的「顺序约定」注释——那里记着**已被实测证伪**的因果（vue-router 4 的 scorer **静态段优先于参数段**，顺序**不是**正确性前提），**别再把错误机制解释写进新注释**。
+- 白名单外授权：`apps/web/src/routes.spec.ts` **仅追加**，须在 commit message 说明。
+- 风险信号预判：**命中**安全敏感面（越权已读、id 来源、掩码）／公共 API 契约（新增 3 条 REST + 前端消费面）／跨模块（api+web）／diff 预计 > 200 行 → **需派每任务 reviewer**
+- 勾选注意：T16 勾 **tasks.md 4.5 整条**（本 change 前端收口）。
+
+#### T16 记录（已实现，审查在飞）
+
+- 实现提交：**`45a69f5`**（11 文件 **+996/−6**）。状态 `DONE_WITH_CONCERNS`。
+- GREEN：单测 **60 files / 502 tests**；集成 **24 files / 209 tests**（含新增 `notifications-center.int.spec.ts` **9/9**）；`pnpm vitest run apps/web` **8 files / 74 tests**；`@kb/web build`（含 `vue-tsc --noEmit`）与 `@kb/api exec tsc --noEmit` 退出码 0。
+- 协调者独立核验：11 文件全在允许范围内（含清单外 1 项，见下）；**控制字节全 0**；**`openspec/**` 未被碰**；裸 `query()` 陷阱自检的 2 处命中**均在既有文件**（`review-routes.service.ts:62` 与 `channels.service.ts:123`，都是 **SELECT** 的 `rows[0]`，**合法**，非 UPDATE/DELETE 陷阱）；T16 新增的 `markRead`（`notifications.service.ts:163-168`）与 `markAllRead`（`:176-181`）**都用 `getRepository().update()` 读 `affected`**，且 `markAllRead` 保留 **`readAt: IsNull()`** 条件——**完全按约束写**。
+- **⭐ 实现者自做的注入法验证（本轮示范性动作，正是协调者一直要求的「反向验证」）**：
+  - 把 `markRead` 换成平台陷阱里的裸 SQL + `if (!rows[0])` 写法 ⇒ **用例 4 立刻从 404 变 204（越权已读静默成功）**，证明该防线被**真钉住**而非照抄注释；
+  - 把 `markAllRead` 省掉 `read_at IS NULL` ⇒ **用例 5 报 `updated: 28 ≠ 27`**；
+  - **两次注入均已还原。**
+- **实现者自报的 3 条顾虑**：① 简报把 design `§3.5` 指向 design.md 里**并不存在**的内容（该文件无编号小节），`§3.5` 在本仓实际是「告警不受静默限制」的既有引用口径，它按此处理；② **alert 视觉为自行裁定**（无 UI 先例）——两个**互不遮蔽**的维度：读/未读用浅蓝底+蓝条，`alert` 用红条+「告警」深红 tag，色相承担区分，故「未读的 alert」与「已读的 alert」都仍显眼；③ 新增集成用例共享 `kb_test` 的 `notifications` 表，改为**用例内累加计数**而非 `beforeAll` 预清 ⇒ 计数**依赖 vitest 默认按序执行**，已在文件头注释写明（加 shuffle 或并行会失真）。
+- **清单外新增 1 项（交审查者裁决）**：`apps/web/src/views/notifications-wiring.spec.ts`（简报 `Files` 未列），用**源码断言**钉住两页接线与 `el-badge` 角标。**协调者注**：依据是「本 change 反复出现的『交付物零调用方』失败模式」+「不得引入组件测试框架」的约束，方向与 T15 的处置一致；但**新增文件本身需审查者判断是否恰当**（是否越界、断言是否非形式化），已作为必答项。
+- **实现者修正的简报文本错误（协调者先前已核实并注入）**：web 取数打的是 `@Controller('me/notify-prefs')` 而非简报含糊暗示的 `notifications/prefs`；实现者称已在源码断言里**明确禁止臆造前缀**。
+
+#### T16 审查结果（opus）—— **报告可信度存疑，协调者已独立核验并推翻其 Critical**
+
+结论原文：1 Critical / 7 Important / 4 Minor，判「需要修复」。**但协调者复核后判定：该报告的 Critical 不成立、行号大面积错位，不可作为处置依据。**
+
+- **⚠ 审查者先声明了一起环境事故**：称在 `/tmp` 做验证时一条 shell 重定向误把仓库内 `node_modules/.pnpm/typeorm@0.3.31_*/typeorm/package.json` **截断为 0 字节**，随后从 npm 重拉并原位写回。**协调者独立验证（不采信声明）**：文件 **8724B**、inode `25724788`、**3 个硬链接**（store 文件 + 两个 .pnpm 变体）均在；`require('typeorm')` 从 `packages/db` 可加载、**208 个导出**、`DataSource`/`UpdateResult` 均为 function；**端到端跑 `KB_IT=1 migrate-commit-notify.int.spec.ts` → 8/8 通过**（真连库跑 typeorm 迁移）；`git status --porcelain` 与会话开始时一致。⇒ **事故属实且已被正确修复，typeorm 功能完好。**
+  - **协调者附注**：审查者称「从根 `require('typeorm')` 正常」——**该验证方式本身不成立**（pnpm 严格布局下 typeorm 不是根依赖，根 require 必然 `MODULE_NOT_FOUND`）。真正的验证点是 `packages/db`/`apps/*`。
+- **🚫 Critical 1（它称 `SubscriptionsView.vue:2` 前四个取数函数打在不存在的 `/notifications/prefs` 上）—— 协调者复核：完全不存在。**
+  - 全仓 grep `notifications/prefs` → **零命中**；
+  - `SubscriptionsView.vue` 走 `fetchSubscriptions()`/`fetchNotifyPrefs()`，定义在 `api.ts`；
+  - `api.ts` 的真实前缀**逐字正确**：`/subscriptions`（`:129`/`:134`/`:138`）、**`/me/notify-prefs`**（`:142`）与 **`/me/notify-prefs/${kind}`**（`:147`/`:152`）——与 T10 的 `@Controller('subscriptions')`/`@Controller('me/notify-prefs')` 一致。
+- **🚫 行号引用大面积错位（协调者实查）**：它指的 `SubscriptionsView.vue:2` 实际是 `<div>`、`:26` 是注释、`:30` 是 `</el-card>`、`:36` 是 `el-table-column` —— 与它描述的「取数函数」「清除/保存按钮」全不相干。
+- **✅ 但它报的若干条经协调者实核成立**（`wiring.spec.ts` 的弱断言问题是真的）：
+  - **`:59` 是教科书级同义反复**：`for (const p of ['/notifications','/settings/subscriptions']) expect(p).not.toContain(':')` —— 对**硬编码字面量**断言不变量，永不可能失败；
+  - **`:40`/`:41`/`:45`/`:95`/`:99` 只查「文件里出现过某词」**（`unreadOnly`/`unread`/`<el-badge`/`alert`/`readAt`）⇒ 把 `:hidden="!unread"`、`{ unread: !n.readAt }` 或整段 alert 视觉删掉，**都不会变红**；
+  - **Minor 9 成立**：`NotificationsView.vue:14` 的注释引用了**不存在的标识符** `alertClass/alertTag`（代码里是 `:class` 绑定）。
+- **处置**：**不采信该报告，也不逐条自行核**（成本过高）。改派**新的独立复核者**，明确告知前一份报告的问题（1 条假 Critical + 行号错位），要求它以「**逐条判定哪些发现成立**」为目标、每条给可复现证据。**协调者另已确认 `api.ts` 侧的路径正确性，故 web 侧「前缀写错」这一类问题在本任务不存在。**
+
+#### T16 独立重审（opus，**前报告不可信故重派**）—— 结论：前报告 1C/7I 中多数**不成立**，但漏掉 1 条真 Important
+
+**协调者派重审的理由**：前报告已被证明不可靠（假 Critical + 行号大面积错位），且**不能逐条自行核**（成本过高）⇒ 改派独立重审，目标是「逐条判定前报告 11 条发现各自成立与否」+ 自行补充漏项。
+
+- **🚫 C1 不成立——重审者指出前报告的根因**：它把 `notifications-wiring.spec.ts:29` 的**负向守卫**（`expect(apiSrc).not.toMatch(/\/notifications\/prefs/)`，**防止有人臆造该前缀**）**语义读反了**，当成「代码里在用」。⇒ 前报告的 Critical 是**把一条防线误读成缺陷**。
+- **🚫 I-2 不成立**：`@click="remove(row.id)"` 实际在 `:44`（前报告写 `:36`，那里是 `el-table-column`）；`remove(id: number)` 与 `removePref(k: ChannelKind)` 参数类型不同、`vue-tsc` 可区分，UI 文本「删除」/「清除」也已区分 ⇒ 无误读风险、无真实缺陷。
+- **🚫 I-6 不成立**：`toHaveLength(3)` 实际**只有 1 条**（`:124`），不是 4 条；`:145` 实际是 `expect(r.body.page).toBe(1)`，**不是**前报告描述的 `some(n => n.id !== undefined)`（那条在 `:134`）。重审判其为 **Minor**：越权面已被 `:133` 的 `total=3` 与 `:137` 的「不含 u2 行」**真正覆盖**。
+- **⭐ I-7 不成立——重审者用探针实测证伪（前报告技术含量最高的一条）**：它在仓外 `/tmp/vue-rx-probe/` 用 **`vue@3.5.42` ESM 直跑**实测：**只改 `query`/`hash` → effect 不重跑、不重发**；改 `path` → 重跑；**连续改两次 path → 被 Vue 批处理为 1 次请求**（`effectRuns=3, fetchCalls=[...,"/page3"]`）。并专门验证前报告声称的机制（`await` 之后再读 `route.path`）：**tail 不重跑**。⇒ **Vue 3 的依赖收集只在 effect 的同步执行期进行；`await` 之后 `activeEffect` 已置空，读 `route.path` 不会登记为依赖。前报告的技术分析是错的。** 代码注释（`App.vue:38`「每次路由变化拉一次」）与实现**都比简报口径更保守**，未偏离。
+- **◐ I-8 部分成立（方向对、机制错）**：`el-empty`( `:12`) 与 `v-for`(`:15`)/`el-pagination`(`:28`) 确实同级，但 `:12` 的守卫含 `!loading` 且 `load()` 只在成功分支替换 `page.value` ⇒ **翻页期间不会闪「暂无通知」**（前报告不成立）。真正成立的是**另一个**后果：**缺 `v-loading` 遮罩**（`ReviewListView.vue:21`/`HistoryView.vue:29` 的既有模式有遮罩）⇒ 判 **Minor**。「UI 侧无验证」这条**结论对但符合设计**（钳位在服务端做是 `api.ts:170` 注释与简报的明确口径）。
+- **✅ M-9 部分成立**：`wiring.spec.ts:78-84` 的「只回掩码」守卫查的是**渠道配置表**的字段名，而偏好表（`user_notify_prefs`）**根本没有密文字段** ⇒ 该断言对「把 `address` 明文全量渲染」这一真实风险**零覆盖**（`SubscriptionsView.vue:27` 渲染的是 `p.maskedAddress`，正确，但**没有测试钉住**）。
+- **✅ M-10 成立**（协调者已实核一致）：`NotificationsView.vue:14` 注释引用不存在的 `alertClass/alertTag`（实际是 `:15` 的 `:class` 绑定与 `:18` 的 `el-tag`）——过时注释。
+- **🚫 M-11 不成立**：`el-badge` 的 `:hidden="!unread"` 正确。
+- **⭐ 前报告完全漏掉的 Important-1（重审者发现，协调者已独立复核成立）**：`NotificationsView.vue:80` 的 `open()` **从不更新 `n.readAt`**。守卫是 `if (!n.readAt)`，但成功回调**只改 `page.value.unread`**；而 `n` 是 `page.value.items` 的元素 ⇒ **`n.readAt` 永远为 null ⇒ 守卫永远为真 ⇒ 用户每点一次同一行就再减 1**。后果：`unread` 单调递减到 0（`Math.max(0,…)` 钳住）；`:class="{ unread: !n.readAt }"` 高亮**永不清除**；`:7` 的 `:disabled="!page?.unread"` 会在**服务端仍有未读时误禁用「全部已读」**。
+- **前报告漏掉的另两条 Minor**：`el-pagination` 缺遮罩（同上）；`notifications` 表索引 `(user_id, id DESC)` 对 `created_at DESC, id DESC` 排序无覆盖（量大时慢，当前不构成问题）。
+- **重审者另确认（协调者未问、它主动核的）**：`readAt: () => 'now()'` 走 repository `update` 读 `affected`、**未踩**裸 `query()` 二元组陷阱；控制器未加 `@Public()`/`@Roles()`；`markRead` 非本人 404 且**真的没被标记**（`:201-202` 钉住）；`routes.spec.ts` **纯追加**。
+- **处置**：派修复轮（恢复原实现者），范围**严格仅 Important-1**；其余 Minor 一律记账转最终审查。**并在派发中明确禁止按第一份报告做任何改动**（它是错的），同时要求反向验证证据。
+
+**⚠ 本轮教训（协调者记）**：**审查者本身会产出不可靠结论**。前报告的行号引用一旦错位，就无法区分「真找到问题」与「记错了位置」；更严重的是它把**一条负向守卫读成了缺陷**。⇒ 「要求审查者给可复现证据」+「协调者抽检关键项」不是形式主义；对**高风险或可疑**的报告，正确应对是**派独立重审**而不是自行逐条核（成本）或采信（风险）。
+
+#### T16 修复轮 1/1（已完成，定向复查在飞）
+
+- 提交：**`83e823d`**（4 文件 **+250/−1**，BASE `45a69f5`）。状态 `DONE_WITH_CONCERNS`。**未勾任何 checkbox**。
+- **修复者的修法选择（协调者认可其理由）**：抽纯函数 `apps/web/src/views/notification-list.ts` 的 `applyRowRead`（同时写回行 `readAt` 并经 `countUnread` 派生未读数），而**不是**「成功后 `load()` 重新取数」。理由：① 纯函数能拿到**真值断言**（本仓 `.vue` 不做单测）；② `load()` 会在用户从目标页返回时用未完成的请求**覆盖列表**。**「标已读不 await、失败静默（已读是弱语义）」的设计意图原样保留。** 先例是 `review-view-model.ts`（同一取舍）。
+- **⭐ 两层覆盖 + 两次反向验证（这是本轮的亮点）**：
+  - `notification-list.spec.ts`（11 条真值断言）＋ `notification-open-wiring.spec.ts`（5 条源码断言，判据为**否定式**而非同义反复）。
+  - 反向验证①：去掉纯函数的 `readAt` 写回 ⇒ `notification-list.spec.ts` **5 条变红**（含重复点击的直接复现 `expected 2 to be 1`）。
+  - 反向验证②：去掉 `open()` 守卫 + 回调换回内联递减（= 原实现）⇒ `notification-open-wiring.spec.ts` **3 条变红**。
+  - **⭐ 反向验证② 揭示了一个纯函数测试抓不到的形态**：**纯函数可以完全正确，而 SFC 根本不调用它**——正是本 change 反复出现的「交付物无调用方」。⇒ **那层源码断言是必要的，不是冗余。** 两次注入均已还原并复跑全绿。
+- **GREEN**：`pnpm vitest run apps/web/src` **10 files / 90 tests**；`pnpm test:unit` **62 files / 518 tests**；`pnpm --filter @kb/web build`（含 `vue-tsc`）退出码 0；控制字节全 0。
+- **协调者独立核验**：4 文件全在允许范围内；**`api.ts`/`SubscriptionsView.vue`/`apps/api/**`/`openspec/**` 均未被触碰**（grep 确认）。**且实现者明确声明「第一份审查报告的任何结论均未据以改动」**——符合协调者的派发要求。
+- **`vue-tsc` 又逮到两处真实类型错误**（TS4104 `readonly` 不可赋值、TS18047 `page.value` 可能为 null），已一并修掉 ⇒ **再次印证「构建期 `vue-tsc` 是模板层唯一防线」，且该防线只在构建时生效、`pnpm vitest run` 不会暴露它。**
+- **⚠ 修复者自报的顾虑（协调者已初步核实，成立）**：**`badgeUnread` 是只写不读的 ref**——在 `NotificationsView.vue:65`/`:109` 被赋值，但该组件模板**从不读它**；角标渲染在 `App.vue:11`，用 `App.vue` 自己的 `unread` ref（`:31`，由 `:45-47` 独立取数）。⇒ **「通知中心内标已读 ⇒ 导航角标更新」这条接线不存在**。
+  - **协调者的定性**：本轮**之前** `open()` 连本地行状态都不更新，角标联动无从谈起；本轮把页面内 `unread` 修对后，「页面内 `unread` 与 `App.vue` 角标不同源」才**显现出来** ⇒ 属**接线缺口**（本 change 反复出现的模式），但**修它需改 `App.vue`**（跨组件共享状态），**不在本轮授权范围**。已交定向复查者独立裁决「现在修还是记账」。
+
+#### T16 定向复查（opus，`review-45a69f5..83e823d.diff`）—— 全部 ADDRESSED，无新增 Critical/Important
+
+- **✅ I-1 真实修复**：`applyRowRead` 的早退分支 `if (i < 0 || items[i].readAt !== null) return items`（`notification-list.ts:61`）⇒ **判断依据是行状态、不是独立计数器**（与旧实现「计数与行状态分头维护」有本质区别）。三个子问题全成立：重复调用不再递减／首次阅读时间不被重写／纯函数真不可变（`items.map` + `{...n}`，`findIndex` 只读）。接线层 `syncRowRead` 用 `page.value = {...current, items, unread: countUnread(items)}` **换引用**（Vue 才会重渲染），`:7` 的 `:disabled` 现在读**从行派生**的 `unread`，与行状态同源。
+- **⭐ 复查者没采信反向验证的措辞，而是自己做了 6 次注入复现**（这是本轮最该记的方法）：只删一行 `readAt` 赋值 → **4 红**（不是声称的 5）；而**完整还原原缺陷形状**（含移除 `readAt !== null` 早退）→ **5 红，与日志逐字吻合**。⇒ **声称成立**，只是「去掉写回」这个简写容易让人以为只删一行；**按真正的注入口径可复现**。声称②（3 红）**逐字确认**。
+- **⭐ 复查者用一个反例证明了「两层覆盖是真互补、非冗余」**（本 change 反复出现的「交付物无调用方」由此被正面钉住）：
+  - 注入 A（纯函数不写回）⇒ 纯函数层变红，**接线层 5 条全绿**（对纯函数缺陷完全无感）；
+  - 注入 B+C（SFC 还原、纯函数正确）⇒ 纯函数层 11 条全绿，**接线层 3 条变红**。
+  ⇒ **两层各自对另一层的缺陷零覆盖** ⇒ 只保留纯函数层则「交付物无调用方」不会被任何测试发现。
+- **✅ `vue-tsc` 两处类型错误的修法核验为正确**：TS4104（`readonly` 不可赋值——`applyRowRead`/`applyAllRead` 已返回可变数组）；**TS18047 的修法顺带修掉一个真 bug**——`syncRowRead` 内先 `const current = page.value; if (!current) return;` 再收窄后使用，而不是 `page.value!`；复查者指出「若沿用 `page.value` 在赋值后回读，跨异步边界后 null 判定会丢失」。
+- **✅ 修法选择恰当（两条理由都成立）**：① 纯函数能拿**真值断言**（本仓 `.vue` 无单测基建），先例 `review-view-model.ts` 同取舍、**不是临时发明**；② `load()` 是 async 且设 `loading=true`，用户 `router.push` 跳走后返回时该请求可能才完成、用**服务端旧快照覆盖列表**，且会与已翻页/已切换 `unreadOnly` 的筛选错配。**第三种做法（改服务端响应契约返回被更新行）被正确放弃**（超出文件范围）。**设计意图（不 await、失败静默）逐字核验未被走样。**
+- **⭐ 复查者新发现的一条弱断言（协调者未预见）**：`notification-open-wiring.spec.ts` 第 5 条的**后半句** `toMatch(/badgeUnread\.value\s*=\s*page\.value\.unread/)` **无区分力**——它与 `NotificationsView.vue:65`（`load()` 里的**同一行文本**）重合，**实测删掉 `:109` 后 5 条仍全绿**。⇒ 该层守的是「SFC 真的调用纯函数、不含内联递减写法、守卫仍在」（第 1–4 条，有效）；**不**守「角标被同步」（第 5 条后半，无效）。**Minor 记账。**
+- **⭐ 复查者对 `badgeUnread` 的裁决（协调者采纳）**：① **不是本轮新引入的缺陷**——`badgeUnread` 是**本轮新增**的 ref，但「角标与页面内 unread 不同源」的**根因在此之前就存在**（`App.vue:31` 的 `unread` 是组件私有 ref、`:45-47` 独立取数；`App.vue` 无 `export`/`defineExpose`、`NotificationsView` 未 import 它 ⇒ **跨组件不可达**）；本轮只是**多了一个无人读的中间变量**、放大了可见后果。② **记账转最终审查，不在本轮修**：(a) 修它必须触碰 `App.vue`，而本轮授权文件**只有** `NotificationsView.vue` 与新增测试 ⇒ **修复者未动是遵守授权边界，不是遗漏**；(b) 影响面是**显示陈旧度**（角标滞后到下次路由跳转）而非数据正确性，且 `App.vue:47` 有失败静默回落 0 ⇒ Minor；(c) 修复者**主动申报**该顾虑，不该因诚实申报而升级为阻塞项。③ **最小改法（若追加授权）**：新增 `apps/web/src/unread-state.ts`（比照仓内既有 `auth-state.ts` 先例）导出模块级 `ref(0)` 与 `refreshUnread()`，`App.vue` 改读共享 ref、`NotificationsView` 的 `badgeUnread` 改为 import 它——约 15 行、跨 2 既有 + 1 新文件。**在此之前 `badgeUnread` 应视为无效接线**——它的赋值使代码读起来像「角标已联动」，实际不联动，**比完全不写更容易误导后来人**。
+- **⭐ 复查者新发现的记账项（协调者未预见）**：`NotificationsView.vue:47-50` 的 `badgeUnread` 注释**声称「角标立刻跟上，不必等下一次跳转」——与事实不符**（角标读 `App.vue` 私有 ref）。修复者自报顾虑时承认了，但**注释本身未修正**。
+- **Fix diff 新报 5 条 Minor（全部记账转最终审查）**：① 上述第 5 条弱断言；② 上述注释与事实不符；③ `syncRowRead` 在 `page` 已翻页时静默丢弃本地同步（`applyRowRead` 的 `i < 0` 早退）⇒ 服务端与本地未读数**短暂脱节**（与 I-1 同源，后果轻，下次 `load()` 对齐）；④ `notification-list.ts:61,75` 的 `as NotificationRowView[]` 与 `api.ts:160`/`notification-list.ts:14` 的**同形独立声明各自演化**（未来字段变更不报错）；⑤ `markAllDisabled`（`:35`）与模板 `:7` 的内联判据**双真相**，且 `applyAllRead`/`hasUnread`/`markAllDisabled` 三个导出**当前无生产调用方**（复查者判定**不算 Critical**：被 spec 覆盖、属「为未来复用准备的纯逻辑」，且 `markAll` 走 `await load()` 对全量更新是正确且无竞态的）。
+
+##### ⚠ 工具链问题（协调者记，非本 change 范围）
+
+- **`review-package` 间歇性不落盘**：`review-45a69f5..83e823d.diff` **不存在**，而脚本**回执却打印了 `wrote … bytes`**（`review-93c11d5..45a69f5.diff` 则存在）。目录可写、`.gitignore` 为 `*`（非 git 问题）。
+- **两次定向复查者都正确处理了**：发现 diff 缺失后**改用等价的 `git --no-pager diff <base>..<head>`** 完成复查，**未降低验证强度、未自行改动仓库**。
+- **教训**：**回执不能当作落盘的证据**。后续协调者在派发复查前应确认 diff 文件真实存在（`ls`），否则复查者要多走一步。
