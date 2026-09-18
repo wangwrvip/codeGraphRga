@@ -810,7 +810,7 @@ EOF
   **编排**：`runBatch` 末尾无论成功失败都入队 `notify` 与 `review` 两个 job（data 同为 `{projectId, revisions, batchId}`）——理由见"口径裁决 2"；两个 `queue.add` 各自 try/catch 并写审计，互不阻塞。
   **符号清单口径**：`inRange`/`allInFile` 都必须带 `AND kind <> 'file'`（前置事实 8）；`allInFile` 额外限制 `LIMIT 200` 防单文件过大；`callers` 去重键 = `(name, path, line)`，单符号取前 20 条。
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测**
 
 `packages/shared/src/diff.spec.ts`：把 `apps/api/src/history/diff-parser.spec.ts` 的 3 个用例**原样复制**（真实 svn 样本多文件解析 / 空输出 → `[]` / `\ No newline` 不误计），外加：
 4. `changedRanges：+1,7 的 hunk → [{from:1,to:7}]`
@@ -838,12 +838,12 @@ EOF
 7. `url 由注入的 buildBrowseUrl 生成——断言产物形如 /browse/<产品>/<项目>/<path>#L<line>`
 8. `空 diff（纯属性提交）→ level='symbol' 且 files=[]，不报错`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/shared/src/diff.spec.ts packages/shared/src/svn-path.spec.ts apps/worker/src/impact`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 3: 写失败集成测试 `apps/worker/test/impact.int.spec.ts`**
+- [x] **Step 3: 写失败集成测试 `apps/worker/test/impact.int.spec.ts`**
 
 骨架同 T5，但**跳过** svn 真跑：直接往 `commits` 插一行（`changed_files` 与 `impact=NULL`），把 `KB_PRODUCTS_ROOT` 指到 `tmpdir` 里一个"假的 workdir"，在其中建 `.codegraph/codegraph.db`（用 `node:sqlite` 建 `nodes` 表并插入与本次 diff 行号对齐的符号）。用 fake `SvnClient.diff`（注入 stub 返回固定 unified diff 文本）与 fake `callers`。用例：
 1. `行区间命中 → commits.impact 落库为 level='symbol'，symbols/callers 有内容`
@@ -853,12 +853,12 @@ Expected: FAIL——模块不存在。
 5. `runBatch 末尾：入队 1 个 notify job 与 1 个 review job，jobId 分别为 notify:{pid}:{batch} 与 review:{pid}:{batch}`
 6. `queue.add 抛错时：impact 落库已完成、异常被吞、写审计（不阻塞）`
 
-- [ ] **Step 4: 跑集成测试确认失败**
+- [x] **Step 4: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/impact.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 5: 实现**
+- [x] **Step 5: 实现**
 
 - `packages/shared/src/diff.ts`：从 `apps/api/src/history/diff-parser.ts` **逐字搬迁**（含注释），再加 `changedRanges`。
 - `apps/api/src/history/diff-parser.ts` 改为：
@@ -873,12 +873,12 @@ Expected: FAIL。
 - `apps/worker/src/impact/*`：`SqliteNodeLookup` 用 `new DatabaseSync(dbPath, { readOnly: true })`，`inRange`/`allInFile` 的 SQL 见 `Produces`；`computeImpact` 纯函数；`ImpactProcessor.runBatch` 编排 + 落库 + 末尾入队；`impact-worker.service.ts` 装配依赖（`lookupFactory` 用 `projectWorkdir` + `productSlug` 拼路径）+ `Worker(QUEUE_IMPACT, …)` + `failed` 终态审计/告警。
 - `app.module.ts` 追加 `ImpactProcessor`/`ImpactWorkerService`。
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/impact.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/impact packages/shared && pnpm vitest run apps/api/src/history && pnpm test:unit && pnpm -r build`
 Expected: 全绿。**特别确认 `apps/api/src/history/diff-parser.spec.ts` 的 3 个既有用例仍然 PASS**（re-export 零行为变化的证据）。
 
-- [ ] **Step 7: 勾选并提交**（Task 6：由协调者验收后勾选并提交）
+- [x] **Step 7: 勾选并提交**（Task 6：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 2.1

@@ -6,7 +6,7 @@
 
 ## 2. 影响面
 
-- [ ] 2.1 impact 任务：变更文件+diff 行区间 → codegraph 符号映射 → getImpactRadius/affected 聚合；文件级降级；结果存 commits.impact
+- [x] 2.1 impact 任务：变更文件+diff 行区间 → codegraph 符号映射 → getImpactRadius/affected 聚合；文件级降级；结果存 commits.impact
 - [ ] 2.2 影响面查询 API + 评审页展示组件（符号、调用方、定位链接）
 
 ## 3. 通知

@@ -38,18 +38,24 @@
 
 ## 当前状态
 
-- 阶段：`task-review` → **修复轮 1/1**（T6）
-- 当前 task：**T6**（implementer=ac885af）
-- 已完成：**T1**–**T5**（均勾选并提交）
+- 阶段：`implementing`
+- 当前 task：**T7**（即将派发）
+- 已完成：**T1**–**T6**（均勾选并提交）
+- 协调者独立验证（T6 修复轮后）：build exit 0 / 单测 **233** / 集成 **14 文件 91 用例** 全绿
 
-### T6 记录
+### T6 收口
 
-- 任务唯一文本：`### Task 6: impact 任务（diff 搬迁 + 行区间→符号→调用方 + 三级降级）`；映射 tasks.md **2.1**
-- 实现提交：`3fa3eb6`（17 文件 +1444/−47，21 分钟）
-- RED/GREEN：单测 230、集成 14 文件 89、build 7 包；三级降级各有必红防线；**去掉 `kind <> 'file'` 的反证实验**经复查者用真实 FGV100 索引**独立复算确认为真**（3043 个整文件节点、过滤前后 `inRange`/`allInFile` 17 vs 18 全对得上）；diff 搬迁经独立比对**确为零行为变化**（既有 spec 一字未改）；行区间用 new 一套、闭区间、跳过 `newLines=0`，坐标系正确
-- 审查（opus）：**不通过**——1 条 blocking（I-1）+ 2 条 Important + 1 条跨任务耦合；自报「越界」（`query-client.spec.ts` 4 条新用例）判定为 **TDD 必要连带**
-- 修复轮 1/1（一轮上限，用户要求严格执行）：I-1 带凭据项目影响面恒 `unavailable`（补 cipher + resolveAuth，约 30 行，全在本任务文件内）、I-2 调用者扇出无总量闸（只对 symbol 级取 callers，file 级 `callers: []` + reason 标注）、I-3 未知 job 名静默落 notify（改为 throw + router 用例）、M-2 跨任务耦合（impact 终态审计用 `kind='watch'`+`message` 会顶掉 T5 告警闸的最新行 → 1 行 WHERE 收窄）
-- **T6 Minor 记账（交最终审查）**：M-1 降级矩阵两处断言缺失；M-3 `toProjectRelativePath` 的 indexOf 语义与 JSDoc 口径；M-4 file 级未写 reason；M-5 `import` 节点未排除（设计层已知误报）；M-6 `parseImpactJson` 无字段校验；M-7 报告口径少算一条用例；M-8 enqueue 与 UPDATE 次序
+- 提交：`3fa3eb6`（主体 17 文件 +1444）→ `4d1fd27`（修复轮 1/1，8 文件 +254）
+- 审查（opus）：**不通过** → 修复 4 项 → 复查 **4/4 ADDRESSED，收口**
+- 关键验证（复查者独立探针实测，非读代码推断）：I-1 auth 真的传到 `svn.diff`（第 4 参含解密后凭据）、审计只记掩码、解密失败走 `unavailable` 且下游 notify/review 照常投递；M-2 收窄后 T5 原行为仍成立（同事故 1 条 / 跨事故 2 条）
+- 三级降级防线经真实 FGV100 索引**独立复算**：`kind='file'` 3043 个、过滤前后 `inRange`/`allInFile` 17 vs 18 全对得上；diff 搬迁零行为变化（既有 spec 一字未改）
+
+**⭐ T6 高优先级记账（交最终整分支审查，务必裁决）**：
+**`apps/worker/src/watch/watch.processor.spec.ts` 的假 DS 与 M-2 新增的 phase 子句脱节，使两条守护 T5 核心闸门的高价值用例退化为「假绿」。** 具体：该 mock 回读 `sync_events` 时只解析「成功轮边界」子句、**不解析 phase 子句**，且 `errRows` 会把它自己刚写的 INSERT 行也算进去 → 断言靠「第二轮读到第二轮自己写的行」而通过；**真实 SQL（带 phase 收窄）下这两条会翻转成 2 条、变红**。
+影响：不是产品行为回归（实现经实测正确），**但防线失效**——下一轮改这条闸门时不会有红灯。修法：让 mock 照实现解析 `detail->>'phase' IS NULL OR = 'final'`，并把 `errRows` 限制在「插入时刻已存在的行」。
+之所以标高优先级：本 change 已出现过多起「测试与生产不同构导致假绿」（T4 真空断言、T5 脚本化 snapshot、此处 mock 脱节），而这一处恰好落在 T5 花三轮才修对的核心闸门上。
+
+**T6 其余记账（Minor，交最终审查）**：M-1 降级矩阵两处断言缺失（svn diff 失败那一格、unavailable 路径未断言下游仍投递）；M-3 `toProjectRelativePath` 的 indexOf 语义与 JSDoc 口径（与 `history.service.ts` 的前缀匹配不同源；生产形态下为空操作，过裁会优雅降级）；M-4 file 级 reason（随 I-2 已落地）；M-5 `import` 节点未排除（设计层已知误报）；M-6 `parseImpactJson` 无字段校验；M-7 报告口径少算一条用例；M-8 enqueue 与 UPDATE 次序；**`resolveAuth` 第二份实现**（两份当前逐字相同，等 T5 文件解禁后抽 `@kb/shared` helper）。
 
 ## 协调者自查修正（2026-09-18，经用户要求深度复核后）
 
