@@ -6,6 +6,9 @@ import { DbModule } from '../bootstrap/db.module';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { ReviewsController } from './reviews.controller';
 import { ReviewsService } from './reviews.service';
+import { ReviewCommentsService } from './review-comments.service';
+import { HistoryService } from '../history/history.service';
+import { SyncQueueService } from '../queue/sync-queue.service';
 import { createTimeoutRemover } from './review-timeout';
 import { REVIEW_RESULT_NOTIFIER, createReviewResultNotifier } from './review-result';
 import { REVIEW_TIMEOUT_REMOVER } from './types';
@@ -140,6 +143,7 @@ function withFailFastRedis<T extends Queue>(
   controllers: [ReviewsController],
   providers: [
     ReviewsService,
+    ReviewCommentsService,
     ReviewQueues,
     {
       provide: REVIEW_TIMEOUT_REMOVER,
@@ -151,6 +155,13 @@ function withFailFastRedis<T extends Queue>(
       useFactory: (q: ReviewQueues, ds: DataSource) => createReviewResultNotifier(ds, q.notify),
       inject: [ReviewQueues, DATA_SOURCE],
     },
+
+    // 评审详情要回该 revision 的 diff（GET /reviews/:id/diff），直接注入既有的 HistoryService——
+    // **不改 `apps/api/src/history/*`**。HistoryModule 没有 exports 段（HistoryService 不在其对外面），
+    // 所以这里像 HistoryModule 对 SyncQueueService 那样**自持实例**：BullMQ 同名 Queue 多实例安全
+    // （连接各自独立、Redis 侧共享键）。生命周期不归本模块管（SyncQueueService 自带 OnModuleDestroy）。
+    HistoryService,
+    SyncQueueService,
   ],
   exports: [ReviewsService, REVIEW_TIMEOUT_REMOVER, REVIEW_RESULT_NOTIFIER],
 })

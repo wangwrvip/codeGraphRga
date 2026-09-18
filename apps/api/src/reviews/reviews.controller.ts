@@ -1,11 +1,14 @@
-import { Body, Controller, HttpCode, HttpStatus, HttpException, Inject, Param, ParseIntPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, HttpException, Inject, Param, ParseIntPipe, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { DataSource } from 'typeorm';
+import type { DiffFile } from '@kb/shared';
 import type { ReviewEntity } from '@kb/db';
 import type { UserRole } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import { HistoryService } from '../history/history.service';
 import { ReviewsService } from './reviews.service';
-import { TransitionReviewDto } from './types';
+import { ReviewCommentsService, type ReviewCommentView, type ReviewDetailView } from './review-comments.service';
+import { CreateReviewCommentDto, TransitionReviewDto } from './types';
 
 /**
  * 评审的写入口（**登录可读，不加 `@Roles`**）：谁能流转由 ReviewsService 按
@@ -19,8 +22,56 @@ import { TransitionReviewDto } from './types';
 export class ReviewsController {
   constructor(
     private readonly reviews: ReviewsService,
+    private readonly comments: ReviewCommentsService,
+    private readonly history: HistoryService,
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
   ) {}
+
+  /**
+   * 评审详情（评审页首屏）：评审行 + `commits.changed_files`（变更文件）+ `commits.impact`（未计算为 null）。
+   * 登录可读（同 transition 口径：本控制器不加 `@Roles`）。
+   */
+  @Get(':id')
+  detail(@Param('id', ParseIntPipe) id: number): Promise<ReviewDetailView> {
+    return this.comments.detail(id);
+  }
+
+  /** 评论列表（按 id 升序，含 AI 与人工混排；AI 的 authorName 为 null）。评审不存在 → 404（服务层判定） */
+  @Get(':id/comments')
+  listComments(@Param('id', ParseIntPipe) id: number): Promise<ReviewCommentView[]> {
+    return this.comments.list(id);
+  }
+
+  /**
+   * 写一条**人工**评论。作者 id 只取自 `req.session.userId`：请求体里的 `authorId`/`source`/`engine`
+   * 没有任何读处（ValidationPipe 的 whitelist 也会先剥掉未声明字段），接口上不存在
+   * 「以他人身份评论」或「伪造 AI 评论」的表达能力。
+   *
+   * 回来是 201（写入了新资源；Nest 对 POST 的默认码就是 201，这里不做 `@HttpCode` 覆盖）。
+   * **不触发状态流转**：评论是表达意见，流转是行使结论权，两者的权限口径不同（见服务头注释）。
+   */
+  @Post(':id/comments')
+  addComment(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreateReviewCommentDto,
+  ): Promise<ReviewCommentView> {
+    const authorId = req.session.userId as number;   // 全局 SessionsGuard 已保证存在
+    return this.comments.addHuman(id, authorId, { path: dto.path, line: dto.line, body: dto.body });
+  }
+
+  /**
+   * 该评审 revision 的 diff。复用 `HistoryService.commitDiff(projectId, revision)`（既有公开方法，
+   * 不改 `apps/api/src/history/*`）：它已含 `svn diff -c rev` + `parseUnifiedDiff` + LRU + 统一 503 降级。
+   *
+   * 先过一层评审存在性：`GET /reviews/不存在/diff` 要 404，而不是拿一个不存在的 projectId 去查 svn
+   * 得到 503——那会把「没有这条评审」误报成「svn 挂了」。
+   */
+  @Get(':id/diff')
+  async diff(@Param('id', ParseIntPipe) id: number): Promise<DiffFile[]> {
+    const review = await this.comments.detail(id);
+    return this.history.commitDiff(review.review.projectId, review.review.revision);
+  }
 
   @Post(':id/transition')
   @HttpCode(HttpStatus.OK)
