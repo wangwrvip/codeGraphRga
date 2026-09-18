@@ -1,8 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { INBOX_MAX_BODY, type ChannelKind, type NotifierChannel, type RenderedMessage } from '@kb/shared';
+import { INBOX_MAX_BODY, loadPlatformConfig, type BatchRev, type ChannelKind, type NotifierChannel, type RenderedMessage, type RenderCtx } from '@kb/shared';
 import { NotifyProcessor, dispatchNotifyJob } from './notify.processor';
+
+// —— 接线观测面（T10 审查 I-1） ——
+//
+// 为什么需要它：渲染层对「空串 / undefined / 未传」常产出**逐字相同**的正文（`renderBatch` 的
+// `base = (ctx.webBaseUrl ?? '').replace(/\/+$/,'')` 就是如此），因此只断言产物的用例咬不住
+// 「读配置 → 传渲染层」这段接线：把空串原样传下去、或干脆漏传，产物都不变 ⇒ 用例照绿。
+//
+// 这里把 `renderBatch` 包一层（逐字转发给真实现，不改行为），记下**本层真的送出去的 ctx**。
+// 任何接线错误（漏传 / 传空串 / 传默认值 / 传了未归一的原始 env）都会改变这些 ctx ⇒ 用例变红。
+const renderCalls = vi.hoisted(() => ({ ctxs: [] as RenderCtx[] }));
+
+vi.mock('@kb/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@kb/shared')>();
+  return {
+    ...actual,
+    renderBatch: (revs: BatchRev[], ctx: RenderCtx): RenderedMessage => {
+      renderCalls.ctxs.push(ctx);
+      return actual.renderBatch(revs, ctx);
+    },
+  };
+});
 
 // —— 夹具 ——
 
@@ -97,6 +118,15 @@ function makeProcessor(script: DsScript, channels: Map<ChannelKind, NotifierChan
 
 const noChannels = new Map<ChannelKind, NotifierChannel>();
 
+/** 相对链接（未配 webBaseUrl 时的形态）；绝对链接由渲染层的 msg.url 承担 */
+const relativeRevLink = (rev: number) => `(/reviews?rev=${rev}&projectId=7)`;
+
+/**
+ * 本层真的送进 `renderBatch` 的 ctx，**按调用顺序**。
+ * `runBatch` 渲染两遍（渠道正文 + 站内信正文），故一次批次应有两条；`notifyUsers` 不调本函数。
+ */
+const renderCtxs = (): RenderCtx[] => renderCalls.ctxs;
+
 /** 静默判定按「当前时刻」算，故静默用例必须冻结时钟（只冻结 Date，setTimeout 退避保持真实） */
 function freezeAt(iso: string): void {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -105,6 +135,7 @@ function freezeAt(iso: string): void {
 
 afterEach(() => {
   vi.useRealTimers();
+  renderCalls.ctxs.length = 0;
   delete process.env.KB_NOTIFY_MAX_REVS_PER_MESSAGE;
   delete process.env.KB_WEB_BASE_URL;
 });
@@ -399,11 +430,20 @@ describe('NotifyProcessor.runBatch：批次聚合 + 订阅过滤 + 站内信兜�
     expect(md).toContain('r102');
     expect(md).not.toContain('r103');
     expect(md).toContain('另有 3 个提交');
+    // 接线判据（I-1）：产物只能证明「有个 ≤5 的上限生效」，漏传 maxRevs 时渲染层回落到默认 20，
+    // 产物虽然不同、但「两条渲染轴各拿到什么」仍不可见。这里直接钉住**本层送出去的 ctx**：
+    // 渠道与站内信两次渲染都必须拿到配置值 2（漏传 ⇒ undefined，用例变红）。
+    expect(renderCtxs()).toHaveLength(2);
+    expect(renderCtxs().map((c) => c.maxRevs)).toEqual([2, 2]);
   });
 
   it('KB_WEB_BASE_URL 为空串（容器 ${VAR:-} 的产物）→ 相对链接，不生成 undefined 或裸前缀', async () => {
     process.env.KB_WEB_BASE_URL = '';
     const wecom = fakeChannel('wecom');
+    // 空串与 undefined 在 renderBatch 里产出**逐字相同**的正文，故正文断言咬不住接线（T10 审查 I-1）。
+    // 判据锚在**本层送出去的 ctx** 上：空串必须在读配置那一步就被归一为 undefined，
+    // 而不是把 '' 原样传给渲染层（config 层的该语义由 packages/shared/src/config.spec.ts 把守）。
+    const cfg = loadPlatformConfig(process.cwd());
     const { processor, inbox } = makeProcessor(
       {
         commits: [commitRow(101, ['app/a.c'])],
@@ -416,9 +456,16 @@ describe('NotifyProcessor.runBatch：批次聚合 + 订阅过滤 + 站内信兜�
 
     await processor.runBatch(7, [101], 'b-13');
 
-    expect(inbox[0].body).toContain('(/reviews?rev=101&projectId=7)');
+    // 产物侧：站内信是「无绝对前缀」这一侧的正确落点
+    expect(inbox[0].body).toContain(relativeRevLink(101));
     expect(inbox[0].link).toBe('/reviews?projectId=7');
     expect(inbox[0].body).not.toContain('undefined');
+    expect(inbox[0].body).not.toContain('http'); // 不得出现绝对前缀（默认值/裸前缀回归的签名）
+    // 接线侧：本层送出去的就是配置层的判读，且**恰好是 undefined**——
+    // 传 '' ⇒ 第二条红；传任何默认值/原始 env ⇒ 第一条与产物断言都红。
+    expect(renderCtxs()).toHaveLength(2);
+    expect(renderCtxs().map((c) => c.webBaseUrl)).toEqual([cfg.webBaseUrl, cfg.webBaseUrl]);
+    expect(renderCtxs()[0].webBaseUrl).toBeUndefined();
   });
 
   it('KB_WEB_BASE_URL 有值 → 正文里的链接是绝对链接（配置真的接进了渲染层）', async () => {
@@ -437,6 +484,10 @@ describe('NotifyProcessor.runBatch：批次聚合 + 订阅过滤 + 站内信兜�
     await processor.runBatch(7, [101], 'b-13b');
 
     expect(wecom.sent[0].msg.markdown).toContain('(https://kb.example.com/reviews?rev=101&projectId=7)');
+    // 接线判据（I-1）：末尾斜杠在配置层已被归一，送进渲染层的必须是**归一后**的值；
+    // 直接传 process.env.KB_WEB_BASE_URL（带尾斜杠）或漏传，在此处变红。
+    expect(renderCtxs()).toHaveLength(2);
+    expect(renderCtxs().map((c) => c.webBaseUrl)).toEqual(['https://kb.example.com', 'https://kb.example.com']);
   });
 
   it('订阅者顺序即推送顺序：同一批次里用户之间互不影响（一个渠道失败不阻塞其余订阅者）', async () => {
@@ -524,6 +575,59 @@ describe('NotifyProcessor.notifyUsers：定向通知与静默豁免', () => {
     expect(wecom.send).not.toHaveBeenCalled();
     // 没人可发时不必去装配渠道（省一次解密 + 查询）
     expect(channelsOf).not.toHaveBeenCalled();
+  });
+
+  it('短正文走 notifyUsers → 站内信落点逐字不变（收口只在超预算时发生）', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      { project: [projectRow()], prefs: [prefRow(1, 'wecom', 'u1')] },
+      new Map([['wecom', wecom.channel]]),
+    );
+    const msg = { title: '指派给你一条评审', markdown: '请评审 r101\n- 影响面：video_open()', level: 'info' as const };
+
+    await processor.notifyUsers(7, [1], msg, '/reviews?rev=101&projectId=7');
+
+    // 定向消息的常态：正文远短于落点预算，收口是**逐字返回**（不得插入任何提示语、不得改动空白）
+    expect(inbox[0].body).toBe(msg.markdown);
+  });
+
+  it('超预算正文走 notifyUsers → 站内信落点按预算收口并留可见的完整性信号，不靠 writeInbox 静默截断', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      { project: [projectRow()], prefs: [prefRow(1, 'wecom', 'u1')] },
+      new Map([['wecom', wecom.channel]]),
+    );
+    // 单行长正文（无换行可切）：收口只能硬切，但**信号必须留痕**
+    const msg = { title: '指派给你一条评审', markdown: 'x'.repeat(INBOX_MAX_BODY + 500), level: 'info' as const };
+
+    await processor.notifyUsers(7, [1], msg, '/reviews?rev=101&projectId=7');
+
+    const body = inbox[0].body;
+    // 收口由本层在**写之前**完成，且完整性信号压在尾部（这条断言在 writeInbox 的防御性 clip(1000)
+    // 兜底时必红：那时落点里只剩 1000 个 'x'，没有任何「被截过」的痕迹）
+    expect(body.length).toBeLessThanOrEqual(INBOX_MAX_BODY);
+    expect(body.endsWith('未完整显示）')).toBe(true);
+    expect(body.startsWith('x'.repeat(20))).toBe(true); // 正文头部逐字保留，不是整条被吞
+    // 渠道侧不受落点预算约束：语义与 runBatch 一致（渠道正文可以很长），不得因为站内信预算被截
+    expect(wecom.sent[0].msg.markdown).toBe(msg.markdown);
+  });
+
+  it('多行超预算正文 → 收口优先切在整行边界，完整性信号独占一行', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      { project: [projectRow()], prefs: [prefRow(1, 'wecom', 'u1')] },
+      new Map([['wecom', wecom.channel]]),
+    );
+    const line = `${'y'.repeat(80)}\n`;
+    const msg = { title: '指派给你一条评审', markdown: line.repeat(20), level: 'info' as const };
+
+    await processor.notifyUsers(7, [1], msg, null);
+
+    const body = inbox[0].body;
+    expect(body.length).toBeLessThanOrEqual(INBOX_MAX_BODY);
+    // 不给 markdown 留「切在行中间」的残行：提示语前必须是换行（那之前的每一行都是完整行）
+    expect(body.endsWith('\n…（正文过长，未完整显示）')).toBe(true);
+    expect(body.split('\n').slice(0, -1).every((l) => l.length === 0 || l.length === 80)).toBe(true);
   });
 
   it('用户配了地址但没有可用渠道 → 站内信兜底 + fallbackInbox', async () => {

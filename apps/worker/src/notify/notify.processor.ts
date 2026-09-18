@@ -35,11 +35,23 @@ export interface NotifyFailure {
 export interface NotifyResult {
   /** 本批次选中的收件人（订阅过滤后 / notifyUsers 传入的） */
   subscribers: number;
-  /** **成功推送到至少一个渠道的用户数**（与 subscribers / fallbackInbox 同为单位，便于读审计漏斗） */
+  /**
+   * **成功推送到至少一个渠道的用户数——单位是「人」，不是「渠道」。**
+   * 一个用户配了三个渠道、成两个败一个，也只 `+1`（逐 (用户,渠道) 的细节由 `failures` 承担）。
+   * 读审计时它与 `subscribers` / `fallbackInbox` 同单位，合起来是一条漏斗。
+   */
   pushed: number;
-  /** 只能靠站内信到达的用户数：未配地址 / 项目未启用其渠道 / 全部渠道投递失败 */
+  /**
+   * **只能靠站内信到达的用户数**：未配地址 / 项目未启用其渠道 / 全部渠道投递失败。
+   * 「渠道投递失败」计入本计数是 design §7 的落点语义（渠道失败 → 站内信兜底）；
+   * **不含**静默期内被跳过的 info 用户——那些人站内信已写入，只是没推送，由 `quiet` 表达。
+   */
   fallbackInbox: number;
-  /** 此刻是否处于项目静默时段（与是否真的跳过了推送无关，供审计判断「静默是否生效」） */
+  /**
+   * 此刻是否处于项目静默时段（与是否真的跳过了推送无关，供审计判断「静默是否生效」）。
+   * 读审计的先决条件：`pushed + fallbackInbox ≤ subscribers`，差额 = 静默期内被跳过的 info 用户数
+   * （两个计数都不进），故静默批次里 `pushed` 为 0 **不等于**「没人收到」——先看本字段。
+   */
   quiet: boolean;
   /** 逐 (用户, 渠道) 的投递失败记录；上限即重试耗尽后仍失败的组合数 */
   failures: NotifyFailure[];
@@ -70,6 +82,32 @@ interface PrefRow {
 }
 
 const EMPTY: NotifyResult = { subscribers: 0, pushed: 0, fallbackInbox: 0, quiet: false, failures: [] };
+
+/** 正文被落点预算收口时追加的完整性信号 */
+const INBOX_TRUNCATED_NOTE = '…（正文过长，未完整显示）';
+
+/**
+ * 定向消息的站内信正文按**落点预算**收口——`runBatch` 走 `renderBatch` 的 `maxChars`，这里是它的对偶。
+ *
+ * 为什么需要：`notifyUsers` 的正文由调用方渲染，本层无法像 `renderBatch` 那样按结构折叠，而
+ * `writeInbox` 的 `clip(body, INBOX_MAX_BODY)` 是**最后防线**——它一触发就静默吃掉尾部，收件箱里
+ * 只剩「看起来完整」的半条消息（正是 T10 在 `runBatch` 路径专门规避的失败模式，T10 审查 M-3）。
+ *
+ * 两条约束：
+ * 1. 先扣掉提示语自身的长度再切 ⇒ 正文 ≤ 落点预算，且「这里被截过」一定留在可见范围内
+ *    （不会被自己的提示语挤掉），落点那条 INSERT 的 `clip` 永远拿不到「静默截断」的机会；
+ * 2. 切在**整行边界**（保留该行与换行）⇒ 提示语独占一行，正文里不留半行残句；无换行可切时硬切。
+ *
+ * 正文本就在预算内时**逐字返回**，不做任何改动（定向消息的常态即此）。
+ */
+function clipForInbox(msg: RenderedMessage): RenderedMessage {
+  if (msg.markdown.length <= INBOX_MAX_BODY) return msg;
+  const room = INBOX_MAX_BODY - INBOX_TRUNCATED_NOTE.length;
+  const clipped = msg.markdown.slice(0, room);
+  const lastBreak = clipped.lastIndexOf('\n');
+  const cut = lastBreak === -1 ? clipped : clipped.slice(0, lastBreak + 1);
+  return { ...msg, markdown: cut + INBOX_TRUNCATED_NOTE };
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -174,8 +212,11 @@ export class NotifyProcessor {
       return { ...EMPTY };
     }
     const quiet = isQuietAt(new Date(), project.quiet_hours);
-    // 定向消息由调用方渲染，不再折叠：一条指派/告警本身就是短消息，且渠道与站内信共用同一份正文
-    const result = await this.deliver(projectId, userIds, msg, msg, quiet, link);
+    // 渠道与站内信用**两条不同口径**的正文（同 runBatch 的两轴）：
+    // - 渠道侧原样：定向消息按设计是短消息，渠道语义与 runBatch 一致（渠道可有长正文，不因落点预算被截）；
+    // - 站内信侧按落点预算收口：`writeInbox` 的 `clip(1000)` 是**最后防线**，不能靠它静默吃掉截断——
+    //   落点必须是「看起来完整、实际也完整」的那一行。定向消息通常远短于预算，故绝大多数情况下逐字不变。
+    const result = await this.deliver(projectId, userIds, msg, clipForInbox(msg), quiet, link);
     await this.audit(projectId, {
       phase: 'direct',
       subscribers: result.subscribers,
