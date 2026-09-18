@@ -69,9 +69,16 @@ d('行级评论 API 与评审详情（集成，svnadmin 临时仓库）', () => 
 
   beforeAll(async () => {
     // r1 a.txt=v1 → r2 a.txt=v2（与 history-diff 骨架同形，产出「1 文件 1 hunk」的修改型 diff）。
-    // 关键：a.txt 必须在 **r1 就存在**，r2 只做修改。若 r2 才新建文件，`svn commit <目录>`
-    // 不会带上未版本化的新文件（本机 ~/.subversion/config 有 global-ignores，`svn status` 只显示
-    // `?` 而 commit 静默跳过），于是根本没有 r2，diff 必然 503——那是夹具的错，不是接口的错。
+    //
+    // 关键：a.txt 必须在 **r1 就存在**，r2 只做修改。
+    //
+    // 若 r2 才新建文件，`svn commit <目录>` **不会**把它带上——这是 **SVN 的通用行为**：
+    // commit 一个目录时从不自动 `svn add` 未版本化的文件，它被静默跳过、exit 0、不产生 r2
+    // （`svn status` 只显示 `?`，但那**不等于** commit 会带上它）。
+    // **与「本机配置」无关**：本机 `~/.subversion/config` 的 global-ignores 是
+    // `*.o *.d *.lo *.la *.al .libs *.pyc *.pyo __pycache__`，`a.txt` 不匹配其中任何一条。
+    // 于是没有 r2，`svn diff -c 2` 报 E160006，被接口统一降级成 503——
+    // 那是夹具的错，不是接口的错。**换任何一台机器都会踩**，不要因为换机后不复现就以为它是环境问题。
     mkdirSync(join(tmp, 'seed'), { recursive: true });
     writeFileSync(join(tmp, 'seed', 'a.txt'), 'v1\n');
     execSync(`svnadmin create "${join(tmp, 'repo')}"`);

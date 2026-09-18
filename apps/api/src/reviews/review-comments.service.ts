@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { ReviewCommentEntity } from '@kb/db';
-import { FINDING_SEVERITIES, type FindingSeverity } from '@kb/shared';
+import { FINDING_SEVERITIES, type CommitImpact, type FindingSeverity } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 
 /**
@@ -47,7 +47,15 @@ export interface ReviewDetailView {
     aiError: string | null;
   };
   changedFiles: string[];
-  impact: unknown | null;
+  /**
+   * 落库的 `commits.impact` 原样透出；**未计算时为 `null`**。
+   *
+   * 用 `CommitImpact | null` 而不是 `unknown`：这是 T15 前端要消费的响应契约，
+   * `unknown`（`unknown | null` 在 TS 里就是塌缩成 `unknown`）等于对该字段放弃类型，
+   * 「没算」与「算了但算不出来」的区分在类型层会消失。类型来自既有导出
+   * （`packages/shared/src/impact.ts`，`/impact` 接口已在用同一类型）。
+   */
+  impact: CommitImpact | null;
 }
 
 /**
@@ -177,7 +185,7 @@ export class ReviewCommentsService {
     const rows = (await this.ds.query(
       `SELECT changed_files, impact FROM commits WHERE project_id = $1 AND revision = $2`,
       [review.project_id, review.revision],
-    )) as Array<{ changed_files: unknown; impact: unknown }>;
+    )) as Array<{ changed_files: string[] | null; impact: CommitImpact | null }>;
     const commit = rows[0];
     if (!commit) {
       throw new HttpException('该评审对应的提交记录不存在', HttpStatus.INTERNAL_SERVER_ERROR);
@@ -201,11 +209,6 @@ export class ReviewCommentsService {
       // 未计算即 null（**不**套 /impact 那层 unavailable 合成，见 ReviewDetailView 注释）
       impact: commit.impact ?? null,
     };
-  }
-
-  /** 评审的 revision（供 diff 路由复用 HistoryService.commitDiff 的入参） */
-  async revisionOf(reviewId: number): Promise<number> {
-    return (await this.reviewRow(reviewId)).revision as number;
   }
 
   /** 单条评论的视图（含 authorName）：写入后回读，保证响应体是 DB 的真实形状 */
