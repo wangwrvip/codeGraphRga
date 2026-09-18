@@ -1,4 +1,5 @@
 import type { ChannelTarget, NotifierChannel, RenderedMessage } from '../../notify';
+import { ChannelSendError, debugRemoteText, safeRemoteCode } from './errors';
 
 /** 最小 HTTP 客户端契约：唯一目的是把真实网络调用换成可注入替身，单测不打外网。 */
 export type FetchLike = (
@@ -69,11 +70,14 @@ export class WecomChannel implements NotifierChannel {
     });
     const body = (await res.json()) as { errcode?: number; errmsg?: string };
     if (body.errcode !== 0) {
-      throw new Error(`企业微信发送失败：errcode=${body.errcode} errmsg=${body.errmsg ?? ''}`);
+      // errmsg 是远端可控文本（反代/网关完全可以把请求里的 corpsecret 回显回来）：
+      // 只降级到 debug，异常只带 errcode。
+      debugRemoteText('企业微信 errmsg', body.errmsg, [this.corpsecret]);
+      throw new ChannelSendError('wecom', `企业微信发送失败：errcode=${safeRemoteCode(body.errcode)}`);
     }
   }
 
-  /** 缓存命中直接用；取 token 失败一律抛错（不带 corpsecret） */
+  /** 缓存命中直接用；取 token 失败一律抛错（不带 corpsecret，也不带回显的 errmsg） */
   private async accessToken(): Promise<string> {
     const cached = tokenCache.get(this.corpid);
     if (cached && cached.expiresAt > Date.now()) return cached.token;
@@ -83,7 +87,8 @@ export class WecomChannel implements NotifierChannel {
     );
     const body = (await res.json()) as { errcode?: number; errmsg?: string; access_token?: string; expires_in?: number };
     if (body.errcode !== 0 || !body.access_token) {
-      throw new Error(`企业微信取 access_token 失败：errcode=${body.errcode} errmsg=${body.errmsg ?? ''}`);
+      debugRemoteText('企业微信 errmsg', body.errmsg, [this.corpsecret]);
+      throw new ChannelSendError('wecom', `企业微信取 access_token 失败：errcode=${safeRemoteCode(body.errcode)}`);
     }
     const expiresAt = Date.now() + Number(body.expires_in ?? 0) * 1000 - TOKEN_SKEW_MS;
     tokenCache.set(this.corpid, { token: body.access_token, expiresAt });

@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EmailChannel } from './email.channel';
 import type { SmtpSocket, SmtpTranscript } from './smtp';
 
 /**
  * 脚本化 SMTP 会话替身：connect 返回 banner，之后按命令顺序返回应答，并记录「客户端发过什么」。
- * 每个元素可以是应答字符串数组（逐行），或 { silence: true } 表示服务器不应答（触发超时）。
+ * 每个元素可以是应答字符串数组（逐行）、{ silence: true } 表示服务器不应答（触发超时），
+ * 或一个「按客户端刚发的命令行生成应答」的函数——用于模拟把 AUTH LOGIN 的 base64 凭据原样回显的服务器。
  */
-type Step = string | string[] | { silence: true };
+type Step = string | string[] | { silence: true } | ((line: string) => string | string[]);
 
 function fakeSession(steps: Step[], banner: string[] = ['220 smtp.a.com ESMTP']) {
   const transcript: SmtpTranscript = { writes: [], connectCalls: [] };
@@ -21,11 +22,25 @@ function fakeSession(steps: Step[], banner: string[] = ['220 smtp.a.com ESMTP'])
       i += 1;
       // 不应答 = 返回一个永不 settle 的 Promise，模拟真实 socket 的静默（由实现侧超时兜底）
       if (typeof step === 'object' && 'silence' in step) return new Promise(() => undefined);
-      return { lines: Array.isArray(step) ? step : [step] };
+      const lines = typeof step === 'function' ? step(line) : step;
+      return { lines: Array.isArray(lines) ? lines : [lines] };
     },
     close() { /* noop */ },
   });
   return { transcript, factory: () => make() };
+}
+
+/** 收集 console 的 warn/error/debug 三个级别（「日志不含凭据」断言用） */
+function spyAllLogs() {
+  const spies = [
+    vi.spyOn(console, 'debug').mockImplementation(() => undefined),
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined),
+    vi.spyOn(console, 'error').mockImplementation(() => undefined),
+  ];
+  return {
+    text: () => spies.flatMap((s) => s.mock.calls).map((c) => c.map(String).join(' ')).join('\n'),
+    restore: () => spies.forEach((s) => s.mockRestore()),
+  };
 }
 
 const CFG = {
@@ -75,6 +90,35 @@ describe('邮件渠道：手写最小 SMTP 会话', () => {
     expect((err as Error).message).toContain('535');
     expect((err as Error).message).not.toContain('PASS_VALUE');
     expect((err as Error).message).not.toContain(Buffer.from(CFG.pass, 'utf8').toString('base64'));
+  });
+
+  it('服务器应答回显了 base64 凭据（恶意/异常 SMTP）→ 异常与任何级别的日志都不含该 base64', async () => {
+    const b64User = Buffer.from(CFG.user, 'utf8').toString('base64');
+    const b64Pass = Buffer.from(CFG.pass, 'utf8').toString('base64');
+    expect(b64Pass).not.toBe(CFG.pass);
+    const logs = spyAllLogs();
+    try {
+      // 服务器先接受用户名，再在拒绝密码时把客户端刚发的命令行（base64 密码）原样回显——
+      // 这是真实存在的凭据外逃面：错误消息/日志若照抄远端文本，base64 密码就进了 API 响应与日志文件。
+      const { factory } = fakeSession([
+        '250 ok', '334 VXNlcm5hbWU6', '334 UGFzc3dvcmQ6',
+        (line) => `535 认证失败：AUTH LOGIN ${line}`,
+      ]);
+      const err = await new EmailChannel(CFG, { socketFactory: factory })
+        .send({ address: 'to@b.com' }, MSG).catch((e: Error) => e);
+
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toContain('535');
+      expect((err as Error).message).not.toContain(b64Pass);
+      expect((err as Error).message).not.toContain(b64User);
+      expect((err as Error).message).not.toContain(CFG.pass);
+      expect((err as Error).message).not.toContain('认证失败：AUTH LOGIN');
+      expect(logs.text()).not.toContain(b64Pass);
+      expect(logs.text()).not.toContain(b64User);
+      expect(logs.text()).not.toContain(CFG.pass);
+    } finally {
+      logs.restore();
+    }
   });
 
   it('超时（socket 不应答）→ 抛错且不挂起', async () => {

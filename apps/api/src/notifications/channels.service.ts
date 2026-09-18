@@ -1,10 +1,11 @@
-import { BadRequestException, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import {
   CHANNEL_KINDS,
   createCredentialCipher,
   loadPlatformConfig,
   maskChannelConfig,
+  verifyChannelConfig,
   type ChannelConfigView,
   type ChannelKind,
   type CredentialCipher,
@@ -22,6 +23,8 @@ import { DATA_SOURCE } from '../bootstrap/data-source.provider';
  */
 @Injectable()
 export class ChannelsService {
+  private readonly logger = new Logger(ChannelsService.name);
+
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
   /** 三种 kind 恒返回（未配置的 configured:false、maskedHint:''），前端无需自己补空位 */
@@ -46,6 +49,12 @@ export class ChannelsService {
     await this.assertProject(projectId);
     this.assertKind(kind);
     const normalized = this.normalize(kind, config);
+    // 写时**不拦截**不合法配置（契约：不可用判定在「测试发送」与 worker 装配时），但要留信号：
+    // 落库后 list 视图对好配置与坏配置一律 configured:true，管理员否则分不清「配好了」与
+    // 「配错了但存进去了」。日志**只带 kind**，不带任何配置值/凭据。
+    if (verifyChannelConfig(kind, normalized) !== null) {
+      this.logger.warn(`通知渠道配置未通过轻校验（已保存但不可用）：kind=${kind}`);
+    }
     const triple = this.cipherOrThrow().encrypt(JSON.stringify(normalized));
     const maskedHint = maskChannelConfig(kind, normalized);
 

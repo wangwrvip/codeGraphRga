@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { CHANNEL_KINDS } from '../../constants';
 import { createCredentialCipher } from '../../crypto/credential-crypto';
 import type { ChannelRow } from './index';
-import { createChannels } from './index';
+import { createChannels, verifyChannelConfig } from './index';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const cipher = createCredentialCipher(KEY);
@@ -56,5 +57,36 @@ describe('渠道工厂：kid → NotifierChannel', () => {
   it('未知 kind 的行被忽略（扩展点：新增实现 + 注册表加一项即可，核心不动）', () => {
     const map = createChannels(cipher, [row('webhook', { url: 'https://x' })]);
     expect(map.size).toBe(0);
+  });
+});
+
+/**
+ * 注册表覆盖（T8 修复轮 判断 3）：漏在 CHANNEL_KINDS / maskChannelConfig / api 的 buildChannel
+ * 都会被别处的测试或 400 暴露；**唯独漏在 shared 的 BUILDERS 是静默 continue**——没有错误、
+ * 没有日志、没有审计，表现为「该渠道永远不投递、只落站内信」。故这里逐 kind 钉住注册表。
+ */
+const VALID_CONFIG: Record<string, Record<string, unknown>> = {
+  wecom: { corpid: 'c', corpsecret: 's', agentid: '1' },
+  dingtalk: { webhook: 'https://oapi.dingtalk.com/robot/send?access_token=x' },
+  email: { host: 'h', port: 25, user: 'u', pass: 'p', from: 'f@a.com' },
+};
+
+describe('渠道注册表覆盖：每个 CHANNEL_KINDS 都必须有实现且能装配', () => {
+  it('CHANNEL_KINDS 每一项都能被 createChannels 装配出来（漏注册即静默不投递）', () => {
+    const map = createChannels(cipher, CHANNEL_KINDS.map((kind) => row(kind, VALID_CONFIG[kind])));
+    expect([...map.keys()].sort()).toEqual([...CHANNEL_KINDS].sort());
+    for (const kind of CHANNEL_KINDS) expect(map.get(kind)?.kind).toBe(kind);
+  });
+
+  it('verifyChannelConfig：每个 kind 的合法配置都返回 null（与装配共用同一份注册表，不会漂移）', () => {
+    for (const kind of CHANNEL_KINDS) {
+      expect(verifyChannelConfig(kind, VALID_CONFIG[kind])).toBeNull();
+    }
+  });
+
+  it('verifyChannelConfig：未注册的 kind 与不合法配置都返回中文原因，不抛错', () => {
+    expect(verifyChannelConfig('webhook', { url: 'https://x' })).toContain('webhook');
+    expect(verifyChannelConfig('wecom', { corpid: '', corpsecret: '' })).toBe('缺少 corpid');
+    expect(verifyChannelConfig('email', {})).toBe('缺少 host');
   });
 });

@@ -1,4 +1,5 @@
 import type { ChannelTarget, NotifierChannel, RenderedMessage } from '../../notify';
+import { ChannelSendError } from './errors';
 import { createNetSmtpSocket, expectCode, type SmtpSocket, type SmtpSocketOptions } from './smtp';
 
 export interface EmailConfig {
@@ -35,10 +36,11 @@ function base64Body(text: string): string {
 
 /**
  * 邮件渠道：手写最小 SMTP 会话（EHLO → AUTH LOGIN → MAIL FROM → RCPT TO → DATA → '.' → QUIT），
- * 不引入 nodemailer。任何阶段的应答不符预期即抛错——错误消息只带响应码与服务器应答，
- * **绝不包含密码**，也不会带上 base64 后的用户名/密码命令行。
+ * 不引入 nodemailer。任何阶段的应答不符预期即抛错——错误消息**只带固定中文文案与响应码**：
+ * 既不含密码（也不含 base64 后的用户名/密码命令行），也不含服务器应答原文
+ * （服务器可以把命令行原样回显，见 smtp.expectCode 的说明）。
  *
- * 凭据纪律：凭据纪律要点——AUTH LOGIN 的凭据作为独立命令行发送（不进错误消息），
+ * 凭据纪律：AUTH LOGIN 的凭据作为独立命令行发送，不进错误消息；远端原文只降级到 debug 日志；
  * 会话结束后连接立即关闭。
  */
 export class EmailChannel implements NotifierChannel {
@@ -75,16 +77,19 @@ export class EmailChannel implements NotifierChannel {
 
   async send(target: ChannelTarget, msg: RenderedMessage): Promise<void> {
     const sock = this.socketFactory({ host: this.host, port: this.port, secure: this.secure, timeoutMs: this.timeoutMs });
+    // 已知凭据传给应答检查：远端可以把 AUTH LOGIN 的命令行回显在应答里，
+    // debug 日志据此把它们抹成 ***（异常 message 本来就不含远端文本）
+    const secrets = [this.user, this.pass];
     try {
       await this.withTimeout(sock.connect(), 'SMTP 建连');
-      expectCode((await this.withTimeout(sock.write('EHLO kb.local'), 'SMTP')).lines, '250');
-      expectCode((await this.withTimeout(sock.write('AUTH LOGIN'), 'SMTP')).lines, '334');
-      expectCode((await this.withTimeout(sock.write(Buffer.from(this.user, 'utf8').toString('base64')), 'SMTP')).lines, '334');
-      expectCode((await this.withTimeout(sock.write(Buffer.from(this.pass, 'utf8').toString('base64')), 'SMTP')).lines, '235');
-      expectCode((await this.withTimeout(sock.write(`MAIL FROM:<${this.from}>`), 'SMTP')).lines, '250');
-      expectCode((await this.withTimeout(sock.write(`RCPT TO:<${target.address}>`), 'SMTP')).lines, '250');
-      expectCode((await this.withTimeout(sock.write('DATA'), 'SMTP')).lines, '354');
-      expectCode((await this.withTimeout(sock.write(this.buildMessage(target, msg)), 'SMTP')).lines, '250');
+      expectCode((await this.withTimeout(sock.write('EHLO kb.local'), 'SMTP')).lines, '250', secrets);
+      expectCode((await this.withTimeout(sock.write('AUTH LOGIN'), 'SMTP')).lines, '334', secrets);
+      expectCode((await this.withTimeout(sock.write(Buffer.from(this.user, 'utf8').toString('base64')), 'SMTP')).lines, '334', secrets);
+      expectCode((await this.withTimeout(sock.write(Buffer.from(this.pass, 'utf8').toString('base64')), 'SMTP')).lines, '235', secrets);
+      expectCode((await this.withTimeout(sock.write(`MAIL FROM:<${this.from}>`), 'SMTP')).lines, '250', secrets);
+      expectCode((await this.withTimeout(sock.write(`RCPT TO:<${target.address}>`), 'SMTP')).lines, '250', secrets);
+      expectCode((await this.withTimeout(sock.write('DATA'), 'SMTP')).lines, '354', secrets);
+      expectCode((await this.withTimeout(sock.write(this.buildMessage(target, msg)), 'SMTP')).lines, '250', secrets);
       await this.withTimeout(sock.write('QUIT'), 'SMTP');
     } finally {
       sock.close();
@@ -94,10 +99,15 @@ export class EmailChannel implements NotifierChannel {
   /**
    * 会话级超时兜底：真实 socket 自带超时，但注入的替身（第三方实现同理）可能永远不 settle，
    * 这里再兜一层，保证「socket 不应答」一定以超时错误结束而不是挂起。
+   * 用 ChannelSendError 是为了让固定中文文案（本包自有，不含远端文本）能透到管理端——
+   * 其它异常会被 ChannelTestRunner 折叠成通用文案。
    */
   private withTimeout<T>(p: Promise<T>, label: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`${label}超时（${this.timeoutMs}ms 内无应答）`)), this.timeoutMs);
+      const timer = setTimeout(
+        () => reject(new ChannelSendError('email', `${label}超时（${this.timeoutMs}ms 内无应答）`)),
+        this.timeoutMs,
+      );
       timer.unref?.();
       p.then(
         (v) => { clearTimeout(timer); resolve(v); },

@@ -1,5 +1,6 @@
 import { connect as netConnect, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
+import { ChannelSendError, debugRemoteText } from './errors';
 
 /** 会话转录：记录客户端发出的每一行与建连次数（测试断言握手序列用）。 */
 export interface SmtpTranscript {
@@ -60,15 +61,20 @@ export function createNetSmtpSocket(opts: SmtpSocketOptions, transcript?: SmtpTr
   };
 
   const onError = (e: Error): void => {
-    settle((p) => { socket?.destroy(); p.reject(e); });
+    // 连接级异常（TLS/DNS/网络）的原文可能带上远端可控字符串：只降级到 debug，异常只带固定文案
+    settle((p) => {
+      socket?.destroy();
+      debugRemoteText('SMTP 连接异常', e.message);
+      p.reject(new ChannelSendError('email', 'SMTP 连接异常'));
+    });
   };
 
   const awaitWithTimeout = (timeoutMs: number, label: string): Promise<{ lines: string[] }> => {
-    if (!socket) return Promise.reject(new Error('SMTP 会话未建立'));
+    if (!socket) return Promise.reject(new ChannelSendError('email', 'SMTP 会话未建立'));
     return new Promise<{ lines: string[] }>((resolve, reject) => {
       const timer = setTimeout(() => {
         socket?.destroy();
-        settle((p) => p.reject(new Error(`${label}超时（${timeoutMs}ms 内无应答）`)));
+        settle((p) => p.reject(new ChannelSendError('email', `${label}超时（${timeoutMs}ms 内无应答）`)));
       }, timeoutMs);
       timer.unref?.();
       pending = { resolve, reject, timer };
@@ -89,7 +95,7 @@ export function createNetSmtpSocket(opts: SmtpSocketOptions, transcript?: SmtpTr
       return banner;
     },
     async write(line: string): Promise<{ lines: string[] }> {
-      if (!socket) throw new Error('SMTP 会话未建立');
+      if (!socket) throw new ChannelSendError('email', 'SMTP 会话未建立');
       transcript?.writes.push(line);
       socket.write(`${line}\r\n`);
       return awaitWithTimeout(opts.timeoutMs, 'SMTP');
@@ -109,11 +115,14 @@ export function smtpErrorCode(lines: string[]): string {
 }
 
 /**
- * 期望应答码前缀不符即抛错。错误消息只带响应码与服务器应答行，
- * **不含命令行**——AUTH LOGIN 的 base64 凭据因此不会泄进错误消息。
+ * 期望应答码前缀不符即抛错。错误消息**只带响应码**：
+ * - 不含客户端命令行——AUTH LOGIN 的 base64 凭据因此不进异常；
+ * - 也不含服务器应答原文——服务器可以把客户端命令行原样回显（恶意/异常 SMTP），
+ *   那段文本是远端可控的，进异常即随 API 响应与管理端原因外逃（T8 修复轮 I-5）。
+ * 远端原文降级到 debug 日志（已消毒 + 抹除 secrets 传入的凭据）。
  */
-export function expectCode(lines: string[], prefix: string): void {
-  if (!lines.some((l) => l.startsWith(prefix))) {
-    throw new Error(`SMTP 应答异常：期望 ${prefix}xxx，响应码 ${smtpErrorCode(lines)}，实际 ${lines.join(' / ')}`);
-  }
+export function expectCode(lines: string[], prefix: string, secrets: readonly string[] = []): void {
+  if (lines.some((l) => l.startsWith(prefix))) return;
+  debugRemoteText('SMTP 应答异常', lines.join(' / '), secrets);
+  throw new ChannelSendError('email', `SMTP 应答异常：期望 ${prefix}xxx，响应码 ${smtpErrorCode(lines)}`);
 }

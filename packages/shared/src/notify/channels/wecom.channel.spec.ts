@@ -20,6 +20,19 @@ function fakeFetch(responses: Array<{ ok?: boolean; body: unknown }>) {
 const CFG = { corpid: 'ww1234567890', corpsecret: 'SECRET_VALUE_XYZ', agentid: '100001' };
 const MSG = { title: '标题', markdown: '## 正文', url: 'https://kb/review/1', level: 'alert' as const };
 
+/** 收集 console 的 warn/error/debug 三个级别（「日志不含凭据」断言用） */
+function spyAllLogs() {
+  const spies = [
+    vi.spyOn(console, 'debug').mockImplementation(() => undefined),
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined),
+    vi.spyOn(console, 'error').mockImplementation(() => undefined),
+  ];
+  return {
+    text: () => spies.flatMap((s) => s.mock.calls).map((c) => c.map(String).join(' ')).join('\n'),
+    restore: () => spies.forEach((s) => s.mockRestore()),
+  };
+}
+
 describe('企微渠道：access_token 获取与消息发送', () => {
   afterEach(() => __resetWecomTokenCache());
 
@@ -69,7 +82,7 @@ describe('企微渠道：access_token 获取与消息发送', () => {
     expect(calls[3].url).toContain('access_token=TOK-2');
   });
 
-  it('errcode!==0 → 抛错，错误信息含 errcode 与 errmsg，但不含 corpsecret', async () => {
+  it('errcode!==0 → 抛错，错误信息只带 errcode，不回显远端 errmsg（远端文本不可信），更不含 corpsecret', async () => {
     const { fn } = fakeFetch([
       { body: { errcode: 0, access_token: 'TOK-1', expires_in: 7200 } },
       { body: { errcode: 82001, errmsg: 'invalid party' } },
@@ -77,14 +90,36 @@ describe('企微渠道：access_token 获取与消息发送', () => {
     const err = await new WecomChannel(CFG, fn as never).send({ address: 'a' }, MSG).catch((e: Error) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain('82001');
-    expect((err as Error).message).toContain('invalid party');
+    // errmsg 是远端可控文本：一个回显凭据的企微/反代会把 corpsecret 送进 API 响应与日志
+    expect((err as Error).message).not.toContain('invalid party');
     expect((err as Error).message).not.toContain('SECRET_VALUE_XYZ');
+  });
+
+  it('远端 errmsg 回显 corpsecret（及 base64 形式）→ 异常与任何级别的日志都不含它', async () => {
+    const b64Secret = Buffer.from(CFG.corpsecret, 'utf8').toString('base64');
+    const logs = spyAllLogs();
+    try {
+      const { fn } = fakeFetch([
+        { body: { errcode: 0, access_token: 'TOK-1', expires_in: 7200 } },
+        { body: { errcode: 40013, errmsg: `AUTH LOGIN ${b64Secret} secret=${CFG.corpsecret}` } },
+      ]);
+      const err = await new WecomChannel(CFG, fn as never).send({ address: 'a' }, MSG).catch((e: Error) => e);
+
+      expect((err as Error).message).toContain('40013');
+      expect((err as Error).message).not.toContain(b64Secret);
+      expect((err as Error).message).not.toContain(CFG.corpsecret);
+      expect(logs.text()).not.toContain(b64Secret);
+      expect(logs.text()).not.toContain(CFG.corpsecret);
+    } finally {
+      logs.restore();
+    }
   });
 
   it('取 token 本身失败（errcode!==0）→ 抛错且不泄露 corpsecret', async () => {
     const { fn } = fakeFetch([{ body: { errcode: 40013, errmsg: 'invalid corpid' } }]);
     const err = await new WecomChannel(CFG, fn as never).send({ address: 'a' }, MSG).catch((e: Error) => e);
     expect((err as Error).message).toContain('40013');
+    expect((err as Error).message).not.toContain('invalid corpid');
     expect((err as Error).message).not.toContain('SECRET_VALUE_XYZ');
   });
 

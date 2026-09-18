@@ -24,6 +24,7 @@ export interface ChannelRow {
 export { WecomChannel, __resetWecomTokenCache } from './wecom.channel';
 export { DingtalkChannel } from './dingtalk.channel';
 export { EmailChannel } from './email.channel';
+export { ChannelSendError, debugRemoteText, redactSecrets, safeRemoteCode, sanitizeRemoteText, REMOTE_TEXT_MAX } from './errors';
 export { createNetSmtpSocket, expectCode, smtpErrorCode } from './smtp';
 export type { SmtpSocket, SmtpSocketOptions, SmtpTranscript } from './smtp';
 export type { FetchLike } from './wecom.channel';
@@ -80,4 +81,21 @@ export function createChannels(
     map.set(kind, channel);
   }
   return map;
+}
+
+/**
+ * 轻校验一份明文配置：按 kind 装配临时实例后调 verifyConfig（不发网络请求、不抛错）。
+ *
+ * 与 createChannels **共用同一份 BUILDERS**——校验口径不会与装配漂移。
+ * 用途：写配置时留「配错了但存进去了」的信号（`ChannelsService.upsert`）、
+ * 管理端「测试发送」前的轻校验。
+ */
+export function verifyChannelConfig(kind: string, cfg: Record<string, unknown>): string | null {
+  const builder = BUILDERS[kind];
+  if (!builder) return `未注册的通知渠道：${kind}`;
+  try {
+    return builder(cfg).verifyConfig();
+  } catch {
+    return '配置形状异常';
+  }
 }

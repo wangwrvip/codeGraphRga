@@ -1,7 +1,7 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import session from 'express-session';
@@ -240,6 +240,56 @@ d('通知渠道配置 API（集成）', () => {
     expect(r.body).toEqual({ ok: true });
   });
 
+  // —— I-5（修复轮）：远端可控文本不得外逃 ——
+
+  it('恶意/异常 SMTP 回显 AUTH LOGIN 的 base64 凭据 → API 响应与日志（含 debug）都不含它', async () => {
+    await put(`/admin/projects/${pid}/channels/email`, { config: mailConfig });
+    // 脚本化恶意 SMTP：接受用户名后，在拒绝密码时把客户端刚发的命令行（base64 密码）原样回显
+    let hops = 0;
+    app.get(ChannelTestRunner).withDeps({
+      socketFactory: () => ({
+        connect: async () => ({ lines: ['220 smtp.a.com ESMTP'] }),
+        write: async (line: string) => {
+          hops += 1;
+          if (hops === 1) return { lines: ['250 smtp.a.com'] };       // EHLO
+          if (hops === 2) return { lines: ['334 VXNlcm5hbWU6'] };     // AUTH LOGIN
+          if (hops === 3) return { lines: ['334 UGFzc3dvcmQ6'] };     // 用户名已收，挑战密码
+          return { lines: [`535 认证失败：AUTH LOGIN ${line}`] };      // 回显 base64 密码
+        },
+        close: () => undefined,
+      }),
+    });
+
+    const b64Pass = Buffer.from(SMTP_PASS, 'utf8').toString('base64');
+    expect(b64Pass).not.toBe(SMTP_PASS);
+    const logs: string[] = [];
+    const spies = [
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation((m: unknown) => { logs.push(String(m)); }),
+      vi.spyOn(console, 'debug').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')); }),
+      vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')); }),
+      vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')); }),
+    ];
+    let r: { status: number; body: { ok: boolean; error?: string }; text: string };
+    try {
+      r = await test(`/admin/projects/${pid}/channels/email/test`, { address: 'a@b.com' });
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+
+    // 失败原因只带固定中文文案 + 响应码
+    expect(r.status).toBe(200);
+    expect(r.body.ok).toBe(false);
+    expect(r.body.error).toContain('535');
+    // 响应体与任何一级日志都不得含 base64 凭据，也不含明文密码
+    for (const s of [r.text, logs.join('\n')]) {
+      expect(s).not.toContain(b64Pass);
+      expect(s).not.toContain(SMTP_PASS);
+    }
+    // 非真空：确实留了 kind=email 的失败 warn，且调试记录里回显的 base64 已被抹除
+    expect(logs.some((l) => l.includes('kind=email'))).toBe(true);
+    expect(logs.some((l) => l.includes('***'))).toBe(true);
+  });
+
   // —— 站内信：不是「渠道之一」而是永远写入的落点（design §3.6） ——
 
   it('未配地址/未配渠道时站内信仍写入（write 直接落库，不依赖任何渠道）', async () => {
@@ -273,6 +323,30 @@ d('通知渠道配置 API（集成）', () => {
     const admins = (await ds.query(`SELECT count(*)::int AS n FROM users WHERE role='admin'`))[0].n;
     expect(n).toBe(admins);
     expect(n).toBeGreaterThanOrEqual(1);
+  });
+
+  // —— I-4（修复轮）：写入面必须有长度防御（站内信是「永不失败」的落点，不能因超列长而写不进去） ——
+
+  it('超长 title/body/link 被防御性截断落库，写入不因列长度失败', async () => {
+    const uid = (await ds.query(`SELECT id FROM users WHERE username='it-t8-admin'`))[0].id;
+    const id = await notifier.write(
+      uid, pid, 'T'.repeat(500), 'B'.repeat(5000), `/${'x'.repeat(600)}`, 'alert',
+    );
+    expect(id).toBeGreaterThan(0);
+    const row = (await ds.query(`SELECT title, body, link, level FROM notifications WHERE id=$1`, [id]))[0];
+    // 口径照 watch-worker 内联 INSERT：title ≤ 200（列宽即是 200）、body ≤ 1000；link 按列宽 512
+    expect(row.title.length).toBe(200);
+    expect(row.body.length).toBe(1000);
+    expect(row.link.length).toBe(512);
+    expect(row.level).toBe('alert');
+  });
+
+  it('writeToAdmins 同样截断（广播正文也可能很长）', async () => {
+    const n = await notifier.writeToAdmins(pid, 'T'.repeat(500), 'B'.repeat(5000), null, 'info');
+    expect(n).toBeGreaterThanOrEqual(1);
+    const newest = (await ds.query(`SELECT title, body FROM notifications ORDER BY id DESC LIMIT 1`))[0];
+    expect(newest.title.length).toBe(200);
+    expect(newest.body.length).toBe(1000);
   });
 
   // —— 用例 5：删除 ——

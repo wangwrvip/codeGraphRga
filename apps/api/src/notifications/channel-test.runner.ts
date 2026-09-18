@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  ChannelSendError,
   DingtalkChannel,
   EmailChannel,
   WecomChannel,
@@ -59,7 +60,12 @@ export interface ChannelBuildDeps {
  * 「测试发送」编排：verifyConfig 轻校验 → **真发一条**。
  *
  * 失败一律收敛成 `{ ok:false, error }`（不抛 5xx）：管理端要的是可读原因。
- * 渠道实现在错误消息里只带响应码/errmsg，不含凭据，这里直接透出即可。
+ *
+ * 错误外逃防线（T8 修复轮 I-5）：渠道失败信息里混着**远端可控文本**（SMTP 应答行、
+ * 企微/钉钉 errmsg），而本端点的 error 会直接回给前端。故：
+ * - 只透出 `ChannelSendError` 的 message——它的文案由共享的渠道实现固定构造，只含响应码/errcode；
+ * - **其余任何异常一律折叠成通用文案**，绝不直传底层 message（将来新增的渠道实现、
+ *   第三方实现、以及 SMTP 回显 AUTH 行的恶意服务器都被这一条兜住）。
  */
 @Injectable()
 export class ChannelTestRunner {
@@ -87,9 +93,10 @@ export class ChannelTestRunner {
       await channel.send(target, testMessage());
       return { ok: true };
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      this.logger.warn(`渠道测试发送失败：kind=${kind} error=${message}`);
-      return { ok: false, error: message };
+      const safe = e instanceof ChannelSendError ? e.message : '渠道发送失败，请查看服务端日志';
+      // 日志只记安全文案：远端文本一律不进 warn（凭据可能被远端回显在里面）
+      this.logger.warn(`渠道测试发送失败：kind=${kind} error=${safe}`);
+      return { ok: false, error: safe };
     }
   }
 }

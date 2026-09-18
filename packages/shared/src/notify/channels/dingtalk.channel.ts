@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import type { ChannelTarget, NotifierChannel, RenderedMessage } from '../../notify';
+import { ChannelSendError, debugRemoteText, safeRemoteCode } from './errors';
 import type { FetchLike } from './wecom.channel';
 
 export interface DingtalkConfig {
@@ -59,7 +60,9 @@ export class DingtalkChannel implements NotifierChannel {
     });
     const body = (await res.json()) as { errcode?: number; errmsg?: string };
     if (body.errcode !== 0) {
-      throw new Error(`钉钉发送失败：errcode=${body.errcode} errmsg=${body.errmsg ?? ''}`);
+      // errmsg 是远端可控文本：只降级到 debug（并抹掉 secret 及其 base64），异常只带 errcode
+      debugRemoteText('钉钉 errmsg', body.errmsg, [this.secret]);
+      throw new ChannelSendError('dingtalk', `钉钉发送失败：errcode=${safeRemoteCode(body.errcode)}`);
     }
   }
 

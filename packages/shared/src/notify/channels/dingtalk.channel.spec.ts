@@ -11,6 +11,19 @@ function fakeFetch(body: unknown = { errcode: 0, errmsg: 'ok' }) {
   return { fn, calls };
 }
 
+/** 收集 console 的 warn/error/debug 三个级别（「日志不含凭据」断言用） */
+function spyAllLogs() {
+  const spies = [
+    vi.spyOn(console, 'debug').mockImplementation(() => undefined),
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined),
+    vi.spyOn(console, 'error').mockImplementation(() => undefined),
+  ];
+  return {
+    text: () => spies.flatMap((s) => s.mock.calls).map((c) => c.map(String).join(' ')).join('\n'),
+    restore: () => spies.forEach((s) => s.mockRestore()),
+  };
+}
+
 const HOOK = 'https://oapi.dingtalk.com/robot/send?access_token=abc123def456';
 const MSG = { title: '标题', markdown: '## 正文', url: 'https://kb/review/1', level: 'info' as const };
 /** markdown 正文 = 渠道正文 + 「查看详情」链接（拼接口径见 RenderedMessage.markdown/url） */
@@ -49,14 +62,33 @@ describe('钉钉渠道：webhook 投递与加签', () => {
     expect(calls[0].url).toContain('/robot/send?timestamp=1&sign=');
   });
 
-  it('errcode!==0 → 抛错，错误信息含 errcode 与 errmsg，且不含 secret', async () => {
+  it('errcode!==0 → 抛错，错误信息只带 errcode，不回显远端 errmsg，且不含 secret', async () => {
     const { fn } = fakeFetch({ errcode: 310000, errmsg: 'sign not match' });
     const err = await new DingtalkChannel({ webhook: HOOK, secret: 'DING_SECRET_ABC' }, fn as never)
       .send({ address: 'a' }, MSG).catch((e: Error) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain('310000');
-    expect((err as Error).message).toContain('sign not match');
+    expect((err as Error).message).not.toContain('sign not match');
     expect((err as Error).message).not.toContain('DING_SECRET_ABC');
+  });
+
+  it('远端 errmsg 回显 secret（及 base64 形式）→ 异常与任何级别的日志都不含它', async () => {
+    const secret = 'DING_SECRET_ABC';
+    const b64Secret = Buffer.from(secret, 'utf8').toString('base64');
+    const logs = spyAllLogs();
+    try {
+      const { fn } = fakeFetch({ errcode: 310000, errmsg: `sign not match, AUTH ${b64Secret} secret=${secret}` });
+      const err = await new DingtalkChannel({ webhook: HOOK, secret }, fn as never)
+        .send({ address: 'a' }, MSG).catch((e: Error) => e);
+
+      expect((err as Error).message).toContain('310000');
+      expect((err as Error).message).not.toContain(b64Secret);
+      expect((err as Error).message).not.toContain(secret);
+      expect(logs.text()).not.toContain(b64Secret);
+      expect(logs.text()).not.toContain(secret);
+    } finally {
+      logs.restore();
+    }
   });
 
   it('verifyConfig：缺 webhook → 中文原因；仅有 webhook → null', () => {
