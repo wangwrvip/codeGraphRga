@@ -59,7 +59,16 @@ export class SvnSyncProcessor {
     }
 
     // ④ svn log → commits upsert → last_synced_rev 推进
-    const entries = await this.svn.log(project.svnUrl, { fromRev: (project.lastSyncedRev ?? 0) + 1 }, auth);
+    // `svn log -r N:HEAD` 在 N > HEAD 时不是空结果，而是 `E160006: No such revision N` ——
+    // 项目路径最新 == 仓库 HEAD 时（专属仓库常态、svnadmin 临时仓库必现），空闲轮会整轮抛错，
+    // 而轮询的稳态就是空闲轮。故先取一次仓库 youngest 判定区间是否合法，无事可做就直接跳过。
+    // 注意：这里的 youngest 必须取自 URL 级 `svn info`（其 Revision 即仓库最新修订），
+    // 与「路径级 head」不是一回事（后者要用 `svn log --limit 1` 取路径末次变更）——
+    // 判定 `-r N:HEAD` 是否合法需要的是仓库 youngest。
+    const fromRev = (project.lastSyncedRev ?? 0) + 1;
+    const repoYoungest = (await this.svn.info(project.svnUrl, auth)).revision;
+    const entries =
+      repoYoungest < fromRev ? [] : await this.svn.log(project.svnUrl, { fromRev }, auth);
     for (const e of entries) {
       await this.ds.query(
         `INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)

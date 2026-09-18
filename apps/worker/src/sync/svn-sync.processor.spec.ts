@@ -21,7 +21,11 @@ const cipher = {
 };
 
 const svn = {
-  info: vi.fn(), checkout: vi.fn(async () => undefined), update: vi.fn(async () => ({ output: 'At revision 105.' })),
+  // info：远端 URL 的 Revision 即「仓库 youngest」（与路径级 Last Changed Rev 不是一回事），
+  // 管道用它判定 `svn log -r {last+1}:HEAD` 的区间是否合法；默认给一个比 fromRev 大的值，
+  // 让「有区间」的既有用例走原来的 log 分支。
+  info: vi.fn(async () => ({ url: 'https://svn.example/repo', revision: 110 })),
+  checkout: vi.fn(async () => undefined), update: vi.fn(async () => ({ output: 'At revision 105.' })),
   log: vi.fn(async () => [
     { revision: 101, author: 'a', date: '2026-01-01T00:00:00Z', message: 'm1', changedFiles: ['/x.c'] },
     { revision: 105, author: 'b', date: '2026-01-02T00:00:00Z', message: 'm2', changedFiles: [] },
@@ -106,5 +110,23 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     await p.process(job());
     const repo = (ds.getRepository as unknown as ReturnType<typeof vi.fn>)();
     expect(repo.update).toHaveBeenCalledWith(7, expect.objectContaining({ lastSyncedRev: 105, status: 'ready' }));
+  });
+
+  it('游标已追平（fromRev 越过仓库 youngest）→ 不调用 svn log、不写 commits，状态 ready 且游标不动', async () => {
+    // `svn log -r N:HEAD` 在 N > HEAD 时不是空结果而是报错（E160006 No such revision N）：
+    // 项目路径最新 == 仓库 HEAD（专属仓库的常态、svnadmin 临时仓库必现）时，
+    // 空闲轮会因此整轮抛错 —— 轮询的稳态就是空闲轮，所以这是个必现缺陷。
+    const ds = makeDs(fakeProject({ lastSyncedRev: 105 }));
+    (svn.info as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ url: 'https://svn.example/repo', revision: 105 });
+    const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
+
+    await expect(p.process(job())).resolves.toBeUndefined();
+
+    expect(svn.log).not.toHaveBeenCalled();
+    const calls = (ds.query as unknown as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls.filter((call) => String(call[0]).startsWith('INSERT INTO commits'))).toHaveLength(0);
+    const repo = (ds.getRepository as unknown as ReturnType<typeof vi.fn>)();
+    expect(repo.update).toHaveBeenCalledWith(7, { status: 'ready' });
+    expect(projectUpdates.some((u) => 'lastSyncedRev' in u)).toBe(false);
   });
 });

@@ -35,7 +35,11 @@ const job = (mode?: 'auto' | 'reindex') =>
 
 function makeProcessor(codegraph: { status: ReturnType<typeof vi.fn>; init: ReturnType<typeof vi.fn>; indexAll: ReturnType<typeof vi.fn> }) {
   return new SvnSyncProcessor(makeDsWith(project()), null, {
-    update: vi.fn(), checkout: vi.fn(), log: vi.fn(async () => []), info: vi.fn(), diff: vi.fn(),
+    update: vi.fn(), checkout: vi.fn(), log: vi.fn(async () => []),
+    // 仓库 youngest 取在游标之后，让本用例继续走「有区间 → 调 log」的原路径
+    // （本 spec 只关心索引接管，log 返回空不影响其断言）
+    info: vi.fn(async () => ({ url: 'https://192.168.7.208/svn/x', revision: 4200 })),
+    diff: vi.fn(),
   } as never, codegraph as never, '/repo/products');
 }
 
