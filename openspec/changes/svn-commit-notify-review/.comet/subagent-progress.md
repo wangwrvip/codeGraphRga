@@ -38,10 +38,18 @@
 
 ## 当前状态
 
-- 阶段：`implementing`（T5 因上游缺陷 BLOCKED，已裁定并重新派发）
-- 当前 task：**T5**（implementer=a423867，BLOCKED → 已带裁定恢复）
+- 阶段：`task-review` → **修复轮 2/5**（T5；超出 `standard` 的 1 轮上限，**经用户授权**）
+- 当前 task：**T5**（implementer=a423867）
 - 已完成：**T1**、**T2**、**T3**、**T4**（均勾选并提交）
+- 协调者独立验证（2026-09-18）：build exit 0 / 单测 **197** / 集成 **13 文件 83 用例** 全绿——与各 implementer 报告一致
 
+## 协调者自查修正（2026-09-18，经用户要求深度复核后）
+
+| # | 我自己的问题 | 处置 |
+|---|---|---|
+| A | **T22/T23 顺序错**：我把新增的「项目级配置 API」追加在「文档收尾 + tasks.md 全量勾选」**之后**，导致文档任务会在 7.1 未实现时做全量勾选、且其文档写在配置 API 存在之前必然返工 | 已互换为 **T22 = 项目级配置 API、T23 = 文档收尾**（commit `6585af2`），`Consumes` 改为 T1–T22，映射表补 `7.1 ↔ T22` |
+| B | **搭车 Minor 进修复轮**：协议规定「Minor findings never enter the loop」，而我连续 4 轮把若干 Minor 搭进修复轮（T2/T3/T4/T5） | **已改回**：此后修复轮只收 Critical/Important，Minor 一律记账留最终审查。**代价已显现**：T5 修复轮唯一的回归，正是搭车进来的那条 Minor（解锁列名） |
+| C | **未亲自跑过本 change 的测试**：一直采信 implementer 报告 + reviewer 的证据核验 | 已补跑独立验证（build/unit/int 全绿，见上） |
 
 ### T5 记录
 
@@ -51,6 +59,13 @@
 - 审查（opus）：**通过**，2 条 Important（修复轮处理）+ 4 条 Minor。审查者独立验证了补丁判据（`svn info(url).Revision` 即仓库 youngest；`-r youngest:HEAD` 空 exit=0、`-r youngest+1:HEAD` 报 E160006）与越界核查（两处 spec 夹具属**必要连带**，只补 mock 默认值、未改弱既有断言）
 - 修复轮 1/5：① 守卫条件收窄（`repoYoungest + 1 < fromRev` → 抛错，把「游标越过远端 youngest」从**静默**里放回来）② `handleJobFailed` 加告警幂等闸（避免单点瞬时故障向全部 admin 无界反复发信）③ 解锁结果校验 ④ 给 2 段式 jobId 加「禁止作 bullmq jobId」注释
 - 已接受其 4 条偏离（①唤醒 job 不设 jobId ②咨询锁走 QueryRunner ③`WatchDeps` 增补 ④`app.module.ts` 只登记 `WatchWorkerService`）；三条交接坑中坑 2 已闭合双测、坑 3 已核实不适用、**坑 1 交回协调者 → T23**
+- **修复轮 1 复查：未通过**（复查者用真实 pg 驱动 + 本机 Postgres 实测）
+  - Important 1 守卫收窄：**ADDRESSED**（四种输入边界推演全部自洽，新抛错区间恰是「本就必失败」的输入，无假阳性）
+  - Important 2 告警幂等闸：按字面已做，**但生产路径恒不命中**——`SvnSyncProcessor` 每轮开头先 `status='syncing', errorMsg=null`，`handleJobFailed` 在其后才读项目 → `alreadyAlerted` 恒 false，**告警风暴未被止住**
+  - Minor 1 解锁校验：**NOT ADDRESSED** —— SQL 缺 ` AS ok`，`unlocked[0]?.ok` 恒 `undefined` → 每轮健康解锁都误报「可能仍在持锁」，真回归反而检不出（**这是修复轮 1 引入的回归**）
+  - Minor 2 jobId 注释：ADDRESSED
+- **修复轮 2/5（经用户授权超出上限）**：① 补 ` AS ok` + mock 改真实行形状 ② 根治——给 T3 的两个 scheduler template 补 `attempts: 3` + 指数退避（与 api 路径口径对齐）③ 告警闸改键（与上一条 `watch/error` 审计比对）或移除并说明残留
+
 
 **T5 交接给后续任务（必须带进对应派发）**：
 - **T11 / T12**：`aiReviewJobId`（`ai-review:1`）/ `reviewTimeoutJobId`（`review-timeout:1`）均为 **2 段**，**不能当 bullmq `jobId`**（自定义 id 必须冒号分段恰为 3，否则抛 `Custom Id cannot contain :`）；`impactJobId`/`notifyJobId`/`reviewJobId` 为 3 段可用。
