@@ -91,8 +91,18 @@
     6. **⚠ T19 必办（I-1 的保留意见）**：`contextProvider` 失败时本层只发 `console.warn`（**无 Logger、无聚合、无告警钩子**）⇒ **「生产上是否被看到」完全取决于部署侧是否收集 worker stdout**。**T19 装配时应把该信号接到项目级审计/告警**，否则「格式漂移可观测」只到「有信号」、未到「有人看」。
     7. **`pickContext` 只保序、不重排**（排序在 `LlmRagReviewer.prioritize`）——简报那句「`pickContext(..., 符号源码优先)`」**措辞有误**（`ContextSnippet` 不含变更/调用方信息，纯函数层面无法判定）⇒ **后续任务不要照简报写出第二个排序点**。
   - **记账（转最终审查）**：`pickContext` 的预算口径是「text 长度之和」、**不含片段头 `### path:line` 的渲染开销** ⇒ 「绝不越预算」在它上面**不严格成立**（`flattenDiff` 是严格的）；`formatImpact` 无用例；测试里写死 `8192/4096` 而非取 `@kb/shared` 常量；`Finding` 与 T14 的 `ReviewFindingInput` 是**两处独立声明**（**单向可赋值**：`Finding` 可赋给后者 ⇒ T19 可直接传 `Finding[]` 无需转换；反向不行，`path` 可空性不同）⇒ 未来漂移不会报错。
-- [ ] 5.2 claude-headless 实现（claude -p --output-format json + codegraph MCP + 代理/认证配置化）+ 健康检查与自动回退
-- [ ] 5.3 AI 意见落 review_comments（source=ai，引擎名标注）；AI 无状态变更权的权限测试
+- [x] 5.2 claude-headless 实现（claude -p --output-format json + codegraph MCP + 代理/认证配置化）+ 健康检查与自动回退
+  - **⭐ 简报有两处外部事实错误，协调者实测修正（T18 已按修正落地）**：① **`codegraph mcp` 不存在**（`error: unknown command 'mcp'`），真正的 MCP 命令是 **`codegraph serve --mcp`**；② **`-p/--path` 是 optional**（帮助文本「uses rootUri from client」）⇒ **workdir 不作为 `--path` 传给 codegraph，而走 `run` 的 `cwd`**。本机 claude 用户级配置实测即 `Args: serve --mcp`（无 `-p`）、`✔ Connected`。两处修正已被**硬断言**钉住（`toEqual`/`toBe` 逐字），且经反向验证（把 args 改回简报原文 `['mcp','--path','/tmp']` ⇒ 2 例变红）。
+  - **⭐ T19 必办（T18 审查确认的真实缺口）**：**`diffBudget` 未透传给 `ClaudeHeadlessReviewer`**——`engine-registry.ts` 把 `ctx.diffBudget` 给了 `LlmRagReviewer`，构造 `ClaudeHeadlessReviewer` 时**没传**，引擎内用模块常量 `4096`（`claude-headless.reviewer.ts`）⇒ **部署调大 `KB_AI_DIFF_BUDGET` 时两引擎对同一 diff 截断不同**，「预算可配置」在 claude-headless 这条路上是**假的**。T19 装配时必须注入。
+  - **T19/T22 记账**：① **降级不可逆且无人工恢复口**（只能重启 worker），需 T22 文档记录；② 降级告警与审计的 `project_id` 取**当前初审项目**，多项目共用 worker 时归属随触发顺序而变；③ 真实链路探测耗时未验证（全部注入 `run`），与设计 §10「claude-headless 仅冒烟、不作验收依据」一致；④ `health()` 复用 `timeoutMs` 而非简报写的独立 10s（报告已披露取舍理由，判断合理）。
+  - **记账（转最终审查）**：`engine-registry.spec.ts:166` 是 `:221` 的**重复**（循环不增加覆盖）且标题「新建注册表」与内容错位（只建一个）；`engine-registry.ts` 类内注释「每次 get 都重建会绕开进程内状态」**不准确**（那些状态全在注册表实例上、不在被缓存的 reviewer 上）；`FakeNotify.notifyUsers` 少一个 `link` 参（因 spec 被 tsconfig 的 exclude 排除且项目无 typecheck 脚本，**该偏差不会被类型检查捕获**）；默认 `spawnRun` 的 `cwd ??` 回落分支无覆盖。
+- [x] 5.3 AI 意见落 review_comments（source=ai，引擎名标注）；AI 无状态变更权的权限测试
+  - **⭐ T22 必办（T19 复查发现的「条件性升级」陷阱）**：T19 的「无路可退」判据是 `!probe.ok && reviewer.engine === requested`。而 `EngineRegistry` 对**非 `claude-headless` 的一切值**（含空串、未知名）都 `resolve` 到默认引擎，`probe` 也**只探默认引擎** ⇒ 当 `projects.ai_engine` 是**未知名**时，`reviewer.engine ('llm-rag') !== requested ('未知名')` 被判成「发生了回退」⇒ **初审照跑**，哪怕 llm-rag 本身不健康（实测输出 `state:'done'`、`reviewCalls:1`、**无降级审计**），与「探不通 ⇒ 不调 `review()`」的用例承诺相反。
+    - **今天不可达**：`projects.ai_engine` **无 CHECK 约束**（迁移只写 `VARCHAR(32) NOT NULL DEFAULT 'llm-rag'`）、且**当前无任何 API 写入口**（已 grep 确认）。
+    - **⇒ T22 加项目级配置写入口时，若允许 `AI_ENGINES` 之外的值，本陷阱立即变成真缺陷。** T22 必须二选一：① 把 `ai_engine` 的取值**约束在 `AI_ENGINES`**（DTO 校验 + 数据库 CHECK）；或 ② 修 T19 的判据（**让 `probe` 回报它实测的引擎**，再与 `reviewer.engine` 比，而不是拿 `requested` 比）。
+    - **⚠ 修法警告**：**不要简单地把 `probe` 调两次**——`probe` 带连续失败计数的副作用（`engine-registry.ts`），双探会打乱阈值语义。
+  - **记账（转最终审查）**：① **`degrade()` 的审计 `engine` 字段在回退路径上会指错引擎**（`ai-review.processor.ts` 用 `row.ai_engine` = **被请求**的引擎；「请求 claude-headless → 实际跑 llm-rag 且 llm-rag 失败」时审计写 `claude-headless`，而真正失败者无处可查——评论表此时为空）。判据：`reviewer.engine` 在手，`degrade` 却没接该参数。② **`alerted` 去重是进程级、跨项目**（`AiReviewWorkerService` 每进程一个 processor），而 T18 的 `fallbackAlerted` 是**每项目一个注册表**；收件人 `adminUserIds` 又是**同一批全局 admin**、告警正文只写触发那条的项目名与 revision ⇒ **A 项目首次故障的告警会吃掉 B 项目同原因同引擎的首次告警**。键里加 `projectId`（或把告警范围限回项目）可同时保住去重与归属。③ 修复者的去重键理由（「瞬时故障不该吞掉引擎故障告警」）**只成立一半**：`reason` 只有两个取值，跨 reason 确实挡住了；但**同一 reason 内不同根因仍互相吞**（首次是 diff 取不到、其后真·LLM 502 长期失败 ⇒ 后续全静默、只剩审计）。
+  - **另记（记账）**：`reviews.ai_engine` 的语义被 T19 修复**改写**了——T13 定义是「建评审时的快照」，运行后现在变成「最后一次请求的引擎（按当时项目配置）」，而**实际干活的引擎只记在 `review_comments.engine`**。用户可见面已核：`review.ai_engine` 全仓只有 api 回传、**web 里无任何渲染点**（前端引擎名一律取自评论）⇒ 当前无用户可见错误。
 
 ## 6. 验证与收尾
 

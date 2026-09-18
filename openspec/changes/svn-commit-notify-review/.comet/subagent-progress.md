@@ -45,9 +45,13 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T17 已收口**；下一步 = **T18（claude-headless 实现 + 健康检查 + 自动回退告警）**
+- 当前 task：**T19 已收口（AI 段收口）**；下一步 = **T20（集成测试：svnadmin 临时仓库全闭环）**
+  - **⚠ 第一次派发被平台中断**（非失败）：agent 在第 13 次工具调用、46 秒后停下，最后一句是「Now let me write the failing tests first (RED)」——**远早于任何实现**。**协调者核验落盘**：工作树干净、`apps/worker/src/ai/` **无任何 T18 新文件**、**无残留探针**、报告文件未创建、`HEAD` 仍 `72d279e` ⇒ **零落盘，从零重派即可，无需接管半成品**（与 T13 首次修复轮那次不同——那次有 161 行半成品）。
+  - **重派用同一份 prompt**（其已被协调者实测修正过，无需改动）。
 - 已完成：**T1**–**T15**（均勾选并提交；**tasks.md 4.2/4.3 已随 T15 整条勾选**）
-- HEAD：**`e54ed52`**（T17 修复轮 2）；tasks.md 尚有 **7** 项未勾选
+- HEAD：**`a9bc88d`**（T19 裁决落实轮）；tasks.md 尚有 **5** 项未勾选
+- T19 交付链（**已收口**）：`a03c7bc`（实现 9 文件 +1481/−23，`DONE`）→ 首轮三条顾虑经协调者裁决（**回退死代码必修 / 告警去重必修 / body 格式偏离批准**）→ **裁决落实轮 `a9bc88d`**（2 文件 +135/−33）→ 定向复查 opus **全部 ADDRESSED、无新增 Critical/Important**
+- T18 交付链（**已收口**）：`fab3dd6`（实现 4 文件 +1261）→ 首审 opus **通过**（0 C / 3 I / 4 M）→ **修复轮 `d1650aa`**（三条弱用例）→ 定向复查 opus **三条全 ADDRESSED、无新增 Critical/Important** → 协调者更正一条被证伪的归因（`30f6f0e`）
 - T17 交付链（**已收口**）：`72568fd`（实现 11 文件 +1317，**实现者未完成即停下、协调者接手收口**）→ 首审 opus **通过**（0 C / 4 I / 7 M）→ **修复轮 1 `a7b76aa`**（I-1/I-2）→ 定向复查**证伪其反向验证声称**（三条防回归用例无效）→ **修复轮 2 `e54ed52`**（补真反例 + 修 docstring + 就地更正报告）→ 判定复查 opus **独立复现注入-还原、声称成立、无新增 Critical/Important**
 - T16 交付链（**已收口**）：`45a69f5`（实现 11 文件 +996/−6，`DONE_WITH_CONCERNS`）→ **首审报告不可信**（假 Critical + 行号错位，协调者推翻）→ **独立重审**（推翻其 Critical/多数 Important，但找到 1 条它漏掉的真 Important）→ 修复轮 `83e823d`（4 文件 +250/−1）→ 定向复查 **全部 ADDRESSED、无新增 Critical/Important**
 - T15 交付链（**已收口**）：`0c57245`（实现 14 文件 +1178/−5，**实现者未完成即停下、协调者接手收口**）→ 首审 opus **通过**（0 C / 2 I / 5 M）→ 协调者更正 `4dee494`（5 文件 +24/−17）→ 定向复查 sonnet **更正全部成立、无新增 Critical/Important**
@@ -1000,3 +1004,189 @@ diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐�
 - **✅ Fix diff 逐文件核过，无新问题**：`llm-rag.reviewer.ts` **纯注释**（判据行未变）、`parse-findings.ts` **纯 docstring**（函数体一行未动）、spec 为三条改名 + 新增 1 条（断言数量与强度未变）；新用例**不改变**正常 `'[]'`/围栏 `'[]'` 的「不重试」路径。
 - **范围外观察（不阻塞，记账）**：① `llm-rag.reviewer.spec.ts:335` 的用例名措辞松散（写「对象包数组，解析层直接抛错」，实际机制是**文本里没有 `[`**；真正的「形状不合模板」由 `parse-findings.spec.ts` 覆盖）；② **`.superpowers/**` 未被 git 跟踪** ⇒ 报告内容**不在任何 commit 的 diff 中**，`e54ed52` 无法作为「就地更正」的版本化证据（复查者按**当前工作树**实读裁定，并主动声明该前提——**处置得当**）。
 - **协调者另记**：`e54ed52` 的提交信息是 `test(ai):` 前缀（纯测试 + 注释/docstring 改动，**无产品逻辑变更**），与 diff 实际内容一致。
+
+#### T18 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `72d279e`** ← 审查包的 diff 基点
+- **⭐ 协调者实测的外部事实（简报 Step 3 让实现者实测的部分，已替它做掉；简报原文有两处错）**：
+  - **① `claude` 在 PATH 且可用**：`which claude` → `/home/wangwenrong/.local/bin/claude`；`claude --version` → **2.1.270 (Claude Code)**，exit 0 ⇒ 简报那条「若不在 PATH 则记已知限制」的**兜底分支本次不触发**。
+  - **② `codegraph mcp` 不存在**：`codegraph mcp` → **`error: unknown command 'mcp'`**；子命令表里只有 `install`（那是「把 MCP server 装进各 agent 配置」，非「以 MCP 模式运行」）。
+  - **③ 真正的 MCP 命令是 `codegraph serve --mcp`**，且 **`-p/--path` 是 optional、帮助文本明说「uses rootUri from client」**。本机 claude 的用户级配置实测为 `Command: codegraph / Args: serve --mcp`（**无 `-p`**），**Status: ✔ Connected**。
+  - **⇒ 简报的 mcp-config 内容两处错**：命令名（`mcp` → **`serve --mcp`**）、以及把 `--path` 写进 args（实际路径由 client 的 rootUri 提供）。
+  - **裁决**：`args` 用 `["serve", "--mcp"]`；**`workdir` 不作为 `--path` 传给 codegraph**，而是通过 **claude 进程的 `cwd`**（`run` 实现里给 `spawn` 设 `cwd: workdir`）确立项目根。**并明确告知实现者：简报用例 7（「`workdir` 被写进 mcp-config 的 args」）与新事实冲突，须改为断言 `cwd` 或 mcp-config 形状，并在报告里说明偏离理由。**
+- **注入的 T17 复用口径**：`review()` 失败**必须抛错不得返回 `[]`**（T19 靠此区分 `done`/`unavailable`）；`parseFindings` 返回 `{findings, dropped, emptyArrayAnswer}`，**不得再用裸正则重扫 raw**（有效反例 `'[{"findings":[]}]'` 会骗过裸正则）；`parseFindings` 对**非 JSON 抛错**（正对本任务用例 4）。
+- **注入的范围口径**：`EngineRegistry.probe` 的失败计数是**本进程内**（简报已写明），**不做跨进程/持久化**；**降级告警「只发一次」**指「连续 2 次失败触发降级后只告警一次」，**不是每次失败都告警**。
+- **⭐ 注入的测试质量硬要求（针对本 change 的前科）**：明确点名两类无效用例——**①「不保护任何东西」（只断言出现过某词/对字面量断言不变量/恒真）**；**②「声称做过反向验证而实际不成立」**——**若声称某用例能咬住某缺陷，必须真的把产品代码改错、跑一次、看到变红、再还原，并把两次运行输出写进报告，不得由推理代替实跑**（T17 修复轮的血债）。并具体指出用例 1/2/3/7 都应当能用**真值断言**（断言 `run` 收到的实际 args/env/cwd、断言解析结果）。
+- 风险信号预判：**命中**公共 API 契约（`EngineRegistry`/`ClaudeHeadlessReviewer` 供 T19 消费）／安全敏感面（**出网代理配置注入**、`claude -p` 的 prompt 含源码片段）／跨模块（worker 内 + 配置面 `PlatformConfig.claude`）／diff 预计 > 200 行 → **需派每任务 reviewer**
+- 勾选注意：T18 勾 **tasks.md 5.2**。
+
+##### ⚠ 中断/停摆事件台账（协调者记，供恢复与最终审查参考）
+
+本 change 至今出现 **4 次** agent 非正常终止，性质各不相同，处置也不同：
+
+| # | 任务 | 现象 | 落盘情况 | 处置 |
+|---|---|---|---|---|
+| 1 | T10 修复轮 | **用户主动中止**（非失败），最后一句是「参数位置差一位…我去修下标」 | **有 161 行未审过的半成品** | 重派新 agent **先读未提交 diff、自行判断沿用或推翻、对其正确性负责**；**不追加轮次**（中止≠轮次用尽） |
+| 2 | T13 首审 | **平台 API 流错误**（`error decoding response body`） | 报告未落盘，工作树零改动 | 重派，并把它**最后停在的那句话**交过去（它正要验证「硬崩 vs `@Optional` 单独够不够」） |
+| 3 | T15 实现 | **未完成即停下**，报回来的是**被截断的上下文分析摘要**（非回报契约） | **全部实现已落盘、未提交**；含自建的 SSR 挂载框架 | **协调者接手收口**（删除自建框架、补接线断言、修类型错误、写报告、提交） |
+| 4 | T17 实现 | **同 #3 的形态**（报回上下文摘要、未提交） | **全部实现已落盘、未提交**；含 6 个误产出编译垃圾 | **协调者接手收口**（清理垃圾、独立复核结论、跑门禁、写报告、提交） |
+| 5 | T18 实现（第一次） | **平台中断**，最后一句「Now let me write the failing tests first (RED)」 | **零落盘**（工作树干净、无新文件、无探针） | **从零重派**（同一份 prompt，无需改动） |
+
+**协调者的分类判据（供后续复用）**：
+- **「有半成品落盘」** ⇒ 重派时**要求新 agent 先读未提交 diff、自行判断沿用或推翻、并对那部分正确性负责**（#1）——**不假装它不存在，也不替它背书**。
+- **「实现完整但未提交」** ⇒ 协调者**接手收口**（#3/#4）：清理、独立复核关键结论、跑门禁、写报告（**明确区分标注「实现者自报（未经独立验证）」与「协调者核验（实跑或实读）」**）、提交。
+- **「零落盘」** ⇒ **从零重派**（#5），无需任何接管动作。
+- **共同点**：**每次都要先实测落盘状态**再决定处置，不靠推断。四次中有三次的「最后一句」提供了有用线索（#3 给了未解决的阻塞、#1 给了方向、#5 证明它刚开始）。
+
+#### T18 记录（已实现，审查在飞）
+
+- 实现提交：**`fab3dd6`**（4 文件 **+1261**，全部新增；BASE `72d279e`）。状态 `DONE_WITH_CONCERNS`。**未触碰任何既有文件**（协调者 grep 确认）、控制字节全 0、未勾任何 checkbox。
+- GREEN：`pnpm vitest run apps/worker/src/ai` **121/121**（新增 53：reviewer 28 + registry 25）；`pnpm test:unit` **642/642**；`pnpm -r build` 三个 app 全 Done。
+- **两处外部事实修正的落实**：mcp-config 落地为 `{"mcpServers":{"codegraph":{"command":"codegraph","args":["serve","--mcp"]}}}`；**workdir 不进 args、走 `run` 的 `cwd`**。**用例 7 按授权改为断言 `cwd` + mcp-config 文件形状**，偏离与理由写入报告 §1②（**未默默改掉**）。
+- **`run` 签名扩展**：从简报的 `(args, env)` **扩成 `(args, env, cwd?)`**（落实「workdir 走 cwd」的必要条件；省略时回落 `workdir`）。**交审查者判断该扩展是否合理、是否与简报的注入点契约兼容。**
+- **⭐⭐ 本轮最重要的交付：反向验证实跑 14 处缺陷植入（M1–M14）**，声称「逐条变红后还原（`RESTORED-IDENTICAL`）」。**协调者已抽验两条，均成立**：
+  - **M10**（把 mcp-config 改回简报原文 `['mcp','--path','/tmp']`）⇒ 协调者注入后实测 **`2 failed | 26 passed`**（失败用例名：「mcp-config 内容为 codegraph 的 stdio MCP」与「**mcp-config 是真实文件且内容完整（缺文件时 claude 只会静默降级成无 MCP，无任何报错）**」），还原后 28 passed。**数字与声称一致（2 例）**。
+    - **M10 的意义**：它专门验证「**协调者实测修正的那条外部事实**」被测试**真正钉住**，而非只写在代码里。**协调者未要求该验证**——实现者主动把协调者的结论也纳入了反向验证。
+  - **M1**（`:109` 的「重试耗尽后抛错」改成 `return []`）⇒ 协调者注入后 **6 例变红**（含一整组「失败即抛错（不返回 `[]`）」），还原后 28 passed。
+  - **⇒ 这是本 change 首次有实现者的反向验证经协调者抽验后完全站得住**（前例：T17 修复轮 1 的反向验证声称被证伪）。
+- **协调者已要求审查者另抽 3 条**（**不抽已验的 M1/M10**，例如 M7/M8 告警只发一次、M14、涉及 `parseFindings` 复用的），并判断 14 条声称整体是否可信、有无「声称变红而实际不变」的。
+- **实现者的 4 条顾虑（记账转最终审查）**：① `diffBudget` 仍是模块常量 4096、**未接 `PlatformConfig.ai.diffBudget`**，建议 T19 装配时注入；② **降级不可逆且无人工恢复口**（只能重启 worker），需 T22 文档记录；③ 真实链路探测耗时未验证（全部注入 `run`）——与设计 §10「claude-headless 仅冒烟、不作验收依据」一致；④ 降级告警与审计的 `project_id` 取当前初审项目，**多项目共用 worker 时归属随触发顺序而变**。
+- 风险信号：公共 API 契约（`EngineContext`/`EngineRegistry` 供 T19）／跨模块（复用 T17 的 `parseFindings`/`budget`、`sync/audit.writeAudit`、`NotifyProcessor.notifyUsers`）／安全敏感面（**出网代理配置注入**、`claude -p` 的 prompt 含源码片段）／diff > 200 行（1261）⇒ **已派每任务 reviewer**。
+
+#### T18 审查结果（opus，`review-72d279e..fab3dd6.diff`）
+
+结论：**通过**（**实现本身正确**）。**0 CRITICAL、3 IMPORTANT、4 MINOR**。3 条 Important **全是测试保护力问题，不是实现缺陷**。
+
+- **✅ 实现面全部核验通过**：两处外部事实修正**被硬断言钉住**（`toEqual`/`toBe` 逐字，非 `toContain`）且审查者独立复现 M10；`run` 签名扩展 `(args, env, cwd?)` 合理且与注入点契约兼容；`review()` **所有失败路径**（信封非 JSON、缺 `result`、全项非法、`run` 抛错/超时、两次 attempt 全败）均落到终局抛错、**无一处 `return []`**（审查者用 M19 注入验证 ⇒ **8 failed**）；降级逻辑（阈值 2、成功清零、触发前归零、告警闸、降级后 `get` 一律返回 `llm-rag`、计数与标记均实例字段无持久化）全部正确；env 注入正确且**未配 proxy 时显式 delete 继承来的代理变量**；`health()` 有超时、不抛错；无新依赖、控制字节 0、`products/` 未触碰。
+- **⭐⭐ 反向验证 M1–M14 经第三方抽查：数字与用例名全部属实**（审查者独立注入 15 条）——M1/M2/M3/M4/M5/M6/M7/M8/M9/M10/M11/M12/M14 **逐条准确**；**M13 偏保守**（声称 17 failed、实际 **21 failed**，因缺 `extractResult` 会连带 registry 的 4 条透传用例一起红）。**⇒ 无「声称变红而实际不变」的情况。** 这是本 change **首次**反向验证经受住第三方抽查。
+- **🔴 但审查者抓到三条「标题强于断言」的弱用例（均非我抽验的那两条）**：
+  1. **I-1 `spec:268`「两次调用都失败」不约束重试次数**：断言只有 `out.ok === false` 与 `calls.length >= 1` ⇒ **用例名承诺的「两次」没有任何断言**。审查者注入 M17（`attempt < 2` → `attempt < 1`，**彻底取消重试**）⇒ **该用例单独跑仍绿**（只有另一条 `:230` 在守重试）。
+  2. **🔴 I-2 `spec:280`「失败时不留下 mcp-config 临时文件」恒真**：只断言 `rejects.toThrow()` + `calls.length > 0`，**从不检查临时目录是否真的被删**。审查者注入 M18（`finally` 里 `await rm(dir,…)` → `void dir`，**彻底不清理**）⇒ **53 passed 全绿**。**协调者独立复现：同样注入 ⇒ `28 passed` 全绿，文件泄漏无人发现。**
+     - **这是真实的生产隐患**（临时目录持续泄漏）且**套件完全看不见**。
+  3. **I-3 `engine-registry.spec:150` 缓存用例钉错层级**：审查者注入 M15（架空 `cache`，`get` 恒 miss）⇒ 该用例红，**但标题声称要防的场景「降级后 `get` 仍返回 LlmRagReviewer」照绿**（`:189` 通过）⇒ **真正该守的不变量（降级不被绕开）没被钉住**，红的是 `toBe` 身份断言。报告 §4.2 写「有用例钉住」**与实测层级不符**。
+- **⭐ 教训（协调者记）**：**我抽验 M1/M10 时挑的是实现者最得意的两条，全部成立；审查者挑的是它没提的三条，全部命中。⇒ 抽查不能只抽被告方最有信心的那几条。** 我已在派发审查时要求「不抽协调者已验的那两条」——**该要求直接导致了这次发现**。
+- **4 条 Minor（记账转最终审查）**：① `FakeNotify.notifyUsers` 只有 3 参、缺 `link`，与 `EngineNotifier`（4 参）及生产 `ProtocolProcessor.notifyUsers` 不一致（因 spec 被 `tsconfig.json` 的 `exclude` 排除且项目无 typecheck 脚本，**该偏差不会被类型检查捕获**）；② **`diffBudget` 未透传给 `ClaudeHeadlessReviewer`**（`engine-registry.ts:104` 给了 `LlmRagReviewer`，构造 `ClaudeHeadlessReviewer` 时没传，引擎内用模块常量 4096）⇒ **若部署调大 `KB_AI_DIFF_BUDGET`，两引擎对同一 diff 截断不同** ⇒ **已标记为 T19 必办**（「预算可配置」在 claude-headless 上是假的）；③ 默认 `spawnRun` 的 `cwd ??` 回落分支无覆盖（审查者用 M16 验证 ⇒ 53 passed 全绿，运行期行为正确、仅覆盖缺口）；④ `health()` 复用 `timeoutMs` 而非简报写的独立 10s（报告 §6 已披露取舍理由，判断合理）。
+- **处置**：派修复轮，范围**严格三条弱用例**（均要求**注入-还原的实跑证据**）；4 条 Minor 一律记账。**并特别要求：I-2 的新用例必须真的能咬住**（把 `rm` 换成 `void dir` 后必须红）。
+
+#### T18 修复轮 1/1（已完成，定向复查在飞）
+
+- 提交：**`d1650aa`**（2 文件 **+90/−9**，BASE `fab3dd6`）。状态 `DONE`。**产品代码零改动**（`reviewer.ts`/`registry.ts` 均不在 diff 内）⇒ 纯测试修复，符合「`mkdtemp` 路径已足够」的判断。控制字节全 0。
+- GREEN：`pnpm vitest run apps/worker/src/ai` **126/126**（58 例：reviewer 31 + registry 27，修复前 53 例）；`pnpm test:unit` **647/647**；`pnpm -r build` 全 Done；修复者称**连续 15 轮 ai spec 全绿**。
+- **⭐⭐ 协调者独立复现 M18：3 条红，与声称逐字一致**（前次修复前注入是 **28 全绿**，现为 **3 failed | 28 passed**）。失败用例名证明新判据**真的在查文件系统**：
+  - `失败时不留下 mcp-config 临时文件…`（原 I-2 用例，已补文件系统断言）
+  - `临时文件清理 > 失败路径：review() 抛错后临时目录不再存在（finally 的 rm 真的执行了）`
+  - `临时文件清理 > 成功路径：正常返回后临时目录同样不再存在`
+- **⭐⭐ 协调者独立做了双向泄漏面确认**：① **正常跑一次测试后残留 `0`** ⇒ 清理逻辑真的生效；② **注入 M18 那次留下 26 个** ⇒ 判据真的能咬住。
+  - **⚠ 中间的一次误判（协调者记，供后续参考）**：协调者先看到 `/tmp` 下有 **26 个 `kb-claude-mcp-*`**，一度疑为「修复者声称已清理但实际有残留」。**核实时间戳后判定：26 个全部是 `01:01:29`（协调者自己注入 M18 跑测试的时刻），与修复者无关。** ⇒ **归属必须按时间戳核对，不能按「现象存在」推断来源**。协调者已清理这 26 个，并复查为 0。
+- **⭐ 修复者推翻了协调者给的一个建议（协调者已被说服）**：协调者建议 I-2 用「调用前后 `tmpdir()` 下 `kb-claude-mcp-*` 目录数不增加」作判据；**修复者实跑发现它脆弱**（11 轮红 4 轮）——成因是**兄弟用例在同文件内并发**、各有活着的临时目录，计数把「正在进行中」误判成泄漏（失败输出 `expected [ 'kb-claude-mcp-H2xyk5' ] to deeply equal []`，而该目录跑完再查已不存在）⇒ **删除该判据、改用基于确切路径的确定性断言**，替换后 15/15 全绿。
+  - **协调者态度**：**不坚持自己的建议**，已要求复查者独立核验「该理由是否成立」（含「vitest 默认同文件内是否并发」与「改用确切路径后是否真的不再脆弱」）。
+- **I-3 的处置**：修复者**没有**让不变量用例去咬 M15——理由是「**架空缓存并不违反**『降级不被绕开』（`resolve` 照读降级标记）」⇒ 把两条断言各自放回**准确层级**：身份断言归「缓存事实本身」，另补「降级前提下连续三次 `get` 断言**语义**」与「降级是实例级状态、新实例不受影响」；报告 §4.2 的失实表述已更正。**该论断已交复查者核验**（若说错则是 Important）。
+- 三个插桩实跑（修复者）：**M17 → 2 红**、**M18 → 3 红**、**M15 → 1 红**。
+- **协调者给复查者的四点必答**：① 三个插桩各自独立实跑；② **独立测泄漏面**（先记基线，避免把已有残留算成发现）；③ 核验「推翻协调者建议」的理由；④ 核验 I-3 重分层论断。另要求**连续跑 10 轮**确认新用例不脆弱。
+
+#### T18 修复轮定向复查（opus）—— **三条全部 ADDRESSED，无新增 Critical/Important**
+
+- **✅ 三个插桩独立实跑**（复查者在仓外 `/tmp/t18v/repo`，产品代码 md5 与 `d1650aa` 逐字节相同）：
+  - **M17 → `2 failed | 124 passed`**，红例含 **I-1 目标用例**（`spec.ts:268`，标题已补为「…且**恰好重试一次（共 2 次 CLI 调用）**」）与 `:230`；
+  - **M18 → `3 failed | 123 passed`**，泄漏净增 **+30**，红例正是 I-2 原用例 + 两条新增「临时文件清理」（失败路径/成功路径）⇒ **修复者「M18 ⇒ 3 红」属实**；
+  - **M15 → `1 failed | 125 passed`**（自然读法：只有 `:150` 身份用例红，`new` 的不变量用例照绿）⇒ 与修复者报的「1 红」一致。
+  - 复查者补测：**部分清理变体（仅失败路径泄漏）⇒ 精确 2 红**，成功路径用例**正确保持绿** ⇒ **判据可分辨**（不是「一红全红」的粗判）。
+- **✅ 泄漏面独立测量**：基线 **0** → 正常跑（126 passed）跑前 0 / 跑后 0 ⇒ **净增 0**（协调者的 0 已被独立复现）；注入 M18 那次 **0 → 30**（对照成立）。
+  - 复查者自己的 212 个实验残留**全部搬进 `/tmp/t18v/quarantine`（移动非删除）后整体删除**，终态 `/tmp/kb-claude-mcp-*` **= 0**。**处置得当。**
+- **✅ 新用例不脆弱**：`claude-headless.reviewer.spec.ts` **10/10 绿**、`engine-registry.spec.ts` **10/10 绿**；新用例**无固定超时、无 setTimeout、无时序依赖**；确切路径断言**经「212 残留 + 并发模式」两种压力确认免疫**。
+- **⭐ 复查者推翻了修复者拒绝协调者建议的「理由」（协调者已独立复核确认）**：
+  - 修复者称计数判据脆弱因「**同文件内并发**」；
+  - **复查者实证证伪**：`vitest.config.ts` 全文无 `sequence`/`concurrent`/`pool`/`fileParallelism`，两 spec 内也无 `it.concurrent`/`describe.concurrent` ⇒ **vitest 2.1.9 默认同文件内串行**；且它引述的失败输出是**恰好一个**目录（`[ 'kb-claude-mcp-H2xyk5' ]`），而**真并发下是成批存活**（复查者一次列出 212 个）⇒ 单目录更像**它自己 M18 注入期的残留**（其报告自述注入期残留达 81 个）；
+  - 实证：干净基线 + 正确代码 ⇒ 计数判据 **0/20 红**（稳定）；放回 212 残留 ⇒ **20/20 红**（与其观察同形）；加 `--sequence.concurrent` ⇒ 20/20 红。
+  - **⇒ 决定对（改用确切路径严格更优：对残留与并发都免疫），理由错（不是并发，是 `/tmp` 残留）。**
+  - **协调者独立复核**：`grep` 确认 `vitest.config.ts` 无并发配置、两 spec 无并发用例 ⇒ **证伪成立**。**协调者已自己更正该注释**（纯注释、无逻辑，按 T15 先例）：改为「它对**环境里已有的残留**敏感…**注意不是并发问题**…曾把成因写成「兄弟用例并发」，经实测证伪并更正」。改后该 spec **31 passed**、控制字节 0、泄漏面 0。
+- **✅ I-3 重分层论断核验通过**：复查者用直接探针（缓存被完全架空、`resolve` 不动）实测输出 `engine_result engine= llm-rag` ⇒ **架空缓存时降级仍生效**（`resolve` 只读 `claudeDegraded`，与 `cache` 无因果）⇒ 修复者「架空缓存并不违反『降级不被绕开』」**成立**，分层恰当。
+- **4 条 Minor（记账转最终审查）**：
+  1. **`engine-registry.spec.ts:166` 是 `:221` 的重复**（同 `failing()` + 两次 `probe` + 同两条断言，只套了 `for(n<3)`；因 `get` 在两次调用间无状态变更，**循环不增加任何覆盖**）；且标题含「**新建注册表**也一样降级」，但该用例只建了**一个**注册表（「新建实例」是 `:180` 的事）⇒ **标题与内容错位，恰是本轮要修的同一类问题，但未修完**。真正新增覆盖的只有 `:180`「降级是实例级状态」（全文件唯一构造两个注册表的用例，可咬住「状态被做成模块级」）。
+  2. **报告 §8.2 与 spec:321-323 把计数判据的失败归因于「同文件内并发」，与本仓配置不符**（真因是 `/tmp` 残留）——**spec 注释已由协调者更正**；报告 §8.2 在 gitignore 目录内、属 scratch，**记账即可**。
+  3. `engine-registry.spec.ts:157` 注释「本用例对『架空缓存』这个变异应当保持绿」**只在自然读法下为真**（若注入写成「命中即返回 `undefined`」会红在 TypeError 上）。
+  4. **`engine-registry.ts:65` 既存注释漂移**（「每次 get 都重建的话，下面这些进程内状态会被绕开」——但 `claudeFailures`/`claudeDegraded`/`fallbackAlerted` **全在注册表实例上、不在被缓存的 reviewer 上**；M15 实证架空缓存后降级照常工作）⇒ 属**既存**产品注释漂移，非本 diff 引入。
+  - 首轮 4 条 Minor（`FakeNotify` 少 `link`、**`diffBudget` 未透传**、`spawnRun` 的 `cwd ??` 分支无覆盖、`health()` 复用 `timeoutMs`）仍挂账。
+- **协调者裁定：不再开轮**。理由：三条 Important 已 ADDRESSED 且经独立验证；余下**全部是 Minor**，复查者本身也建议「随最终审查处理，不阻塞验收」；**事实性表述错误（第 2 条）我已自行更正，不为此开轮**（按 T15 先例）。**第 1 条（新用例重复 + 标题错位）明确记账**，让最终审查看到「本轮要修的类未修完」。
+- **⭐ 本轮方法论（协调者记）**：**协调者的建议被推翻时，要分别核验「决定」与「理由」**——本次决定对、理由错。若只看「它推翻了我」就接受，会把一条**事实错误**（同文件并发）留在注释里传播；若只看「我的建议被否」就坚持，则无视了确切路径判据**确实更优**。
+
+#### T19 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `30f6f0e`** ← 审查包的 diff 基点
+- **⭐⭐ 裁决一（简报用例 10 会直接抛错——同一陷阱第三次出现）**：简报用例 10 要求 `jobId='ai-review:<id>'`，但 **T13 已交付的代码与断言**（`apps/worker/test/review.int.spec.ts:368`）白纸黑字写着「**不得设自定义 jobId：`aiReviewJobId` 是 2 段冒号，bullmq 会抛 `Custom Id cannot contain :`**」。依据：bullmq 校验「含 `:` 则分段必须恰好为 3」（`Job.create`，`job.js:1073-1075`）⇒ `ai-review:<id>` 是 **2 段 ⇒ 必抛**。
+  - **裁决**：用例 10 **改为断言 `opts.jobId === undefined`**（与 T13 已交付行为一致）；**幂等由 `ai_state === 'done'` 早退保证，不靠 jobId**（简报步骤 2 已写明）。
+  - **这是同一陷阱在本 change 的第三次出现**（前两次：T13 的 `reviewTimeoutJobId`、`aiReviewJobId`）⇒ **已作为模式记录**：凡「用 2 段带冒号的 id 当 bullmq jobId」的写法，一律先查 `dto.ts` 里该函数的注释（其中已明确标注哪些「禁止作 bullmq jobId」）。
+- **⭐ 裁决二（复用 T17 的解析层，不重写）**：简报让 `context-provider.ts` 用 `codegraph node <symbol> -p <workdir>` 取源码，但**T17 已交付该命令的解析层**（`codegraph-source.ts` 的 `parseCodegraphNodeOutput` / `codegraphNodeArgs` / `UnparsableCodegraphOutputError`，含**三分法**）。**裁决：复用，不另写一套**（另一套解析正是本 change 反复防的「两份实现必然漂移」）。协调者已在 T17 实测过该命令的真实输出形态。
+- **⭐ 注入的四条跨任务交接（前序任务留的账，在 T19 汇合）**：
+  1. **`contextProvider` 失败必须同时「不阻塞」与「可观测」**（T17 审查 I-1 的**保留意见**——T17 只发了 `console.warn`，审查者指出「只到有信号、未到有人看」）⇒ **T19 是补落点的地方**：简报要求写审计 `ai/info{reason:'context-unavailable'}`，**审计要写在 provider 里**（它才是能碰 DB 的那层）。并**明确区分**：命令失败/符号未找到 ⇒ `[]`（不阻塞）；**格式漂移** ⇒ `[]` **但必须写审计/告警**。
+  2. **`diffBudget` 必须透传给两个引擎**（T18 审查确认的真实缺口）：`EngineRegistry` 给了 `LlmRagReviewer` 但**没给** `ClaudeHeadlessReviewer`（引擎内用常量 4096）⇒ 调大 `KB_AI_DIFF_BUDGET` 时两引擎截断不同、「预算可配置」是假的。**T19 装配时必须补**（签名需改就改）。
+  3. **`aiQueue` 接真实队列**（T13 留的注入点；T13 的集成用例已用假 queue 钉住「确实入队」）。
+  4. **AI 无状态变更权**：注释写明「不调用 `transition()`」，且**用例 2 与用例 4 都要断言 `status` 仍为 `'pending'`**。
+- 其他注入：`review_comments` 字段语义与 T14 `addAi` 完全一致（含 DB 的 `ck_review_comments_source` CHECK 兜底）；裸 `query()` 二元组陷阱（写操作用 `affected`）；**「标题强于断言」与「声称做过反向验证而实际不成立」两类无效用例**（并**点名 T18 刚为此修过一轮**）；**注入实验纪律**（仓外或还原 + `md5sum -c`；**残留自行清理并报告数量**——本 change 刚发生过「把别人实验残留误判为泄漏」）。
+- 风险信号预判：**命中**跨模块（worker 内多服务 + 队列接线）／安全敏感面（**AI 意见落库的 `author_id=NULL`/`source='ai'` 语义**、源码片段发往外部引擎）／并发与共享可变状态（队列消费 + 幂等）／公共 API 契约（`AiReviewDeps`/`AiReviewProcessor`）／diff 预计 > 200 行 → **需派每任务 reviewer**
+- 勾选注意：T19 勾 **tasks.md 5.3**（AI 段收口）。
+
+#### T19 记录（已实现，修复轮在飞）
+
+- 实现提交：**`a03c7bc`**（9 文件 **+1481/−23**，测试占 759）。状态 `DONE`。
+- GREEN：新增集成 **27/27**；`apps/worker/src` **299/299**；`pnpm test:unit` **647/647**；`pnpm -r build` 全绿；worker 全量集成 **68 passed / 2 skipped**（llm-smoke 出网用例按设计跳过）。
+- **反向验证 9 组注入全部实跑**（RED 原文在报告 §8）；控制字节全 0；**`/tmp` 无 `kb-claude-mcp-*` / `kb-t19-*` 残留**（实现者按派发要求自查并报告）。
+
+##### ⭐⭐ 实现者报的顾虑 1 指向一个真实缺口：**T18 的自动回退在生产流程里是死代码**
+
+- **实现者的判断**：`probe` 不读降级标记，T19 探不通即落 `unavailable` 返回，**从不到达 `get()`** ⇒ 配置 claude-headless 且 CLI 坏掉时会**一直记 unavailable**，而不会自动改用 llm-rag。它认为「这符合简报步骤 3 与 spec 场景」，**故未擅改，请协调者裁决**。
+- **协调者独立复核确认**（实读 `probe` 与 T19 调用点）：`probe` 语义为——健康 `{ok:true}`；第 1 次失败 `{ok:false,fallback:false}`（未达阈值）；**第 2 次连续失败 ⇒ 降级 + 告警 + `{ok:false,fallback:true}`**；此后 `get()` 在 `claudeDegraded` 时**一律返回 `llm-rag`**（其 `resolve()` 只读降级标记）。而 T19 的调用点是 `if (!probe.ok) return degrade(...)` ⇒ **`get()` 从未被调用**。
+- **裁决：以设计为准，必修**。**设计 §5.2 明文要求**「`health()` 健康检查；**连续失败自动回退默认引擎**并告警」；T18 正是为实现它而建（其 brief 原话「`get()` 一律返回 llm-rag」）。**简报与设计冲突时以设计为准**（Comet 既定规则：design 是 binding authority）。
+- **⇒ 这是本 change「交付物无调用方」模式的第 7 次**（前六：T7 `ImpactPanel`、T12 no-op hook、T13 `aiQueue`、T15 `callersNote`、T16 `badgeUnread`、T18 自己的 `aiQueue`）。**该模式已成贯穿全 change 的主线**。
+- **修法（裁决给出）**：以 **`get()` 为「我实际该用哪个引擎」的唯一事实源**——`const reviewer = registry.get(engine)`；**`!ok && reviewer.engine === engine` 才是真的无路可退** ⇒ 才 `degrade`；否则继续用 `reviewer`（可能已是回退后的 llm-rag）。**`ok === false` 不再直接等于 `unavailable`。**
+  - 要求补集成用例证明**回退真的发生**（该 review 仍走通、产出 llm-rag 的 findings、`ai_state !== 'unavailable'`），并给**反向验证**。
+
+##### 裁决二：降级告警无去重 ⇒ **必修**（产品一致性，非口味）
+
+- 实现者的顾虑 2：引擎长期不可用时**每个评审各发一条 alert**（简报粒度如此）。
+- **协调者裁定必修**：**T18 已就同一反模式做过决定并写下理由**（`reportFallback` 注释：「**只发一次**——降级后每次探测都还失败，若每次都告警，收件箱会被同一条消息刷满，**反而没人看了**」）。T19 在 `degrade()` 里每条各发，等于在该原则之外**开了第二条未受闸的告警路径** ⇒ **净效果仍是刷屏**。
+- **修法**：给 T19 的引擎降级告警加**进程内去重闸**（照 T18 的 `fallbackAlerted` 同款）；**审计可照记不误**（审计是排查用的，不刷人）。要求补用例（多次触发 ⇒ admin 站内信**只有 1 条**、审计按次数记）＋反向验证。
+
+##### 裁决三：**批准** D3 偏离（body 格式），不需改
+
+- 实现者按 T14 的 `composeAiBody` 实现（`[severity] message` + `\n\n证据：`），**未采用简报字面的 `message` + `\n\n依据：`**，理由：`severity` 无独立列、前端只渲染 body，照简报写会**静默丢掉严重度**。
+- **协调者核实并批准**，理由比实现者给的更硬：① T19 简报自己写着「字段语义与 T14 的 `addAi` **完全一致**」；② **`review_comments` 表无 severity 独立列**（实测列：`review_id`/`path`/`line`/`body`/`author_id`/`source`/`engine`）；③ 前端只渲染 `body`。⇒ **维持实现**，要求把这三条理由写进注释与报告。
+
+##### 记账（转最终审查）
+
+- `createDiffLoader` 的 svn 凭据解密是本仓**第 3 份 `resolveAuth` 拷贝**（建议抽到 `@kb/shared`）。
+- `AiReviewDeps` 相对简报两处改动（`engines` 变工厂、新增 `notify`）——理由成立。
+- 简报 Files 未列的三处必改文件（`claude-headless.reviewer.ts`、`review-worker.service.ts` 及其 spec）——报告 §7 已逐条说明理由，接受。
+
+#### T19 裁决落实轮（已完成，定向复查在飞）
+
+- 提交：**`a9bc88d`**（2 文件 **+135/−33**，BASE `a03c7bc`）。状态 `DONE`。控制字节全 0。
+- GREEN：新增集成 **29/29**（27 + 2 新用例）；`apps/worker/src` **299/299**；`pnpm test:unit` **647/647**；`pnpm -r build` 全绿；worker 全量集成 **70 passed / 2 skipped**。`/tmp` 无残留。
+- **⭐ 两条反向验证均有实跑输出，且协调者独立复现了第一条**：
+  - **F1（回退接线）**：修复者称退回 `if (!probe.ok)` ⇒ 红（`expected 'unavailable' to be 'done'`）。**协调者独立复现：`1 failed | 28 passed (29)`，红例名 `设计 §5.2 自动回退：连续探测失败降级后，初审改用默认引擎继续跑通（不是每次都落 unavailable）`，报错逐字一致**；还原后 29 passed。
+  - **F2（告警去重）**：修复者称把 `if (!this.alerted.has(alertKey))` 退成 `if (true)` ⇒ 红（`expected [ { user_id: 944, …(4) }, …(2) ] to have a length of 1 but got 3`）。
+- **⭐⭐ 新用例第一次跑就红在一处修复者**自己**引入的真实缺陷上（它如实上报，未隐藏）**：
+  - `run()` 的取数 SQL 只 `SELECT r.ai_engine`（**T13 建评审时的快照**），**没取 `p.ai_engine`（项目当前配置）** ⇒ **管理员改过引擎后重投的初审仍按旧引擎走**，与简报步骤 3「按项目配置」及它自己的注释矛盾。
+  - **已改为 `SELECT p.ai_engine`**，并在报告里**如实记为「`a03c7bc` 引入、本轮新用例发现的缺陷」**。**协调者实读确认**修法与注释到位（`ai-review.processor.ts:122-125` 明确写出「`reviews.ai_engine` 是 T13 建评审时的快照，不能代表这次初审用的是谁」）。
+  - **⇒ 这是本 change 首次出现「新用例抓到实现者自己上一轮的缺陷」（而非审查者抓到）**，且它主动、准确地归因，没有淡化成「顺手改进」。
+- **裁决一的落实形态与协调者给的一致**：`const reviewer = registry.get(requested); if (!probe.ok && reviewer.engine === requested) { degrade }` ⇒ **`probe.ok === false` 不再直接等于 `unavailable`**；回退后初审继续跑通（新用例断言 `state='done'`、评论 `engine='llm-rag'`、**`reviews.ai_engine` 仍记 `claude-headless`**、`ai_state='done'`）。
+- **裁决二的落实**：`AiReviewProcessor` 加进程内 `alerted` 集合，键 `reason:engine`，**先置位再发**（照 T18 `fallbackAlerted`），**审计不去重**。新用例：3 条评审各降级一次 ⇒ **审计 3 条、admin 站内信 1 条**、三条 `ai_state` 各自照落。
+  - 修复者的一处小偏离：去重键取 `reason:engine` 而非只按引擎，理由「一次瞬时故障（diff 取不到）不该把后来的引擎故障告警吞掉」。**已交复查者判断。**
+- **裁决三（body 格式）维持未改**。
+- **风险自报**：跨模块（`ai-review.processor.ts` + 集成用例，消费 T18 注册表语义）／**公共 API 契约（`EngineRegistry.get()` 的回退语义现在是 T19 的生产依赖，此前无调用方）**／diff 约 +120 行。
+- **协调者给复查者的四点必答**：① 两条反向验证各自独立复现（**要求先记 `/tmp` 基线再实验并报告净增**，防重演「把残留误判为泄漏」）；② 核验那条自报缺陷（**含 `p.ai_engine` 与 `reviews.ai_engine` 的语义差别**）；③ 去重键取法是否恰当；④ 新用例是否真判据 + **连续 10 轮稳定性**。另要求核验 `get()` 被调用后的**副作用与调用顺序**是否与 T18 的降级计数交互出意外。
+
+#### T19 定向复查（opus）—— **全部 ADDRESSED，无新增 Critical/Important**
+
+- **✅ F1/F2 均经复查者独立注入-还原实测**：F1 退回 `if (!probe.ok)` ⇒ `1 failed | 28 passed`，红例名与报错逐字复现；F2 把闸退成 `if (true)` ⇒ 红，报错 `expected [ { user_id: 986, …(4) }, …(2) ] to have a length of 1 but got 3`（**`user_id` 与修复者报的 944 不同——那是测试库状态浮动；判据形状 `1 vs 3` 完全一致**）。
+- **✅ 自报缺陷核验：真实存在且修法正确**。复查者比修复者多挖一层——旧 SQL 的 `UPDATE reviews SET ai_engine=$2` 里 **`$2` 就是 `row.ai_engine` ⇒ 自赋值空写**；并用**旧 SQL 反证**新用例确实钉住该缺陷（退回 `r.ai_engine` ⇒ `expected 'done' to be 'unavailable'`）。
+  - **两列语义经三处交叉确认**：`projects.ai_engine`（迁移 `:18`，**当前配置**）／`reviews.ai_engine`（迁移 `:75`，可空）／**建评审时写的是 `project.ai_engine`（快照）**。
+- **✅ 新用例是真判据 + 10 轮稳定**：10 轮均 `29 passed`、无 `×`；用例 A 断言链覆盖标题承诺的四件事（第 1 次仍 `unavailable`／`status` 未被动／第 2 次 `done`／**评论 `engine:'llm-rag'` 且 body 由它产出**——第 4 条最关键，证明是**回退后的引擎真的产出了意见**，不只是返回值变化）；用例 B 三点断言对应标题三个承诺。**与 `notifications-wiring.spec.ts:59` 那类源码正则反模式不同类**（真 PG/Redis 行为断言）。
+- **✅ 裁决三被保留**（`composeBody` 函数体在 diff 里是纯上下文行；只把协调者的三条理由写进注释）。
+- **✅ `get()` 的副作用已核**：只做 `cache.set`，**不碰** `claudeFailures`/`claudeDegraded`/`fallbackAlerted`；调用顺序 `probe → get` **正确**（`probe` 可能就在本次调用里置上降级，`get` 读的是置位后状态 ⇒ **触发降级的那一次就能吃到回退**；顺序颠倒则这一次仍会用坏引擎）。
+- **3 条 Minor（记账转最终审查，已入 `tasks.md` 5.3）**：
+  1. **⭐ `degrade()` 的审计 `engine` 在回退路径上会指错引擎**（用 `row.ai_engine` = **被请求**的引擎；真正失败者无处可查——评论表此时为空）。
+  2. **⭐ `alerted` 去重是进程级、跨项目**（T18 的 `fallbackAlerted` 是每项目一个注册表），而收件人是**同一批全局 admin**、告警正文只写触发那条的项目名与 revision ⇒ **A 项目首次故障会吃掉 B 项目同原因同引擎的首次告警**。
+  3. **⭐⭐ 「条件性升级」陷阱（已单列为 T22 必办）**：判据 `reviewer.engine === requested` 在 `requested` 为**未知名**时恒为假（`resolve` 与 `probe` 都对非 claude-headless 一切值走默认引擎）⇒ **初审照跑，哪怕默认引擎不健康**（实测 `state:'done'`、`reviewCalls:1`、无降级审计）。**今天只可经直连 SQL 触发**（`ai_engine` 无 CHECK、无 API 写入口），但 **T22 加项目级配置写入口时会激活** ⇒ 已作为 T22 必办写入 `tasks.md`，并附修法与**「不要简单 probe 两次」的警告**（`probe` 带连续失败计数副作用）。
+- **另记**：`reviews.ai_engine` 的语义被本轮修复**改写**（快照 → 「最后一次请求的引擎」），而**实际干活的引擎只记在 `review_comments.engine`**；用户可见面已核（web 无任何渲染点）⇒ 无用户可见错误。
+- 复查者纪律自查：三次注入共用一份备份、`md5sum -c` 三次全 OK；`git status`/`HEAD` 未变；**`/tmp` 基线 81 → 收工 81（净增 0）**、实验目录已删；另补跑了 `pnpm -r build`（本仓历史上抓过错的类型门）。

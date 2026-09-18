@@ -2090,7 +2090,7 @@ codegraph mcp --help 2>&1 | head -20 ; echo "exit=$?"
 Run: `pnpm vitest run apps/worker/src/ai && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 6: 勾选并提交**（Task 18：由协调者验收后勾选并提交）
+- [x] **Step 6: 勾选并提交**（Task 18：由协调者验收后勾选并提交）
 
 勾选 tasks.md `5.2`。
 
@@ -2167,7 +2167,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/ai-review.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 5: 勾选并提交**（Task 19：由协调者验收后勾选并提交）
+- [x] **Step 5: 勾选并提交**（Task 19：由协调者验收后勾选并提交）
 
 勾选 tasks.md `5.3`。
 
