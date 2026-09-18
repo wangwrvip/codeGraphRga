@@ -9,6 +9,8 @@
 - [x] 2.1 impact 任务：变更文件+diff 行区间 → codegraph 符号映射 → getImpactRadius/affected 聚合；文件级降级；结果存 commits.impact
 - [x] 2.2 影响面查询 API + 评审页展示组件（符号、调用方、定位链接）
   - **⭐ T15 必办**：`ImpactPanel.vue` 与 `fetchCommitImpact()` 在 T7 交付时**生产路径无调用方**（组件已交付但无人用不会以任何测试失败的形式出现）。T15 必须在评审详情页**挂载 `ImpactPanel` 并接 `fetchCommitImpact`**，且**用测试确认它真被渲染**（而非仅人眼冒烟）。
+    - **T15 收口后的实际口径（审查 Important 1，须写入 T21/T22 已知限制）**：详情页**已挂载** `ImpactPanel` 并**已接** `fetchCommitImpact(projectId, revision)`；但「真被渲染」这一层是**接线断言 + `vue-tsc`**，**无渲染级验证**——本仓没有组件测试基建（`vitest.config.ts` 是 `environment: 'node'`、无 jsdom/@vue/test-utils），`build-script.spec.ts` 已写明「构建期 `vue-tsc` 是组件模板与 props 类型唯一的自动化防线」。T15 期间实现者曾自建一套 SFC 编译 + SSR 挂载框架（`@vue/compiler-sfc` + `@swc/core` + `@vue/server-renderer`），协调者**裁定删除**（详见检查点）：它撞本仓已写明的「.vue 不做单测」决定、需新增 3–4 个 devDependency（`@vue/server-renderer` 在 pnpm 严格布局下取不到，正是它卡住的直接原因），且当时是**一条躺在工作树里跑不过的红用例**。置换为 `apps/web/src/views/review-detail-wiring.spec.ts` 的 6 条**源码断言**（照 `impact-types.spec.ts` 既有口径），已反向验证：拆挂载点/切断取数/换常量入参**均一次变红**。
+    - **该框架若将来确需**：应作为**独立任务**引入 jsdom/@vue/test-utils（含依赖与 CI 成本评估），而不是让某个任务顺带自建。
   - **⭐ 降级语义不同构（勿混）**：影响面接口**恒 200**（`impact IS NULL` → 合成 `level:'unavailable'` + `reason:'尚未计算'`），而 diff 接口 svn 不可达时 **503**。同页并存时，别让影响面的 200 掩盖 diff 的 503——评审页需分别呈现两种降级。
   - **⭐ 部署回归（交最终审查，务必在跑 `--profile full` 前处理）**：T7 给 `apps/web` 的 build 加了 `vue-tsc --noEmit` 后，**`ops/Dockerfile.web` 的镜像构建会硬失败**——该 Dockerfile 只拷 `packages/shared` 源码、从不构建它，而 `@kb/shared` 的 `types` 指向被 gitignore 的 `dist/index.d.ts`。实测（移走 `dist`）：`vite build` exit 0、`vue-tsc --noEmit` exit 2（`TS2307: Cannot find module '@kb/shared'`）。修法：镜像内先构建 shared（或改用 `pnpm -r build`，兄弟 `Dockerfile.node` 就是这么做的）。影响：本地 `pnpm -r build`/测试不受影响，仅容器路径。
   - **⭐ 同类残留（M-1 未覆的边缘）**：`impact-rows.ts` 的 `callersNote` 仍裸读 `file.callers.length`，而 `ImpactPanel.vue` 对每个文件**无条件**调它；`files` 是数组但元素内 `callers` 非数组时**渲染期抛错**（打掉整个评审页）。需与 `files`/`symbolCount` 同级加固并补用例。
@@ -85,6 +87,9 @@
 - [ ] 6.1 集成测试：svnadmin 临时仓库模拟多提交（hook+轮询两路）→ 聚合通知 → 评审闭环 → 超时提醒
 - [ ] 6.2 FGV100 真实提交全闭环实测（含 AI 初审两种引擎各一次）
 - [ ] 6.3 文档：评审流程指南、通知配置手册（企微/钉钉/邮件）、AI 引擎配置与边界说明
+  - **必写进「已知限制」**：① UI 的**渲染与浏览器交互无机器验证**——本仓 E2E 标准是「REST 驱动 + 构建产物 + 路由断言」，`.vue` 组件不做单测，模板/props 类型由构建期 `vue-tsc` 把守；评审页的接线由源码断言把守（`review-detail-wiring.spec.ts`）。
+  - **必写进「已知限制」**：② **评审详情页未实现「点击 diff 行 → 打开评论输入框」**（简报字面要求）。约束不得修改 `DiffViewer.vue`，而它的行号是无 DOM 锚点的 `<span class="ln">`、且文件头 `@click(toggle)` 在冒泡路径上；在「不改 DiffViewer」前提下无法干净实现，故退为「文件+行号清单 + 锚点按钮」。若要满足原要求，需另开任务允许改 `DiffViewer`（加行级锚点）或换渲染方案。
+  - **必写进手册（T15 实测证伪，勿再传播）**：③ 路由**顺序**不是正确性前提——vue-router 4.6.4 的 scorer 让**静态段优先于参数段**，把 `/reviews` 放在 `/browse/:productSlug/:projectSlug/:path(.*)?` **之后**仍能正确匹配（换成裸 `*`、`:path(.*)*`、`/:a/:b/:path(.*)?` 等更宽通配结论都不变）。`routes.spec.ts` 里那条顺序断言只是**顺序约定**，不是守卫；真正咬住缺陷的是三条匹配断言（删掉路由整行时会变红）。**此前代码注释里「顺序错会被通配吃掉」的因果是错的，已更正。**
   - **必写进手册**：T8 记账② email 未实现 STARTTLS，`secure:false` 时 base64 凭据走**明文 TCP**；**不得**在 `verifyConfig` 里加警告文案（返回非 null 即「渠道不可用」，会判死明文 SMTP 渠道），只能在手册与 UI 层面告知。
   - **必写进手册**：T8 记账① 渠道 test 端点限速归 7.1，须显式含 `POST /admin/projects/:id/channels/:kind/test`。
   - **必写进手册（T10 实测）**：`**` 为标准 glob 语义，`**/` 匹配**零或多**层目录（`**/*.c` 命中根级 `a.c`）。管理端 pattern 输入说明须与此一致，否则用户按错误直觉写 pattern 会**静默漏通知**。

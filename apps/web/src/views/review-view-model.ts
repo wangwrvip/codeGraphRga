@@ -9,10 +9,7 @@
  * 所以把这三块做成纯函数放在这里，SFC 只做接线（模板 + 调用）。
  */
 
-import type { CommitImpact, ReviewComment, ReviewListItem, ReviewsPage } from '../api';
-
-/** 只为拼接查询串而需要的最小字段（`ReviewsPage` 可整体传入，因为它必然含这些字段） */
-export type ReviewsQuery = Pick<ReviewsPage, 'total' | 'page' | 'pageSize'>;
+import type { CommitImpact, ReviewComment } from '../api';
 
 /**
  * 状态操作按钮的**体验层**显隐：指派人 or admin。
@@ -142,9 +139,4 @@ export function diffSectionState(input: {
 export function pageCount(total: number, pageSize: number): number {
   if (pageSize <= 0) return 1;
   return Math.max(1, Math.ceil(total / pageSize));
-}
-
-/** 列表项的主键取值（供 :key 与跳转用；单独提出来是因为它同时被两处使用） */
-export function reviewKey(item: ReviewListItem): number {
-  return item.id;
 }

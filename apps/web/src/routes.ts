@@ -8,10 +8,11 @@ export const routes: RouteRecordRaw[] = [
   { path: '/products', component: () => import('./views/ProductManageView.vue'), meta: { admin: true } },
   { path: '/projects/:id', component: () => import('./views/ProjectDetailView.vue') },
   { path: '/search', component: () => import('./views/SearchView.vue') },
-  // 评审页（T15）：**必须**排在下一条 `/browse/...` 通配路由之前。vue-router 4 按注册顺序取
-  // 第一个匹配项，而 `/browse/:productSlug/:projectSlug/:path(.*)?` 能吃下任意两段以上的路径——
-  // 排在它后面时 `/reviews/12` 会被解释成「产品 reviews / 项目 12」→ 静默打开一个不存在的浏览页
-  // （vite 的 SPA fallback 对任何路径回 200，curl 级检查也发现不了）。routes.spec.ts 有顺序断言钉它。
+  // 评审页（T15）。放在这里是为了与其它具名页聚在一起——**不是**因为「必须排在 /browse 之前」：
+  // 实测（vue-router 4.6.4）把这两条挪到 `/browse/:productSlug/:projectSlug/:path(.*)?` **之后**，
+  // `resolve('/reviews/12')` 仍匹配 `/reviews/:id`（换成裸 `*`、`:path(.*)*`、`/:a/:b/:path(.*)?`
+  // 等更宽的通配结论都不变）——该版本的 scorer 让静态段优先于参数段，故顺序不构成正确性前提。
+  // 保留一条顺序断言的**实际价值**只是「防止后来人误以为顺序有约束而做出错误改动」，不是正确性守卫。
   { path: '/reviews', component: () => import('./views/ReviewListView.vue') },
   { path: '/reviews/:id', component: () => import('./views/ReviewDetailView.vue') },
   // 必须是具名 + 可选的 `:path(.*)?`：vue-router 4 里裸 `*` 编译出的模式不匹配任何路径

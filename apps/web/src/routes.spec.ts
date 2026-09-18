@@ -75,7 +75,13 @@ describe('评审页路由匹配', () => {
     expect(r.params.path).toBe('app/a.c');
   });
 
-  it('路由表里 /reviews 与 /reviews/:id 都排在 /browse/... 通配之前', () => {
+  /**
+   * ⚠ 本用例的「顺序」这一维**不是正确性守卫**：实测（vue-router 4.6.4）把两条 `/reviews` 挪到
+   * `/browse/...` 通配**之后**，`resolve('/reviews/12')` 仍匹配 `/reviews/:id`（该版本 scorer 让
+   * 静态段优先于参数段）。它保留的实际价值只是「把当前顺序钉住，防止误改」。
+   * 真正咬住缺陷的是上面三条匹配断言 —— 把这两条路由整行删掉时，那三条会立刻变红。
+   */
+  it('路由表里 /reviews 与 /reviews/:id 都排在 /browse/... 通配之前（顺序约定，非正确性守卫）', () => {
     const paths = routes.map((r) => r.path);
     const browse = paths.findIndex((p) => p.startsWith('/browse/'));
     expect(browse).toBeGreaterThanOrEqual(0);
