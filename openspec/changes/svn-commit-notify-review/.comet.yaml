@@ -11,7 +11,7 @@ isolation: null
 verify_mode: null
 auto_transition: true
 base_ref: null
-design_doc: null
+design_doc: docs/superpowers/specs/2026-09-18-svn-commit-notify-review-design.md
 plan: null
 verify_result: pending
 verify_failures: 0
@@ -23,8 +23,8 @@ archive_confirmation: null
 archived: false
 bound_branch: null
 direct_override: null
-handoff_context: null
-handoff_hash: null
+handoff_context: openspec/changes/svn-commit-notify-review/.comet/handoff/design-context.json
+handoff_hash: b6f2744de1c4516f10e42863c29922fe66a4999ff919f126e5b82c92c0e35fec
 classic_profile: full
 classic_migration: 1
 run_id: 8d132c0d-7161-4500-9637-fd2b69c318bd

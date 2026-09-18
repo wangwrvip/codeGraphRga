@@ -1,0 +1,16 @@
+{
+  "change": "svn-commit-notify-review",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "b6f2744de1c4516f10e42863c29922fe66a4999ff919f126e5b82c92c0e35fec",
+  "files": [
+    { "path": "openspec/changes/svn-commit-notify-review/proposal.md", "sha256": "27eea6e418076e92a96d6453db67507ab10c91c351175a01f14d09323686e3bf" },
+    { "path": "openspec/changes/svn-commit-notify-review/design.md", "sha256": "8d2367ec44e09133a6f9f67c4fcbcce11fe2444c9f0f94092251528e8e07f74e" },
+    { "path": "openspec/changes/svn-commit-notify-review/tasks.md", "sha256": "3339162eb74c10feb1ac2cc77346971e2137b5378706689d68315ecbde566ca8" },
+    { "path": "openspec/changes/svn-commit-notify-review/specs/ai-reviewer/spec.md", "sha256": "fdd9a2fad185bf52590583f3904a2da1a41d8f578774e9ca9ffb4f9ac0cb2edc" },
+    { "path": "openspec/changes/svn-commit-notify-review/specs/code-review-workflow/spec.md", "sha256": "dd1660461a4da021a3df11fae388fcd0e0c623dbf4d36cfac6870b8388a3c0db" },
+    { "path": "openspec/changes/svn-commit-notify-review/specs/commit-watch-notify/spec.md", "sha256": "f35aafec8ce8b6f8cd86cadbad84663e2d2284e9488bcbc052135538af41b76c" }
+  ]
+}
