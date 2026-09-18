@@ -1,15 +1,21 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Worker, type Job } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import { DATA_SOURCE } from '@kb/db';
 import {
+  QUEUE_NOTIFY,
+  assertMasterKeyUsable,
   createChannels,
   createCredentialCipher,
   loadPlatformConfig,
+  writeInboxToAdmins,
   type ChannelKind,
   type ChannelRow,
   type CredentialCipher,
   type NotifierChannel,
 } from '@kb/shared';
+import { NotifyProcessor, dispatchNotifyJob } from './notify.processor';
+import { writeAudit } from '../sync/audit';
 
 export interface NotifyWorkerDeps {
   /** 覆盖 cipher 来源（测试注入）；缺省按进程主密钥解析 */
@@ -36,14 +42,99 @@ function toEntity(r: Record<string, unknown>): ChannelRow {
  *
  * 失败语义：任何问题（未配主密钥、行解密失败、配置不合法）都只是「该渠道不可用」，
  * 返回的 Map 可能为空——**不抛错**，由上层降级站内信（站内信永远写入）。
+ *
+ * T10 追加：本服务同时是 `QUEUE_NOTIFY` 的**消费者**（装配 NotifyProcessor + Worker），
+ * 理由与 WatchWorkerService/ImpactWorkerService 相同——Processor 的依赖（NotifyDeps）不是可注入
+ * token，注册成 Nest provider 会在启动期 DI 解析失败。处理器与渠道装配在同一处持有，
+ * 是因为 `channelsOf` 就是本服务的 `channelsFor`（不写第二份渠道装配）。
+ *
+ * 终态失败（重试耗尽）：写 `notify/error` 审计 + 给全部 admin 投 `level='alert'` 站内信
+ * （告警不受静默限制，design §3.5），但**不改 projects.status**——通知投递失败不代表代码同步出了问题。
  */
 @Injectable()
-export class NotifyWorkerService {
+export class NotifyWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotifyWorkerService.name);
   private readonly deps: NotifyWorkerDeps;
+  private worker?: Worker;
 
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource, deps: NotifyWorkerDeps = {}) {
     this.deps = deps;
+  }
+
+  async onModuleInit(): Promise<void> {
+    const cfg = loadPlatformConfig(process.cwd());
+    // 与 api/SyncWorkerService/WatchWorkerService/ImpactWorkerService 一致的拒启语义：
+    // 主密钥缺失而有密文时，通知渠道会整片不可用（只走站内信），宁可在启动期就报错
+    await assertMasterKeyUsable(this.ds, cfg.masterKey);
+
+    const processor = new NotifyProcessor({
+      ds: this.ds,
+      channelsOf: (projectId) => this.channelsFor(projectId),
+    });
+    this.worker = new Worker(QUEUE_NOTIFY, (job) => dispatchNotifyJob(processor, job), {
+      connection: cfg.redis,
+      concurrency: 1, // 一个批次内含多渠道重试：并发只会让失败渠道互相放大（也更容易撞渠道侧限流）
+    });
+    this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
+    this.worker.on('error', (err) => console.error(`[notify] worker 异常：${err.message}`));
+    console.log(`[notify] 已连接 ${QUEUE_NOTIFY}（concurrency=1）`);
+  }
+
+  /**
+   * 终态失败处理体（worker.on('failed') 的实体）：
+   * - 重试未耗尽：只告警，不动任何状态（避免把「还会重试」误报成终态）；
+   * - 重试耗尽：`notify/error` 审计（kind 留在 **notify 域**，不落进 T5 的 `kind='watch'` 告警幂等闸）
+   *   + 给全部 admin 投 `level='alert'` 站内信；
+   * - 项目已删 / 载荷无项目维度：只留日志（站内信与审计的外键都不成立）。
+   * 失败路径自身再失败不能把 worker 打挂（与 WatchWorkerService/SyncWorkerService 同款兜底）。
+   */
+  async handleJobFailed(job: Job<unknown> | undefined, err: Error): Promise<void> {
+    if (!job) return;
+    const attempts = job.opts.attempts ?? 1;
+    if (job.attemptsMade < attempts) {
+      console.warn(`[notify] 任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${err.message}`);
+      return;
+    }
+
+    const { projectId, batchId } = (job.data ?? {}) as { projectId?: unknown; batchId?: unknown };
+    if (typeof projectId !== 'number') {
+      console.error(`[notify] 任务 ${job.id} 终态失败（无项目维度）：${err.message}`);
+      return;
+    }
+    const message = err.message.slice(0, 300);
+    try {
+      const rows = (await this.ds.query(`SELECT id, name FROM projects WHERE id=$1`, [projectId])) as Array<{
+        id: number;
+        name: string;
+      }>;
+      const project = rows[0];
+      // 项目已删：sync_events 有外键、notifications 也没有收件对象，写入只会持续报错
+      if (!project) {
+        console.error(`[notify] 项目 ${projectId} 不存在，跳过终态回写：${message}`);
+        return;
+      }
+      await writeAudit(this.ds, projectId, 'notify', 'error', {
+        phase: 'final',
+        batchId: typeof batchId === 'string' ? batchId : null,
+        message,
+      });
+      // 告警级站内信不走静默：投递失败本身就是要人立刻处理的事（design §3.5 的 alert 豁免）
+      await writeInboxToAdmins(
+        this.ds,
+        projectId,
+        `提交通知投递失败：${project.name}`,
+        `项目「${project.name}」的一批提交通知在重试耗尽后仍未投递成功，收件人可能没有收到：${message}`,
+        `/projects/${projectId}`,
+        'alert',
+      );
+      console.error(`[notify] 项目 ${projectId} 通知投递最终失败：${message}`);
+    } catch (e) {
+      console.error(`[notify] 终态回写失败：${String(e)}`);
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.worker?.close();
   }
 
   /** 当前进程可用的渠道集合；未配主密钥或该项目没有任何渠道时返回空 Map */

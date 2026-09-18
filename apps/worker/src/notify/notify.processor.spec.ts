@@ -1,0 +1,588 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { INBOX_MAX_BODY, type ChannelKind, type NotifierChannel, type RenderedMessage } from '@kb/shared';
+import { NotifyProcessor, dispatchNotifyJob } from './notify.processor';
+
+// —— 夹具 ——
+
+/** 一次真实 send 的记录：断言「谁、经哪个渠道、收到什么」 */
+interface SendRecord {
+  kind: ChannelKind;
+  address: string;
+  msg: RenderedMessage;
+}
+
+function fakeChannel(kind: ChannelKind, behavior: { fail?: Error } = {}) {
+  const sent: SendRecord[] = [];
+  const send = vi.fn(async (target: { address: string }, msg: RenderedMessage) => {
+    if (behavior.fail) throw behavior.fail;
+    sent.push({ kind, address: target.address, msg });
+  });
+  const channel = { kind, verifyConfig: () => null, send } as unknown as NotifierChannel;
+  return { channel, sent, send };
+}
+
+/** 站内信落库的一行（即 writeInbox 传给 INSERT 的值，已按落点截断） */
+interface InboxRow {
+  userId: number;
+  projectId: number | null;
+  title: string;
+  body: string;
+  link: string | null;
+  level: string;
+}
+
+interface DsScript {
+  commits?: Array<Record<string, unknown>>;
+  project?: Array<Record<string, unknown>>;
+  subs?: Array<Record<string, unknown>>;
+  prefs?: Array<Record<string, unknown>>;
+}
+
+/**
+ * 脚本化 DataSource：只认本任务会发的那几条 SQL，其余一律抛错——未脚本化的查询是**测试失效**
+ * 而不是静默返回空数组（否则新加的查询会在测试里表现为「查不到数据」而不是「没断言到」）。
+ */
+function makeDs(script: DsScript) {
+  const inbox: InboxRow[] = [];
+  const audits: Array<Record<string, unknown>> = [];
+  const query = vi.fn(async (sql: string, params: unknown[] = []) => {
+    if (/FROM commits/i.test(sql)) return script.commits ?? [];
+    if (/FROM projects/i.test(sql)) return script.project ?? [];
+    if (/FROM subscriptions/i.test(sql)) return script.subs ?? [];
+    if (/FROM user_notify_prefs/i.test(sql)) return script.prefs ?? [];
+    if (/INSERT INTO notifications/i.test(sql)) {
+      const [userId, projectId, title, body, link, level] = params as [number, number | null, string, string, string | null, string];
+      inbox.push({ userId, projectId, title, body, link, level });
+      return [{ id: inbox.length }];
+    }
+    if (/INSERT INTO sync_events/i.test(sql)) {
+      audits.push(JSON.parse(String(params[3])) as Record<string, unknown>);
+      return [];
+    }
+    throw new Error(`未脚本化的 SQL（测试夹具需要补一条分支）：${sql}`);
+  });
+  return { ds: { query } as never, inbox, audits, query };
+}
+
+const commitRow = (revision: number, files: string[], over: Record<string, unknown> = {}) => ({
+  revision,
+  author: 'alice',
+  commit_date: new Date('2026-09-18T10:00:00Z'),
+  message: `r${revision} 的提交说明`,
+  changed_files: files,
+  impact: null,
+  ...over,
+});
+
+const projectRow = (over: Record<string, unknown> = {}) => ({
+  name: '监控平台',
+  slug: 'fgv100',
+  product_slug: 'surveillance',
+  quiet_hours: null,
+  ...over,
+});
+
+const subRow = (userId: number, pathPattern = '') => ({ user_id: userId, path_pattern: pathPattern });
+const prefRow = (userId: number, kind: string, address: string) => ({ user_id: userId, kind, address });
+
+/** 构造被测处理器：channelsOf 是唯一需要注入的装配面（生产接 NotifyWorkerService.channelsFor） */
+function makeProcessor(script: DsScript, channels: Map<ChannelKind, NotifierChannel>) {
+  const fake = makeDs(script);
+  const channelsOf = vi.fn(async () => channels);
+  const processor = new NotifyProcessor({ ds: fake.ds, channelsOf });
+  return { processor, channelsOf, ...fake };
+}
+
+const noChannels = new Map<ChannelKind, NotifierChannel>();
+
+/** 静默判定按「当前时刻」算，故静默用例必须冻结时钟（只冻结 Date，setTimeout 退避保持真实） */
+function freezeAt(iso: string): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(iso));
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  delete process.env.KB_NOTIFY_MAX_REVS_PER_MESSAGE;
+  delete process.env.KB_WEB_BASE_URL;
+});
+
+// —— 批次投递（design §3.4–3.6） ——
+
+describe('NotifyProcessor.runBatch：批次聚合 + 订阅过滤 + 站内信兜底', () => {
+  it('3 个订阅者、项目配了企微且 3 人都配了企微地址 → 每人 1 次 send（共 3 次）、每人 1 条站内信，且 markdown 是同一份聚合内容', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(1), subRow(2), subRow(3)],
+        prefs: [prefRow(1, 'wecom', 'u1'), prefRow(2, 'wecom', 'u2'), prefRow(3, 'wecom', 'u3')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-1');
+
+    expect(wecom.send).toHaveBeenCalledTimes(3);
+    expect(wecom.sent.map((s) => s.address).sort()).toEqual(['u1', 'u2', 'u3']);
+    expect(inbox).toHaveLength(3);
+    expect(inbox.map((i) => i.userId).sort()).toEqual([1, 2, 3]);
+    // 同一条聚合正文发给所有人（订阅者之间没有个性化渲染）
+    expect(new Set(wecom.sent.map((s) => s.msg.markdown)).size).toBe(1);
+    expect(new Set(inbox.map((i) => i.body)).size).toBe(1);
+    expect(inbox[0].body).toBe(wecom.sent[0].msg.markdown);
+    expect(inbox[0].title).toBe('【监控平台】1 个新提交');
+    expect(inbox[0].level).toBe('info');
+    expect(inbox[0].projectId).toBe(7);
+    expect(r).toEqual({ subscribers: 3, pushed: 3, fallbackInbox: 0, quiet: false, failures: [] });
+  });
+
+  it('聚合防轰炸：5 个 revision → 每个订阅者只收到 1 条消息、1 条站内信', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [1, 2, 3, 4, 5].map((n) => commitRow(100 + n, [`src/f${n}.c`])),
+        project: [projectRow()],
+        subs: [subRow(9)],
+        prefs: [prefRow(9, 'wecom', 'u9')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    await processor.runBatch(7, [101, 102, 103, 104, 105], 'b-2');
+
+    expect(wecom.send).toHaveBeenCalledTimes(1);
+    expect(inbox).toHaveLength(1);
+    expect(wecom.sent[0].msg.markdown).toContain('r101');
+    expect(wecom.sent[0].msg.markdown).toContain('r105');
+  });
+
+  it('路径订阅：只改 driver/x.c 的批次里，订阅 app/video/** 的用户既不推送也不写站内信', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['driver/x.c'])],
+        project: [projectRow()],
+        subs: [subRow(1, 'app/video/**'), subRow(2, '')],
+        prefs: [prefRow(1, 'wecom', 'u1'), prefRow(2, 'wecom', 'u2')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-3');
+
+    expect(inbox.map((i) => i.userId)).toEqual([2]);
+    expect(wecom.sent.map((s) => s.address)).toEqual(['u2']);
+    expect(r.subscribers).toBe(1);
+  });
+
+  it('项目未配渠道 → 3 人各写 1 条站内信、send 0 次、fallbackInbox=3、不抛错', async () => {
+    const { processor, inbox, audits } = makeProcessor(
+      { commits: [commitRow(101, ['app/a.c'])], project: [projectRow()], subs: [subRow(1), subRow(2), subRow(3)] },
+      noChannels,
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-4');
+
+    expect(inbox).toHaveLength(3);
+    expect(r).toEqual({ subscribers: 3, pushed: 0, fallbackInbox: 3, quiet: false, failures: [] });
+    // 兜底不是错误：不写 notify/error，只留 ok 审计
+    expect(audits.filter((a) => (a as { phase?: string }).phase === 'channel-failed')).toHaveLength(0);
+  });
+
+  it('用户未配地址 → 只写站内信，且计入 fallbackInbox', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(1), subRow(2)],
+        prefs: [prefRow(2, 'wecom', 'u2')], // 用户 1 没有任何地址
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-5');
+
+    expect(inbox.map((i) => i.userId).sort()).toEqual([1, 2]);
+    expect(wecom.send).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ subscribers: 2, pushed: 1, fallbackInbox: 1 });
+  });
+
+  it('渠道 send 抛错 → 重试 3 次后放弃，站内信仍已写入，failures 记录该用户与渠道，整体不抛错', async () => {
+    const wecom = fakeChannel('wecom', { fail: new Error('企微 40013 invalid corpid') });
+    const { processor, inbox, audits } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-6');
+
+    expect(wecom.send).toHaveBeenCalledTimes(3); // NOTIFY_CHANNEL_RETRY=3：总尝试次数即 3
+    expect(inbox).toHaveLength(1); // 站内信永远写入：渠道失败不改变落点
+    expect(r.subscribers).toBe(1);
+    expect(r.pushed).toBe(0);
+    expect(r.failures).toEqual([{ userId: 1, kind: 'wecom', error: '企微 40013 invalid corpid' }]);
+    // 失败必须留审计（design §7「渠道失败 → 重试（有限次）→ 站内信兜底 + 审计」）
+    const errAudit = audits.find((a) => (a as { phase?: string }).phase === 'channel-failed');
+    expect(errAudit).toMatchObject({ userId: 1, kind: 'wecom', message: '企微 40013 invalid corpid' });
+  });
+
+  it('一个渠道失败、另一个成功 → 该用户仍记为已推送，failures 只记失败的那个渠道', async () => {
+    const wecom = fakeChannel('wecom', { fail: new Error('企微挂了') });
+    const mail = fakeChannel('email');
+    const { processor } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1'), prefRow(1, 'email', 'a@b.c')],
+      },
+      new Map<ChannelKind, NotifierChannel>([['wecom', wecom.channel], ['email', mail.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-6b');
+
+    expect(mail.send).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ subscribers: 1, pushed: 1, fallbackInbox: 0 });
+    expect(r.failures).toEqual([{ userId: 1, kind: 'wecom', error: '企微挂了' }]);
+  });
+
+  it('用户配了地址但项目未启用该渠道 → 不算推送、计入 fallbackInbox', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'email', 'a@b.c')], // 地址配在 email，但项目只启用了 wecom
+      },
+      new Map<ChannelKind, NotifierChannel>([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-6c');
+
+    expect(wecom.send).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ subscribers: 1, pushed: 0, fallbackInbox: 1 });
+  });
+
+  it('静默期（quiet_hours 命中当前时刻）→ info 批次：站内信写入、send 0 次、quiet=true', async () => {
+    freezeAt('2026-09-18T15:30:00Z'); // 23:30 Asia/Shanghai：落在 22:00→08:00 的跨零点区间内
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox, audits } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow({ quiet_hours: { from: '22:00', to: '08:00', tz: 'Asia/Shanghai' } })],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-7');
+
+    expect(wecom.send).not.toHaveBeenCalled();
+    expect(inbox).toHaveLength(1);
+    expect(r).toMatchObject({ subscribers: 1, pushed: 0, fallbackInbox: 0, quiet: true });
+    expect(audits[0]).toMatchObject({ batchId: 'b-7', revs: 1, subscribers: 1, pushed: 0, quiet: true });
+  });
+
+  it('非静默时刻（同一 quiet_hours，但当前在区间外）→ 正常推送', async () => {
+    freezeAt('2026-09-18T06:00:00Z'); // 14:00 Asia/Shanghai
+    const wecom = fakeChannel('wecom');
+    const { processor } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow({ quiet_hours: { from: '22:00', to: '08:00', tz: 'Asia/Shanghai' } })],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-7b');
+
+    expect(wecom.send).toHaveBeenCalledTimes(1);
+    expect(r.quiet).toBe(false);
+  });
+
+  it('批次内 commits 行查不到（批次为空/项目已删）→ 空结果、不抛错', async () => {
+    const { processor, inbox } = makeProcessor({ commits: [], project: [projectRow()], subs: [subRow(1)] }, noChannels);
+
+    const r = await processor.runBatch(7, [101], 'b-8');
+
+    expect(inbox).toHaveLength(0);
+    expect(r).toEqual({ subscribers: 0, pushed: 0, fallbackInbox: 0, quiet: false, failures: [] });
+  });
+
+  it('项目行不存在 → 空结果、不抛错、不写任何行（外键会拒绝站内信与审计）', async () => {
+    const { processor, inbox } = makeProcessor({ commits: [commitRow(101, ['a.c'])], project: [], subs: [subRow(1)] }, noChannels);
+
+    const r = await processor.runBatch(9_999, [101], 'b-9');
+
+    expect(inbox).toHaveLength(0);
+    expect(r).toEqual({ subscribers: 0, pushed: 0, fallbackInbox: 0, quiet: false, failures: [] });
+  });
+
+  it('impact 缺失 / 为 unavailable → 消息里省略影响面段落，其余字段正常', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [
+          commitRow(101, ['app/a.c'], { impact: null }),
+          commitRow(102, ['app/b.c'], {
+            impact: { level: 'unavailable', computed_at: '2026-09-18T10:00:00Z', reason: '索引缺失', files: [] },
+          }),
+        ],
+        project: [projectRow()],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    await processor.runBatch(7, [101, 102], 'b-10');
+
+    const md = inbox[0].body;
+    expect(md).not.toContain('影响面');
+    expect(md).not.toContain('不可用');
+    expect(md).not.toContain('索引缺失');
+    expect(md).toContain('r101');
+    expect(md).toContain('r102');
+    expect(md).toContain('评审');
+  });
+
+  it('落点完整性：长批次下站内信正文按预算折叠（含「另有 N 个提交」），不靠 writeInbox 静默截断', async () => {
+    const long = 'x'.repeat(300);
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: Array.from({ length: 20 }, (_, i) => commitRow(101 + i, [`app/f${i}.c`], { message: long })),
+        project: [projectRow()],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    await processor.runBatch(7, Array.from({ length: 20 }, (_, i) => 101 + i), 'b-11');
+
+    expect(inbox[0].body.length).toBeLessThanOrEqual(INBOX_MAX_BODY);
+    expect(inbox[0].body).toContain('另有'); // 完整性信号必须在预算内，而不是被落点截断吃掉
+  });
+
+  it('KB_NOTIFY_MAX_REVS_PER_MESSAGE 改小 → 渠道正文实际少列（配置在渲染路径真的生效）', async () => {
+    process.env.KB_NOTIFY_MAX_REVS_PER_MESSAGE = '2';
+    const wecom = fakeChannel('wecom');
+    const { processor } = makeProcessor(
+      {
+        commits: [1, 2, 3, 4, 5].map((n) => commitRow(100 + n, [`src/f${n}.c`])),
+        project: [projectRow()],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    await processor.runBatch(7, [101, 102, 103, 104, 105], 'b-12');
+
+    const md = wecom.sent[0].msg.markdown;
+    expect(md).toContain('r101');
+    expect(md).toContain('r102');
+    expect(md).not.toContain('r103');
+    expect(md).toContain('另有 3 个提交');
+  });
+
+  it('KB_WEB_BASE_URL 为空串（容器 ${VAR:-} 的产物）→ 相对链接，不生成 undefined 或裸前缀', async () => {
+    process.env.KB_WEB_BASE_URL = '';
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    await processor.runBatch(7, [101], 'b-13');
+
+    expect(inbox[0].body).toContain('(/reviews?rev=101&projectId=7)');
+    expect(inbox[0].link).toBe('/reviews?projectId=7');
+    expect(inbox[0].body).not.toContain('undefined');
+  });
+
+  it('KB_WEB_BASE_URL 有值 → 正文里的链接是绝对链接（配置真的接进了渲染层）', async () => {
+    process.env.KB_WEB_BASE_URL = 'https://kb.example.com/';
+    const wecom = fakeChannel('wecom');
+    const { processor } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(1)],
+        prefs: [prefRow(1, 'wecom', 'u1')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    await processor.runBatch(7, [101], 'b-13b');
+
+    expect(wecom.sent[0].msg.markdown).toContain('(https://kb.example.com/reviews?rev=101&projectId=7)');
+  });
+
+  it('订阅者顺序即推送顺序：同一批次里用户之间互不影响（一个渠道失败不阻塞其余订阅者）', async () => {
+    const wecom = fakeChannel('wecom', { fail: new Error('渠道不可用') });
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(1), subRow(2), subRow(3)],
+        prefs: [prefRow(1, 'wecom', 'u1'), prefRow(2, 'wecom', 'u2'), prefRow(3, 'wecom', 'u3')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-14');
+
+    expect(inbox).toHaveLength(3); // 三人全写站内信
+    expect(r.failures).toHaveLength(3);
+    expect(wecom.send).toHaveBeenCalledTimes(9); // 每人 3 次尝试
+  });
+});
+
+// —— 定向通知（指派 / 评审结果 / 告警） ——
+
+describe('NotifyProcessor.notifyUsers：定向通知与静默豁免', () => {
+  it('只对传入 userIds 生效，不扩散到订阅者（订阅表里的他人不受影响）', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        project: [projectRow()],
+        subs: [subRow(4), subRow(5)], // 订阅者里存在他人，定向通知不得扇出给他们
+        prefs: [prefRow(3, 'wecom', 'u3'), prefRow(4, 'wecom', 'u4')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.notifyUsers(7, [3], { title: '指派给你一条评审', markdown: '请评审 r101', level: 'info' }, '/reviews?rev=101&projectId=7');
+
+    expect(inbox.map((i) => i.userId)).toEqual([3]);
+    expect(wecom.sent.map((s) => s.address)).toEqual(['u3']);
+    expect(r.subscribers).toBe(1);
+  });
+
+  it('静默期 + level=alert → 仍然推送（告警不受静默限制）；info 则只写站内信', async () => {
+    freezeAt('2026-09-18T15:30:00Z'); // 静默期内
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      { project: [projectRow({ quiet_hours: { from: '22:00', to: '08:00', tz: 'Asia/Shanghai' } })], prefs: [prefRow(1, 'wecom', 'u1')] },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const alert = await processor.notifyUsers(7, [1], { title: '同步失败', markdown: 'svn 不可达', level: 'alert' }, '/projects/7');
+    expect(wecom.send).toHaveBeenCalledTimes(1);
+    expect(alert).toMatchObject({ subscribers: 1, pushed: 1, quiet: true });
+    expect(inbox[0]).toMatchObject({ level: 'alert', link: '/projects/7' });
+
+    const info = await processor.notifyUsers(7, [1], { title: '指派评审', markdown: '请评审 r102', level: 'info' }, '/reviews?rev=102&projectId=7');
+    expect(wecom.send).toHaveBeenCalledTimes(1); // 静默期内 info 不再新增推送
+    expect(info).toMatchObject({ subscribers: 1, pushed: 0, quiet: true });
+    expect(inbox).toHaveLength(2); // 但站内信仍然写入
+  });
+
+  it('渠道失败不抛错：站内信写入 + failures 记录', async () => {
+    const wecom = fakeChannel('wecom', { fail: new Error('网络不可达') });
+    const { processor, inbox } = makeProcessor(
+      { project: [projectRow()], prefs: [prefRow(1, 'wecom', 'u1')] },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.notifyUsers(7, [1], { title: '告警', markdown: '船', level: 'alert' }, null);
+
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0].link).toBeNull();
+    expect(r.failures).toEqual([{ userId: 1, kind: 'wecom', error: '网络不可达' }]);
+  });
+
+  it('空 userIds → 不查订阅表、不推送、空结果', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, channelsOf, inbox } = makeProcessor({ project: [projectRow()] }, new Map([['wecom', wecom.channel]]));
+
+    const r = await processor.notifyUsers(7, [], { title: 't', markdown: 'm', level: 'info' }, null);
+
+    expect(r).toEqual({ subscribers: 0, pushed: 0, fallbackInbox: 0, quiet: false, failures: [] });
+    expect(inbox).toHaveLength(0);
+    expect(wecom.send).not.toHaveBeenCalled();
+    // 没人可发时不必去装配渠道（省一次解密 + 查询）
+    expect(channelsOf).not.toHaveBeenCalled();
+  });
+
+  it('用户配了地址但没有可用渠道 → 站内信兜底 + fallbackInbox', async () => {
+    const { processor } = makeProcessor({ project: [projectRow()], prefs: [prefRow(1, 'wecom', 'u1')] }, noChannels);
+
+    const r = await processor.notifyUsers(7, [1], { title: 't', markdown: 'm', level: 'info' }, null);
+
+    expect(r).toMatchObject({ subscribers: 1, pushed: 0, fallbackInbox: 1 });
+  });
+});
+
+// —— job 入口 ——
+
+describe('dispatchNotifyJob：载荷校验', () => {
+  const result = { subscribers: 1, pushed: 1, fallbackInbox: 0, quiet: false, failures: [] };
+
+  it('载荷完整 → 原样交给 runBatch', async () => {
+    const runBatch = vi.fn(async () => result);
+    const processor = { runBatch } as unknown as NotifyProcessor;
+
+    await expect(
+      dispatchNotifyJob(processor, { data: { projectId: 7, revisions: [101, 102], batchId: 'b-1' } }),
+    ).resolves.toEqual(result);
+    expect(runBatch).toHaveBeenCalledWith(7, [101, 102], 'b-1');
+  });
+
+  it('载荷非法（缺 projectId / revisions 非数组 / batchId 非字符串）→ 抛错，不静默算空批次', async () => {
+    const runBatch = vi.fn(async () => result);
+    const processor = { runBatch } as unknown as NotifyProcessor;
+
+    await expect(dispatchNotifyJob(processor, { data: { revisions: [1], batchId: 'b' } })).rejects.toThrow(/载荷非法/);
+    await expect(dispatchNotifyJob(processor, { data: { projectId: 7, revisions: 1, batchId: 'b' } })).rejects.toThrow(/载荷非法/);
+    await expect(dispatchNotifyJob(processor, { data: { projectId: 7, revisions: [1], batchId: 7 } })).rejects.toThrow(/载荷非法/);
+    await expect(dispatchNotifyJob(processor, {})).rejects.toThrow(/载荷非法/);
+    expect(runBatch).not.toHaveBeenCalled();
+  });
+});
+
+// —— 归口纪律 ——
+
+describe('站内信写入面归口：worker 侧不再内联 INSERT INTO notifications', () => {
+  const read = (rel: string) => readFileSync(join(__dirname, rel), 'utf8');
+
+  it('本编排层只调 @kb/shared 的 writeInbox，不自己拼 SQL', () => {
+    const src = read('notify.processor.ts');
+    expect(src).not.toMatch(/INSERT\s+INTO\s+notifications/i);
+    expect(src).toContain('writeInbox');
+  });
+
+  it('watch 终态告警改走 writeInboxToAdmins（否则全仓站内信写入面会有三份拷贝，改列宽必然漏改）', () => {
+    const src = read('../watch/watch-worker.service.ts');
+    expect(src).not.toMatch(/INSERT\s+INTO\s+notifications/i);
+    expect(src).toMatch(/writeInboxToAdmins/);
+    expect(src).toMatch(/@kb\/shared/);
+  });
+
+  it('notify worker 的终态告警同样走 writeInboxToAdmins', () => {
+    const src = read('notify-worker.service.ts');
+    expect(src).not.toMatch(/INSERT\s+INTO\s+notifications/i);
+    expect(src).toMatch(/writeInboxToAdmins/);
+  });
+});

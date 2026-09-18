@@ -15,8 +15,10 @@ import { NotifyWorkerService } from './notify/notify-worker.service';
  *
  * ImpactProcessor（构造参数 ImpactDeps2）同理：由 ImpactWorkerService 装配并持有，这里只登记服务本身。
  *
- * NotifyWorkerService（渠道装配）在 T9/T10 被通知编排消费；它按项目读 notification_channels 行、
- * 用进程主密钥解密后交给 shared 的 createChannels 装配。渠道实现本体在 @kb/shared，api 与 worker 共用一份。
+ * NotifyWorkerService（渠道装配 + `QUEUE_NOTIFY` 消费者）在 T9/T10 被通知编排消费；它按项目读
+ * notification_channels 行、用进程主密钥解密后交给 shared 的 createChannels 装配，并在 onModuleInit
+ * 里装配 NotifyProcessor 与 Worker（`channelsOf` 就是它自己的 channelsFor，不写第二份渠道装配）。
+ * 渠道实现本体在 @kb/shared，api 与 worker 共用一份。
  */
 @Module({
   providers: [dataSourceProvider, SyncWorkerService, WatchWorkerService, ImpactWorkerService, NotifyWorkerService],

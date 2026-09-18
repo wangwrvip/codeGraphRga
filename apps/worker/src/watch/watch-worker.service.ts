@@ -10,6 +10,7 @@ import {
   assertMasterKeyUsable,
   createCredentialCipher,
   loadPlatformConfig,
+  writeInboxToAdmins,
   type ImpactJobData,
 } from '@kb/shared';
 import { SvnClient } from '@kb/svn-client';
@@ -85,8 +86,8 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
    * - 重试耗尽：项目置 error + watch/error 审计 + 给所有 admin 投 level=alert 的站内信；
    * - 同一事故内重复（上一条 watch/error 审计与本次同因、且中间没有成功轮）：只回写 + 审计，不再刷站内信。
    *
-   * 站内信只落库、不读静默时段、不走渠道：渠道路径属于 T8/T10，
-   * 本任务先把「监听挂掉」这件事写进收件箱，保证失败一定有人看得见。
+   * 站内信只落库、不读静默时段、不走渠道（alert 级本就豁免静默）；写入面走 `@kb/shared` 的
+   * `writeInboxToAdmins`——全仓站内信 INSERT 只此一份，改列宽/加字段不会漏改这里的拷贝。
    */
   async handleJobFailed(job: Job<unknown> | undefined, err: Error): Promise<void> {
     if (!job) return;
@@ -143,15 +144,13 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
         console.warn(`[watch] 项目 ${projectId} 同因失败重复终态化，跳过站内信：${message}`);
         return;
       }
-      await this.ds.query(
-        `INSERT INTO notifications (user_id, project_id, title, body, link, level)
-         SELECT id, $1, $2, $3, $4, 'alert' FROM users WHERE role='admin'`,
-        [
-          projectId,
-          `提交监听失败：${project.name}`.slice(0, 200),
-          `项目「${project.name}」的代码同步在重试耗尽后仍然失败，提交监听本轮未完成：${message}`.slice(0, 1000),
-          `/projects/${projectId}`,
-        ],
+      await writeInboxToAdmins(
+        this.ds,
+        projectId,
+        `提交监听失败：${project.name}`,
+        `项目「${project.name}」的代码同步在重试耗尽后仍然失败，提交监听本轮未完成：${message}`,
+        `/projects/${projectId}`,
+        'alert',
       );
       console.error(`[watch] 项目 ${projectId} 提交监听最终失败：${message}`);
     } catch (e) {

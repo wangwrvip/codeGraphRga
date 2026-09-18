@@ -49,3 +49,76 @@ describe('NotifyWorkerService：按项目装配可用渠道', () => {
     expect(map.size).toBe(0);
   });
 });
+
+/**
+ * 脚本化 DataSource：认得出本服务的两条 SQL（项目行 / 审计 / 站内信广播），其余抛错——
+ * 未脚本化的查询是测试失效，不是静默空数组。
+ */
+function scriptedDs(project: unknown[] = [{ id: 7, name: '监控平台' }]) {
+  const audits: Array<Record<string, unknown>> = [];
+  const broadcasts: Array<Record<string, unknown>> = [];
+  const query = vi.fn(async (sql: string, params: unknown[] = []) => {
+    if (/FROM projects/i.test(sql)) return project;
+    if (/INSERT INTO sync_events/i.test(sql)) {
+      audits.push({ status: params[2], detail: JSON.parse(String(params[3])) as Record<string, unknown> });
+      return [];
+    }
+    if (/INSERT INTO notifications/i.test(sql)) {
+      const [projectId, title, body, link, level] = params as [number | null, string, string, string | null, string];
+      broadcasts.push({ projectId, title, body, link, level });
+      return [{ id: 1 }, { id: 2 }];
+    }
+    throw new Error(`未脚本化的 SQL（测试夹具需要补一条分支）：${sql}`);
+  });
+  return { ds: { query } as never, audits, broadcasts, query };
+}
+
+const job = (over: Record<string, unknown> = {}) =>
+  ({
+    id: 'notify:7:b-1',
+    data: { projectId: 7, revisions: [101, 102], batchId: 'b-1' },
+    opts: { attempts: 3 },
+    attemptsMade: 3,
+    ...over,
+  }) as never;
+
+describe('NotifyWorkerService.handleJobFailed：终态失败审计 + 告警（不受静默限制）', () => {
+  it('重试未耗尽 → 既不写审计也不广播（把「还会重试」误报成终态会刷告警）', async () => {
+    const { ds, audits, broadcasts } = scriptedDs();
+    await new NotifyWorkerService(ds).handleJobFailed(job({ attemptsMade: 1 }), new Error('DB 抖动'));
+
+    expect(audits).toHaveLength(0);
+    expect(broadcasts).toHaveLength(0);
+  });
+
+  it('重试耗尽 → notify/error 审计（phase=final）+ 给全部 admin 的 level=alert 站内信', async () => {
+    const { ds, audits, broadcasts } = scriptedDs();
+    await new NotifyWorkerService(ds).handleJobFailed(job(), new Error('渠道整片不可用'));
+
+    expect(audits).toEqual([{ status: 'error', detail: { phase: 'final', batchId: 'b-1', message: '渠道整片不可用' } }]);
+    expect(broadcasts).toHaveLength(1);
+    expect(broadcasts[0]).toMatchObject({ projectId: 7, link: '/projects/7', level: 'alert' });
+    expect(String(broadcasts[0].title)).toContain('监控平台');
+  });
+
+  it('载荷没有项目维度 → 只留日志，不写库（sync_events 的外键与广播的收件对象都不存在）', async () => {
+    const { ds, audits, broadcasts } = scriptedDs();
+    await new NotifyWorkerService(ds).handleJobFailed(job({ data: { batchId: 'b-1' } }), new Error('坏载荷'));
+
+    expect(audits).toHaveLength(0);
+    expect(broadcasts).toHaveLength(0);
+  });
+
+  it('项目已删 → 跳过写入且不抛错（失败路径自身再失败不能打挂 worker）', async () => {
+    const { ds, audits, broadcasts } = scriptedDs([]);
+    await expect(new NotifyWorkerService(ds).handleJobFailed(job(), new Error('通知失败'))).resolves.toBeUndefined();
+
+    expect(audits).toHaveLength(0);
+    expect(broadcasts).toHaveLength(0);
+  });
+
+  it('job 为 undefined（BullMQ 未给 job 的边角）→ 空转不抛错', async () => {
+    const { ds } = scriptedDs();
+    await expect(new NotifyWorkerService(ds).handleJobFailed(undefined, new Error('x'))).resolves.toBeUndefined();
+  });
+});

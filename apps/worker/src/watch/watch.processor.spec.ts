@@ -501,9 +501,11 @@ describe('WatchWorkerService.handleJobFailed（终态告警）', () => {
     expect(JSON.parse(String(audit?.params?.[3]))).toEqual({ phase: 'final', message: 'svn: E170013: 无法连接' });
 
     const note = queries.find((q) => q.sql.startsWith('INSERT INTO notifications'));
-    // 站内信兜底：SELECT ... FROM users WHERE role='admin' 一次写入全部管理员，level 直接是字面量 alert
-    expect(String(note?.sql)).toContain(`FROM users WHERE role='admin'`);
-    expect(String(note?.sql)).toContain(`'alert'`);
+    // 站内信兜底：一次写入全部管理员，level 为 alert
+    // （T10 的 A.3：SQL 已归口 @kb/shared 的 writeInboxToAdmins，故这里断言**语义**而不是 SQL 文本——
+    //  收件人=全部 admin、level=alert、四个业务参数逐字不变；行为面由 watch.int.spec 的真实库用例守住）
+    expect(String(note?.sql)).toMatch(/FROM users WHERE role\s*=\s*'admin'/);
+    expect(note?.params?.[4]).toBe('alert');
     expect(note?.params?.[0]).toBe(7);
     expect(String(note?.params?.[1])).toContain('项目甲');
     expect(String(note?.params?.[2])).toContain('svn: E170013: 无法连接');

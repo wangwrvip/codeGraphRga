@@ -1,0 +1,344 @@
+import type { DataSource } from 'typeorm';
+import {
+  INBOX_MAX_BODY,
+  NOTIFY_CHANNEL_RETRY,
+  NOTIFY_RETRY_BACKOFF_MS,
+  isQuietAt,
+  loadPlatformConfig,
+  renderBatch,
+  writeInbox,
+  type BatchRev,
+  type ChannelKind,
+  type CommitImpact,
+  type NotifierChannel,
+  type PlatformConfig,
+  type QuietHours,
+  type RenderedMessage,
+  type RenderCtx,
+  type NotifyJobData,
+} from '@kb/shared';
+import { selectSubscribers } from './filter';
+import { writeAudit } from '../sync/audit';
+
+export interface NotifyDeps {
+  ds: DataSource;
+  /** 项目级渠道开关：项目未配渠道 → 空 Map（只走站内信）。生产接 NotifyWorkerService.channelsFor */
+  channelsOf: (projectId: number) => Promise<Map<ChannelKind, NotifierChannel>>;
+}
+
+export interface NotifyFailure {
+  userId: number;
+  kind: ChannelKind;
+  error: string;
+}
+
+export interface NotifyResult {
+  /** 本批次选中的收件人（订阅过滤后 / notifyUsers 传入的） */
+  subscribers: number;
+  /** **成功推送到至少一个渠道的用户数**（与 subscribers / fallbackInbox 同为单位，便于读审计漏斗） */
+  pushed: number;
+  /** 只能靠站内信到达的用户数：未配地址 / 项目未启用其渠道 / 全部渠道投递失败 */
+  fallbackInbox: number;
+  /** 此刻是否处于项目静默时段（与是否真的跳过了推送无关，供审计判断「静默是否生效」） */
+  quiet: boolean;
+  /** 逐 (用户, 渠道) 的投递失败记录；上限即重试耗尽后仍失败的组合数 */
+  failures: NotifyFailure[];
+}
+
+/** commits 表投影（只取通知渲染真正读到的列） */
+interface CommitRow {
+  revision: number;
+  author: string;
+  commit_date: Date | string;
+  message: string;
+  changed_files: string[] | null;
+  impact: CommitImpact | null;
+}
+
+/** 项目行投影：product_slug 来自 products（通知标题与徽标要产品口径，与 api 同款 join） */
+interface ProjectRow {
+  name: string;
+  slug: string;
+  product_slug: string;
+  quiet_hours: QuietHours | null;
+}
+
+interface PrefRow {
+  user_id: number;
+  kind: ChannelKind;
+  address: string;
+}
+
+const EMPTY: NotifyResult = { subscribers: 0, pushed: 0, fallbackInbox: 0, quiet: false, failures: [] };
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * 通知编排中枢（design §3.4–3.6）：把纯函数（订阅过滤 / 静默判定 / 聚合渲染）与资产
+ * （渠道装配 / 站内信写入面）接线成生产路径，T13/T19 复用 `notifyUsers()` 做指派通知与告警。
+ *
+ * 三条不可动摇的纪律：
+ * 1. **站内信永远写入**（§3.6）：它不是「渠道之一」而是落点，未配地址 / 项目无渠道 / 投递失败都要写，
+ *    且**先写再推**——推送失败与静默都不改变「这件事已经进了收件箱」。
+ * 2. **渠道失败不阻塞**（§7）：重试有限次 → 记 failures + `notify/error` 审计 → 继续下一个订阅者。
+ *    本类除数据库不可达外不抛错。
+ * 3. **聚合单位 = 一次批次**（§3.4）：批次内 N 个 revision 渲染成一条，每人只收一条。
+ *
+ * 渲染两遍的理由（T9 交接 + 协调者补充 B）：渠道正文没有落点宽度约束，保持「最多列 maxRevs 条」的
+ * 原语义；站内信要落进 `notifications.body`，必须带 `maxChars` 预算渲染——否则 `writeInbox` 的防御性
+ * 截断会**静默吃掉**大半正文连「另有 N 个提交」一起，收件箱里只剩「看起来完整」的半条消息。
+ */
+export class NotifyProcessor {
+  private readonly ds: DataSource;
+  private readonly channelsOf: (projectId: number) => Promise<Map<ChannelKind, NotifierChannel>>;
+  private readonly cfg: PlatformConfig;
+
+  constructor(deps: NotifyDeps) {
+    this.ds = deps.ds;
+    this.channelsOf = deps.channelsOf;
+    // 与 ImpactProcessor 同款：配置在构造期读一次（进程级不变），测试用 env 覆盖即可命中
+    this.cfg = loadPlatformConfig(process.cwd());
+  }
+
+  /** 批次一条聚合消息；每人一条；站内信永远写入 */
+  async runBatch(projectId: number, revisions: number[], batchId: string): Promise<NotifyResult> {
+    const project = await this.project(projectId);
+    if (!project) {
+      console.warn(`[notify] 项目 ${projectId} 不存在，跳过批次 ${batchId}（站内信/审计的外键会拒绝写入）`);
+      return { ...EMPTY };
+    }
+
+    const rows = (await this.ds.query(
+      `SELECT revision, author, commit_date, message, changed_files, impact
+         FROM commits WHERE project_id=$1 AND revision = ANY($2) ORDER BY revision`,
+      [projectId, revisions],
+    )) as CommitRow[];
+
+    // 批内没有已知的 commits 行（空批次 / 全部 revision 已被清理）：不发「0 个新提交」这种空通知
+    if (rows.length === 0) return { ...EMPTY };
+
+    const subs = (await this.ds.query(
+      `SELECT user_id, path_pattern FROM subscriptions WHERE project_id=$1`,
+      [projectId],
+    )) as Array<{ user_id: number; path_pattern: string }>;
+    const userIds = selectSubscribers(
+      subs.map((s) => ({ userId: s.user_id, pathPattern: s.path_pattern ?? '' })),
+      rows.map((r) => r.changed_files ?? []),
+    );
+
+    const quiet = isQuietAt(new Date(), project.quiet_hours);
+    const ctx = this.renderCtx(project, projectId, rows);
+    const result = await this.deliver(
+      projectId,
+      userIds,
+      // 渠道正文：无落点预算（正文可能很长，由 maxRevs 折叠）
+      renderBatch(toBatchRevs(rows), ctx),
+      // 站内信正文：必须带预算，保证落点不静默截断（见类注释）
+      renderBatch(toBatchRevs(rows), { ...ctx, maxChars: INBOX_MAX_BODY }),
+      quiet,
+      // 站内信 link 是**站内相对路径**（绝对链接由渲染层的 msg.url 承担）
+      `/reviews?projectId=${projectId}`,
+    );
+    await this.audit(projectId, {
+      batchId,
+      revs: rows.length,
+      subscribers: result.subscribers,
+      pushed: result.pushed,
+      fallbackInbox: result.fallbackInbox,
+      quiet: result.quiet,
+    });
+    return result;
+  }
+
+  /**
+   * 定向通知：指派通知 / 评审结果 / 告警。
+   * - `level==='alert'` 时无视静默（§3.5：同步失败、引擎故障不受静默限制）；
+   * - `level==='info'` 时静默期内只写站内信；
+   * - **只对传入的 userIds 生效**，不查订阅表、不向订阅者扩散。
+   */
+  async notifyUsers(
+    projectId: number,
+    userIds: number[],
+    msg: RenderedMessage,
+    link: string | null,
+  ): Promise<NotifyResult> {
+    const project = await this.project(projectId);
+    if (!project) {
+      console.warn(`[notify] 项目 ${projectId} 不存在，跳过定向通知（站内信/审计的外键会拒绝写入）`);
+      return { ...EMPTY };
+    }
+    const quiet = isQuietAt(new Date(), project.quiet_hours);
+    // 定向消息由调用方渲染，不再折叠：一条指派/告警本身就是短消息，且渠道与站内信共用同一份正文
+    const result = await this.deliver(projectId, userIds, msg, msg, quiet, link);
+    await this.audit(projectId, {
+      phase: 'direct',
+      subscribers: result.subscribers,
+      pushed: result.pushed,
+      fallbackInbox: result.fallbackInbox,
+      quiet: result.quiet,
+    });
+    return result;
+  }
+
+  /**
+   * 投递编排（design §3.4–3.6 的逐步展开）。`channelMsg` 给渠道、`inboxMsg` 给收件箱——
+   * 两者正文口径一致，只在折叠预算上不同（见类注释）。
+   */
+  private async deliver(
+    projectId: number,
+    userIds: number[],
+    channelMsg: RenderedMessage,
+    inboxMsg: RenderedMessage,
+    quiet: boolean,
+    link: string | null,
+  ): Promise<NotifyResult> {
+    const result: NotifyResult = { ...EMPTY, quiet, failures: [] };
+    if (userIds.length === 0) return result; // 没人可发：不去解密凭据、不查偏好
+    result.subscribers = userIds.length;
+
+    const channels = await this.channelsOf(projectId);
+    const prefs = await this.prefsOf(userIds);
+
+    for (const userId of userIds) {
+      // ① 站内信永远写入，且**先于**推送：静默与渠道失败都不改变「这件事已进收件箱」
+      await writeInbox(this.ds, userId, projectId, inboxMsg.title, inboxMsg.markdown, link, inboxMsg.level);
+
+      // ② 静默期内 info 只落站内信（alert 豁免，见 notifyUsers）
+      if (quiet && channelMsg.level === 'info') continue;
+
+      // ③ 可用渠道 = 该用户配了地址的渠道 ∩ 项目已启用的渠道
+      const targets = (prefs.get(userId) ?? []).filter((p) => channels.has(p.kind));
+      if (targets.length === 0) {
+        result.fallbackInbox += 1; // 未配地址 / 项目未启用其渠道
+        continue;
+      }
+
+      let reached = false;
+      for (const target of targets) {
+        const error = await this.push(channels.get(target.kind)!, target.address, channelMsg);
+        if (error === null) {
+          reached = true;
+          continue;
+        }
+        result.failures.push({ userId, kind: target.kind, error });
+        await this.auditFailure(projectId, userId, target.kind, error);
+      }
+      if (reached) result.pushed += 1;
+      else result.fallbackInbox += 1; // 全部渠道都失败 → 该用户只能靠站内信到达（§7）
+    }
+    return result;
+  }
+
+  /** 投递一条，失败按指数退避重试到上限。返回 null 表示成功，否则为最后一次的错误文案 */
+  private async push(channel: NotifierChannel, address: string, msg: RenderedMessage): Promise<string | null> {
+    let last = '未知错误';
+    for (let attempt = 1; attempt <= NOTIFY_CHANNEL_RETRY; attempt += 1) {
+      try {
+        await channel.send({ address }, msg);
+        return null;
+      } catch (e) {
+        last = errorText(e);
+        if (attempt < NOTIFY_CHANNEL_RETRY) {
+          await sleep(NOTIFY_RETRY_BACKOFF_MS * 2 ** (attempt - 1));
+        }
+      }
+    }
+    return last;
+  }
+
+  /** 一次查询取回全部收件人的偏好，避免每人一次往返 */
+  private async prefsOf(userIds: number[]): Promise<Map<number, Array<{ kind: ChannelKind; address: string }>>> {
+    const rows = (await this.ds.query(
+      `SELECT user_id, kind, address FROM user_notify_prefs WHERE user_id = ANY($1)`,
+      [userIds],
+    )) as PrefRow[];
+    const map = new Map<number, Array<{ kind: ChannelKind; address: string }>>();
+    for (const row of rows) {
+      const list = map.get(row.user_id) ?? [];
+      list.push({ kind: row.kind, address: row.address });
+      map.set(row.user_id, list);
+    }
+    return map;
+  }
+
+  private async project(projectId: number): Promise<ProjectRow | null> {
+    const rows = (await this.ds.query(
+      `SELECT p.name, p.slug, p.quiet_hours, pr.slug AS product_slug
+         FROM projects p JOIN products pr ON pr.id = p.product_id WHERE p.id=$1`,
+      [projectId],
+    )) as ProjectRow[];
+    return rows[0] ?? null;
+  }
+
+  private renderCtx(project: ProjectRow, projectId: number, rows: CommitRow[]): RenderCtx {
+    const impacts: Record<number, CommitImpact | null> = {};
+    for (const r of rows) impacts[r.revision] = r.impact ?? null;
+    return {
+      projectName: project.name,
+      productSlug: project.product_slug,
+      projectSlug: project.slug,
+      projectId,
+      impacts,
+      // 未配（空串已被 config 归一为 undefined）→ renderBatch 生成相对链接
+      webBaseUrl: this.cfg.webBaseUrl,
+      // 条数上限显式传：不传则 KB_NOTIFY_MAX_REVS_PER_MESSAGE 在渲染路径永不生效
+      maxRevs: this.cfg.notify.maxRevsPerMessage,
+    };
+  }
+
+  /** 审计写入是失败路径的一部分，自身失败（如 DB 抖动）不得打挂通知 */
+  private async audit(projectId: number, detail: Record<string, unknown>): Promise<void> {
+    try {
+      await writeAudit(this.ds, projectId, 'notify', 'ok', detail);
+    } catch (e) {
+      console.warn(`[notify] 项目 ${projectId} 审计未写入：${errorText(e)}`);
+    }
+  }
+
+  private async auditFailure(projectId: number, userId: number, kind: ChannelKind, message: string): Promise<void> {
+    try {
+      // kind 必须留在 notify 域：T5 的告警幂等闸按 kind='watch' 取最后一条判事故（跨任务教训②）
+      await writeAudit(this.ds, projectId, 'notify', 'error', { phase: 'channel-failed', userId, kind, message });
+    } catch (e) {
+      console.warn(`[notify] 项目 ${projectId} 渠道失败审计未写入：${errorText(e)}`);
+    }
+  }
+}
+
+/** commits 行 → 渲染输入（远端时间是 Date，渲染层按 ISO 串展示） */
+function toBatchRevs(rows: CommitRow[]): BatchRev[] {
+  return rows.map((r) => {
+    const date = r.commit_date instanceof Date ? r.commit_date : new Date(String(r.commit_date));
+    return {
+      revision: r.revision,
+      author: r.author,
+      date: Number.isNaN(date.getTime()) ? '' : date.toISOString(),
+      message: r.message,
+    };
+  });
+}
+
+/**
+ * notify 队列的 job 入口（`{ projectId, revisions, batchId }`，由 impact 处理器投递）。
+ *
+ * 载荷非法**直接抛错**：交给 BullMQ 重试与终态化，而不是当作「空批次」静默跑完——
+ * 静默算空会让「通知没发出去」变成无信号故障（与 ImpactWorkerService.dispatch 同口径）。
+ * 声明为 async 是为了保持 promise 契约：坏载荷以 **rejected promise** 失败而非同步抛
+ * （与 ImpactWorkerService.downstreamRouter 同一纪律）。
+ */
+export async function dispatchNotifyJob(
+  processor: NotifyProcessor,
+  job: { data?: unknown },
+): Promise<NotifyResult> {
+  const { projectId, revisions, batchId } = (job?.data ?? {}) as Partial<NotifyJobData>;
+  if (typeof projectId !== 'number' || !Array.isArray(revisions) || typeof batchId !== 'string') {
+    throw new Error(`notify job 载荷非法：${JSON.stringify(job?.data)}`);
+  }
+  return processor.runBatch(projectId, revisions, batchId);
+}
