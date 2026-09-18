@@ -1442,7 +1442,7 @@ KB_IT=1 pnpm vitest run apps/worker/test/llm-smoke.int.spec.ts --no-file-paralle
 ```
 新建 `apps/worker/test/llm-smoke.int.spec.ts`：`describe.skipIf(!RUN || !process.env.KB_LLM_BASE_URL)`，断言 `health()===true`、`chat({user:'用一句话说明什么是代码索引', maxTokens:300})` 返回非空字符串（**不要断言具体内容**）。若失败，在 T22 文档里据实记录（设计 §10 已把"LLM 质量"列为非验收依据）。
 
-- [ ] **Step 7: 勾选并提交**（Task 11：由协调者验收后勾选并提交）
+- [x] **Step 7: 勾选并提交**（Task 11：由协调者验收后勾选并提交）
 
 勾选 tasks.md `3.3`。
 

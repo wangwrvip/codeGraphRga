@@ -45,9 +45,10 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T10 已收口**（notify 任务编排 + 订阅/用户偏好 API）；下一步 = **T11（3.3 LLM commit 摘要，可选）**
-- 已完成：**T1**–**T10**（均勾选并提交）
-- HEAD：**`7f8a8b8`**（T10 修复轮）；tasks.md 尚有 **12** 项未勾选
+- 当前 task：**T11 已收口**；下一步 = **T12（评审状态机 transition + 权限矩阵）**
+- 已完成：**T1**–**T11**（均勾选并提交）
+- HEAD：**`5859c34`**（T11 修复轮）；tasks.md 尚有 **11** 项未勾选
+- T11 交付链（**已收口**）：`c6315c0`…`f153391`（实现 17 文件 +1045/−6，`DONE_WITH_CONCERNS`）→ 首审 opus **需要修复**（0 C / 1 I / 6 M）→ **修复轮 1/1 = `5859c34`**（2 文件 +127/−63，RED 为「挂住」形态）→ 定向复查 opus **1/2a/2b 全 ADDRESSED、无新增 Critical/Important**
 - T9 交付链（已收口）：`bfa8a15`（实现）→ 首审 opus **有条件通过**（3 I + 8 M）→ 修复轮 1/1 `e86ab57` → 定向复查 opus **收口**（5/5 ADDRESSED、0 回归、6 M 记账）→ `TASK_CHECKOFF: PASS`
 - T10 交付链（**已收口**）：`1088966`（实现 13 文件 +1801/−19，`DONE_WITH_CONCERNS`）→ 首审 opus **有条件通过**（无 CRITICAL；1 I + 6 M）→ **修复轮 1/1 = `7f8a8b8`**（第一次派发被用户中止 → 接管 agent 重写）→ 定向复查 opus **全部 ADDRESSED、无新增 Critical/Important**
 - 工作树：仅协调者产物（`tasks.md`、`subagent-progress.md`）与未跟踪的 `.comet/current-change.json`
@@ -62,6 +63,61 @@
 - **协议判断**：修复轮被用户中止 **不等于**轮次用尽。恢复后从被中止处继续，**不追加轮次**。协调者不代写实现（硬约束），故重新派发修复 agent 接管
 - **Ruling（范围切分）**：MINOR-3 拆两半——代码注释由修复 agent 写，`tasks.md` 3.2 的口径说明由**协调者**写（OpenSpec 产物属协调者可写面，同时保持修复 agent 的 diff 纯净便于审查）。若判断有误，代价 = 一条记账说明的落点不同，不影响代码
 - 接管派发（第三次）：BASE = `1088966`，model = **opus**，范围 = **I-1**（接线判据 + 反向实验）＋ **M-3**（站内信落点预算）＋ **MINOR-3 注释**；排除 M-2/M-4/M-5/M-6/N-1/N-2（记账转最终审查）
+
+### T11 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `1305254`** ← 审查包的 diff 基点
+- 前置接线核对（协调者实查，非推断）：`projects.llm_summary_enabled` **已存在**（`project.entity.ts:47` + 迁移 `1760000000002:19` + 迁移用例断言），T2 已交付 ⇒ T11 可直接读 `project.llmSummaryEnabled`，**不需要等 T22**（T22 只是写入口）。T1 的 `LLM_DEFAULT_MAX_TOKENS`/`LLM_BUDGET_MULTIPLIER`/`LLM_REQUEST_TIMEOUT_MS`/`PlatformConfig.llm` 亦已就绪。
+- **计划陈旧修正（必须注入派发）**：计划《全局约束》第 1 条写「工作分支 `main`」，**已陈旧**——build 阶段选了 `isolation: branch`，实际分支 = `feature/20260918/svn-commit-notify-review`（`.comet.yaml` 的 `bound_branch` 与当前分支一致，入口检查 PASS）。照抄计划会提交到错分支。
+- **⭐ 派发前裁决（简报内部冲突）**：T11 简报 Step 4 要求「摘要放进 markdown 的摘要行 + 保留原 message」，但其允许修改清单**不含** `packages/shared/src/render-batch.ts`，而 `BatchRev`（`render-batch.ts:6-11`）只有 4 个字段、`revBlock`（`:121-127`）无摘要槽位 ⇒ **照抄简报不可实现**；同时简报 Produces 要求 `summarizeCommits` 返回带 `summary` 的 `BatchRev[]`（测试 #3 直接断言该字段）⇒ 类型必须扩。**裁决：允许追加可选 `summary?: string` 并在 `revBlock` 渲染**（摘要行 + 保留原文 + 标注 AI 摘要仅供参考）。依据：设计 §3.4 的 rev 列表本就含「摘要」列；`render-batch.ts` 是本 change 内 T9 新建文件（非 change 1/2/3 既有资产），改它不触回滚约束（同 A.3 改 `watch-worker.service.ts`）。**硬约束**：`summary` 缺席时产物与今天**逐字相同**，T9 的 `render-batch.spec.ts` 原样全绿。**代价若有误**：多约 10 行渲染代码 + 几条断言，易回退。
+- **⭐ T10 共ownership风险（必须注入派发）**：T11 要改的 `notify.processor.ts` 正是 T10 修复轮刚落地的文件，其 `spec.ts` 有一条**刚被定向复查独立复现确认**的接线判据（`renderCtxs()` 断言 + `toHaveLength(2)`），还有站内信落点预算判据。**T11 不得改弱或删除 T10 的任何断言**；若 `NotifyDeps` 增字段，只补夹具默认值。新增的摘要步骤发生在 `renderBatch` **之前**，不得改变渲染次数与送出的 ctx。
+- 风险信号预判：**命中多条**（跨模块 = 新建 package + worker + 根配置／公共 API 契约 = 新包导出面／安全敏感面 = apiKey 掩码与请求头／diff 预计 > 200 行）→ **需派每任务 reviewer**
+- 兜底：Step 6 的真实端点冒烟依赖公网（代理 `192.168.50.32:7890`），**非验收依据**（设计 §10 已把 LLM 质量列为非验收）——跑不通就如实记录，不得阻塞。
+
+#### T11 记录（已实现，审查在飞）
+
+- 提交链（BASE `1305254`，5 个提交）：`c6315c0` 包骨架+别名+依赖 → `d10c8b4` 传输层（sse/client/index）+摘要降级层 → `cbc195d` `renderBatch` 可选 summary → `e77833c` 渲染前按 `llm_summary_enabled` 生成摘要 → `f153391` 真实端点冒烟。**17 文件 +1045/−6**（测试 628 行）。状态 `DONE_WITH_CONCERNS`。
+- GREEN：`pnpm test:unit` **53 文件 / 424 用例全绿**；`pnpm -r build` 全通过；`KB_IT=1` notify 集成 3/3 绿（顺带实证新增读的 `p.llm_summary_enabled` 列在真实 PG 可用）。
+- **Step 6 真实端点冒烟 2/2 通过（3.4s，无需代理）**，另用一次性探针实测到两条设计事实：**不带 `x-opencode-session` → HTTP 400 `MissingSessionID`**；**136 帧 SSE 序列为 reasoning…content…DONE**。两条实测事实**获实证**（非照抄）。
+- 裁决落实：`BatchRev` 追加可选 `summary`、`revBlock` 渲染摘要行且保留原 message；**硬约束已立测**——`summary` 缺席时产物逐字不变，**T9 的 `render-batch.spec.ts` 既有 18 条断言一字未改**。T10 的 `NotifyProcessor` 断言**一字未改**（仅给夹具补 `llm = null` 默认值），渲染次数契约 `renderCtxs()` 仍为 2。
+- 协调者独立核验：17 文件全在允许范围内（含裁决追加的 `render-batch.{ts,spec.ts}`）；`pnpm-lock.yaml` 因新增依赖被改（机械连带，非夹带）；17 文件控制字节扫描 **全 0**。
+- **实现者上报的两条简报自相矛盾（协调者裁决：均按「用例文本」为准，因用例是可执行的规格）**：
+  1. `max_tokens` 公式 vs 用例 4：公式「未传预算」得 4096、用例 4 要 1024。→ **未给预算直接下发 1024，给了预算才 ×4 且不低于 1024**，与全局约束「默认 ≥1024、调用方预算 ~4× 放大」一致。**代价若有误**：默认预算偏高/偏低一档，改一个表达式即可。
+  2. sessionId 复用 vs 用例 7：「省略则按 baseUrl+model 复用」与「不传 → 两次请求头不同」冲突。→ **省略即每次新生成 UUID**；T17 需同会话时必须**显式传 `sessionId`**（已写入交接）。**代价若有误**：T17 若依赖隐式复用会拿到不同会话，需在其任务里显式传参——方向是「更可见」而非「静默错」。
+- **实现者上报的 3 条交接（协调者裁决：均记账转最终审查/后续任务，不阻塞本轮）**：① ~~`chatStream` 的 deadline 不覆盖 body 读取阶段~~ —— **该条框架已作废：修复轮 `5859c34` 查明「deadline 在响应头处即清除」影响的是 `chat` 与 `chatStream` **两者**（`chat` 对端卡住会永久挂起），且已修到「覆盖整次调用直到 body 读完」。**T17 请读最新口径**（见本文件下方「T11 修复轮」与 `tasks.md` 3.3 的 T17/T18 交接），不要按本条旧框架设计。**其余仍成立**：「只有 reasoning 没有 content」时静默产出 0 增量（与 `chat` 的抛错语义不对称）属超范围、未实现，留给 T17 判空；② 每批次摘要对**全部** revision 串行调 LLM（`maxRevs` 只约束渲染条数），长批次拉长 notify 耗时，建议后续加「只给前 N 条摘要」；③ `@kb/shared` 在 `llm-client` 里声明于 `devDependencies`（运行时实际取值），系照抄简报指定的 `codegraph-client` 形态且仓库有同款先例（`svn-client`）。
+
+#### T11 审查结果（opus，审查包 `review-1305254..f153391.diff`，5 commits / 67701 bytes）
+
+结论：**需要修复**。**0 CRITICAL、1 IMPORTANT、6 MINOR**。
+
+- **审查者的独立核验（做了 3 组 diff 外具名风险检查）**：① 新 SQL 选的 `p.llm_summary_enabled` 列确实存在（迁移 `:19` NOT NULL DEFAULT false + 实体 `:47` + 迁移用例断言）⇒ 不会每批次抛错；② `client.ts` 引用的 shared 常量确实存在（`constants.ts:42-44` = 1024/4/120000）且 `config.ts:96` 的 `maxTokens` 恒为数字；③ **逐 hunk 核对 T9/T10 既有断言未被改弱**——`render-batch.spec.ts` 是纯追加（35 行新增、0 删除），`notify.processor.spec.ts` 的 3 个 hunk **只删了 `makeProcessor` 签名行与 `new NotifyProcessor({ds, channelsOf})` 两行**（改写为多行版本），**无任何既有断言被删改**。
+- **⭐ IMPORTANT-1（本轮唯一修复项）**：`packages/llm-client/src/client.ts:137-138` 在 `call()` 返回时（= 收到响应头）就 `clearTimeout(timer)`，此后 `controller.abort()` **永不可能触发** ⇒ `chat` 的 `await res.json()`（`:165`）与 `chatStream` 的读流循环**都在 timer 之外**。对端发完头卡住不吐数据时 `chat` **永久挂起** → notify 批次挂死（T11 生产路径用的正是 `chat`）。**且 `client.ts:87` 的注释「超时自带…不依赖服务端或调用方兜底」与报告 §8.1「该窗口只在 `chatStream`，`chat` 一次性读完不存在」两处表述都不成立**——T17 会据此相信一个不存在的保证。简报用例 9（`fetchImpl` 永不 resolve）只覆盖响应头阶段，故套件对此无感。
+- **Minor 记账（`Task 11: minor (deferred)`，全部转最终审查，不入修复轮）**：
+  - `Task 11: minor (deferred)`：「未传 `maxTokens` → 1024」**在生产接线路径不成立**——`summary.ts:62` 传 `cfg.llm.maxTokens`（恒为数字、缺省 1024）⇒ `max(1024, 1024×4) = 4096`。用例 `client.spec.ts:125` 只在 cfg 未设 `maxTokens` 的构造下成立。**协调者裁决：不修代码，改为把「实际口径」写进 `tasks.md` 3.3 的 T17/T18 交接（已写），使后续任务按 4096 估算而非按 1024。代价若有误：T17/T18 的成本/时延估算偏差一档，改一个表达式即可。**
+  - `Task 11: minor (deferred)`：`chatStream` 只有 reasoning 无 content 时静默产出 0 增量，与 `chat` 的抛错语义不对称（报告 §8.2 已自陈）。
+  - `Task 11: minor (deferred)`：冒烟用例把适配层 deadline 调成与 vitest 相同的 150s（`llm-smoke.int.spec.ts:17,31`），卡死时报「测试超时」而非适配层那句带已等待时长的错误，证据可读性差。
+  - `Task 11: minor (deferred, plan-mandated)`：`@kb/shared` 声明在 `devDependencies`（`llm-client/package.json:8`，简报逐字指定），而 `client.ts:1` 运行时依赖它；仓库有同类先例（`svn-client`），仅留痕。
+  - `Task 11: minor (deferred)`：每批次摘要条数无上限（`maxRevs` 只约束渲染），长批次串行调 LLM 拉长 notify 耗时。
+- **审查者的两处「⚠ 无法从 diff 验证」（协调者已核）**：① 报告 §4/§5 的套件级证据（424 单测绿、`-r build`、冒烟 2 绿、集成 3 绿）——**协调者独立核验成立**（见上方 GREEN 行，且实现者跑了真实端点并留下探针实证）；② 报告 §5 的两条实测结论（缺头 400、reasoning 先行）依赖出网——同前，**实现者用一次性探针实测到，非照抄**。
+- **修复轮 1/1 派发**（恢复原 implementer，其上下文完整；`review_mode: standard` 上限 1 轮）：范围**仅 IMPORTANT-1**；额外硬要求 = 先写「响应头已到但 body 永不 resolve」的失败测试、**一并纠正 `client.ts:87` 注释与报告 §8.1 的不实表述**。**Minor 一律排除**（T5 的教训：修复轮唯一的回归正是搭车进来的 Minor）。
+
+#### T11 修复轮 1/1（已完成，定向复查在飞）
+
+- **`Task 11: fix round 1/1`**：提交 **`5859c34`**（2 文件 **+127/−63**，修复提交 `5859c34`；完整链 `c6315c0`…`5859c34`）。状态 `DONE`。范围严格 = IMPORTANT-1，6 条 Minor 一律未动。
+- **RED 证据的形态正确（关键）**：两条新用例在修复前**各自挂到 vitest 的 5s 上限**（`Test timed out in 5000ms`）**而非抛超时错** —— 这**正是该缺陷的现象本身**（挂住），不是「断言不符」。这种 RED 比断言型 RED 更硬。
+- GREEN：`pnpm vitest run packages/llm-client` **22/22**（新增 2 条先红后绿，整文件 47ms）；`pnpm test:unit` **53 文件 / 426 用例**；`pnpm -r build` 全通过；真实端点冒烟重构后 **2/2** 仍绿；改动 2 文件控制字节 0。
+- 修法：新增 `startDeadline`/`withExpiry`/`withDeadline`；`chat` 把「发请求 + `res.json()` + 空 content 判定」整体包进 deadline；`chatStream` 把发请求、读错误体、**每一次 `reader.read()`** 分别与同一 deadline 赛跑；超时改为**先 reject 再 abort**（保证拿到超时错而非竞态下的 `AbortError`）。`client.ts` 的纪律注释已改写为与事实一致，报告 §8.1 的错误表述**已划除并附事实更正**（2b 落实）。
+- 风险自报：公共 API 契约（超时语义由「仅响应头」收紧为「含 body 全程」）／安全敏感面（掩码路径在重构中保留并重测）。**未命中**跨模块（只碰一个包内 2 文件）／并发共享态（`startDeadline` 每次调用独立）／schema／diff>200。
+- **实现者新提的口径顾虑（协调者裁决：记账，转最终审查与 T17 交接）**：`chatStream` 的 deadline **流式期间不重置** —— 整条流共享 `timeoutMs` **总预算**，而非「每个 chunk 各给 `timeoutMs`」。实现者认为对推理端点是期望语义（单次调用一个 deadline）。**裁决：接受「总超时」口径**（与 `chat` 同口径、语义更可预测，且「空闲超时」需要额外参数、超出设计），但**必须写进 T17 交接**，避免 T17 按空闲超时预期设计。**代价若有误**：T17 若需长流式输出会被总预算截断，届时加一个参数即可。
+
+#### T11 定向复查（opus，`review-f153391..5859c34.diff`）
+
+结论：**Finding 1 / 2a / 2b 全部 ADDRESSED，fix diff 无新增 Critical/Important**。
+
+- 复查者的独立验证（**强于读码**）：① 在**仓外 `/tmp/redcheck/`** 用 `git show f153391:…client.ts` 还原修复前实现，跑**逐字同款**新用例 → `2 failed | 10012ms`，两条均 `Test timed out in 5000ms`（**挂住形态**，非断言不符），与报告自述的形态与数量完全一致；换回 `5859c34` 后 `2 passed | 24ms`。**2a 的 RED 由第三方独立复现**。② 用**真实 undici fetch（非假 fetch）**+ 本地 http server「发头 + 半截 body 后永不结束」实测：`chat` 300ms 内抛超时错；`chatStream` 先吐出已有 `'a'` 再抛超时错、耗时 <2s —— **同时证明 `client.ts:228` 的 `await reader.cancel()` 在 abort 后的真实 body 上不阻塞**（否则超时错传不出来）。
+- 复查者的修复风险面推演（4 组，均无 `!!! UNHANDLED REJECTION`，且用 control 用例证明探针确会触发）：消费者提前 `break` 不挂；**消费者停在 `yield` 期间 deadline 到点**，下一次 pull 立即抛超时错（`expired` 已 settled ⇒ `Promise.race` 立即拒绝，不退化成 `AbortError`）；「头 + 一帧后静默」抛超时错；健康快路径未被误判为超时。定向跑 `pnpm vitest run packages/llm-client` = `22 passed | 49ms`（报告称 47ms）；`tsc --noEmit` 退出 0。
+- **fix diff 新报 4 条 Minor（`Task 11: minor (deferred)`，均不阻塞）**：① `client.ts:228` 的 `await reader.cancel()` 是 `chatStream` 中唯一未与 deadline 赛跑的 await（已推演 + 真实路径实证不阻塞，仅对「自定义 source 的 `cancel()` 永不 resolve」有残余依赖）；② `chatStream` 总预算口径（**已裁决接受并写入 T17 交接**）；③ 非 2xx 且错误体读取卡住时得到的是超时错而非含 status 的 HTTP 错（病理路径取舍，优于挂死，既有 400 用例如故）；④ 消费者取得迭代器后停止 pull 且不调 `.return()` 时，清理要等 timer 到点（相较修复前「永不清理」是严格改善）。
+- **复查者的范围外观察（协调者处置）**：检查点里那条旧交接框架仍以「`chatStream` 的 deadline 不覆盖 body（隐含 `chat` 无此问题）」的原文留存 —— **协调者已就地划除并加醒目更正**，指向最新口径。另记：**`*.spec.ts` 不被任何脚本做类型检查**（`packages/llm-client/tsconfig.json` 的 `exclude` 含 `src/**/*.spec.ts`，根 `package.json` 无 `typecheck`/lint 脚本）—— 属**既有仓库形态、非本次引入**，记账转最终审查。
 
 ### T10 修复轮记录（1/1，**已收口**）
 

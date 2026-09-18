@@ -40,7 +40,24 @@
       故 T19 若把审计当「送达告警」读，**必须先看 `quiet`**，否则会把静默期用户误报为未送达。
     - ⚠ **T13 注意**：定向消息（指派／评审结果／告警）按设计是**短消息**，不要用 `notifyUsers` 发 `renderBatch` 造的聚合长文。
       站内信落点的预算护栏已在 T10 修复轮落地（`clipForInbox`，仅站内信侧生效；已由定向复查双向复现确认，见下方修复轮记录）。
-- [ ] 3.3 LLM commit 摘要（可选，失败降级原始 message）
+- [x] 3.3 LLM commit 摘要（可选，失败降级原始 message）
+  - **⭐ T11 派发前裁决（协调者，2026-09-18）**：T11 简报 Step 4 要求「摘要放进 markdown 的摘要行 + 保留原 message」，
+    但简报的允许修改清单**不含** `packages/shared/src/render-batch.ts`，而 `BatchRev`（`render-batch.ts:6-11`）
+    只有 `revision/author/date/message`、`revBlock`（`:121-127`）无摘要槽位——**照抄简报不可实现**；同时简报 Produces
+    又要求 `summarizeCommits` 返回带 `summary` 字段的 `BatchRev[]`。裁决：**允许追加可选 `summary?: string` 并在
+    `revBlock` 中渲染**「摘要行 + 保留原文（标注 AI 摘要仅供参考）」。依据：设计 §3.4 的 rev 列表本就含「摘要」列；
+    `render-batch.ts` 是本 change 内 T9 新建文件（非 change 1/2/3 既有资产），改它不触回滚约束（同 A.3 改
+    `watch-worker.service.ts` 的依据）。**硬约束**：`summary` 缺席时产物必须与今天**逐字相同**，T9 的
+    `render-batch.spec.ts` 必须原样全绿。**代价若有误**：多约 10 行渲染代码 + 几条断言，易回退。
+  - **⭐ T11 交付的 `@kb/llm-client` 口径（T17/T18 必读，T11 审查裁决）**：
+    1. **`sessionId` 不会隐式复用**——省略即每次调用新生成 UUID。T17 若要求「同一次初审共用一个会话」，**必须显式传 `sessionId`**（用 `newSessionId()` 或自持一个）。接口注释里的「按 baseUrl+model 复用」是简报原文、**与实现相反**，以实现为准。
+    2. **`chat` 只回 `content`；`reasoning_content` 一律丢弃**。`content` 为空 → **抛错**（不是返回空串）。
+    3. **`maxTokens` 的实际口径**：调用方传的预算是「期望答案长度」，适配层按 ~4× 放大后下发；**未传时走客户端级默认预算**（`createLlmClient({maxTokens})`，生产由 `cfg.llm.maxTokens` 提供，缺省 1024 ⇒ 实际下发 4096）。想让「未传 = 1024 下发」成立，就要显式传 `maxTokens: 256`（256×4=1024）。**别按「未传即 1024」去估算成本与时延。**
+    4. `chatStream` 在「只有 reasoning 没有 content」时**静默产出 0 增量**（与 `chat` 的抛错语义不对称）；调用方需自行判空。
+       另：`chatStream` 的 deadline 是**整条流共享的总预算**（不是「每个 chunk 各给一次」的空闲超时）——长流式输出会被总预算截断。
+    5. `health()` 打的是 `{baseUrl}/v1/models`，只回布尔、**不抛错**。
+    6. **超时语义（T11 修复轮已收紧，T17/T18 可以依赖）**：deadline **覆盖整次调用直到 body 读完**——`chat` 的响应体解析与 `chatStream` 的每一次 `read()` 都在 `timeoutMs` 之内，超时**抛超时错**（不是 `AbortError`）。修复前该保证**不成立**（`chat` 对端卡住会永久挂起）。
+  - **T11 修复轮（1/1）范围**：仅 `client.ts` 的 deadline 在响应头处即被清除（导致 `chat`/`chatStream` 的 body 消费脱管、对端卡住时永久挂起）这一条 Important；Minor 6 条一律记账转最终审查。
 
 ## 4. 评审工作流
 
