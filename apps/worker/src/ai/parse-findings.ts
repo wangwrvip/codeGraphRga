@@ -17,11 +17,22 @@ import { FINDING_SEVERITIES, type Finding } from '@kb/shared';
  * `[{` 一路扫到 `}]`（`{` 不在排除集里，`??` 对它无意义），照样静默成功。
  * 只有按 `[`/`]` 配对、并**在括号外遇到任何非空白字符就判失败**，才能把
  * 「对象包数组」正确地拦下来走重试。宁可能失败，不可静默接受一个我们看不懂的形状。
+ *
+ * ⚠ **`emptyArrayAnswer` 为什么归本层判**（修复轮 I-2）：调用方曾用一个裸正则
+ * `/\[\s*\]/` 扫 raw 文本来判「模型是否明确回了空数组」。那个判据会被坏输出骗过——
+ * `'```json\n```'`（围栏内为空，明显不是合法答案）因为整体文本里恰好有一对空括号而被
+ * 判成「明确回了空数组」⇒ **不重试、直接返回 `[]`**，用户看到「AI 看过了，没问题」，
+ * 而实际是模型输出坏了。这正是本 change 反复防的**静默降级**。
+ * 本层已经做完了括号配对抽取（`extractArray`），**它才知道「有答案」「有 Finding」
+ * 「对象包数组」的区别**，所以这个事实由它一并返回，调用方直接读、不再自己扫文本。
  */
-export function parseFindings(raw: string): { findings: Finding[]; dropped: number } {
+export function parseFindings(raw: string): { findings: Finding[]; dropped: number; emptyArrayAnswer: boolean } {
   const text = raw.trim();
   const body = extractArray(text);
-  if (body === null) throw new Error('LLM 输出里没有 JSON 数组');
+  if (body === null) {
+    // 两种坏法分开报，否则「输出被截断」会被误诊成「模型没给数组」，白白丢掉排查线索
+    throw new Error(isUnclosedArray(text) ? 'LLM 输出的 JSON 数组不完整（可能被截断）' : 'LLM 输出里没有 JSON 数组');
+  }
 
   let parsed: unknown;
   try {
@@ -38,7 +49,11 @@ export function parseFindings(raw: string): { findings: Finding[]; dropped: numb
     if (f === null) dropped++;
     else findings.push(f);
   }
-  return { findings, dropped };
+  // 「明确回了空数组」= 空数组**且**数组之外只有可容忍的填充（围栏/寒暄）。
+  // 少了后半条，`{"findings":[]}` 这类不合模板的形状会被当成合法空答案。
+  const emptyArrayAnswer = parsed.length === 0 && isTolerablePadding(text.slice(0, text.indexOf('['))) &&
+    isTolerablePadding(text.slice(text.indexOf('[') + body.length));
+  return { findings, dropped, emptyArrayAnswer };
 }
 
 /**
@@ -79,6 +94,34 @@ function extractArray(text: string): string | null {
 
   if (!isTolerablePadding(text.slice(0, start)) || !isTolerablePadding(text.slice(end))) return null;
   return text.slice(start, end);
+}
+
+/**
+ * 数组括号是否在文本内**未闭合**（= 输出被截断），用于把这类坏法与
+ * 「根本没有数组」「括号闭上了但形状不合模板」区分开。
+ *
+ * 不看 `end !== -1`：那条路径已经被 `extractArray` 的填充检查筛掉了
+ * （`[{"path":"a.c","message":[]}]` 的括号是配对闭合的，只是数组内部不合模板）。
+ */
+function isUnclosedArray(text: string): boolean {
+  const start = text.indexOf('[');
+  if (start === -1) return false;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '[') depth++;
+    else if (ch === ']') depth--;
+  }
+  return depth > 0;
 }
 
 /** 数组之外的允许内容：空白 / 围栏行 / 不含结构字符的寒暄 */

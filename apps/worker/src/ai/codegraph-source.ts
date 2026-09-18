@@ -24,7 +24,10 @@ import type { ContextSnippet } from '@kb/shared';
  *   这是**正常答案**（这个符号在索引里没有源码），不是故障。
  * - **是 codegraph 的输出但抠不出源码**（前面有 `Location:`，后面却对不上格式）：**抛错**。
  *   这条最关键：格式一旦漂移，若也返回 `[]`，整条链路会静默退化成「初审永远没有源码上下文」
- *   而无任何信号。抛错让 `contextProvider` 能记日志/告警，把漂移暴露出来。
+ *   而无任何信号。抛错让调用方能把漂移暴露出来。
+ *   落点：`LlmRagReviewer.buildUserPrompt` 的 catch——**记一条 `console.warn` 后仍返回 `[]`**
+ *   （「不阻塞初审」与「可观测」同时成立）。本层只负责抛，**发信号是那层的职责**；
+ *   若 T19 的 context-provider 改为经别处取上下文，信号也必须一并搬过去。
  */
 export class UnparsableCodegraphOutputError extends Error {
   constructor(detail: string) {

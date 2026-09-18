@@ -130,7 +130,66 @@ describe('parseFindings', () => {
   });
 
   it(`裸 '[]' → findings=[] 且不抛错（"找不到问题"是合法答案）`, () => {
-    expect(parseFindings('[]')).toEqual({ findings: [], dropped: 0 });
-    expect(parseFindings('```json\n[]\n```')).toEqual({ findings: [], dropped: 0 });
+    // 修复轮 I-2：返回值新增 emptyArrayAnswer 字段，故此处由「整体 toEqual」改为「逐字段断言」。
+    // 断言的强度未降低（findings/dropped 逐字段，另加空数组答案的判定），只是不再把整对象形状写死。
+    const bare = parseFindings('[]');
+    expect(bare.findings).toEqual([]);
+    expect(bare.dropped).toBe(0);
+    expect(bare.emptyArrayAnswer).toBe(true);
+
+    const fenced = parseFindings('```json\n[]\n```');
+    expect(fenced.findings).toEqual([]);
+    expect(fenced.dropped).toBe(0);
+    expect(fenced.emptyArrayAnswer).toBe(true);
+  });
+});
+
+/**
+ * 修复轮追加（I-2）：`emptyArrayAnswer` 由**解析结果**给出，而不是由调用方用裸正则扫 raw
+ * 文本判定。裸正则（`/\[\s*\]/`）会把「坏输出里恰好有一对空括号」误判成「模型明确回了空
+ * 数组」⇒ 用户看到「AI 看过了，没问题」，而实际是模型输出坏了（本 change 反复防的静默降级）。
+ *
+ * 本组用例**追加**，不改动上面的既有断言。
+ */
+describe('parseFindings：空数组答案的判定归解析层所有（I-2）', () => {
+  it(`裸 '[]' → emptyArrayAnswer=true（明确的「找不到问题」）`, () => {
+    expect(parseFindings('[]')).toEqual({ findings: [], dropped: 0, emptyArrayAnswer: true });
+  });
+
+  it(`围栏包裹的 '[]' → emptyArrayAnswer=true`, () => {
+    expect(parseFindings('```json\n[]\n```').emptyArrayAnswer).toBe(true);
+  });
+
+  it(`带寒暄的 '[]' → emptyArrayAnswer=true`, () => {
+    expect(parseFindings('经检查，本次变更未见明显问题。\n[]').emptyArrayAnswer).toBe(true);
+  });
+
+  it('围栏内为空的坏输出（```json\\n```）→ 抛错，绝不算作「空数组答案」', () => {
+    // 裸正则 /\[\s*\]/ 会因为整体文本里出现了一对空括号而误判；解析层按括号配对抠不出数组
+    expect(() => parseFindings('```json\n```')).toThrow();
+  });
+
+  it('哈希里含空数组的坏输出（未有结论就先抛错）→ 抛错，不算作「空数组答案」', () => {
+    expect(() => parseFindings('{"findings":[{"message":[]}]}')).toThrow();
+  });
+
+  it('括号未闭合（输出被截断）→ 抛错，且错误信息点明「截断」而不是「没有数组」', () => {
+    // 这条与上一条是两种不同的坏法，分开报才能定位（前者是模型没给数组，后者是输出被砍断）
+    expect(() => parseFindings('[{"path":"a.c", "message":"x"}')).toThrow(/截断/);
+  });
+
+  it('有 Finding 时 emptyArrayAnswer=false（它不是空数组答案）', () => {
+    const r = parseFindings(JSON.stringify([valid]));
+
+    expect(r.findings).toEqual([valid]);
+    expect(r.emptyArrayAnswer).toBe(false);
+  });
+
+  it('全是非法项（空数组但非「空数组答案」）→ emptyArrayAnswer=false，调用方据此重试', () => {
+    const r = parseFindings(JSON.stringify([{ path: 'a.c', line: 1, severity: 'fatal', message: 'x' }]));
+
+    expect(r.findings).toEqual([]);
+    expect(r.dropped).toBe(1);
+    expect(r.emptyArrayAnswer).toBe(false);
   });
 });

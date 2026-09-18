@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CommitImpact, DiffFile } from '@kb/shared';
 import type { LlmChatRequest, LlmClient } from '@kb/llm-client';
 import { LlmRagReviewer } from './llm-rag.reviewer';
@@ -97,6 +97,51 @@ const make = (
     // 缺省回放 input.context（= 引擎拿到的「检索结果」），只有显式传 provider 时才换行为
     contextProvider: over.contextProvider ?? (async (i: ReviewInput) => i.context),
   });
+
+/**
+ * 修复轮追加（I-1）：`contextProvider` 失败时，**不阻塞初审**与**信号可观测**必须同时成立。
+ *
+ * 简报只要求「CLI 调用失败一律返回 []」（不阻塞），但 `codegraph-source.ts` 承诺
+ * 「格式漂移要可观测」。前者要求的 catch 很容易顺手把后者也吞掉——本组用例就是钉住
+ * 「信号必须被发出」这条，且与「初审照常完成」同时断言。
+ */
+describe('LlmRagReviewer：contextProvider 失败（修复轮 I-1）', () => {
+  const boom = async (): Promise<never> => {
+    throw new Error('codegraph 输出无法解析（格式可能已漂移）：围栏内第 1 行缺少前缀');
+  };
+
+  it('contextProvider 抛错 → 记一条告警，且初审不阻塞（仍返回模型给的意见）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const llm = new FakeLlm([JSON.stringify([finding()])]);
+
+      const findings = await make(llm, { contextProvider: boom }).review(input());
+
+      expect(findings).toHaveLength(1);
+      expect(llm.calls).toHaveLength(1);
+      // 告警必须真的发出：含前缀与原始错误文本，好让运维能定位到「漂移」而不是「CLI 挂了」
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = warn.mock.calls[0].join(' ');
+      expect(message).toContain('[ai]');
+      expect(message).toContain('格式可能已漂移');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('contextProvider 失败但正常返回空检索结果 → 不发告警（空结果不是故障）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const llm = new FakeLlm([JSON.stringify([finding()])]);
+
+      await make(llm, { contextProvider: async () => [] }).review(input());
+
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
 
 describe('LlmRagReviewer', () => {
   it('engine 为 llm-rag', () => {
@@ -269,6 +314,33 @@ describe('LlmRagReviewer', () => {
     expect(findings).toHaveLength(1);
     // 上下文段不可为空串占位：没取到就不出现源码片段，但 diff 与影响面仍在
     expect(llm.calls[0].user).toContain('Index: libStore/StorePicMgr.c');
+  });
+
+  it('模型回「围栏内为空」的坏输出（```json\n```）→ 不得当「看过了没问题」，两次都坏则抛错', async () => {
+    // 裸正则 /\[\s*\]/ 会因为整体文本里出现了一对空括号而误判成「模型明确回了空数组」
+    // ⇒ 不重试、直接返回 []，用户看到「AI 看过了，没问题」，而实际是模型输出坏了。
+    const llm = new FakeLlm(['```json\n```']);
+
+    await expect(make(llm).review(input())).rejects.toThrow();
+    // 判据修对之后它会走重试，两次都坏才抛错
+    expect(llm.calls).toHaveLength(2);
+  });
+
+  it('对象包数组（{"findings":[]}）→ 不得当「看过了没问题」，两次都坏则抛错', async () => {
+    // 这条是「裸正则判据」的**真实**反例：`/\[\s*\]/` 在 {"findings":[]} 上为 true，
+    // 而解析层按括号配对 + 填充检查会抛错。判据若留在上层用裸正则，这里就会被误判成
+    // 「模型明确回了空数组」⇒ 不重试、直接返回 []（= 用户看到「AI 看过了，没问题」）。
+    const llm = new FakeLlm(['{"findings":[]}']);
+
+    await expect(make(llm).review(input())).rejects.toThrow();
+    expect(llm.calls).toHaveLength(2);
+  });
+
+  it('模型回带寒暄的坏输出（含 [] 但不是空数组答案）→ 同样按失败重试', async () => {
+    const llm = new FakeLlm(['我不太确定。\n```json\n```']);
+
+    await expect(make(llm).review(input())).rejects.toThrow();
+    expect(llm.calls).toHaveLength(2);
   });
 
   it('llm=null → review() 抛「未配置 LLM 端点」；health() === false', async () => {

@@ -46,10 +46,11 @@ export class LlmRagReviewer implements AIReviewer {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const raw = await llm.chat({ system: SYSTEM_PROMPT, user, maxTokens: OUTPUT_BUDGET_TOKENS, sessionId });
-        const { findings } = parseFindings(raw);
-        // 空数组是「看过了，没问题」：只有拿到**非空** raw 却一条都解析不出时才算失败。
-        // 注意 `parseFindings` 对 `[]` 也返回空数组，所以判据必须看 raw 本身。
-        if (findings.length === 0 && !isEmptyArrayAnswer(raw)) throw new Error('LLM 未产出任何合法 Finding');
+        const { findings, emptyArrayAnswer } = parseFindings(raw);
+        // 空数组分两种：`emptyArrayAnswer` 才是「看过了，没问题」；其余空结果（全项非法）
+        // 算失败、值得重试。判据由**解析层**给出，不在上层重扫 raw 文本——裸正则会被
+        // 坏输出骗过（见 `parseFindings` 的 docstring，修复轮 I-2）。
+        if (findings.length === 0 && !emptyArrayAnswer) throw new Error('LLM 未产出任何合法 Finding');
         return this.anchor(input.diff, findings);
       } catch (e) {
         lastError = e;
@@ -65,12 +66,19 @@ export class LlmRagReviewer implements AIReviewer {
 
   /** 组装 user prompt：diff（预算内截断）+ 影响面摘要 + 检索回的源码片段（预算内裁剪）+ 输出模板 */
   private async buildUserPrompt(input: ReviewInput): Promise<string> {
-    // 上下文取不到（CLI 挂了、索引里没这个符号）不该阻塞初审，但也不该静默——
-    // contextProvider 自己负责记日志，这里按「可空上下文」继续
+    // 上下文取不到不该阻塞初审（设计意图），但**不能静默**：`contextProvider` 抛
+    // `UnparsableCodegraphOutputError` 意味着 `codegraph node` 的输出格式可能已漂移，
+    // 若不记信号就会退化成「初审永远没有源码可看」而无人知晓。
+    // 记一条 warn 后仍然按「可空上下文」继续——「不阻塞」与「可观测」两者同时成立。
     let snippets: ContextSnippet[] = [];
     try {
       snippets = await this.deps.contextProvider(input);
-    } catch {
+    } catch (e) {
+      console.warn(
+        `[ai] 项目 ${input.projectId} 取源码上下文失败，本次初审按无上下文继续：${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
       snippets = [];
     }
     const { picked } = pickContext(this.prioritize(input, snippets), this.deps.contextBudget);
@@ -143,8 +151,3 @@ export class LlmRagReviewer implements AIReviewer {
 
 /** 锚点键：路径与行号（与 `pickContext` 的片段定位同口径） */
 const anchorKey = (path: string, line: number): string => `${path}:${line}`;
-
-/** raw 是否是「模型明确回了空数组」：`[]`（含围栏/寒暄）算，什么都解析不出不算 */
-function isEmptyArrayAnswer(raw: string): boolean {
-  return /\[\s*\]/.test(raw);
-}
