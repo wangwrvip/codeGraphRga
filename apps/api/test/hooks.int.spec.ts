@@ -58,6 +58,8 @@ d('svn post-commit webhook 端点（唤醒信号，集成）', () => {
     const triple = createCredentialCipher(process.env.KB_MASTER_KEY!).encrypt(TOKEN);
     await ds.query(`UPDATE projects SET hook_token_enc=$1, hook_token_iv=$2, hook_token_tag=$3, hook_token_masked=$4 WHERE id=$5`,
       [triple.enc, triple.iv, triple.tag, 'it***en', pid]);
+    // 非 0 的游标：让「端点不碰游标」的断言真正有内容（NULL 前后相等是空断言）
+    await ds.query(`UPDATE projects SET last_synced_rev=42 WHERE id=$1`, [pid]);
 
     // 项目 B：不配 hook token（三列为 NULL）
     await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
@@ -156,11 +158,27 @@ d('svn post-commit webhook 端点（唤醒信号，集成）', () => {
   it('唤醒信号无副作用：不产生 sync_events 记录、不改 last_synced_rev', async () => {
     const eventsBefore = (await ds.query(`SELECT count(*)::int AS n FROM sync_events WHERE project_id=$1`, [pid]))[0].n;
     const revBefore = (await ds.query(`SELECT last_synced_rev FROM projects WHERE id=$1`, [pid]))[0].last_synced_rev;
+    expect(revBefore).toBe(42);   // 夹具必须非空，否则下面的「未被改动」是空断言
     const r = await request(app.getHttpServer()).post(PATH(pid)).set('X-KB-Hook-Token', TOKEN);
     expect(r.status).toBe(202);
     const eventsAfter = (await ds.query(`SELECT count(*)::int AS n FROM sync_events WHERE project_id=$1`, [pid]))[0].n;
     const revAfter = (await ds.query(`SELECT last_synced_rev FROM projects WHERE id=$1`, [pid]))[0].last_synced_rev;
     expect(eventsAfter).toBe(eventsBefore);
     expect(revAfter).toEqual(revBefore);
+  });
+
+  it('依赖故障不伪装成「找不到」：DB 抛出非 404 异常 → 500（不被归一成 404）', async () => {
+    // 只有「项目不存在」才该归一为 404；DB 不可用若也被归一，故障会被伪装成「找不到」而掩盖排障线索。
+    const appDs = app.get<DataSource>(DATA_SOURCE);
+    const loose = appDs as unknown as { query: unknown };
+    const orig = appDs.query.bind(appDs);
+    loose.query = () => Promise.reject(new Error('模拟：数据库不可用'));
+    try {
+      const r = await request(app.getHttpServer()).post(PATH(pid)).set('X-KB-Hook-Token', TOKEN);
+      expect(r.status).toBe(500);
+      expect(r.body).not.toEqual(NOT_FOUND_BODY);
+    } finally {
+      loose.query = orig;
+    }
   });
 });

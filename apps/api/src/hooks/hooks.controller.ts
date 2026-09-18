@@ -37,7 +37,11 @@ export class HooksController implements OnModuleDestroy {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {
     const cfg = loadPlatformConfig(process.cwd());
     this.masterKey = cfg.masterKey;
-    this.redis = new Redis(cfg.redis.port, cfg.redis.host);
+    // fail-fast（同 health.controller 口径）：默认选项会把命令塞进 offline queue 并退避重试，
+    // Redis 抽风时要挂住数十秒才 reject；这里不给排队、只试一次，让故障立刻变成明确的 5xx。
+    this.redis = new Redis(cfg.redis.port, cfg.redis.host, {
+      maxRetriesPerRequest: 1, enableOfflineQueue: false,
+    });
     // 无监听者的 'error' 事件会直接抛出并终止进程：Redis 抖动不该打挂 api，这里兜住并告警。
     this.redis.on('error', (e: Error) => console.warn(`[hooks] Redis 连接异常：${e.message}`));
   }
@@ -49,9 +53,11 @@ export class HooksController implements OnModuleDestroy {
     @Param('projectId', ParseIntPipe) projectId: number,
     @Headers('x-kb-hook-token') token: string | undefined,
   ): Promise<{ ok: true }> {
-    // 项目不存在：getProjectRow 自带 404，这里归一成统一消息（它的中文消息会与「未配置」可区分）
-    const row = await getProjectRow(this.ds, projectId).catch(() => {
-      throw notFound();
+    // 只归一「项目不存在」这一种失败：getProjectRow 的中文 404 会与「未配置」可区分，需抹平。
+    // DB 不可用等其它故障必须原样上抛（→500），否则依赖故障被伪装成「找不到」，掩盖排障线索。
+    const row = await getProjectRow(this.ds, projectId).catch((e: unknown) => {
+      if (e instanceof HttpException && e.getStatus() === HttpStatus.NOT_FOUND) throw notFound();
+      throw e;
     }) as ProjectRow & HookTokenColumns;
 
     // 未配置 token 的项目不接受匿名 hook（也不泄露项目是否存在）
