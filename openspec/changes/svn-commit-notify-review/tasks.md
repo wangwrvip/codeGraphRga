@@ -8,6 +8,8 @@
 
 - [x] 2.1 impact 任务：变更文件+diff 行区间 → codegraph 符号映射 → getImpactRadius/affected 聚合；文件级降级；结果存 commits.impact
 - [ ] 2.2 影响面查询 API + 评审页展示组件（符号、调用方、定位链接）
+  - **⭐ T15 必办**：`ImpactPanel.vue` 与 `fetchCommitImpact()` 在 T7 交付时**生产路径无调用方**（组件已交付但无人用不会以任何测试失败的形式出现）。T15 必须在评审详情页**挂载 `ImpactPanel` 并接 `fetchCommitImpact`**，且**用测试确认它真被渲染**（而非仅人眼冒烟）。
+  - **⭐ 降级语义不同构（勿混）**：影响面接口**恒 200**（`impact IS NULL` → 合成 `level:'unavailable'` + `reason:'尚未计算'`），而 diff 接口 svn 不可达时 **503**。同页并存时，别让影响面的 200 掩盖 diff 的 503——评审页需分别呈现两种降级。
 
 ## 3. 通知
 
