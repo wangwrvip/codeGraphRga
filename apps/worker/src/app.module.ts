@@ -5,6 +5,7 @@ import { WatchWorkerService } from './watch/watch-worker.service';
 import { ImpactWorkerService } from './impact/impact-worker.service';
 import { NotifyWorkerService } from './notify/notify-worker.service';
 import { ReviewWorkerService } from './review/review-worker.service';
+import { AiReviewWorkerService } from './ai/ai-review-worker.service';
 
 /**
  * providers 只登记 Nest 能自行构造的服务（构造参数必须是可注入 token）。
@@ -24,6 +25,12 @@ import { ReviewWorkerService } from './review/review-worker.service';
  * ReviewWorkerService（T13）同理：装配 ReviewProcessor / TimeoutProcessor 并持有
  * `QUEUE_REVIEW`（自动建评审，消费端从 T13 起才存在）与 `QUEUE_REVIEW_TIMEOUT`（超时提醒）
  * 两条队列的消费者。它把 `channelsOf` 接到 NotifyWorkerService.channelsFor——渠道装配仍只有一份。
+ * T19 起它还持有 `QUEUE_AI_REVIEW` 的生产端（建完评审即投 AI 初审）。
+ *
+ * AiReviewWorkerService（T19）同理：装配 AiReviewProcessor（引擎注册表按项目记忆化、diff 取数、
+ * 源码上下文取回）并持有 `QUEUE_AI_REVIEW` 的消费者。`AiReviewProcessor` 本身**不注册成
+ * provider**——它的构造参数 `AiReviewDeps` 不是可注入 token，注册了启动期就会 DI 解析失败
+ * （与 ImpactProcessor / WatchProcessor 同一条纪律，见上）。
  */
 @Module({
   providers: [
@@ -33,6 +40,7 @@ import { ReviewWorkerService } from './review/review-worker.service';
     ImpactWorkerService,
     NotifyWorkerService,
     ReviewWorkerService,
+    AiReviewWorkerService,
   ],
 })
 export class AppModule {}

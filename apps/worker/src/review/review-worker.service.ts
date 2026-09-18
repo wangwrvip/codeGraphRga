@@ -3,10 +3,12 @@ import { Queue, Worker, type Job } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import { DATA_SOURCE } from '@kb/db';
 import {
+  QUEUE_AI_REVIEW,
   QUEUE_REVIEW,
   QUEUE_REVIEW_TIMEOUT,
   assertMasterKeyUsable,
   loadPlatformConfig,
+  type AiReviewJobData,
   type ReviewJobData,
   type ReviewTimeoutJobData,
 } from '@kb/shared';
@@ -18,6 +20,10 @@ import { TimeoutProcessor } from './timeout.processor';
 /**
  * 评审链路 worker：装配 `ReviewProcessor`（自动建评审）与 `TimeoutProcessor`（超时提醒），
  * 并持有两条队列的消费者。
+ *
+ * T19 起本服务还持有 `QUEUE_AI_REVIEW` 的**生产端**（`ai_review_enabled` 的项目建完评审即投
+ * AI 初审）：建评审与投 AI 任务本来就是同一条链路的两步，放在一处才不会出现「评审建了、AI 没排」
+ * 这种半截接线；消费端在 `AiReviewWorkerService`。
  *
  * 装配位置与 WatchWorkerService/ImpactWorkerService/NotifyWorkerService 同理：两个处理器的
  * 构造参数（`ReviewDeps` / `TimeoutDeps`）不是可注入 token，注册成 Nest provider 会在启动期
@@ -36,6 +42,7 @@ export class ReviewWorkerService implements OnModuleInit, OnModuleDestroy {
   private worker?: Worker;
   private timeoutWorker?: Worker;
   private timeoutQueue?: Queue<ReviewTimeoutJobData>;
+  private aiQueue?: Queue<AiReviewJobData>;
 
   constructor(
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
@@ -50,6 +57,10 @@ export class ReviewWorkerService implements OnModuleInit, OnModuleDestroy {
 
     // 超时队列由本服务持有（既是入队面也是消费面的队列）；评审队列只消费不入队
     this.timeoutQueue = new Queue(QUEUE_REVIEW_TIMEOUT, { connection: cfg.redis });
+    // AI 初审队列在本服务里**只当生产端**（消费端是 AiReviewWorkerService）：两条独立的
+    // Queue 实例连的是同一个队列，这是 bullmq 的常规用法，也让「评审链路的入队能力」与
+    // 「AI 链路的消费能力」各自持有自己的连接与生命周期
+    this.aiQueue = new Queue(QUEUE_AI_REVIEW, { connection: cfg.redis });
     const notify = new NotifyProcessor({
       ds: this.ds,
       channelsOf: (projectId) => this.notifyWorker.channelsFor(projectId),
@@ -59,9 +70,9 @@ export class ReviewWorkerService implements OnModuleInit, OnModuleDestroy {
       ds: this.ds,
       notify,
       timeoutQueue: this.timeoutQueue,
-      // T19 注入真实队列（QUEUE_AI_REVIEW）：本任务只保证「有队列且开关为真时确实入队」，
-      // 留 null 是为了不在 T19 之前投出一批无人消费的 AI 任务（评审照建，只是不排 AI）
-      aiQueue: null,
+      // T19 起接真实队列：`ai_review_enabled` 的项目建完评审即投 ai-review，
+      // 由 AiReviewWorkerService 消费。此前留 null 是为了不投出一批无人消费的 AI 任务。
+      aiQueue: this.aiQueue,
     });
     const timeout = new TimeoutProcessor({ ds: this.ds, notify });
 
@@ -79,13 +90,17 @@ export class ReviewWorkerService implements OnModuleInit, OnModuleDestroy {
     this.timeoutWorker.on('failed', (job, err) => logFailed('review-timeout', job, err));
     this.timeoutWorker.on('error', (err) => console.error(`[review-timeout] worker 异常：${err.message}`));
 
-    console.log(`[review] 已连接 ${QUEUE_REVIEW}（建评审）与 ${QUEUE_REVIEW_TIMEOUT}（超时提醒）`);
+    console.log(
+      `[review] 已连接 ${QUEUE_REVIEW}（建评审）与 ${QUEUE_REVIEW_TIMEOUT}（超时提醒），` +
+        `AI 初审投递 ${QUEUE_AI_REVIEW}`,
+    );
   }
 
   async onModuleDestroy(): Promise<void> {
     await this.worker?.close();
     await this.timeoutWorker?.close();
     await this.timeoutQueue?.close();
+    await this.aiQueue?.close();
   }
 }
 

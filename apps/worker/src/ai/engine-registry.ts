@@ -94,6 +94,10 @@ export class EngineRegistry {
       engine === 'claude-headless'
         ? new ClaudeHeadlessReviewer({
             workdir: this.ctx.workdir,
+            // diffBudget 必须透传（T18 审查发现的真实缺口）：本引擎原先用模块常量 4096，
+            // 于是部署调大 `KB_AI_DIFF_BUDGET` 时两个引擎对同一份 diff 的截断不同——
+            // 「预算可配置」在 claude-headless 这条路上是假的（T19 装配时补上）
+            diffBudget: this.ctx.diffBudget,
             proxy: this.ctx.proxy,
             binary: this.ctx.binary,
             run: this.ctx.run,
@@ -187,15 +191,23 @@ export class EngineRegistry {
 
   /** admin 收件人；查不到时返回空数组（`notifyUsers` 对空数组是安全的空操作） */
   private async adminIds(): Promise<number[]> {
-    try {
-      const rows = (await this.ctx.ds.query(`SELECT id FROM users WHERE role='admin' ORDER BY id`)) as Array<{
-        id: number;
-      }>;
-      return rows.map((r) => r.id);
-    } catch (e) {
-      console.warn(`[ai] 项目 ${this.ctx.projectId} 取 admin 名单失败，降级告警将没有收件人：${errorText(e)}`);
-      return [];
-    }
+    return adminUserIds(this.ctx.ds, this.ctx.projectId);
+  }
+}
+
+/**
+ * admin 收件人名单（「引擎故障要告诉谁」只有一份实现）。
+ *
+ * 查不到人**不抛错**、返回空数组：`notifyUsers` 对空数组是安全的空操作，而告警面把调用方
+ * 带崩是最没道理的失败模式。T19 的初审降级告警与 T18 的降级告警共用本函数。
+ */
+export async function adminUserIds(ds: DataSource, projectId: number): Promise<number[]> {
+  try {
+    const rows = (await ds.query(`SELECT id FROM users WHERE role='admin' ORDER BY id`)) as Array<{ id: number }>;
+    return rows.map((r) => r.id);
+  } catch (e) {
+    console.warn(`[ai] 项目 ${projectId} 取 admin 名单失败，告警将没有收件人：${errorText(e)}`);
+    return [];
   }
 }
 

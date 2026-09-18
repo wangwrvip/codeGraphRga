@@ -9,7 +9,7 @@ import { parseFindings } from './parse-findings';
 /** 默认超时：与既有 CLI 客户端同量级；claude 带 MCP 起手慢，给足 5 分钟 */
 const DEFAULT_TIMEOUT_MS = 300_000;
 
-/** 与 `llm-rag` 同源的 diff 预算（`PlatformConfig.ai.diffBudget` 的默认值） */
+/** 注入面缺 `diffBudget` 时的回退值：与 `llm-rag` 同源的默认预算（`KB_AI_DIFF_BUDGET` 的默认值） */
 const DEFAULT_DIFF_BUDGET = 4096;
 
 /**
@@ -50,11 +50,20 @@ export class ClaudeHeadlessReviewer implements AIReviewer {
   private readonly proxy: string | undefined;
   private readonly binary: string;
   private readonly timeoutMs: number;
+  /**
+   * diff 预算。本引擎没有 `contextBudget`——上下文由 MCP 自己取，唯一需要预算的是塞进 prompt 的 diff。
+   * **由装配方注入**（`EngineContext.diffBudget`）：写死模块常量会让「预算可配置」在本引擎上变成假的
+   * （部署调大 `KB_AI_DIFF_BUDGET` 后两个引擎对同一份 diff 截断不同，T18 审查发现的缺口）。
+   * 未注入时才回退 `DEFAULT_DIFF_BUDGET`（既有单测的构造形态不变）。
+   */
+  private readonly diffBudget: number;
   private readonly run: (args: string[], env: NodeJS.ProcessEnv, cwd?: string) => Promise<string>;
 
   constructor(deps: {
     /** codegraph MCP 指向的项目索引目录（作为子进程 cwd 确立项目根） */
     workdir: string;
+    /** `KB_AI_DIFF_BUDGET`；省略时用默认预算 */
+    diffBudget?: number;
     /** `KB_CLAUDE_HEADLESS_PROXY` */
     proxy?: string;
     /** `KB_CLAUDE_BINARY`，默认 'claude' */
@@ -69,17 +78,12 @@ export class ClaudeHeadlessReviewer implements AIReviewer {
     timeoutMs?: number;
   }) {
     this.workdir = deps.workdir;
+    this.diffBudget = deps.diffBudget ?? DEFAULT_DIFF_BUDGET;
     this.proxy = deps.proxy;
     this.binary = deps.binary ?? 'claude';
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.run = deps.run ?? this.spawnRun();
   }
-
-  /**
-   * diff 预算。本引擎没有 `contextBudget`——上下文由 MCP 自己取，唯一需要预算的是塞进 prompt 的 diff。
-   * 口径与 `llm-rag` 同源（`PlatformConfig.ai.diffBudget` 的默认值），避免两引擎对同一 diff 给出不同截断。
-   */
-  private readonly diffBudget = DEFAULT_DIFF_BUDGET;
 
   async review(input: ReviewInput): Promise<Finding[]> {
     const prompt = this.buildPrompt(input);

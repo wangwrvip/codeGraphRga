@@ -79,10 +79,13 @@ describe('评审链路的消费端接线（交付物无人接线 = 静默失效�
     expect(src).toMatch(/dispatchTimeoutJob/);
   });
 
-  it('生产装配把 AI 初审队列留成 null（T19 注入），但入队点已在本服务可见', () => {
+  it('生产装配把 AI 初审队列接上真实队列（T19）：留 null 会让开 AI 的项目静默没有 AI 意见', () => {
     const src = read('./review-worker.service.ts');
-    // aiQueue 是 T19 的注入面：本任务必须显式写死 null 并留注释，而不是「忘了这个字段」
-    expect(src).toMatch(/aiQueue:\s*null/);
+    // T13 起这里曾是 `aiQueue: null` 的占位断言（那时投出去也没人消费）；T19 接上真实队列后，
+    // 断言反过来钉「不许再退化成 null」——退化的话评审照建、AI 初审永不发生，整套用例照绿
+    expect(src).not.toMatch(/aiQueue:\s*null/);
+    expect(src).toMatch(/new Queue\(\s*QUEUE_AI_REVIEW\b/);
+    expect(src).toMatch(/aiQueue:\s*this\.aiQueue/);
   });
 
   it('两条队列名与 shared 的常量同源（不得就地硬编码字符串）', () => {
