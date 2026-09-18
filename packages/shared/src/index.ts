@@ -10,3 +10,5 @@ export * from './linkify';
 export * from './diff';
 export * from './svn-path';
 export * from './impact';
+export * from './notify';
+export * from './notify/channels';

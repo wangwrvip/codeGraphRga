@@ -1,0 +1,95 @@
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  DingtalkChannel,
+  EmailChannel,
+  WecomChannel,
+  type ChannelKind,
+  type ChannelTarget,
+  type FetchLike,
+  type NotifierChannel,
+  type RenderedMessage,
+  type SmtpSocket,
+  type SmtpSocketOptions,
+} from '@kb/shared';
+import { ChannelsService } from './channels.service';
+
+/** 测试发送的固定消息（渠道无关） */
+export function testMessage(): RenderedMessage {
+  return {
+    title: '知识库通知渠道测试',
+    markdown: '这是一条来自知识库平台的通知渠道测试消息，收到即表示配置可用。',
+    level: 'info',
+  };
+}
+
+/**
+ * 按渠道 kind 构造实现。与 worker 的注册表同源——两边都从 @kb/shared 取**同一份实现**，
+ * 不存在两份 verifyConfig 漂移（T8 裁决：渠道实现落 shared 的动因之一）。
+ *
+ * 扩展点：新增渠道 = 在这里加一个 case + 在 shared 的 CHANNEL_KINDS 加一项；
+ * 通知编排层与本模块其余部分不受影响。
+ *
+ * deps.transport 让集成测试注入假传输层（不打真实企微/钉钉/SMTP）；
+ * 生产缺省用真实网络。
+ */
+export function buildChannel(
+  kind: ChannelKind,
+  config: Record<string, unknown>,
+  deps: ChannelBuildDeps = {},
+): NotifierChannel {
+  switch (kind) {
+    case 'wecom':
+      return new WecomChannel(config, deps.fetchImpl ?? (globalThis.fetch as never));
+    case 'dingtalk':
+      return new DingtalkChannel(config, deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {});
+    case 'email':
+      return new EmailChannel(config, deps.socketFactory ? { socketFactory: deps.socketFactory } : {});
+    default:
+      throw new Error(`未知的通知渠道：${String(kind)}`);
+  }
+}
+
+/** 传输层注入：仅测试使用（单测/集成不得打真实外网） */
+export interface ChannelBuildDeps {
+  fetchImpl?: FetchLike;
+  socketFactory?: (opts: SmtpSocketOptions) => SmtpSocket;
+}
+
+/**
+ * 「测试发送」编排：verifyConfig 轻校验 → **真发一条**。
+ *
+ * 失败一律收敛成 `{ ok:false, error }`（不抛 5xx）：管理端要的是可读原因。
+ * 渠道实现在错误消息里只带响应码/errmsg，不含凭据，这里直接透出即可。
+ */
+@Injectable()
+export class ChannelTestRunner {
+  private readonly logger = new Logger(ChannelTestRunner.name);
+  private deps: ChannelBuildDeps = {};
+
+  constructor(private readonly channels: ChannelsService) {}
+
+  /** 测试用：注入假传输层，避免集成用例打真实外网 */
+  withDeps(deps: ChannelBuildDeps): this {
+    this.deps = deps;
+    return this;
+  }
+
+  async run(projectId: number, kind: ChannelKind, address: string): Promise<{ ok: boolean; error?: string }> {
+    const config = await this.channels.getPlainConfig(projectId, kind);
+    if (!config) return { ok: false, error: '未配置该渠道' };
+
+    const channel = buildChannel(kind, config, this.deps);
+    const invalid = channel.verifyConfig();
+    if (invalid !== null) return { ok: false, error: invalid };
+
+    const target: ChannelTarget = { address };
+    try {
+      await channel.send(target, testMessage());
+      return { ok: true };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.logger.warn(`渠道测试发送失败：kind=${kind} error=${message}`);
+      return { ok: false, error: message };
+    }
+  }
+}
