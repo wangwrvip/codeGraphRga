@@ -224,8 +224,14 @@ export class ReviewProcessor {
    * jobId（重复 add 不产生第二条），指派通知由「先查通知表、缺才发」兜住。
    */
   private async reconcileEffects(project: ProjectRow, reviewId: number, revision: number): Promise<void> {
-    // ① 两个 delayed job：只补缺的那个（不 remove 再 add——两个都缺时那条 4 段 jobId 的
-    //    `remove` 会被 bullmq 拒绝：`Custom Id cannot contain :`，见 dto.ts 的契约注释）
+    // ① 两个 delayed job：只补缺的那个。
+    //    这里**不是**因为「不能 remove」才不这么做——`remove` 对 3 段 id 是允许的：
+    //    `Custom Id cannot contain :` 只存在于 `Job.create` 的自定义 jobId 校验
+    //    （bullmq job.js，且恰好放行 3 段），而 `Queue.remove(jobId)` 与 `Job.remove()`
+    //    都不做任何 jobId 校验（本文件同批新增的 review.int.spec 用例就在直接
+    //    `timeoutQueue.remove(reviewTimeoutJobId(id,'remind'))`，反证了这条）。
+    //    选 `getJob` 存在性是因为它**直接回答「待办在不在」**、语义贴合「还要不要再排一次」，
+    //    且只有两次有界查询；「先 remove 再 add」则要多一次无谓的写，还得处理 remove 的返回值。
     await this.ensureTimeoutJobs(project, reviewId);
 
     const current = await this.reviewState(project.id, reviewId);

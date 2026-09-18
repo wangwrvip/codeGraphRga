@@ -1,5 +1,6 @@
 import 'reflect-metadata';
-import { describe, expect, it } from 'vitest';
+import { createServer, type Server, type Socket } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadPlatformConfig, QUEUE_NOTIFY, QUEUE_REVIEW_TIMEOUT } from '@kb/shared';
 import { ReviewQueues } from '../src/reviews/reviews.module';
 
@@ -68,4 +69,117 @@ describe('ReviewQueues：Redis 不可达时入队必须显式抛错（不得静�
       expect(q.timeout.name).toBe(QUEUE_REVIEW_TIMEOUT);
     });
   }, 30_000);
+
+  /**
+   * 探针的「有界」不能只在「端口拒连」这一种故障下成立（复查 N2）。
+   *
+   * `ECONNREFUSED` 是**立即**失败：端口没人监听时内核直接回 RST，探针秒退。所以上面三条用例
+   * 即便探针完全无界也照样是绿的——它们覆盖不到「TCP 能连上、但 Redis 握手不完成」，
+   * 而这恰恰是生产里更常见的形态：Redis 被 SIGSTOP / 长 GC 卡住、中间是「接受连接但不转发」
+   * 的代理或防火墙、指向已僵死的端口转发。
+   *
+   * 那个形态下 ioredis 的两处语义让**原实现无界**（`ioredis@5.11.1`，已核源码）：
+   *   1. `connectTimeout` 根本没传给 socket——`StandaloneConnector.connect()` 里
+   *      `net.createConnection()` 的 options 只装了 `port`/`host`/`family`/`tls`
+   *      （`built/connectors/StandaloneConnector.js:54`）⇒ 这个选项形同虚设，TCP 握手可以无限等。
+   *   2. `connect()` 在 `process.nextTick` 里就 `resolve(this.stream)`，**并不等 `ready`**；
+   *      而 ioredis 上层要等 `ready` 才放行命令 ⇒ 此形态下 `client.ping()` 永不 settle。
+   * 于是原来那句 `Promise.race([client.ping(), setTimeout(...)])` 的超时分支**执行不到**，
+   * `await client.connect()` 与 ping 一起永久挂住 ⇒ 探针无界 ⇒ `POST /reviews/:id/transition`
+   * 挂住而不是返回 5xx，正是本次修复要消灭的 fail-mode。
+   *
+   * 本用例就是那个构造：起一个**接受连接但不回任何字节**的 TCP server 冒充 Redis。
+   * 这里不复用 `withDeadRedis`——它写死 DEAD_PORT；改为把探针指向这个黑洞端口。
+   */
+  describe('探针必须有界：TCP 可连但不回 Redis 握手时不得挂住', () => {
+    /** 黑洞 server：accept 后什么都不回（不写 PING 的 +PONG，也不发 hello） */
+    const blackhole = async (): Promise<{ port: number; close: () => Promise<void> }> => {
+      const accepted: Socket[] = [];
+      const server: Server = createServer((sock) => accepted.push(sock));
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      const port = (server.address() as { port: number }).port;
+      return {
+        port,
+        // 必须把已 accept 的 socket 一并销毁：否则 server.close() 永不回调，用例自己会挂住
+        close: () =>
+          new Promise<void>((resolve) => {
+            for (const s of accepted) s.destroy();
+            server.close(() => resolve());
+          }),
+      };
+    };
+
+    /**
+     * 探针允许的**总**耗时上限。取值依据：探针自身的超时是 300ms，这里给 4 倍余量，
+     * 仍然**远小于** vitest 默认 5s——因此「挂住」会先撞上这个闸而不是被 vitest 兜底，
+     * 失败信息也就说得清是「无界挂起」而不是「断言不符」。
+     */
+    const BOUND_MS = 1_200;
+
+    /** 有界地等一个 promise：超时即抛出**能说明是无界挂起**的错误，而不是含糊的断言失败 */
+    const settleWithin = async <T>(p: Promise<T>, what: string): Promise<T> => {
+      let timer: NodeJS.Timeout | undefined;
+      const bound = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`无界挂起：${what} 在 ${BOUND_MS}ms 内没有 settle（探针的境界限失效）`)),
+          BOUND_MS,
+        );
+      });
+      try {
+        return await Promise.race([p, bound]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    /**
+     * 与 `withDeadRedis` 同款：覆盖 env 后**立刻**同步构造（`loadRepoEnv` 是防抖的，
+     * 中途让出事件循环会被 .env 重新载入冲掉覆盖），跑完还原。
+     */
+    const withBlackholeRedis = async <T>(fn: (q: ReviewQueues) => Promise<T>): Promise<T> => {
+      const hole = await blackhole();
+      const prevHost = process.env.KB_REDIS_HOST;
+      const prevPort = process.env.KB_REDIS_PORT;
+      process.env.KB_REDIS_HOST = '127.0.0.1';
+      process.env.KB_REDIS_PORT = String(hole.port);
+      const q = new ReviewQueues();
+      try {
+        return await fn(q);
+      } finally {
+        // onModuleDestroy 会 close 两条 bullmq 队列；对黑洞端口同样可能有界性问题，
+        // 因此也加闸——清理失败不该把用例的结论从「探针无界」歪成「清理挂住」
+        await settleWithin(q.onModuleDestroy().catch(() => undefined), 'onModuleDestroy').catch(() => undefined);
+        if (prevHost === undefined) delete process.env.KB_REDIS_HOST;
+        else process.env.KB_REDIS_HOST = prevHost;
+        if (prevPort === undefined) delete process.env.KB_REDIS_PORT;
+        else process.env.KB_REDIS_PORT = prevPort;
+        await hole.close();
+      }
+    };
+
+    afterEach(() => {
+      // 防御性兜底：万一某个用例没走到 finally，别把还原漏掉
+      delete process.env.KB_REDIS_HOST;
+      delete process.env.KB_REDIS_PORT;
+    });
+
+    it('add 在有限时间内 reject（而不是无界挂住）', async () => {
+      await withBlackholeRedis(async (q) => {
+        await expect(
+          settleWithin(
+            q.notify.add('notify', { projectId: 1, revisions: [1], batchId: 'bh' }),
+            'notify.add',
+          ),
+        ).rejects.toThrow(/Redis 不可用/);
+      });
+    }, 20_000);
+
+    it('remove 在有限时间内 reject（取消超时提醒同样不能挂住）', async () => {
+      await withBlackholeRedis(async (q) => {
+        await expect(
+          settleWithin(q.timeout.remove('review-timeout:1:remind'), 'timeout.remove'),
+        ).rejects.toThrow(/Redis 不可用/);
+      });
+    }, 20_000);
+  });
 });

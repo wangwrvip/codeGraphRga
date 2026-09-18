@@ -53,10 +53,19 @@ export class ReviewQueues implements OnModuleDestroy {
  * **既不抛也不返回失败**（bullmq 的 `Job.create` 把 `addJob` 的返回值直接当 job.id），
  * 而这些命令的 reject 时点取决于 ioredis 自身的连接策略——实测在无监听端口下会长时间不 settle，
  * 让「Redis 不可用」表现为请求挂住，而不是错误。这里在**每次**命令前先做一次有界探活，
- * 探活失败（连接错误 / 超时 / ping 无响应）→ 直接抛一个说得清原因的错误。
+ * 探活失败（连接错误 / 总超时 / ping 无响应）→ 直接抛一个说得清原因的错误。
  *
- * 探针连接自己带 `maxRetriesPerRequest: 0` + 极短的 `connectTimeout`/`retryStrategy: () => null`，
+ * 探针连接自己带 `maxRetriesPerRequest: 0` + `retryStrategy: () => null`，
  * 因此它绝不会像默认策略那样无限退避；且它有 `error` 监听者（无监听者的 'error' 会打挂进程）。
+ *
+ * **有界性靠的是外面那层总超时，不能只靠 ioredis 的选项**——`connectTimeout` 在
+ * `ioredis@5.11.1` 里**根本没传给 socket**：`StandaloneConnector.connect()` 的
+ * `net.createConnection()` 只装了 `port`/`host`/`family`/`tls`（`built/connectors/StandaloneConnector.js:54`），
+ * 而 `connect()` 又在 `process.nextTick` 里就 `resolve(this.stream)`、**不等 `ready`**。
+ * 于是「TCP 连得上但 Redis 握手不完成」（Redis 被 SIGSTOP/长 GC、中间是只收不转发的代理或防火墙）
+ * 时 `connect()` 与 `ping()` 都会**永不 settle**，单独 race 任何一个都是无界的。
+ * 因此这里把 `connect()` **和** `ping()` 一起塞进同一个总超时里，并让 `disconnect()` 走在
+ * 同步的清理路径上（见下面的注释）。
  */
 const REDIS_PROBE_TIMEOUT_MS = 300;
 
@@ -76,17 +85,29 @@ function withFailFastRedis<T extends Queue>(
     });
     // 无监听者的 'error' 事件会终止进程：探活失败正是预期的分支，兜住它
     client.on('error', () => undefined);
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await client.connect();
+      // 总超时**包住 connect + ping 两段**：任何一段不 settle 都不能让探针无界。
+      // 注意 `await client.connect()` 不能放在 race 外面——那正是本 change 最初的无界点。
       await Promise.race([
-        client.ping(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Redis ping 超时')), REDIS_PROBE_TIMEOUT_MS),
-        ),
+        (async () => {
+          await client.connect();
+          await client.ping();
+        })(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Redis ping 超时')), REDIS_PROBE_TIMEOUT_MS);
+        }),
       ]);
     } catch (e) {
       throw new Error(`Redis 不可用（${connection.host}:${connection.port}）：${(e as Error).message}`);
     } finally {
+      clearTimeout(timer);
+      // `disconnect()` 在 ioredis@5.11.1 里是**同步**的：只清 reconnectTimeout 并调
+      // `connector.disconnect()`（`stream.end()` + 一个 `disconnectTimeout` 后 destroy 的兜底定时器），
+      // 没有 await 点。已实测：对未 ready（status==='connect'）的 client 返回 undefined、不抛，
+      // 且调用后 pending 命令立刻以 `Connection is closed.` 收尾。所以它不会把
+      // 已判定失败/超时的路径继续挂住——**不要**给它加 await 或 `void`（异步化反而会让
+      // 清理脱离这条同步路径，并在 client 可能已损坏时引入新的挂起点）。
       client.disconnect();
     }
   };
