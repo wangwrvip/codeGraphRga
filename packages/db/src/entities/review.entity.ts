@@ -1,0 +1,21 @@
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import type { AiState, ReviewStatus } from '@kb/shared';
+
+/** 一笔提交对应的评审批次：(project_id, revision) 唯一。decided_by 无外键，保留历史判定人。 */
+@Entity('reviews')
+@Index('ux_reviews_project_revision', ['projectId', 'revision'], { unique: true })
+@Index('ix_reviews_status', ['status', 'id'])
+export class ReviewEntity {
+  @PrimaryGeneratedColumn() id!: number;
+  @Column({ name: 'project_id', type: 'int' }) projectId!: number;
+  @Column({ type: 'int' }) revision!: number;
+  @Column({ type: 'varchar', length: 16, default: 'pending' }) status!: ReviewStatus;
+  @Column({ name: 'assignee_ids', type: 'int', array: true }) assigneeIds!: number[];
+  @Column({ name: 'default_reviewer_ids', type: 'int', array: true, nullable: true }) defaultReviewerIds!: number[] | null;
+  @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
+  @Column({ name: 'decided_at', type: 'timestamptz', nullable: true }) decidedAt!: Date | null;
+  @Column({ name: 'decided_by', type: 'int', nullable: true }) decidedBy!: number | null;
+  @Column({ name: 'ai_state', type: 'varchar', length: 16, default: 'pending' }) aiState!: AiState;
+  @Column({ name: 'ai_engine', type: 'varchar', length: 32, nullable: true }) aiEngine!: string | null;
+  @Column({ name: 'ai_error', type: 'text', nullable: true }) aiError!: string | null;
+}

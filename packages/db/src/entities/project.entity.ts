@@ -1,4 +1,5 @@
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import type { AiEngine } from '@kb/shared';
 import type { IndexStatus, ProjectStatus } from '@kb/shared';
 import { ProductEntity } from './product.entity';
 
@@ -28,6 +29,22 @@ export class ProjectEntity {
   @Column({ type: 'varchar', length: 16, default: 'creating' }) status!: ProjectStatus;
   @Column({ name: 'index_status', type: 'varchar', length: 16, default: 'pending' }) indexStatus!: IndexStatus;
   @Column({ name: 'error_msg', type: 'text', nullable: true }) errorMsg!: string | null;
+
+  // —— svn-commit-notify-review：提交监听 / 通知 / 评审 / AI 初审配置 ——
+  @Column({ name: 'watch_interval_sec', type: 'int', nullable: true }) watchIntervalSec!: number | null;
+  // Webhook 令牌密文三元组（AES-256-GCM base64），掩码列供回显
+  @Column({ name: 'hook_token_enc', type: 'text', nullable: true }) hookTokenEnc!: string | null;
+  @Column({ name: 'hook_token_iv', type: 'varchar', length: 24, nullable: true }) hookTokenIv!: string | null;
+  @Column({ name: 'hook_token_tag', type: 'varchar', length: 32, nullable: true }) hookTokenTag!: string | null;
+  @Column({ name: 'hook_token_masked', type: 'varchar', length: 80, nullable: true }) hookTokenMasked!: string | null;
+  @Column({ name: 'quiet_hours', type: 'jsonb', nullable: true }) quietHours!: { from: string; to: string; tz: string } | null;
+  @Column({ name: 'auto_review', type: 'boolean', default: false }) autoReview!: boolean;
+  @Column({ name: 'default_reviewer_ids', type: 'int', array: true, nullable: true }) defaultReviewerIds!: number[] | null;
+  @Column({ name: 'review_timeout_hours', type: 'int', nullable: true }) reviewTimeoutHours!: number | null;
+  @Column({ name: 'review_escalate_hours', type: 'int', nullable: true }) reviewEscalateHours!: number | null;
+  @Column({ name: 'ai_review_enabled', type: 'boolean', default: false }) aiReviewEnabled!: boolean;
+  @Column({ name: 'ai_engine', type: 'varchar', length: 32, default: 'llm-rag' }) aiEngine!: AiEngine;
+  @Column({ name: 'llm_summary_enabled', type: 'boolean', default: false }) llmSummaryEnabled!: boolean;
 
   @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
   @UpdateDateColumn({ name: 'updated_at' }) updatedAt!: Date;
