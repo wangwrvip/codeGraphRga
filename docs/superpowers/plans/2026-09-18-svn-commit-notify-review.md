@@ -963,6 +963,15 @@ EOF
 
 ---
 
+**⚠️ 协调者裁决（2026-09-18，T8 执行中提出）：三渠道实现落点改为 `@kb/shared`**
+原 Files 把 wecom/dingtalk/email/smtp 放在 `apps/worker/src/notify/channels/`，但简报第 48 行的契约要求
+`POST /admin/projects/:id/channels/:kind/test` **真发一条** `RenderedMessage`，而 **api 不能 import worker 的实现**
+（两个 app 的 dependencies 里都没有对方，全仓也从未有过 api→worker 的 import 先例）。
+故裁决：三渠道实现（含 smtp）落 `packages/shared/src/notify/channels/`，api 与 worker **共用同一份实现**——
+与 T6 把 diff 解析器搬进 shared 的先例同构，且不存在两份 `verifyConfig` 漂移。
+Files 相应改为：Create `packages/shared/src/notify/channels/{wecom,dingtalk,email,smtp,index}.ts`；
+Test 改为 `packages/shared/src/notify/channels/*.spec.ts`；worker 侧不再新增渠道实现文件。
+
 ### Task 8: 渠道抽象 + 企微/钉钉/邮件三实现 + 凭据加密 + 站内信写入面
 
 **Files:**
