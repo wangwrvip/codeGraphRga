@@ -1,8 +1,8 @@
 ## 1. 提交监听
 
-- [ ] 1.1 projects 扩展：last_synced_rev、轮询间隔、自动评审开关；watch 调度器（BullMQ repeatable）+ 游标推进单测
+- [x] 1.1 projects 扩展：last_synced_rev、轮询间隔、自动评审开关；watch 调度器（BullMQ repeatable）+ 游标推进单测
 - [x] 1.2 hook webhook 端点（唤醒信号 + 幂等验证）
-- [ ] 1.3 watch 链路串联：svn update → 增量索引 → commits 入库（复用 change 2 管道）
+- [x] 1.3 watch 链路串联：svn update → 增量索引 → commits 入库（复用 change 2 管道）
 
 ## 2. 影响面
 

@@ -673,7 +673,7 @@ EOF
   编排：① 读 `projects.status`，为 `'syncing'` → 写审计 `watch/info{skip:'already-syncing'}` 后返回；② `pg_try_advisory_lock(4711, projectId)` 拿不到 → 同样跳过；③ `before = project.lastSyncedRev ?? 0`；④ `await sync.process({ data: { projectId, mode: 'auto' }, id: \`watch:${projectId}\` } as unknown as Job<SvnSyncJobData>)`；⑤ 重新读 `lastSyncedRev` 得 `after`；⑥ `after <= before` → 返回 `{revisions:[],batchId:null}`；⑦ `SELECT revision FROM commits WHERE project_id=$1 AND revision>$2 AND revision<=$3 ORDER BY revision`；⑧ `queue.add('impact', { projectId, revisions, batchId }, { jobId: impactJobId(projectId,batchId), attempts: 3, backoff:{type:'exponential',delay:5000}, removeOnComplete:{age:86400,count:200}, removeOnFail:{age:86400} })`；⑨ `finally` 里 `pg_advisory_unlock`。
   **终态告警**：`WatchProcessor` 抛错 → BullMQ 重试；`watch-worker.service.ts` 的 `worker.on('failed')` 在重试耗尽时 `UPDATE projects SET status='error', error_msg=…` + `writeAudit(ds, pid, 'watch', 'error', {phase:'final', message})` + **投递一条 `level='alert'` 的站内信给所有 admin**（`INSERT INTO notifications (user_id, project_id, title, body, link, level) SELECT id, $1, …, 'alert' FROM users WHERE role='admin'`；不读静默、不走渠道——渠道路径 T8/T10 才就绪，本任务先把站内信写进去）。
 
-- [ ] **Step 1: 写失败单测 `watch.processor.spec.ts`**
+- [x] **Step 1: 写失败单测 `watch.processor.spec.ts`**
 
 mock：`ds`（记录 `query` 调用并返回脚本化结果）、`sync.process`（一个 `vi.fn()`）、`queue.add`（记录入参）。用例：
 1. **契约钉子**：`sync.process 只被传入 { data:{projectId,mode:'auto'}, id:'watch:<pid>' } 三个字段`——断言 `Object.keys(job.data)` 恰为 `['projectId','mode']`、`job.data.mode==='auto'`、`job.id==='watch:7'`。这是前置事实 5 的回归防线。
@@ -685,12 +685,12 @@ mock：`ds`（记录 `query` 调用并返回脚本化结果）、`sync.process`�
 7. `runWakeScan：Redis 有 2 个 kb:hook:wake: 键 → 入队 2 个 watch-now job 并删除这 2 个键；无键 → 入队 0 个`
 8. `runWakeScan：单轮项目上限生效`——注入 60 个唤醒键、`KB_WATCH_MAX_PROJECTS_PER_TICK=50` → 只入队 50 个，**且不删除未处理的键**（留给下一轮）
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/worker/src/watch/watch.processor.spec.ts`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 3: 写失败集成测试 `apps/worker/test/watch.int.spec.ts`**
+- [x] **Step 3: 写失败集成测试 `apps/worker/test/watch.int.spec.ts`**
 
 照抄 `apps/worker/test/sync-pipeline.int.spec.ts` 骨架（`svnadmin create` 临时仓库 + `file://` + kb_test + `KB_PRODUCTS_ROOT=tmpdir`）。用例：
 1. `首轮：空 workdir → checkout + index + commits 入库，游标 0→HEAD`
@@ -700,24 +700,24 @@ Expected: FAIL——模块不存在。
 5. `hook 与轮询并存：先写唤醒键并跑一轮，随后再跑一轮普通 watch → 不重复入库任何 commit（ON CONFLICT 幂等）且游标不回退`
 6. `svn 不可达（svn_url 指向不存在的 file:// 路径）→ sync.process 抛错被向上传播，项目 status 最终为 'error'，sync_events 有 kind='watch' status='error' 的记录，admin 收到 level='alert' 的站内信`
 
-- [ ] **Step 4: 跑集成测试确认失败**
+- [x] **Step 4: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/watch.int.spec.ts --no-file-parallelism`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 5: 实现**
+- [x] **Step 5: 实现**
 
 - `apps/worker/src/sync/audit.ts`：只改 `kind` 联合类型（白名单 8）。
 - `watch.processor.ts`：按上面编排实现。`pg_advisory_lock`/`unlock` 用 `ds.query('SELECT pg_try_advisory_lock($1,$2) AS ok', [4711, projectId])` / `SELECT pg_advisory_unlock($1,$2)`。Redis 客户端用 `ioredis`（worker 已是依赖）。
 - `watch-worker.service.ts`：`onModuleInit` 里按 `SyncWorkerService` 同款方式装配依赖（`loadPlatformConfig`、`assertMasterKeyUsable`、`createCredentialCipher`、`new SvnClient()`、`createCodegraphClient()`）→ 构造 `SvnSyncProcessor` 传给 `WatchProcessor` → 建 `Worker(QUEUE_WATCH, async (job) => job.name === 'wake-scan' ? processor.runWakeScan() : processor.runProjectWatch(job.data.projectId), { connection, concurrency: 1, lockDuration: SVN_TIMEOUT_MS + 60_000 })` → 挂 `failed`/`error` 处理 → **同时实例化 `WatchSchedulerService`（T3）并调用 `syncSchedules()`**（调度器由本服务持有，避免改 `app.module.ts` 两次）。
 - `app.module.ts`：`providers: [dataSourceProvider, SyncWorkerService, WatchProcessor, WatchSchedulerService, WatchWorkerService]`。
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/watch.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/watch && KB_IT=1 pnpm vitest run apps/worker/test/sync-pipeline.int.spec.ts --no-file-parallelism && pnpm test:unit`
 Expected: 全绿（最后一条证明 change 2 同步管道未被破坏）。
 
-- [ ] **Step 7: 勾选并提交**（Task 5：由协调者验收后勾选并提交）
+- [x] **Step 7: 勾选并提交**（Task 5：由协调者验收后勾选并提交）
 
 勾选 tasks.md `1.1`、`1.3`（整条）。
 
