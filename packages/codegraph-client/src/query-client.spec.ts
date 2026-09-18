@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 const spawnMock = vi.fn();
 vi.mock('node:child_process', () => ({ spawn: (...a: unknown[]) => spawnMock(...a) }));
 
-import { CodegraphQueryClient, parseQueryJson, parseRefsJson } from './query-client';
+import { CodegraphQueryClient, parseImpactJson, parseQueryJson, parseRefsJson } from './query-client';
 
 function ok(stdout: string): ChildProcess {
   const p = new EventEmitter() as ChildProcess;
@@ -70,5 +70,53 @@ describe('解析纯函数', () => {
     expect(parseQueryJson(QUERY_JSON)[0].line).toBe(513);
     expect(parseRefsJson(CALLERS_JSON, 'callers')[0].path).toBe('libStore/StorePicMgr.c');
     expect(() => parseQueryJson('bad')).toThrow(/非 JSON/);
+  });
+});
+
+// 2026-09-18 FGV100 实测：`codegraph impact <符号> -d 2 --json` 输出形如下（缩节）。
+// 注意数组字段名叫 affected —— 但命令是 impact（affected 的语义是「受影响的测试文件」，与影响半径无关）。
+const IMPACT_JSON = JSON.stringify({
+  symbol: 'picStore_DISK',
+  depth: 2,
+  nodeCount: 10,
+  edgeCount: 9,
+  affected: [
+    { name: 'picStore_DISK', kind: 'function', filePath: 'libStore/StorePicMgr.c', startLine: 513 },
+    { name: 'picStoreFromFile', kind: 'function', filePath: 'libStore/StorePicMgr.c', startLine: 583 },
+    { name: 'ff_pic_capture', kind: 'function', filePath: 'hi_dvr_bs_svn/src/dvr/dvr_pic.c', startLine: 34 },
+  ],
+});
+
+describe('CodegraphQueryClient.impact：影响半径（impact，不是 affected）', () => {
+  afterEach(() => spawnMock.mockReset());
+
+  it('命令组装：impact --json -p dir -d depth -- 符号；并丢弃首项（被查询符号自身）', async () => {
+    spawnMock.mockImplementation(() => ok(IMPACT_JSON));
+    const refs = await new CodegraphQueryClient('codegraph').impact('/dir', 'picStore_DISK', { depth: 2 });
+
+    expect(spawnMock.mock.calls[0][1]).toEqual(['impact', '--json', '-p', '/dir', '-d', '2', '--', 'picStore_DISK']);
+    expect(refs).toEqual([
+      { name: 'picStoreFromFile', kind: 'function', path: 'libStore/StorePicMgr.c', line: 583 },
+      { name: 'ff_pic_capture', kind: 'function', path: 'hi_dvr_bs_svn/src/dvr/dvr_pic.c', line: 34 },
+    ]);
+  });
+
+  it('默认 depth=2；首项非自身时原样保留', async () => {
+    spawnMock.mockImplementation(() => ok(IMPACT_JSON));
+    await new CodegraphQueryClient().impact('/dir', '别的符号');
+    expect(spawnMock.mock.calls[0][1]).toEqual(['impact', '--json', '-p', '/dir', '-d', '2', '--', '别的符号']);
+  });
+
+  it('非 JSON 输出 → 抛错（不静默成空影响面）', async () => {
+    spawnMock.mockImplementation(() => ok('plain text'));
+    await expect(new CodegraphQueryClient().impact('/dir', 'x')).rejects.toThrow(/非 JSON/);
+  });
+});
+
+describe('parseImpactJson', () => {
+  it('读 obj.affected[]，映射 filePath→path、startLine→line', () => {
+    expect(parseImpactJson(IMPACT_JSON)[0]).toEqual({ name: 'picStore_DISK', kind: 'function', path: 'libStore/StorePicMgr.c', line: 513 });
+    expect(parseImpactJson(JSON.stringify({ symbol: 'x' }))).toEqual([]);
+    expect(() => parseImpactJson('bad')).toThrow(/非 JSON/);
   });
 });

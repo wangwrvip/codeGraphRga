@@ -7,3 +7,6 @@ export * from './dto';
 export * from './crypto/credential-crypto';
 export * from './crypto/master-key-bootstrap';
 export * from './linkify';
+export * from './diff';
+export * from './svn-path';
+export * from './impact';

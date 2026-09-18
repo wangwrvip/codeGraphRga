@@ -1,0 +1,144 @@
+import { join } from 'node:path';
+import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Queue, Worker, type Job } from 'bullmq';
+import type { DataSource } from 'typeorm';
+import { DATA_SOURCE } from '@kb/db';
+import {
+  QUEUE_IMPACT,
+  QUEUE_NOTIFY,
+  QUEUE_REVIEW,
+  SVN_TIMEOUT_MS,
+  assertMasterKeyUsable,
+  loadPlatformConfig,
+  type ImpactJobData,
+  type NotifyJobData,
+  type ReviewJobData,
+} from '@kb/shared';
+import { SvnClient } from '@kb/svn-client';
+import { CodegraphQueryClient } from '@kb/codegraph-client';
+import { ImpactProcessor, NOTIFY_JOB_NAME, REVIEW_JOB_NAME } from './impact.processor';
+import { SqliteNodeLookup } from './node-lookup';
+import { writeAudit } from '../sync/audit';
+
+/** 影响半径深度：design §2.1 的实测口径（d=2 已是传递闭包，再深噪声远大于收益） */
+const IMPACT_DEPTH = 2;
+/**
+ * 影响面一批要 spawn 的 codegraph 进程数 = 符号数（每个符号一次 `impact`，单次上限 60s），
+ * 远大于 watch 的一轮 svn 操作，故锁窗口取单次 svn 超时的两倍：锁太短会让长批次被判 stalled 而重复跑。
+ */
+const IMPACT_LOCK_MS = SVN_TIMEOUT_MS * 2;
+
+/**
+ * 影响面 worker：装配 ImpactProcessor 的全部外部依赖并持有 worker 与下游两条队列。
+ *
+ * 装配位置与 WatchWorkerService 同理：ImpactProcessor 的构造参数（ImpactDeps2）不是可注入 token，
+ * 注册成 Nest provider 会在启动期 DI 解析失败——由真正需要它的本服务装配并持有，
+ * app.module 只登记能自行构造的服务。
+ *
+ * 失败语义：处理器内部已把「算不出来」降级为 unavailable 落库（不抛错），所以本服务只在
+ * 数据库级异常（连 UPDATE 都失败）时看到抛错；重试耗尽后审计告警，但**不改 projects.status**——
+ * 影响面是通知/评审页的质量项，不该把一个数据同步正常的项目标成 error。
+ */
+@Injectable()
+export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
+  private worker?: Worker;
+  private impactQueue?: Queue<ImpactJobData>;
+  private notifyQueue?: Queue<NotifyJobData>;
+  private reviewQueue?: Queue<ReviewJobData>;
+  private processor?: ImpactProcessor;
+
+  constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
+
+  async onModuleInit(): Promise<void> {
+    const cfg = loadPlatformConfig(process.cwd());
+    // 本服务自己不解密凭据，但保留与 api/SyncWorkerService/WatchWorkerService 一致的拒启语义：
+    // 主密钥缺失而有密文时，带凭据的项目影响面会整片降级成 unavailable，宁可在启动期就报错
+    await assertMasterKeyUsable(this.ds, cfg.masterKey);
+
+    const query = new CodegraphQueryClient();
+    this.impactQueue = new Queue(QUEUE_IMPACT, { connection: cfg.redis });
+    this.notifyQueue = new Queue(QUEUE_NOTIFY, { connection: cfg.redis });
+    this.reviewQueue = new Queue(QUEUE_REVIEW, { connection: cfg.redis });
+
+    this.processor = new ImpactProcessor({
+      ds: this.ds,
+      svn: new SvnClient(),
+      lookupFactory: (workdir) => new SqliteNodeLookup(join(workdir, '.codegraph', 'codegraph.db')),
+      callersFactory: (workdir) => (symbol) => query.impact(workdir, symbol, { depth: IMPACT_DEPTH }),
+      queue: downstreamRouter(this.notifyQueue, this.reviewQueue),
+    });
+
+    this.worker = new Worker(QUEUE_IMPACT, (job) => this.dispatch(job), {
+      connection: cfg.redis,
+      concurrency: 1, // 一个批次会串行 spawn 大量 codegraph 进程：并发只会互相抢索引库与 CPU
+      lockDuration: IMPACT_LOCK_MS,
+    });
+    this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
+    this.worker.on('error', (err) => console.error(`[impact] worker 异常：${err.message}`));
+    console.log(`[impact] 已连接 ${QUEUE_IMPACT}（concurrency=1），下游投递 ${QUEUE_NOTIFY} / ${QUEUE_REVIEW}`);
+  }
+
+  /** 影响面 job 的载荷校验：坏载荷直接抛错（由 BullMQ 重试/终态化），不静默算空 */
+  private async dispatch(job: Job<ImpactJobData>): Promise<number> {
+    const { projectId, revisions, batchId } = (job.data ?? {}) as Partial<ImpactJobData>;
+    if (typeof projectId !== 'number' || !Array.isArray(revisions) || typeof batchId !== 'string') {
+      throw new Error(`impact job 载荷非法：${JSON.stringify(job.data)}`);
+    }
+    return this.processor!.runBatch(projectId, revisions, batchId);
+  }
+
+  /**
+   * 终态失败处理：重试未耗尽只告警；耗尽后写审计（kind 用 'watch'——影响面是本 change 的 watch 管道
+   * 下游的一环，sync_events 的 kind 词汇表里没有独立的 'impact'，加一档要动 audit.ts 的契约，
+   * 不在本任务的文件范围内；detail.phase='impact-final' 足以区分）。
+   */
+  async handleJobFailed(job: Job<unknown> | undefined, err: Error): Promise<void> {
+    if (!job) return;
+    const attempts = job.opts.attempts ?? 1;
+    const message = err.message.slice(0, 300);
+    if (job.attemptsMade < attempts) {
+      console.warn(`[impact] 任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${message}`);
+      return;
+    }
+    const { projectId, batchId } = (job.data ?? {}) as { projectId?: unknown; batchId?: unknown };
+    console.error(`[impact] 任务 ${job.id} 终态失败（项目 ${String(projectId)} 批次 ${String(batchId)}）：${message}`);
+    if (typeof projectId !== 'number') return;
+    try {
+      await writeAudit(this.ds, projectId, 'watch', 'error', {
+        phase: 'impact-final',
+        batchId: typeof batchId === 'string' ? batchId : null,
+        message,
+      });
+    } catch (e) {
+      // 失败路径自身再失败不能把 worker 打挂（与 WatchWorkerService/SyncWorkerService 同款兜底）
+      console.error(`[impact] 终态审计写入失败：${String(e)}`);
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.worker?.close();
+    await this.impactQueue?.close();
+    await this.notifyQueue?.close();
+    await this.reviewQueue?.close();
+  }
+}
+
+/**
+ * ImpactDeps2.queue 声明为**单条** Queue，但 notify 与 review 分属两条队列（QUEUE_NOTIFY / QUEUE_REVIEW，
+ * 各自有独立消费者）。这里给一个只实现 add 的路由适配器按 job 名分流——处理器只用到 add，
+ * 其余 Queue 成员不会被触及；分成两个字段会改掉 T5 简报定下的接口契约。
+ */
+function downstreamRouter(
+  notify: Queue<NotifyJobData>,
+  review: Queue<ReviewJobData>,
+): Queue<NotifyJobData | ReviewJobData> {
+  const byName: Record<string, Queue<NotifyJobData> | Queue<ReviewJobData>> = {
+    [NOTIFY_JOB_NAME]: notify,
+    [REVIEW_JOB_NAME]: review,
+  };
+  const router = {
+    add: (name: string, data: unknown, opts?: unknown) =>
+      (byName[name] ?? notify).add(name, data as never, opts as never),
+  };
+  return router as unknown as Queue<NotifyJobData | ReviewJobData>;
+}

@@ -26,6 +26,17 @@ export function parseRefsJson(stdout: string, field: 'callers' | 'callees'): Sym
   return list.map((r) => ({ name: r.name, kind: r.kind, path: r.filePath, line: r.startLine }));
 }
 
+/** 影响半径的元素（与 SymbolRef 同型；「变更符号 → 调用方」两层结构复用同一形状） */
+export interface ImpactRef { name: string; kind: string; path: string; line: number }
+
+/** `codegraph impact <符号> --json` 的输出：数组字段名叫 **affected**（容易误读成 affected 子命令）。
+ *  注意 `affected[0]` 是被查询符号自身（实测 2026-09-18 FGV100：depth=2 时首项即查询符号）。 */
+export function parseImpactJson(stdout: string): ImpactRef[] {
+  const obj = parseJson(stdout) as Record<string, unknown>;
+  const list = (Array.isArray(obj.affected) ? obj.affected : []) as Array<{ name: string; kind: string; filePath: string; startLine: number }>;
+  return list.map((r) => ({ name: r.name, kind: r.kind, path: r.filePath, line: r.startLine }));
+}
+
 export class CodegraphQueryClient {
   constructor(private readonly binary = 'codegraph') {}
 
@@ -42,6 +53,15 @@ export class CodegraphQueryClient {
 
   async callees(dir: string, symbol: string, opts: { limit?: number } = {}): Promise<SymbolRef[]> {
     return parseRefsJson(await this.run(['callees', '--json', '-p', dir, '-l', String(opts.limit ?? 50), '--', symbol]), 'callees');
+  }
+
+  /** 影响半径（design §2.1）：`impact <符号> -d <depth>`，**不是** `affected`（后者找的是受影响的测试文件）。
+   *  返回结果已丢弃首项——实测首项就是被查询符号自身，留着会让「变更符号 → 调用方」两层结构里混进自己。 */
+  async impact(dir: string, symbol: string, opts: { depth?: number } = {}): Promise<ImpactRef[]> {
+    const refs = parseImpactJson(
+      await this.run(['impact', '--json', '-p', dir, '-d', String(opts.depth ?? 2), '--', symbol]),
+    );
+    return refs[0]?.name === symbol ? refs.slice(1) : refs;
   }
 
   /** 与 cli-client.ts 的 run 同构（spawn 每查询 / 60s SIGKILL / 非零 reject） */
