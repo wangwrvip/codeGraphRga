@@ -1026,7 +1026,7 @@ Test 改为 `packages/shared/src/notify/channels/*.spec.ts`；worker 侧不再�
   - `email`：`{ host, port, secure, user, pass, from }` → 用 `node:net`/`node:tls` 手写最小 SMTP（`EHLO` → `AUTH LOGIN`（base64 用户名/密码）→ `MAIL FROM` → `RCPT TO` → `DATA`（`Subject:` 用 RFC2047 base64 编码中文、`Content-Type: text/plain; charset=utf-8`、`Content-Transfer-Encoding: base64`）→ `.` → `QUIT`）；超时 20s。**不引入 nodemailer**。
   - **凭据纪律**：`config_enc/iv/tag` 只存 api 加密结果，worker 侧才能解密；API 响应与日志一律不含 secret；`sync_events.detail` 只记 `{ kind, op, configured }`。
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测**
 
 `packages/shared/src/notify.spec.ts` 用例：
 1. `maskChannelConfig('wecom', {corpid:'ww1234567890', corpsecret:'S', agentid:'100001'}) === 'corpid=ww1***, agentid=100***'`（secret 完全不出现在输出里）
@@ -1051,12 +1051,12 @@ Test 改为 `packages/shared/src/notify/channels/*.spec.ts`；worker 侧不再�
 3. `服务器 5xx → 抛错，错误信息含响应码但不含密码`
 4. `超时（socket 不应答）→ 抛错且不挂起`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/shared/src/notify.spec.ts apps/worker/src/notify`
 Expected: FAIL。
 
-- [ ] **Step 3: 写失败集成测试 `apps/api/test/channels.int.spec.ts`**
+- [x] **Step 3: 写失败集成测试 `apps/api/test/channels.int.spec.ts`**
 
 骨架同 T4（admin 登录 cookie）。用例：
 1. `GET 未配置 → 三种 kind 全部返回，configured 均为 false`
@@ -1068,21 +1068,21 @@ Expected: FAIL。
 7. `POST :kind/test 未配置该渠道 → { ok:false, error:'未配置该渠道' }`
 8. **API 响应体全局断言**：`JSON.stringify(响应)` 不含任何提交的 secret 子串
 
-- [ ] **Step 4: 跑集成测试确认失败**
+- [x] **Step 4: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/channels.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 5: 实现**
+- [x] **Step 5: 实现**
 
 按 `Produces` 实现。`channels.service.ts` 的 `upsert` 用 `INSERT … ON CONFLICT (project_id, kind) DO UPDATE SET config_enc=…, config_iv=…, config_tag=…, masked_hint=…, enabled=…, updated_at=now()`；未配 `KB_MASTER_KEY` → `BadRequestException`（照抄 `ProjectsService.cipherOrThrow` 的中文提示）。`notifications.service.ts` 用参数化 INSERT，`writeToAdmins` 用 `INSERT … SELECT id FROM users WHERE role='admin'`。
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/channels.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/notify packages/shared && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 7: 勾选并提交**（Task 8：由协调者验收后勾选并提交）
+- [x] **Step 7: 勾选并提交**（Task 8：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 3.1

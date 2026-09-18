@@ -15,7 +15,10 @@
 
 ## 3. 通知
 
-- [ ] 3.1 渠道抽象 NotifierChannel + 企微/钉钉/邮件三实现（凭据加密复用）+ 站内信兜底
+- [x] 3.1 渠道抽象 NotifierChannel + 企微/钉钉/邮件三实现（凭据加密复用）+ 站内信兜底
+  - **⭐ 后续任务必办（T9/T10/T16）**：① 渠道 test 端点**限速**归 7.1（须显式含 `POST /admin/projects/:id/channels/:kind/test`）；② **email 未实现 STARTTLS**，`secure:false` 时 base64 凭据走**明文 TCP** → 归 6.3 手册 + UI 警告（注：不能在 `verifyConfig` 里加警告文案——它返回非 null 即「渠道不可用」，会直接判死明文 SMTP 渠道）；③ worker 的内联 INSERT（`watch-worker.service.ts`）改用 `@kb/shared` 的写入面（否则三份写入 SQL）；④ 「send 抛错 → 站内信真被调用」这条**生产接线在 T10 之前不存在**，需 T10 用测试确认；⑤ 管理端「enabled 前强制一次成功 test」归 T16。
+  - **⭐ 本轮引入的诊断性回归（交最终审查）**：`channel-test.runner.ts` 的异常折叠把非 `ChannelSendError` 的诊断**整个丢弃**（通用文案进 warn、底层原因哪里都没记）。触发场景恰是管理员用该端点诊断的典型错配：`fetch` 被拒（DNS/TCP/超时）与 `res.json()` 遇 HTML。修法：保留通用响应，同时按 debug 级记录**已消毒且抹凭据**的原始错误。
+  - 其余记账：`inbox.ts` 的 `link === null ? null : clip(link)` 对 `undefined` 会抛（类型调用方不可达，稳妥写法 `link ? clip(...) : null`）；`wecom.channel.ts`/`dingtalk.channel.ts` 各有一处注释仍写「错误带 errcode/errmsg」（已被代码推翻）；`body` 在 TEXT 列上仍按 1000 截断（与 worker 口径对齐，T16 读取面需知）。
 - [ ] 3.2 聚合渲染（同批 revisions 一条 markdown，含影响面摘要与评审链接）+ 订阅过滤（项目/路径 pattern）+ 夜间静默
 - [ ] 3.3 LLM commit 摘要（可选，失败降级原始 message）
 
