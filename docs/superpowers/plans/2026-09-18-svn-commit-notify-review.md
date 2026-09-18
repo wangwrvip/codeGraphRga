@@ -273,7 +273,7 @@ Expected: 新用例全绿，且既有单测数量与 Step 1 基线一致（无�
 `KB_WATCH_INTERVAL_SEC`、`KB_WATCH_MAX_PROJECTS_PER_TICK`、`KB_WATCH_WAKE_TICK_SEC`、`KB_NOTIFY_MAX_REVS_PER_MESSAGE`、`KB_REVIEW_TIMEOUT_HOURS`、`KB_AI_CONTEXT_BUDGET`、`KB_AI_DIFF_BUDGET`、`KB_LLM_MAX_TOKENS`、`KB_CLAUDE_HEADLESS_PROXY`、`KB_CLAUDE_BINARY`、`KB_WEB_BASE_URL`、`KB_LLM_BASE_URL`、`KB_LLM_API_KEY`、`KB_LLM_MODEL`。
 另在**本地 `.env`**（不入库）追加同名变量注释块，`KB_WEB_BASE_URL=http://127.0.0.1:5173` 供 dev 手测。
 
-- [x] **Step 7: 提交**
+- [x] **Step 7: 提交**（Task 1：由协调者验收后勾选并提交）
 
 ```bash
 git add packages/shared/src/constants.ts packages/shared/src/config.ts packages/shared/src/dto.ts \
@@ -450,7 +450,7 @@ pnpm migrate
 PGPASSWORD=kb_dev_password psql -h 127.0.0.1 -p 5433 -U kb -d kb -c '\dt'   # 预期 14 张表
 ```
 
-- [x] **Step 6: 勾选并提交**
+- [x] **Step 6: 勾选并提交**（Task 2：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 4.1 中"数据模型"部分（该条在本任务完成前半，T14 补齐评论 API 后整条才算完；
@@ -530,7 +530,7 @@ Expected: FAIL——模块不存在。
 Run: `pnpm vitest run apps/worker/src/watch && pnpm test:unit`
 Expected: 全绿、无回归。
 
-- [x] **Step 5: 勾选并提交**
+- [x] **Step 5: 勾选并提交**（Task 3：由协调者验收后勾选并提交）
 
 勾选 tasks.md `1.1` 的"watch 调度器（BullMQ repeatable）+ 游标推进单测"部分（整条要等 T5 才能勾）。
 
@@ -620,7 +620,7 @@ Expected: FAIL——`Cannot POST /api/hooks/svn/3`（404 由 Nest 路由缺失�
 Run: `KB_IT=1 pnpm vitest run apps/api/test/hooks.int.spec.ts --no-file-parallelism && pnpm vitest run apps/api/src/hooks && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 7: 勾选并提交**
+- [ ] **Step 7: 勾选并提交**（Task 4：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 1.2「hook webhook 端点（唤醒信号 + 幂等验证）」
@@ -714,7 +714,7 @@ Expected: FAIL——模块不存在。
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/watch.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/watch && KB_IT=1 pnpm vitest run apps/worker/test/sync-pipeline.int.spec.ts --no-file-parallelism && pnpm test:unit`
 Expected: 全绿（最后一条证明 change 2 同步管道未被破坏）。
 
-- [ ] **Step 7: 勾选并提交**
+- [ ] **Step 7: 勾选并提交**（Task 5：由协调者验收后勾选并提交）
 
 勾选 tasks.md `1.1`、`1.3`（整条）。
 
@@ -875,7 +875,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/impact.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/impact packages/shared && pnpm vitest run apps/api/src/history && pnpm test:unit && pnpm -r build`
 Expected: 全绿。**特别确认 `apps/api/src/history/diff-parser.spec.ts` 的 3 个既有用例仍然 PASS**（re-export 零行为变化的证据）。
 
-- [ ] **Step 7: 勾选并提交**
+- [ ] **Step 7: 勾选并提交**（Task 6：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 2.1
@@ -945,7 +945,7 @@ Expected: 全绿。
   ```
   在 T15 的评审详情页里挂载后，手工 dev 冒烟（T21 记录）。
 
-- [ ] **Step 6: 勾选并提交**
+- [ ] **Step 6: 勾选并提交**（Task 7：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 2.2
@@ -1070,7 +1070,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/api/test/channels.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/notify packages/shared && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 7: 勾选并提交**
+- [ ] **Step 7: 勾选并提交**（Task 8：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 3.1
@@ -1185,7 +1185,7 @@ Expected: FAIL。
 Run: `pnpm vitest run packages/shared apps/worker/src/notify && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 5: 勾选并提交**
+- [ ] **Step 5: 勾选并提交**（Task 9：由协调者验收后勾选并提交）
 
 （tasks.md `3.2` 整条要等 T10 才勾。）
 
@@ -1302,7 +1302,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/notify.int.spec.ts apps/api/test/subscriptions.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/notify && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 7: 勾选并提交**
+- [ ] **Step 7: 勾选并提交**（Task 10：由协调者验收后勾选并提交）
 
 勾选 tasks.md `3.2`（整条）。
 
@@ -1430,7 +1430,7 @@ KB_IT=1 pnpm vitest run apps/worker/test/llm-smoke.int.spec.ts --no-file-paralle
 ```
 新建 `apps/worker/test/llm-smoke.int.spec.ts`：`describe.skipIf(!RUN || !process.env.KB_LLM_BASE_URL)`，断言 `health()===true`、`chat({user:'用一句话说明什么是代码索引', maxTokens:300})` 返回非空字符串（**不要断言具体内容**）。若失败，在 T22 文档里据实记录（设计 §10 已把"LLM 质量"列为非验收依据）。
 
-- [ ] **Step 7: 勾选并提交**
+- [ ] **Step 7: 勾选并提交**（Task 11：由协调者验收后勾选并提交）
 
 勾选 tasks.md `3.3`。
 
@@ -1523,7 +1523,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/api/test/reviews-state.int.spec.ts --no-file-parallelism && pnpm vitest run apps/api/src/reviews && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 7: 提交（tasks.md 4.2 整条等 T15）**
+- [ ] **Step 7: 提交（tasks.md 4.2 整条等 T15）**（Task 12：由协调者验收后勾选并提交）
 
 ```bash
 git add apps/api/src/reviews apps/api/src/app.module.ts apps/api/test/reviews-state.int.spec.ts
@@ -1645,7 +1645,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/review.int.spec.ts apps/api/test/review-routes.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src apps/api/src && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 7: 勾选并提交**
+- [ ] **Step 7: 勾选并提交**（Task 13：由协调者验收后勾选并提交）
 
 勾选 tasks.md `4.4`。
 
@@ -1725,7 +1725,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/api/test/review-comments.int.spec.ts --no-file-parallelism && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 5: 提交（tasks.md 4.3 等 T15）**
+- [ ] **Step 5: 提交（tasks.md 4.3 等 T15）**（Task 14：由协调者验收后勾选并提交）
 
 ```bash
 git add apps/api/src/reviews apps/api/test/review-comments.int.spec.ts
@@ -1795,7 +1795,7 @@ KB_IT=1 pnpm vitest run apps/api/test/review-comments.int.spec.ts --no-file-para
 ```
 Expected: 全绿。浏览器交互与渲染**不**做机器验证（沿用本仓既有 E2E 标准：REST 驱动 + 构建产物 + 路由断言，UI 为同一 REST 的前端呈现），在 T21/T22 的文档"已知限制"里显式列出。
 
-- [ ] **Step 5: 勾选并提交**
+- [ ] **Step 5: 勾选并提交**（Task 15：由协调者验收后勾选并提交）
 
 勾选 tasks.md `4.2`、`4.3`（整条）。
 
@@ -1868,7 +1868,7 @@ pnpm --filter @kb/web build
 ```
 Expected: 全绿。
 
-- [ ] **Step 6: 勾选并提交**
+- [ ] **Step 6: 勾选并提交**（Task 16：由协调者验收后勾选并提交）
 
 勾选 tasks.md `4.5`（整条）。
 
@@ -1972,7 +1972,7 @@ Expected: FAIL。
 Run: `pnpm vitest run packages/shared apps/worker/src/ai && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 5: 勾选并提交**
+- [ ] **Step 5: 勾选并提交**（Task 17：由协调者验收后勾选并提交）
 
 勾选 tasks.md `5.1`。
 
@@ -2074,7 +2074,7 @@ codegraph mcp --help 2>&1 | head -20 ; echo "exit=$?"
 Run: `pnpm vitest run apps/worker/src/ai && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 6: 勾选并提交**
+- [ ] **Step 6: 勾选并提交**（Task 18：由协调者验收后勾选并提交）
 
 勾选 tasks.md `5.2`。
 
@@ -2151,7 +2151,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/ai-review.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 5: 勾选并提交**
+- [ ] **Step 5: 勾选并提交**（Task 19：由协调者验收后勾选并提交）
 
 勾选 tasks.md `5.3`。
 
@@ -2209,7 +2209,7 @@ KB_IT=1 pnpm test:int
 ```
 Expected: 全部通过。把三行输出（通过数/文件数）**原样**记入 T22 的文档。
 
-- [ ] **Step 4: 勾选并提交**
+- [ ] **Step 4: 勾选并提交**（Task 20：由协调者验收后勾选并提交）
 
 勾选 tasks.md `6.1`。
 
@@ -2270,7 +2270,7 @@ API_URL=http://127.0.0.1:3100 pnpm smoke
 
 `docs/kb-platform/e2e-commit-notify-review.md`，结构照抄 `docs/kb-platform/e2e-search-browse.md`：环境、执行方式（含用户的同意原话，若有）、逐步证据、**已知限制**（至少包含：claude-headless 冒烟结论、浏览器 UI 未机器验证、影响面可能的宏/生成代码误报、真实提交不可撤销（若走了方式 B））、结论。
 
-- [ ] **Step 5: 勾选并提交**
+- [ ] **Step 5: 勾选并提交**（Task 21：由协调者验收后勾选并提交）
 
 勾选 tasks.md `6.2`（若走方式 B 未获用户同意，则**不勾选**并在文档里写明阻塞原因）。
 
@@ -2321,7 +2321,7 @@ grep -n '\- \[x\]' openspec/changes/svn-commit-notify-review/tasks.md   # 预期
 
 逐条对照本计划头部的映射表核对：19 项全部有对应交付与验证证据（测试输出 / E2E 文档）。若有因阻塞（如 T21 方式 B 未获同意）而未完成项，**保持未勾选**并在文件里写明原因。
 
-- [ ] **Step 6: 提交**
+- [ ] **Step 6: 提交**（Task 22：由协调者验收后勾选并提交）
 
 ```bash
 git add docs/kb-platform CLAUDE.md AGENTS.md openspec/changes/svn-commit-notify-review/tasks.md
