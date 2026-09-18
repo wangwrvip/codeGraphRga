@@ -43,19 +43,20 @@
 - 已完成：**T1**、**T2**、**T3**、**T4**（均勾选并提交）
 
 
-### T5 记录（进行中）
+### T5 记录
 
-- 任务唯一文本：`### Task 5: watch 链路串联`
-- 映射 OpenSpec task：**1.1 + 1.3**（两条在 T5 一起勾选）
-- 实现提交：`83e3483`（6 文件 / +1197 −2）；单测 22/22、全量单测 191/191、build 全绿
-- **BLOCKED**：`watch.int.spec.ts` 4/7 失败，全部由上游缺陷导致（见裁决 7）；implementer 已验证「打 3 行补丁后集成 7/7 全绿」并还原工作区
-- 已接受其 4 条偏离（理由均复核通过）：① 唤醒 job 不设 `jobId`（bullmq 只接受冒号分段恰为 3 的自定义 id）② 咨询锁用 QueryRunner（会话级锁，池换连接会导致锁永久不放）③ `WatchDeps` 增补 `watchQueue`/`cfg?`/`redis?` ④ `app.module.ts` 只登记 `WatchWorkerService`（简报的 providers 会让 DI 解析失败、启动即崩）
-- 三条坑处置：坑 2 已兜住（首轮 `null→0` 只立基线不产生新提交）✓；坑 3 不适用（未改载荷形状）；**坑 1 交回协调者 → 归入 Task 23**
+- 任务唯一文本：`### Task 5: watch 链路串联`；映射 OpenSpec task：**1.1 + 1.3**（一起勾选）
+- 实现提交：`83e3483`（主体 6 文件 +1197/−2）+ `9c380c9`（白名单例外补丁 +38/−3）
+- RED/GREEN：单测 192、集成 **13 文件 / 83 用例全绿**（含 `watch.int.spec` 4/7 失败 → 7/7、change 2 的 `sync-pipeline` 6/6）、build 8 包
+- 审查（opus）：**通过**，2 条 Important（修复轮处理）+ 4 条 Minor。审查者独立验证了补丁判据（`svn info(url).Revision` 即仓库 youngest；`-r youngest:HEAD` 空 exit=0、`-r youngest+1:HEAD` 报 E160006）与越界核查（两处 spec 夹具属**必要连带**，只补 mock 默认值、未改弱既有断言）
+- 修复轮 1/5：① 守卫条件收窄（`repoYoungest + 1 < fromRev` → 抛错，把「游标越过远端 youngest」从**静默**里放回来）② `handleJobFailed` 加告警幂等闸（避免单点瞬时故障向全部 admin 无界反复发信）③ 解锁结果校验 ④ 给 2 段式 jobId 加「禁止作 bullmq jobId」注释
+- 已接受其 4 条偏离（①唤醒 job 不设 jobId ②咨询锁走 QueryRunner ③`WatchDeps` 增补 ④`app.module.ts` 只登记 `WatchWorkerService`）；三条交接坑中坑 2 已闭合双测、坑 3 已核实不适用、**坑 1 交回协调者 → T23**
 
 **T5 交接给后续任务（必须带进对应派发）**：
-- **T11 / T12**：`aiReviewJobId` / `reviewTimeoutJobId` **不能当 bullmq 的 `jobId` 用**（冒号分段不为 3 会抛 `Custom Id cannot contain :`）。
-- **T23**：建/启项目路径**必须显式调 `syncProjectSchedule`**（调用点在 `apps/api/src/projects/*`），否则新建项目在 worker 重启前静默不被轮询。
-- **后续（deferred）**：api 触发同步与 watch 触发同步只靠 `status='syncing'` 互斥、存在 TOCTOU 窗口（并发 `svn update` 报 E155004，可见可自愈）；worker 启动期 DI 无自动化覆盖。
+- **T11 / T12**：`aiReviewJobId`（`ai-review:1`）/ `reviewTimeoutJobId`（`review-timeout:1`）均为 **2 段**，**不能当 bullmq `jobId`**（自定义 id 必须冒号分段恰为 3，否则抛 `Custom Id cannot contain :`）；`impactJobId`/`notifyJobId`/`reviewJobId` 为 3 段可用。
+- **T23（验收阻断项）**：建/启项目路径**必须显式调 `syncProjectSchedule`**（调用点在 `apps/api/src/projects/*`）。**审查者已核实该缺口真实存在**：全仓 `syncProjectSchedule` 只有测试调用，生产唯一入口是 worker 启动时的 `syncSchedules()`/`reconcileAll()`——不做则新建/启用项目在 worker 重启前**静默不被轮询**，watch 的「项目级可配间隔」在新建项目这条路上空转。
+- **T3 后续项**：T3 的 scheduler template `opts` 未设 `attempts`（bullmq 默认 1），导致 watch 路径「一次失败即终态」→ 建议补 `attempts: 3` 与 api 路径对齐（在 T3 文件内，本 change 后续任务处理）。
+- **后续（deferred）**：api 触发同步与 watch 触发同步仅靠 `status='syncing'` 互斥（TOCTOU → E155004，可见可自愈）；worker 启动期 DI 无自动化覆盖；wake-scan 失败无告警出口；首个 tick 可能撞 Redis 未就绪；`SYNC_EVENT_KINDS` 仍 3 项。
 
 ### T3 记录
 
