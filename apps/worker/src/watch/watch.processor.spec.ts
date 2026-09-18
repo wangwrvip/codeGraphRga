@@ -32,6 +32,7 @@ vi.mock('bullmq', () => ({
 }));
 
 import { Queue } from 'bullmq';
+import { writeAudit } from '../sync/audit';
 import { WatchSchedulerService } from './watch-scheduler.service';
 import {
   PROJECT_WATCH_JOB_NAME,
@@ -83,7 +84,7 @@ function makeDs(plan: {
   projectExists?: boolean;
 } = {}) {
   const queries: Query[] = [];
-  const watchErrors: Array<{ message: string }> = [];
+  const events: Array<{ kind: string; status: string; detail: Record<string, unknown> }> = [];
   const snapshots = (plan.snapshots ?? [{}]).map((s) => ({
     id: 7,
     name: '项目甲',
@@ -123,13 +124,25 @@ function makeDs(plan: {
       queries.push({ sql, params });
       if (sql.startsWith('INSERT INTO sync_events')) {
         const [, kind, status, detail] = params as [number, string, string, string];
-        // 只留终态告警行：幂等闸回读的就是「上一条 watch/error 的 message」
-        if (kind === 'watch' && status === 'error') watchErrors.push(JSON.parse(detail) as { message: string });
+        events.push({ kind, status, detail: JSON.parse(detail) as Record<string, unknown> });
         return [];
       }
-      if (sql.includes('FROM sync_events') && sql.includes("kind='watch'")) {
-        const last = watchErrors[watchErrors.length - 1];
-        return last ? [{ message: last.message }] : [];
+      if (sql.includes('FROM sync_events')) {
+        // 幂等闸回读：只回 watch/error 行的 message。
+        // 关键：mock 必须**照着实现发出的 SQL**行事 —— 实现里带了「成功轮边界」子句才过滤，
+        // 否则无条件过滤会让「缺边界的实现」也测成绿，判别力就没了（真实 SQL 由 int 用例覆盖）。
+        const bounded = sql.includes("'done'");
+        const errRows = events
+          .map((e, i) => (e.kind === 'watch' && e.status === 'error' ? i : -1))
+          .filter((i) => i >= 0);
+        const boundary = bounded
+          ? (events
+              .map((e, i) => (e.kind === 'svn' && e.status === 'info' && e.detail.phase === 'done' ? i : -1))
+              .filter((i) => i >= 0)
+              .pop() ?? -1)
+          : -1;
+        const last = errRows.filter((i) => i > boundary).pop();
+        return last === undefined ? [] : [{ message: events[last].detail.message }];
       }
       if (sql.includes('FROM commits')) return (plan.commits ?? []).map((revision) => ({ revision }));
       if (sql.startsWith('INSERT INTO notifications')) return [];
@@ -529,6 +542,35 @@ describe('WatchWorkerService.handleJobFailed（终态告警）', () => {
     await svc.handleJobFailed(failedJob(), new Error('故障乙'));
 
     expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(2);
+  });
+
+  it('跨事故不复用去重键：失败 M → 告警 → 一轮成功 → 再次失败 M → 必须再告警', async () => {
+    // 键若只是「历史上最后一条 watch/error」，那条 error 会一直留着（成功轮不写 error），
+    // 于是「失败 → 恢复 → 又一个独立故障、文案恰好相同」会被永久静默 —— 而「失败没人看见」
+    // 正是这个功能要防的。SvnError 文案内嵌 URL，同一项目跨故障逐字相同完全可能。
+    const { ds, queries } = makeDs({ snapshots: [{ status: 'syncing', errorMsg: null }] });
+    const svc = new WatchWorkerService(ds);
+    const err = new Error('svn: E170013: Unable to connect to a repository at URL file:///repo');
+
+    await svc.handleJobFailed(failedJob(), err); // 事故 1 → 告警
+
+    // 一轮成功：真实管道会写 `svn/info{phase:'done'}`（成功轮唯一的收尾审计），这里用同一个 writeAudit 写
+    await writeAudit(ds, 7, 'svn', 'info', { phase: 'done', head: 4159 });
+
+    await svc.handleJobFailed(failedJob(), err); // 事故 2（独立故障、文案相同）→ 必须再告警
+
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(2);
+  });
+
+  it('同一事故内（成功轮之间）仍然去重：失败 M 连续两轮 → 只告警一次', async () => {
+    const { ds, queries } = makeDs({ snapshots: [{ status: 'syncing', errorMsg: null }] });
+    const svc = new WatchWorkerService(ds);
+    const err = new Error('svn: E155004: 工作副本被锁');
+
+    await svc.handleJobFailed(failedJob(), err);
+    await svc.handleJobFailed(failedJob(), err); // 中间没有成功轮 → 同一次事故
+
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(1);
   });
 
   it('无项目维度（wake-scan 失败）→ 不写项目态、不误发站内信', async () => {

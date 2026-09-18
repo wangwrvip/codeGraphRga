@@ -101,12 +101,14 @@ function makeService(rows: Row[], cfg: PlatformConfig = makeCfg(), injectQueue =
 
 /** 预置一条调度（老 API 遗留时 key 传摘要、不给 template） */
 function seed(key: string, every: number, name = 'project-watch', template?: any) {
-  state.schedulers.set(key, { key, name, every, template: template ?? { data: {}, opts: {} } });
+  // 默认 template 取「当前代码建出来的形状」：对账要把 opts 也算进「已最新」，夹具必须先自洽
+  state.schedulers.set(key, { key, name, every, template: template ?? { data: {}, opts: MANAGED_OPTS } });
 }
 
 const upsertIds = () => state.upserts.map((u) => u.id);
 /** 调度实例的重试口径（与 api 触发同步同源常量）：断言里与 removeOn* 一起用 */
 const RETRY_OPTS = { attempts: SVN_RETRY_ATTEMPTS, backoff: { type: 'exponential', delay: SVN_BACKOFF_DELAY_MS } };
+const MANAGED_OPTS = { removeOnComplete: true, removeOnFail: 100, ...RETRY_OPTS };
 const upsertEvery = (id: string) => {
   const u = state.upserts.filter((x) => x.id === id);
   return u.length === 1 ? Number(u[0].repeat.every) : undefined;
@@ -153,6 +155,28 @@ describe('WatchSchedulerService 对账', () => {
         backoff: { type: 'exponential', delay: SVN_BACKOFF_DELAY_MS },
       });
     }
+  });
+
+  it('同 id/同 name/同 every 但 template.opts 过期（本 commit 之前建过的调度）→ 对账必须覆盖修复', async () => {
+    // 否则旧环境的 watch:<id> 会一直保持 attempts 未设(=1)，② 的重试等于没做。
+    // 真实环境已实测：getJobSchedulers() 会回 template.opts，且同 id 强制 upsert 能改写它。
+    seed('watch:1', 60000, 'project-watch', { data: { projectId: 1 }, opts: { removeOnComplete: true, removeOnFail: 100 } });
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
+    expect(state.schedulers.get('watch:1')!.template.opts).toMatchObject(RETRY_OPTS);
+  });
+
+  it('opts 已最新 → 不产生无谓 upsert（重复对账仍然幂等）', async () => {
+    seed('watch:1', 60000); // 默认夹具＝当前代码的形状
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+    expect(upsertIds()).toEqual(['watch-scan']); // watch:1 的 opts 与期望一致 → 跳过
+
+    state.upserts.length = 0;
+    await svc.syncSchedules();
+    expect(upsertIds()).toEqual([]);
   });
 
   it('项目级间隔优先：项目 1 配 30 → every=30000；项目 2 未配 → 60000', async () => {

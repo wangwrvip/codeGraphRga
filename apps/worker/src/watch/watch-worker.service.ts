@@ -83,7 +83,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
    * 失败处理体（worker.on('failed') 的实体）：
    * - 重试未耗尽：只告警，不动项目状态（避免把「还会重试」误报成终态）；
    * - 重试耗尽：项目置 error + watch/error 审计 + 给所有 admin 投 level=alert 的站内信；
-   * - 同因重复（已是 error 且 errorMsg 未变）：只回写 + 审计，不再刷站内信（见下方幂等闸说明）。
+   * - 同一事故内重复（上一条 watch/error 审计与本次同因、且中间没有成功轮）：只回写 + 审计，不再刷站内信。
    *
    * 站内信只落库、不读静默时段、不走渠道：渠道路径属于 T8/T10，
    * 本任务先把「监听挂掉」这件事写进收件箱，保证失败一定有人看得见。
@@ -114,14 +114,22 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
         return;
       }
       // 告警幂等闸：同因持续失败会每 tick 给每个 admin 刷一条告警（T3 的 template 现在有 attempts=3，
-      // 但重试耗尽后每一轮仍会重新终态化一次）。去重键取「上一条 watch/error 审计的 message」，
+      // 但重试耗尽后每一轮仍会重新终态化一次）。去重键取「**本轮事故内**上一条 watch/error 审计的 message」，
       // 必须在写新审计**之前**读：
       // - 不能用 projects.status/errorMsg —— SvnSyncProcessor 第一行就把 status 置 syncing、errorMsg 置 null，
       //   终态化时读到的 status 恒为 'syncing'，那样的闸门在生产路径上永不命中；
-      // - 审计行是库里的既成事实，跨进程重启、跨 worker 实例都有效。
+      // - 必须带**事故边界**（id > 最近一次成功轮的收尾审计）：成功轮只写 `svn/info{phase:'done'}`／`watch/ok`，
+      //   那条 error 行会一直留着；不划边界的话「失败 → 恢复 → 又一个独立故障、文案恰好相同」会被永久静默
+      //   （SvnError 文案内嵌 URL，同一项目跨故障逐字相同完全可能）—— 而「失败没人看见」正是本功能要防的；
+      // - 成功轮的收尾审计就取管道的 `svn/info{phase:'done'}`：空闲轮不写任何 watch 审计，
+      //   只有它是「这一轮真的跑完了」的既成事实（跨进程重启、多 worker 实例同样有效）。
       const lastFinal: Array<{ message: string | null }> = await this.ds.query(
         `SELECT detail->>'message' AS message FROM sync_events
-          WHERE project_id=$1 AND kind='watch' AND status='error' ORDER BY id DESC LIMIT 1`,
+          WHERE project_id=$1 AND kind='watch' AND status='error'
+            AND id > COALESCE((SELECT max(id) FROM sync_events
+                                WHERE project_id=$1 AND kind='svn' AND status='info'
+                                  AND detail->>'phase'='done'), 0)
+          ORDER BY id DESC LIMIT 1`,
         [projectId],
       );
       const alreadyAlerted = lastFinal[0]?.message === message;

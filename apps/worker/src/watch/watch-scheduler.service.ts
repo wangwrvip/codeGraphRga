@@ -50,6 +50,42 @@ interface SchedulerLike {
   key: string;
   name?: string | null;
   every?: number | string | null;
+  template?: { opts?: unknown } | null;
+}
+
+/**
+ * 调度实例的 job 选项（对账要比对它、upsert 也用它，单一来源）。
+ *
+ * 重试口径与 api 触发同步一致（`sync-queue.service.ts` 用同一对常量）：不设 attempts 时 bullmq
+ * 默认 1，任何一次瞬时失败（svn 抖动 / E155004 / DB 抖动）都会立刻终态化，而调度器每个间隔照常
+ * 投递下一轮 → 持续失败会每 tick 刷一批 admin 告警。
+ */
+const SCHEDULE_JOB_OPTS = {
+  removeOnComplete: true,   // 调度的每次执行实例不保留
+  removeOnFail: 100,        // 失败实例留 100 条供排查
+  attempts: SVN_RETRY_ATTEMPTS,
+  backoff: { type: 'exponential', delay: SVN_BACKOFF_DELAY_MS },
+} as const;
+
+/**
+ * 只比对**我们管理的** opts 字段（attempts / removeOn* / backoff）：
+ * 真机实测 getJobSchedulers() 回的 template.opts 就是这四项（键序不同、backoff 内层键序也不同），
+ * 而多比对未知字段会让每次对账都误判「契约变了」→ 每轮无谓 upsert。
+ */
+function sameManagedOpts(existing: unknown): boolean {
+  if (!existing || typeof existing !== 'object') return false;   // 老 repeatable/老 opts：一律按过期覆盖
+  const got = existing as { attempts?: unknown; removeOnComplete?: unknown; removeOnFail?: unknown; backoff?: { type?: unknown; delay?: unknown } };
+  const num = (v: unknown): number | null => {
+    const n = typeof v === 'string' ? Number(v) : v;
+    return typeof n === 'number' && Number.isFinite(n) ? n : null;
+  };
+  return (
+    num(got.attempts) === SCHEDULE_JOB_OPTS.attempts &&
+    got.removeOnComplete === SCHEDULE_JOB_OPTS.removeOnComplete &&
+    num(got.removeOnFail) === SCHEDULE_JOB_OPTS.removeOnFail &&
+    got.backoff?.type === SCHEDULE_JOB_OPTS.backoff.type &&
+    num(got.backoff?.delay) === SCHEDULE_JOB_OPTS.backoff.delay
+  );
 }
 
 /** 是否为 watcher 自己建的 job 名（老 repeatable 的 key 是摘要，只能靠名字识别归属） */
@@ -139,21 +175,16 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
     // 2) 覆盖/新建：缺的建、契约变了的按同 id 覆盖（upsertJobScheduler 原地更新，不会堆出第二条）
     //    比对必须同时含 name 与 every：只比 every 会把「同 id 同间隔但 job 名/载荷已升级」的旧调度
     //    判成已最新而永不修复（T5 给 WatchJobData 加字段后滚动重启，队列会一直产出旧载荷的 job）
+    //    还要比 template.opts：否则「本 commit 之前建过的调度」会一直保持旧 opts（例如 attempts 未设 = 1），
+    //    重试策略在不碰配置的环境里等于没生效。真实环境实测：getJobSchedulers() 会回 template.opts，
+    //    且同 id 强制 upsert 能改写它（不是 API 限制）。
     for (const [id, want] of desired) {
       const exist = current.find((s) => s.key === id);
-      if (exist && exist.name === want.name && toMs(exist.every) === want.everyMs) continue;
+      if (exist && exist.name === want.name && toMs(exist.every) === want.everyMs && sameManagedOpts(exist.template?.opts)) continue;
       await this.q.upsertJobScheduler(id, { every: want.everyMs }, {
         name: want.name,
         data: want.data,
-        opts: {
-          removeOnComplete: true,   // 调度的每次执行实例不保留
-          removeOnFail: 100,        // 失败实例留 100 条供排查
-          // 重试口径与 api 触发同步一致（sync-queue.service.ts 用同一对常量）：
-          // 不设 attempts 时 bullmq 默认 1，任何一次瞬时失败（svn 抖动 / E155004 / DB 抖动）都会
-          // 立刻终态化，而调度器每个间隔照常投递下一轮 → 持续失败会每 tick 刷一批 admin 告警。
-          attempts: SVN_RETRY_ATTEMPTS,
-          backoff: { type: 'exponential', delay: SVN_BACKOFF_DELAY_MS },
-        },
+        opts: SCHEDULE_JOB_OPTS,
       });
     }
   }

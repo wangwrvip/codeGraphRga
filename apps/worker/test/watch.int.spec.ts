@@ -14,6 +14,7 @@ import {
   QUEUE_WATCH,
   impactJobId,
   loadPlatformConfig,
+  projectWorkdir,
   watchNowJobId,
 } from '@kb/shared';
 import { SvnClient } from '@kb/svn-client';
@@ -45,6 +46,7 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
   let worker: Worker;
   let processor: WatchProcessor;
   let tmpRepo: string;
+  let trunkUrl: string;
   let productsRoot: string;
   let productRow: { id: number };
   let projectRow: { id: number };
@@ -86,6 +88,7 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
     await writeFile(join(tmpRepo, 'seed', 'src', 'main.c'), 'int main(void){return 0;}\n');
     execSync(`svn import -m "init" "${tmpRepo}/seed" "file://${join(tmpRepo, 'repo')}/trunk"`, { stdio: 'ignore' });
     await commitFile('util.c', 'int util(void){return 1;}');
+    trunkUrl = `file://${join(tmpRepo, 'repo')}/trunk`;
 
     // ② 工作副本根：一律落在 tmpdir，绝不写仓库里的 products/
     productsRoot = await mkdtemp(join(tmpdir(), 'kb-it-watch-products-'));
@@ -101,7 +104,7 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
     await ds.query(`DELETE FROM projects WHERE slug LIKE 'it-watch-%'`);
     await ds.query(
       `INSERT INTO projects (product_id, slug, name, svn_url, status) VALUES ($1,'it-watch-main','监听主项目',$2,'creating')`,
-      [productRow.id, `file://${join(tmpRepo, 'repo')}/trunk`],
+      [productRow.id, trunkUrl],
     );
     projectRow = (await ds.query(`SELECT id FROM projects WHERE slug='it-watch-main'`))[0];
     await ds.query(
@@ -234,7 +237,7 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
     expect(await impactJobs()).toHaveLength(2);                        // 唤醒轮的 impact 不因轮询重放
   }, 300_000);
 
-  it('svn 不可达：抛错上抛 → 终态置 error + watch/error 审计 + admin 收到 level=alert 站内信', async () => {
+  it('svn 不可达：抛错上抛 → 终态置 error + watch/error 审计 + admin 收到 level=alert 站内信；同事故去重、跨事故（中间成功一轮）再告警', async () => {
     const err = await processor.runProjectWatch(badRow.id).then(
       () => { throw new Error('本应抛错'); },
       (e: Error) => e,
@@ -271,18 +274,45 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
     expect(mine[0].link).toBe(`/projects/${badRow.id}`);
     expect(mine[0].title).toContain('坏项目');
 
-    // 同因再失败一轮：此刻 projects.status 恒为 'syncing'（同步管道开头就置了），
-    // 所以幂等闸只能靠审计行比对 —— 这里用真实 SQL（detail->>'message'）验证它确实命中
+    // 同一事故内的第二轮：**必须真跑一轮失败的 watch**（管道会把 status 重置为 syncing），
+    // 不能直接再调 handleJobFailed —— 否则 status 还是上一轮终态化写的 'error'，测的就不是生产时序
+    const err2 = await processor.runProjectWatch(badRow.id).then(
+      () => { throw new Error('本应抛错'); },
+      (e: Error) => e,
+    );
+    expect(err2.message).toBe(err.message);
+    expect((await project(badRow.id)).status).toBe('syncing'); // 真的被重置了：旧键（比 status/errorMsg）在此必然失灵
     await svc.handleJobFailed(
       { id: 'watch-now-bad-2', data: { projectId: badRow.id }, opts: { attempts: 1 }, attemptsMade: 1 } as never,
-      err,
+      err2,
     );
     const notes2 = await ds.query(`SELECT user_id FROM notifications WHERE project_id=$1`, [badRow.id]);
-    expect(notes2.filter((n: { user_id: number }) => n.user_id === adminRow.id)).toHaveLength(1);
+    expect(notes2.filter((n: { user_id: number }) => n.user_id === adminRow.id)).toHaveLength(1); // 同一事故 → 去重
     const finals = await ds.query(
       `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='watch' AND status='error'`,
       [badRow.id],
     );
     expect(finals).toHaveLength(2); // 审计每轮都留，只有站内信被去重
+
+    // 一次成功 = 一次事故的结束：先清掉半成品工作副本，改指好仓库跑通一轮（真实管道会写 svn/info{phase:'done'}）
+    await rm(projectWorkdir(productsRoot, 'it-watch-p', 'it-watch-bad'), { recursive: true, force: true }).catch(() => undefined);
+    await ds.query(`UPDATE projects SET svn_url=$2 WHERE id=$1`, [badRow.id, trunkUrl]);
+    const healed = await processor.runProjectWatch(badRow.id);
+    expect(healed).toEqual({ revisions: [], batchId: null }); // 该项目首次同步成功 → 只立基线
+    expect((await project(badRow.id)).status).toBe('ready');
+
+    // 再用同一个坏 URL 制造**新事故**：文案与第一次逐字相同（SvnError 内嵌 URL，URL 已改回原值）
+    await ds.query(`UPDATE projects SET svn_url=$2 WHERE id=$1`, [badRow.id, `file://${tmpRepo}/nope`]);
+    const err3 = await processor.runProjectWatch(badRow.id).then(
+      () => { throw new Error('本应抛错'); },
+      (e: Error) => e,
+    );
+    expect(err3.message).toBe(err.message);
+    await svc.handleJobFailed(
+      { id: 'watch-now-bad-3', data: { projectId: badRow.id }, opts: { attempts: 1 }, attemptsMade: 1 } as never,
+      err3,
+    );
+    const notes3 = await ds.query(`SELECT user_id FROM notifications WHERE project_id=$1`, [badRow.id]);
+    expect(notes3.filter((n: { user_id: number }) => n.user_id === adminRow.id)).toHaveLength(2); // 新事故 → 必须再告警
   }, 300_000);
 });
