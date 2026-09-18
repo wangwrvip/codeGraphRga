@@ -31,8 +31,9 @@ vi.mock('bullmq', () => ({
     }
     async removeJobScheduler(id: string) {
       state.removed.push(id);
-      // 真实实现返回的是 `!removed`（成功删除反而返回 false），消费方不应依赖返回值
-      return !state.schedulers.delete(id);
+      // 真实语义（bullmq 5.81.5 真 Redis 实测）：删掉存在的 scheduler → true；id 不存在 → false。
+      // queue.js 里写作 `return !removed`，但 lua 回的是「未找到」指示，取反后就是正常布尔语义。
+      return state.schedulers.delete(id);
     }
     async close() {
       state.closed++;
@@ -145,6 +146,19 @@ describe('WatchSchedulerService 对账', () => {
 
     expect(upsertEvery('watch:1')).toBe(10000);
     expect(upsertEvery('watch:2')).toBe(60000);
+  });
+
+  it('同 id 同 every 但 job 名/载荷已变（滚动重启后契约升级）→ 覆盖修复，不得判为已最新', async () => {
+    // 上一版契约的残留：名字是旧的、载荷也少字段（T5 给 WatchJobData 加字段后的真实场景）。
+    // 只比对 every 会把它当成「已最新」而永不修复，队列会一直产出旧载荷的 job。
+    seed('watch:1', 60000, 'stale-watch', { data: { projectId: 1, legacy: true }, opts: {} });
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
+    expect(state.schedulers.get('watch:1')!.name).toBe('project-watch');
+    expect(state.schedulers.get('watch:1')!.template.data).toEqual({ projectId: 1 });
+    expect(state.schedulers.size).toBe(2);
   });
 
   it('间隔变更 → 按同 id 覆盖，不产生第二条调度（真实 upsert 语义）', async () => {

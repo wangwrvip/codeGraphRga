@@ -52,9 +52,20 @@ export function limitProjects<T extends { id: number }>(projects: T[], max: numb
  * 空串陷阱：容器里 `${KB_*:-}` 会把未配置渲染成 `''`，`Number('')` 得到 0 而不是 NaN，
  * 所以「0 / 非数字 / 非正数」一律按未配置处理落到 `fallbackSec`，不能只做 NaN 判断。
  * `fallbackSec` 让唤醒 tick 这类不同默认值的场景复用同一套钳位（空串 → 自己的默认值，而不是 60s）。
+ *
+ * `fallbackSec` 自身也要归一：`Math.max(10, NaN) === NaN`，一旦漏出 NaN，
+ * bullmq 会在 `every: NaN` 上抛「Either .pattern or .every options must be defined」
+ * ——表现为启动期崩溃，且看不出是配置问题。
  */
 export function effectiveIntervalSec(projectSec: number | null | undefined, fallbackSec: number = WATCH_DEFAULT_INTERVAL_SEC): number {
   const usable = typeof projectSec === 'number' && Number.isFinite(projectSec) && projectSec > 0;
-  const sec = usable ? Math.trunc(projectSec) : fallbackSec;
+  const sec = usable ? Math.trunc(projectSec) : usableFallback(fallbackSec);
   return Math.min(WATCH_MAX_INTERVAL_SEC, Math.max(WATCH_MIN_INTERVAL_SEC, sec));
+}
+
+/** 回落值归一：非有限/非正数（含空串渲染出的 0）→ 常量默认 */
+function usableFallback(fallbackSec: number): number {
+  return typeof fallbackSec === 'number' && Number.isFinite(fallbackSec) && fallbackSec > 0
+    ? Math.trunc(fallbackSec)
+    : WATCH_DEFAULT_INTERVAL_SEC;
 }

@@ -91,6 +91,31 @@ describe('effectiveIntervalSec 有效轮询间隔', () => {
     expect(effectiveIntervalSec(30, WATCH_WAKE_TICK_SEC)).toBe(30);
   });
 
+  it('fallbackSec 自身不可用（NaN/0/undefined）→ 落回常量默认，绝不返回 NaN', () => {
+    // NaN 会一路变成 every: NaN → bullmq 抛「Either .pattern or .every options must be defined」
+    // → 启动期崩溃，且报错看不出是配置问题
+    expect(effectiveIntervalSec(undefined, Number.NaN)).toBe(WATCH_DEFAULT_INTERVAL_SEC);
+    expect(effectiveIntervalSec(null, Number.NaN)).toBe(WATCH_DEFAULT_INTERVAL_SEC);
+    expect(effectiveIntervalSec(undefined, 0)).toBe(WATCH_DEFAULT_INTERVAL_SEC);
+    expect(effectiveIntervalSec(undefined, Number(''))).toBe(WATCH_DEFAULT_INTERVAL_SEC);
+    // 项目值有效时不受坏 fallback 牵连
+    expect(effectiveIntervalSec(5, Number.NaN)).toBe(10);
+    expect(effectiveIntervalSec(30, Number.NaN)).toBe(30);
+  });
+
+  it('任意输入组合都产出有限值（防御 every: NaN 导致的启动崩溃）', () => {
+    const projectValues = [null, undefined, 0, 5, 30, Number(''), 999999, Number.NaN, 1e309];
+    const fallbacks = [undefined, Number.NaN, 0, Number(''), 30, 999999];
+    for (const p of projectValues) {
+      for (const f of fallbacks) {
+        const sec = effectiveIntervalSec(p, f as number);
+        expect(Number.isFinite(sec)).toBe(true);
+        expect(sec).toBeGreaterThanOrEqual(10);
+        expect(sec).toBeLessThanOrEqual(86400);
+      }
+    }
+  });
+
   it('小数/字符串数字输入被取整', () => {
     expect(effectiveIntervalSec(30.7)).toBe(30);
     expect(Number.isInteger(effectiveIntervalSec(30.7))).toBe(true);

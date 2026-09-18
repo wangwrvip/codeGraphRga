@@ -19,13 +19,13 @@ import { effectiveIntervalSec } from './cursor';
  * 单一事实来源是 DB（projects.watch_interval_sec）——不维护内存态：每次对账都按 DB 重新算期望集合，
  * 与队列现状比对（删掉不再期望的、覆盖间隔变了的），因此崩溃重启、管理端改配置、项目增删都能自愈。
  *
- * 为什么用 Job Scheduler（upsertJobScheduler/getJobSchedulers/removeJobScheduler）而不是老的
- * `add(name, data, { jobId, repeat })`：本地用真实 Redis 验过（bullmq 5.81.5）——老 API 的
- * `getRepeatableJobs()` 不回 `id`，`key` 是 md5 摘要，无法判断某条 repeatable 属于哪个项目，
- * 于是「间隔变更」既认不出旧的、也删不掉旧的，只会在队列里堆出同一项目的两条调度（重复轮询）。
- * 而 schedulerId 就是 jobId：`upsertJobScheduler('watch:1', { every }, …)` 天然幂等、按 id 覆盖。
+ * 为什么统一用 Job Scheduler 口径（upsertJobScheduler/getJobSchedulers/removeJobScheduler）：
+ * 老 API 已 @deprecated（v6 移除），且承载不了 `watch:<id>` 这套命名——不传 `repeat.key` 时
+ * `getRepeatableJobs()` 回的 `key` 是 md5 摘要、条目里没有 `id`，无法判断某条 repeatable 属于哪个项目；
+ * 显式传 `repeat.key = 'watch:1'` 又会在写入 repeat key 之后抛 `Custom Id cannot contain :`，
+ * 留下孤儿条目。schedulerId 天然就是 `watch:1`：upsert 幂等、按 id 覆盖、间隔变更原地生效。
  * 另外 getJobSchedulers 也能列出老 API 建的 repeatable（key=md5、无 template），
- * 因此老部署的遗留调度会被对账按名字识别并清理（见 reconcile 的受管范围）。
+ * 因此老部署的遗留调度会被对账按 job 名识别并清理（见 reconcile 的受管范围）。
  *
  * 注意：单轮扫描的项目数上限（limitProjects）不在这里用——它属于 T5 的扫描链路，
  * 调度器只负责「建立/重建调度」。
@@ -134,10 +134,12 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
       await this.q.removeJobScheduler(exist.key);
     }
 
-    // 2) 覆盖/新建：缺的建、every 变了的按同 id 覆盖（upsertJobScheduler 原地更新，不会堆出第二条）
+    // 2) 覆盖/新建：缺的建、契约变了的按同 id 覆盖（upsertJobScheduler 原地更新，不会堆出第二条）
+    //    比对必须同时含 name 与 every：只比 every 会把「同 id 同间隔但 job 名/载荷已升级」的旧调度
+    //    判成已最新而永不修复（T5 给 WatchJobData 加字段后滚动重启，队列会一直产出旧载荷的 job）
     for (const [id, want] of desired) {
       const exist = current.find((s) => s.key === id);
-      if (exist && toMs(exist.every) === want.everyMs) continue;
+      if (exist && exist.name === want.name && toMs(exist.every) === want.everyMs) continue;
       await this.q.upsertJobScheduler(id, { every: want.everyMs }, {
         name: want.name,
         data: want.data,
