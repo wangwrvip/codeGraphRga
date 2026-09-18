@@ -101,3 +101,83 @@ export function addReviewComment(id: number, body: { path?: string; line?: numbe
 export function transitionReview(id: number, to: 'reviewing' | 'approved' | 'rejected', comment?: string): Promise<void> {
   return api.post(`/reviews/${id}/transition`, { to, comment }).then(() => undefined);
 }
+
+// ---------------------------------------------------------------------------
+// 订阅设置与通知偏好（T10 的端点在服务端已就绪，这里只补前端调用）
+// ---------------------------------------------------------------------------
+
+/** 订阅的一条：含项目/产品展示字段（服务端 JOIN 出来的，前端不再二次取数） */
+export interface SubscriptionItem {
+  id: number; projectId: number; productSlug: string; projectSlug: string; projectName: string; pathPattern: string;
+}
+
+/**
+ * 我的通知偏好。`address` 是**用户自己填的投递标识**（企微 userid / 钉钉手机号 / 邮箱），
+ * 列表默认展示 `maskedAddress`——**本接口没有凭据字段**，渠道密钥（corpsecret / smtp pass）
+ * 只存在于 `notification_channels`，由管理端的掩码视图负责，二者不得混同。
+ */
+export interface NotifyPref {
+  kind: 'wecom' | 'dingtalk' | 'email'; address: string; maskedAddress: string;
+}
+
+export type ChannelKind = NotifyPref['kind'];
+
+/** 通知渠道的中文名（三处 UI 共用一份，避免各写各的出现「企业微信/企微」两种叫法） */
+export const CHANNEL_LABELS: Record<ChannelKind, string> = { wecom: '企业微信', dingtalk: '钉钉', email: '邮箱' };
+
+export function fetchSubscriptions(): Promise<SubscriptionItem[]> {
+  return api.get<SubscriptionItem[]>('/subscriptions').then((r) => r.data);
+}
+
+/** pathPattern 省略 = 订阅整个项目；非法 pattern 由**服务端**给 400 中文错误，前端不复刻校验规则 */
+export function addSubscription(body: { projectId: number; pathPattern?: string }): Promise<{ id: number }> {
+  return api.post<{ id: number }>('/subscriptions', body).then((r) => r.data);
+}
+
+export function deleteSubscription(id: number): Promise<void> {
+  return api.delete(`/subscriptions/${id}`).then(() => undefined);
+}
+
+export function fetchNotifyPrefs(): Promise<NotifyPref[]> {
+  return api.get<NotifyPref[]>('/me/notify-prefs').then((r) => r.data);
+}
+
+/** UPSERT（服务端按 `(user_id, kind)` 唯一约束换地址，不新增第二条）；回参只含掩码 */
+export function putNotifyPref(kind: ChannelKind, address: string): Promise<{ kind: string; maskedAddress: string }> {
+  return api.put<{ kind: string; maskedAddress: string }>(`/me/notify-prefs/${kind}`, { address }).then((r) => r.data);
+}
+
+/** 幂等：删不存在的渠道也 204（前端不必先查再删） */
+export function deleteNotifyPref(kind: ChannelKind): Promise<void> {
+  return api.delete(`/me/notify-prefs/${kind}`).then(() => undefined);
+}
+
+// ---------------------------------------------------------------------------
+// 通知中心（T16）
+// ---------------------------------------------------------------------------
+
+/** 站内信一行。时间为 ISO 字符串；`readAt === null` 即未读；`link` 是**站内相对路径**（可空） */
+export interface NotificationView {
+  id: number; title: string; body: string; link: string | null;
+  level: 'info' | 'alert'; readAt: string | null; createdAt: string; projectId: number | null;
+}
+
+/** 分页响应。`unread` 是**全量**未读数（与 `unreadOnly` 筛选无关）——导航角标与列表同源 */
+export interface NotificationPage {
+  total: number; page: number; pageSize: number; unread: number; items: NotificationView[];
+}
+
+/** 分页参数由**服务端**钳位（非法回落默认、超限钳到上限，不抛 400），前端不做重复校验 */
+export function fetchNotifications(p: { page?: number; pageSize?: number; unreadOnly?: boolean }): Promise<NotificationPage> {
+  return api.get<NotificationPage>('/notifications', { params: p }).then((r) => r.data);
+}
+
+/** 非本人（或不存在）→ 404（服务端不泄露存在性，前端只需当普通失败处理） */
+export function markNotificationRead(id: number): Promise<void> {
+  return api.post(`/notifications/${id}/read`).then(() => undefined);
+}
+
+/** 返回**真正被标记的行数**（= 调用前的未读数；已无未读时为 0），前端据此提示 */
+export function markAllNotificationsRead(): Promise<{ updated: number }> {
+  return api.post<{ updated: number }>('/notifications/read-all').then((r) => r.data);
+}

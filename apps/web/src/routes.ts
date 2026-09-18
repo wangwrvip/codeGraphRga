@@ -16,6 +16,10 @@ export const routes: RouteRecordRaw[] = [
   // 保留一条顺序断言的**实际价值**只是「防止后来人误以为顺序有约束而做出错误改动」，不是正确性守卫。
   { path: '/reviews', component: () => import('./views/ReviewListView.vue') },
   { path: '/reviews/:id', component: () => import('./views/ReviewDetailView.vue') },
+  // 订阅设置与通知中心（T16）。两条都是**静态段**路径（不含参数），与下面的 `/browse/...` 通配形状不同，
+  // 故不存在「被通配解释成产品/项目」的风险，顺序同样不是正确性前提（机制见上一条注释与 routes.spec.ts）。
+  { path: '/settings/subscriptions', component: () => import('./views/SubscriptionsView.vue') },
+  { path: '/notifications', component: () => import('./views/NotificationsView.vue') },
   // 必须是具名 + 可选的 `:path(.*)?`：vue-router 4 里裸 `*` 编译出的模式不匹配任何路径
   // （matched 为空 → 整页空白），而 `:path(.*)*` 会得到数组参数、BrowseView 的 routePath() 会渲染出空路径。
   { path: '/browse/:productSlug/:projectSlug/:path(.*)?', component: () => import('./views/BrowseView.vue') },

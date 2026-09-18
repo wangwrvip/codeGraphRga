@@ -90,3 +90,34 @@ describe('评审页路由匹配', () => {
     expect(paths.indexOf('/reviews/:id')).toBeLessThan(browse);
   });
 });
+
+/**
+ * 订阅设置与通知中心（T16）的路由契约。
+ *
+ * 这里**只断言匹配结果，不断言顺序**：两条新路径都是静态段（不含参数），与 `/browse/...` 通配的
+ * 形状不同；且如前文实测所述，本版本 scorer 让静态段优先于参数段，顺序不是正确性前提。
+ * 真正会咬住缺陷的是「路径被删/被改名」——那时下面的 matched 断言立刻变红。
+ */
+describe('订阅设置与通知中心路由匹配', () => {
+  it('/settings/subscriptions 命中订阅设置页', () => {
+    const r = router.resolve('/settings/subscriptions');
+    expect(r.matched).toHaveLength(1);
+    expect(r.matched[0].path).toBe('/settings/subscriptions');
+    expect(r.matched[0].components?.default).toBeTypeOf('function');
+    expect(r.params).toEqual({});
+  });
+
+  it('/notifications 命中通知中心，且不被 /browse 通配吃掉', () => {
+    const r = router.resolve('/notifications');
+    expect(r.matched).toHaveLength(1);
+    expect(r.matched[0].path).toBe('/notifications');
+    expect(r.matched[0].components?.default).toBeTypeOf('function');
+    // 关键：不是被 /browse 解释成「产品 notifications / 项目 undefined」
+    expect(r.params.productSlug).toBeUndefined();
+  });
+
+  it('/browse/... 与 /reviews/12 仍各自命中（新增两条静态路由没有抢走既有匹配）', () => {
+    expect(router.resolve('/browse/surveillance/fgv100/app/a.c').matched[0].path).toBe('/browse/:productSlug/:projectSlug/:path(.*)?');
+    expect(router.resolve('/reviews/12').matched[0].path).toBe('/reviews/:id');
+  });
+});
