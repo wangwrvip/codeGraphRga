@@ -38,6 +38,8 @@ export class CommitNotifyReview1760000000002 implements MigrationInterface {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       CONSTRAINT ux_subscriptions_user_project_pattern UNIQUE (user_id, project_id, path_pattern)
     )`);
+    // 通知扇出按 project 等值查询；唯一约束前导列是 user_id，用不上，故另建 project_id 前导索引
+    await q.query(`CREATE INDEX ix_subscriptions_project ON subscriptions (project_id)`);
 
     await q.query(`CREATE TABLE user_notify_prefs (
       id SERIAL PRIMARY KEY,
@@ -97,7 +99,9 @@ export class CommitNotifyReview1760000000002 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    // 先删表（依赖 projects），再回退 projects 的新列
+    // 索引随其表建立，故随其表撤销
+    await q.query(`DROP INDEX IF EXISTS ix_subscriptions_project`);
+    // 再删表（依赖 projects），最后回退 projects 的新列
     for (const t of [
       'review_routes',
       'review_comments',

@@ -115,6 +115,17 @@ d('迁移 1760000000002：评审/通知/订阅表与项目配置列（集成：�
     }
   });
 
+  it('subscriptions 有 project_id 前导索引（通知扇出按 project 等值查询用）', async () => {
+    // 唯一约束 (user_id, project_id, path_pattern) 前导列是 user_id，
+    // 扇出查询 WHERE project_id = $1 用不上它，必须另有 project_id 前导索引。
+    const rows = await ds.query(
+      `SELECT indexdef FROM pg_indexes
+       WHERE schemaname='public' AND tablename='subscriptions' AND indexname='ix_subscriptions_project'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].indexdef).toMatch(/\(project_id\)/);
+  });
+
   it('reviews 唯一约束 (project_id, revision) 生效', async () => {
     await newReview(9001);
     await expect(newReview(9001)).rejects.toThrow(/ux_reviews_project_revision/);
