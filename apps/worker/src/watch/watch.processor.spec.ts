@@ -67,15 +67,23 @@ type Query = { sql: string; params?: unknown[] };
  * 脚本化 DataSource：
  * - `snapshots` 按调用次序喂给 repo.findOne（第一次＝状态检查读，第二次＝sync 后重读游标）；
  * - 取用完后重复最后一条，避免用例为「只读一次」的场景多写一份；
- * - 咨询锁走 QueryRunner（会话级锁必须锁在同一个连接上，见 watch.processor.ts 的说明）。
+ * - 咨询锁走 QueryRunner（会话级锁必须锁在同一个连接上，见 watch.processor.ts 的说明）；
+ * - 咨询锁的行形状按**真实 pg 驱动**模拟：列名取 SQL 里的别名，没写别名时回列成函数名
+ *   （复审实测：`SELECT pg_advisory_unlock(...)` → `{pg_advisory_unlock: true}`；
+ *   带 ` AS ok` → `{ok: true}`）。mock 不得比真实驱动「友好」，否则别名漏写永远测不出来。
+ * - sync_events 是**有状态**的：插入的 watch/error 审计会被幂等闸回读，用来真实还原
+ *   「上一轮同因失败 → 本轮不重复告警」的时序（而不是只靠脚本化状态喂结论）。
  */
 function makeDs(plan: {
   snapshots?: Array<Record<string, unknown>>;
   commits?: number[];
   lockOk?: boolean;
+  lockRow?: (alias: boolean) => unknown;
+  unlockOk?: boolean;
   projectExists?: boolean;
 } = {}) {
   const queries: Query[] = [];
+  const watchErrors: Array<{ message: string }> = [];
   const snapshots = (plan.snapshots ?? [{}]).map((s) => ({
     id: 7,
     name: '项目甲',
@@ -88,8 +96,14 @@ function makeDs(plan: {
     connect: vi.fn(async () => undefined),
     query: vi.fn(async (sql: string, params?: unknown[]) => {
       queries.push({ sql, params });
-      if (sql.includes('pg_try_advisory_lock')) return [{ ok: plan.lockOk ?? true }];
-      if (sql.includes('pg_advisory_unlock')) return [{ ok: true }];
+      const aliased = /AS\s+ok/i.test(sql);
+      if (sql.includes('pg_try_advisory_lock')) {
+        return [plan.lockRow ? plan.lockRow(aliased) : aliased ? { ok: plan.lockOk ?? true } : { pg_try_advisory_lock: plan.lockOk ?? true }];
+      }
+      if (sql.includes('pg_advisory_unlock')) {
+        const value = plan.unlockOk ?? true;
+        return [aliased ? { ok: value } : { pg_advisory_unlock: value }];
+      }
       return [];
     }),
     release: vi.fn(async () => undefined),
@@ -107,7 +121,16 @@ function makeDs(plan: {
     createQueryRunner: vi.fn(() => runner),
     query: vi.fn(async (sql: string, params?: unknown[]) => {
       queries.push({ sql, params });
-      if (sql.startsWith('INSERT INTO sync_events')) return [];
+      if (sql.startsWith('INSERT INTO sync_events')) {
+        const [, kind, status, detail] = params as [number, string, string, string];
+        // 只留终态告警行：幂等闸回读的就是「上一条 watch/error 的 message」
+        if (kind === 'watch' && status === 'error') watchErrors.push(JSON.parse(detail) as { message: string });
+        return [];
+      }
+      if (sql.includes('FROM sync_events') && sql.includes("kind='watch'")) {
+        const last = watchErrors[watchErrors.length - 1];
+        return last ? [{ message: last.message }] : [];
+      }
       if (sql.includes('FROM commits')) return (plan.commits ?? []).map((revision) => ({ revision }));
       if (sql.startsWith('INSERT INTO notifications')) return [];
       return [];
@@ -309,19 +332,31 @@ describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () =>
     expect(audits().some((a) => a.status === 'error')).toBe(false); // 终态语义由 watch-worker 负责，处理器不自作主张
   });
 
-  it('解锁返回 false（本会话并未持锁）→ 告警留痕，但绝不覆盖原始异常', async () => {
-    // 这是这套锁设计最怕的回归：解锁落到别人的会话/失败时不吭声，本进程就会一直握着锁。
-    const { processor, sync, runner } = makeProcessor();
-    runner.query.mockImplementation(async (sql: string) => {
-      if (String(sql).includes('pg_try_advisory_lock')) return [{ ok: true }];
-      if (String(sql).includes('pg_advisory_unlock')) return [{ ok: false }];
-      return [];
-    });
+  it('解锁返回非 true 才告警：真实驱动列名（别名）下 true 必须静默通过', async () => {
+    // 回归防线：解锁 SQL 曾漏写 ` AS ok`，真实驱动回的行是 {pg_advisory_unlock:true}，
+    // 读 unlocked[0].ok 恒 undefined → 每一轮健康解锁都误报「连接可能仍在持锁」，
+    // 而真要防的 false 反而检不出来。本用例在旧列名假设下必红。
+    const { processor, sync, runner } = makeProcessor({ unlockOk: true });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     sync.process.mockRejectedValueOnce(new Error('原始异常'));
 
     await expect(processor.runProjectWatch(7)).rejects.toThrow('原始异常');
 
+    const unlockSql = runner.query.mock.calls.map(([sql]) => String(sql)).find((sql) => sql.includes('pg_advisory_unlock'));
+    expect(unlockSql).toContain('AS ok');
+    expect(warn.mock.calls.flat().join(' ')).not.toMatch(/咨询锁/);
+    warn.mockRestore();
+  });
+
+  it('解锁返回 false（本会话并未持锁）→ 告警留痕，但绝不覆盖原始异常', async () => {
+    // 这是这套锁设计最怕的回归：解锁落到别人的会话/失败时不吭声，本进程就会一直握着锁。
+    const { processor, sync, runner } = makeProcessor({ unlockOk: false });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    sync.process.mockRejectedValueOnce(new Error('原始异常'));
+
+    await expect(processor.runProjectWatch(7)).rejects.toThrow('原始异常');
+
+    expect(runner.query.mock.calls.map(([sql]) => String(sql)).some((sql) => sql.includes('pg_advisory_unlock'))).toBe(true);
     expect(warn.mock.calls.flat().join(' ')).toMatch(/咨询锁/);
     warn.mockRestore();
   });
@@ -465,14 +500,19 @@ describe('WatchWorkerService.handleJobFailed（终态告警）', () => {
   it('同因重复失败（watch 路径一次失败即终态）→ 站内信只插一次，其余轮次只回写+审计', async () => {
     // 契约是「重试耗尽才终态告警」，但 watch 路径的重试上限是 1：任何一次瞬时失败都会立刻终态化，
     // 而 T3 调度器每个间隔照常投递下一轮 → 持续失败会变成每 tick 一批 admin 告警（无去重、无静默）。
+    // 时序必须与生产一致：SvnSyncProcessor 开头就把 status 置 syncing、errorMsg 置 null，
+    // 所以终态化时读到的 status 恒为 'syncing' —— 去重键只能落在审计行上（详见实现注释）。
     const { ds, repo, queries } = makeDs({
-      snapshots: [{ status: 'syncing', errorMsg: null }, { status: 'error', errorMsg: 'svn: E155004: 工作副本被锁' }],
+      snapshots: [
+        { status: 'syncing', errorMsg: null },
+        { status: 'syncing', errorMsg: null },
+      ],
     });
     const svc = new WatchWorkerService(ds);
     const err = new Error('svn: E155004: 工作副本被锁');
 
-    await svc.handleJobFailed(failedJob(), err);   // 第一次：还没终态化过 → 告警
-    await svc.handleJobFailed(failedJob(), err);   // 同一失败原因的第二轮 → 不再刷告警
+    await svc.handleJobFailed(failedJob(), err); // 第一次：还没终态化过 → 告警
+    await svc.handleJobFailed(failedJob(), err); // 同一失败原因的第二轮（管道又把 status 置回 syncing）→ 不再刷告警
 
     const notes = queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'));
     expect(notes).toHaveLength(1);
@@ -482,14 +522,13 @@ describe('WatchWorkerService.handleJobFailed（终态告警）', () => {
   });
 
   it('失败原因变化（新故障）→ 仍然要告警（幂等闸只挡同因重复）', async () => {
-    const { ds, queries } = makeDs({
-      snapshots: [{ status: 'error', errorMsg: '旧故障' }, { status: 'error', errorMsg: '旧故障' }],
-    });
+    const { ds, queries } = makeDs({ snapshots: [{ status: 'syncing', errorMsg: null }] });
     const svc = new WatchWorkerService(ds);
 
-    await svc.handleJobFailed(failedJob(), new Error('新故障'));
+    await svc.handleJobFailed(failedJob(), new Error('故障甲'));
+    await svc.handleJobFailed(failedJob(), new Error('故障乙'));
 
-    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(1);
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(2);
   });
 
   it('无项目维度（wake-scan 失败）→ 不写项目态、不误发站内信', async () => {

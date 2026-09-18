@@ -153,7 +153,9 @@ export class WatchProcessor {
     } finally {
       if (locked) {
         try {
-          const unlocked: Array<{ ok: boolean }> = await runner.query('SELECT pg_advisory_unlock($1::int,$2::int)', [
+          // 列名必须用 ` AS ok` 与取锁那侧一致：不加别名时真实 pg 驱动回的行是
+          // `{ pg_advisory_unlock: true }`，读 `.ok` 恒为 undefined → 健康解锁也误报、真回归反而检不出
+          const unlocked: Array<{ ok: boolean }> = await runner.query('SELECT pg_advisory_unlock($1::int,$2::int) AS ok', [
             this.lockKey,
             projectId,
           ]);

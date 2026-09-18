@@ -270,5 +270,19 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
     expect(mine[0].read_at).toBeNull();
     expect(mine[0].link).toBe(`/projects/${badRow.id}`);
     expect(mine[0].title).toContain('坏项目');
+
+    // 同因再失败一轮：此刻 projects.status 恒为 'syncing'（同步管道开头就置了），
+    // 所以幂等闸只能靠审计行比对 —— 这里用真实 SQL（detail->>'message'）验证它确实命中
+    await svc.handleJobFailed(
+      { id: 'watch-now-bad-2', data: { projectId: badRow.id }, opts: { attempts: 1 }, attemptsMade: 1 } as never,
+      err,
+    );
+    const notes2 = await ds.query(`SELECT user_id FROM notifications WHERE project_id=$1`, [badRow.id]);
+    expect(notes2.filter((n: { user_id: number }) => n.user_id === adminRow.id)).toHaveLength(1);
+    const finals = await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='watch' AND status='error'`,
+      [badRow.id],
+    );
+    expect(finals).toHaveLength(2); // 审计每轮都留，只有站内信被去重
   }, 300_000);
 });

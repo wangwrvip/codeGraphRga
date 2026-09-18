@@ -107,19 +107,24 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     const errorMsg = err.message.slice(0, 500);
     try {
       const repo = this.ds.getRepository(ProjectEntity);
-      const project = await repo.findOne({
-        where: { id: projectId },
-        select: { id: true, name: true, status: true, errorMsg: true },
-      });
+      const project = await repo.findOne({ where: { id: projectId }, select: { id: true, name: true } });
       // 项目已删：sync_events/notifications 都有外键，写入只会持续报错，且没有收件对象
       if (!project) {
         console.error(`[watch] 项目 ${projectId} 不存在，跳过终态回写：${message}`);
         return;
       }
-      // 告警幂等闸：watch 路径的重试上限是 1（唤醒 job attempts:1；T3 调度器 template 未设 attempts），
-      // 任何一次瞬时失败都会立刻终态化，而调度器每个间隔照常投递下一轮 —— 同因持续失败会变成
-      // 每 tick 给每个 admin 刷一条告警。故「已是 error 且 errorMsg 未变」时只回写 + 审计，不再插站内信。
-      const alreadyAlerted = project.status === 'error' && project.errorMsg === errorMsg;
+      // 告警幂等闸：同因持续失败会每 tick 给每个 admin 刷一条告警（T3 的 template 现在有 attempts=3，
+      // 但重试耗尽后每一轮仍会重新终态化一次）。去重键取「上一条 watch/error 审计的 message」，
+      // 必须在写新审计**之前**读：
+      // - 不能用 projects.status/errorMsg —— SvnSyncProcessor 第一行就把 status 置 syncing、errorMsg 置 null，
+      //   终态化时读到的 status 恒为 'syncing'，那样的闸门在生产路径上永不命中；
+      // - 审计行是库里的既成事实，跨进程重启、跨 worker 实例都有效。
+      const lastFinal: Array<{ message: string | null }> = await this.ds.query(
+        `SELECT detail->>'message' AS message FROM sync_events
+          WHERE project_id=$1 AND kind='watch' AND status='error' ORDER BY id DESC LIMIT 1`,
+        [projectId],
+      );
+      const alreadyAlerted = lastFinal[0]?.message === message;
       await repo.update(projectId, { status: 'error', errorMsg });
       await writeAudit(this.ds, projectId, 'watch', 'error', { phase: 'final', message });
       if (alreadyAlerted) {

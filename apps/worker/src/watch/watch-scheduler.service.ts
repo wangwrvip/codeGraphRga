@@ -4,6 +4,8 @@ import type { DataSource } from 'typeorm';
 import { DATA_SOURCE, ProjectEntity } from '@kb/db';
 import {
   QUEUE_WATCH,
+  SVN_BACKOFF_DELAY_MS,
+  SVN_RETRY_ATTEMPTS,
   WATCH_WAKE_TICK_SEC,
   watchJobId,
   watchScanJobId,
@@ -146,6 +148,11 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
         opts: {
           removeOnComplete: true,   // 调度的每次执行实例不保留
           removeOnFail: 100,        // 失败实例留 100 条供排查
+          // 重试口径与 api 触发同步一致（sync-queue.service.ts 用同一对常量）：
+          // 不设 attempts 时 bullmq 默认 1，任何一次瞬时失败（svn 抖动 / E155004 / DB 抖动）都会
+          // 立刻终态化，而调度器每个间隔照常投递下一轮 → 持续失败会每 tick 刷一批 admin 告警。
+          attempts: SVN_RETRY_ATTEMPTS,
+          backoff: { type: 'exponential', delay: SVN_BACKOFF_DELAY_MS },
         },
       });
     }

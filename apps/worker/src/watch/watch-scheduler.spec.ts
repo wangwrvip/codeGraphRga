@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataSource } from 'typeorm';
-import { QUEUE_WATCH, type PlatformConfig, type WatchJobData, type WatchScanJobData } from '@kb/shared';
+import {
+  QUEUE_WATCH,
+  SVN_BACKOFF_DELAY_MS,
+  SVN_RETRY_ATTEMPTS,
+  type PlatformConfig,
+  type WatchJobData,
+  type WatchScanJobData,
+} from '@kb/shared';
 
 // —— 照抄 apps/api/src/queue/jobid.spec.ts 的 vi.mock('bullmq') 模式，但现状做成有状态：
 //    upsert 按 schedulerId 覆盖写、getJobSchedulers 回读、removeJobScheduler 注销。
@@ -98,6 +105,8 @@ function seed(key: string, every: number, name = 'project-watch', template?: any
 }
 
 const upsertIds = () => state.upserts.map((u) => u.id);
+/** 调度实例的重试口径（与 api 触发同步同源常量）：断言里与 removeOn* 一起用 */
+const RETRY_OPTS = { attempts: SVN_RETRY_ATTEMPTS, backoff: { type: 'exponential', delay: SVN_BACKOFF_DELAY_MS } };
 const upsertEvery = (id: string) => {
   const u = state.upserts.filter((x) => x.id === id);
   return u.length === 1 ? Number(u[0].repeat.every) : undefined;
@@ -119,16 +128,31 @@ describe('WatchSchedulerService 对账', () => {
     expect(upsertIds()).toEqual(['watch:1', 'watch:2', 'watch:3', 'watch-scan']);
     expect(state.upserts.map((u) => Number(u.repeat.every))).toEqual([60000, 60000, 60000, 10000]);
     expect(state.upserts.slice(0, 3).map((u) => u.template)).toEqual([
-      { name: 'project-watch', data: { projectId: 1 }, opts: { removeOnComplete: true, removeOnFail: 100 } },
-      { name: 'project-watch', data: { projectId: 2 }, opts: { removeOnComplete: true, removeOnFail: 100 } },
-      { name: 'project-watch', data: { projectId: 3 }, opts: { removeOnComplete: true, removeOnFail: 100 } },
+      { name: 'project-watch', data: { projectId: 1 }, opts: { removeOnComplete: true, removeOnFail: 100, ...RETRY_OPTS } },
+      { name: 'project-watch', data: { projectId: 2 }, opts: { removeOnComplete: true, removeOnFail: 100, ...RETRY_OPTS } },
+      { name: 'project-watch', data: { projectId: 3 }, opts: { removeOnComplete: true, removeOnFail: 100, ...RETRY_OPTS } },
     ]);
     expect(state.upserts[3].template).toEqual({
       name: 'wake-scan',
       data: {},
-      opts: { removeOnComplete: true, removeOnFail: 100 },
+      opts: { removeOnComplete: true, removeOnFail: 100, ...RETRY_OPTS },
     });
     expect(state.removed).toHaveLength(0);
+  });
+
+  it('调度 template 带重试：attempts + 指数退避与 api 触发同步同口径（watch 路径不再一次失败即终态）', async () => {
+    // 未设 attempts 时 bullmq 默认 1：任何一次瞬时失败（svn 抖动 / E155004 / DB 抖）都会立刻终态化，
+    // 而调度器每个间隔照常投递下一轮 → 持续失败每 tick 刷一批 admin 告警。
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(state.upserts).toHaveLength(2); // watch:1 + watch-scan
+    for (const u of state.upserts) {
+      expect(u.template.opts).toMatchObject({
+        attempts: SVN_RETRY_ATTEMPTS,
+        backoff: { type: 'exponential', delay: SVN_BACKOFF_DELAY_MS },
+      });
+    }
   });
 
   it('项目级间隔优先：项目 1 配 30 → every=30000；项目 2 未配 → 60000', async () => {
