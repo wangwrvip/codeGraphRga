@@ -45,9 +45,10 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T11 已收口**；下一步 = **T12（评审状态机 transition + 权限矩阵）**
-- 已完成：**T1**–**T11**（均勾选并提交）
-- HEAD：**`5859c34`**（T11 修复轮）；tasks.md 尚有 **11** 项未勾选
+- 当前 task：**T12 已收口**；下一步 = **T13（自动建评审 + 路由规则引擎 + 超时提醒 + 结果回流）**
+- 已完成：**T1**–**T12**（均勾选并提交；**tasks.md 4.2 按计划仍未勾、等 T15**）
+- HEAD：**`075eba6`**（T12 实现提交）；tasks.md 尚有 **11** 项未勾选
+- T12 交付链（**已收口**）：`075eba6`（实现 8 文件 +596/−1，`DONE`）→ 首审 opus **通过**（0 C / 0 I / 7 M，**无修复轮**）→ 计划任务已勾、tasks.md 4.2 留待 T15
 - T11 交付链（**已收口**）：`c6315c0`…`f153391`（实现 17 文件 +1045/−6，`DONE_WITH_CONCERNS`）→ 首审 opus **需要修复**（0 C / 1 I / 6 M）→ **修复轮 1/1 = `5859c34`**（2 文件 +127/−63，RED 为「挂住」形态）→ 定向复查 opus **1/2a/2b 全 ADDRESSED、无新增 Critical/Important**
 - T9 交付链（已收口）：`bfa8a15`（实现）→ 首审 opus **有条件通过**（3 I + 8 M）→ 修复轮 1/1 `e86ab57` → 定向复查 opus **收口**（5/5 ADDRESSED、0 回归、6 M 记账）→ `TASK_CHECKOFF: PASS`
 - T10 交付链（**已收口**）：`1088966`（实现 13 文件 +1801/−19，`DONE_WITH_CONCERNS`）→ 首审 opus **有条件通过**（无 CRITICAL；1 I + 6 M）→ **修复轮 1/1 = `7f8a8b8`**（第一次派发被用户中止 → 接管 agent 重写）→ 定向复查 opus **全部 ADDRESSED、无新增 Critical/Important**
@@ -63,6 +64,46 @@
 - **协议判断**：修复轮被用户中止 **不等于**轮次用尽。恢复后从被中止处继续，**不追加轮次**。协调者不代写实现（硬约束），故重新派发修复 agent 接管
 - **Ruling（范围切分）**：MINOR-3 拆两半——代码注释由修复 agent 写，`tasks.md` 3.2 的口径说明由**协调者**写（OpenSpec 产物属协调者可写面，同时保持修复 agent 的 diff 纯净便于审查）。若判断有误，代价 = 一条记账说明的落点不同，不影响代码
 - 接管派发（第三次）：BASE = `1088966`，model = **opus**，范围 = **I-1**（接线判据 + 反向实验）＋ **M-3**（站内信落点预算）＋ **MINOR-3 注释**；排除 M-2/M-4/M-5/M-6/N-1/N-2（记账转最终审查）
+
+### T12 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `877e3c2`** ← 审查包的 diff 基点
+- 前置接线核对（协调者实查，非推断）：T2 的 `ReviewEntity` 字段**全部存在**且名字确定——`assigneeIds: number[]`、`decidedAt: Date|null`、`decidedBy: number|null`、`aiState`（`review.entity.ts:13,16,17,18`）；`ReviewCommentEntity` 的 `path`/`line`/`authorId`/`source`/`engine`（`review-comment.entity.ts:10-15`）；类型 `REVIEW_STATUS = ['pending','reviewing','approved','rejected']`、`COMMENT_SOURCES = ['human','ai']`（`constants.ts:49,52`）。白名单 9（`apps/api/src/app.module.ts` 追加 `ReviewsModule`）已确认。
+- **⭐ 注入的跨任务硬约束（T10 真库实测的平台陷阱，直接命中本任务）**：typeorm 裸 `query()` 对 **UPDATE/DELETE** 一律返回 `[rows, rowCount]` 二元组 ⇒ `if (!r[0])` **永不成立**（`Boolean([]) === true`）、`.length` 判「删掉了」**恒真**。要求：用 `getRepository().update()` 读 `affected`（T10 修越权删除洞的做法），或 `const [, rowCount] = …`；**禁止** `!r[0]` 与 `.length` 判行数。
+- **⭐ 注入的 TOCTOU 要求**：两个并发 transition 都读到 `pending` 是真实风险 ⇒ **用条件更新收口**（`UPDATE … WHERE id=$1 AND status=$2`，`affected === 0` 返回 409），而不是先读后写各自成功。要求实现者在报告里说明选了哪种写法与理由。
+- 其他注入：权限在服务层（控制器不加 `@Public()`/`@Roles()`）；**actor 角色只从 `req.session.userId` 查库**，绝不接受 body 里的 role（越权面）；「移除 review-timeout job 的 hook」做成**最小形态**（可选默认 no-op 回调），不得提前实现 T13 的队列语义（会被判过度设计）。
+- 风险信号预判：**命中**安全敏感面（授权矩阵、SQL 行数判定、外部输入 DTO）／公共 API 契约（新增 `POST /reviews/:id/transition`）／并发与共享可变状态（状态机 TOCTOU）→ **需派每任务 reviewer**
+- 勾选注意：tasks.md 4.2 的勾选时点是 **T15**（计划交接表），**T12 只勾计划任务**，不得勾 tasks.md 4.2。
+
+#### T12 记录（已实现，审查在飞）
+
+- 实现提交：**`075eba6`**（8 文件 **+596/−1**，`tasks.md`/`openspec/**`/`.comet/**` 未触碰）。状态 `DONE`。
+- **RED 证据**：A 单测「模块不存在」；B 集成「`types` 导入目标不存在」；C 补上声明层后 **14 failed | 1 passed**（通过的那条是「未登录 401」——全局守卫先于路由拦下，与新旧代码无关），失败原因路由 404。**这条 RED 的自陈很诚实**（主动指出那条绿与新旧代码无关）。
+- **GREEN**：单测 5/5；集成 **15/15**（权限矩阵逐格 + 并发 TOCTOU + 事务回滚实证）；全量 `test:unit` **431/431**；全量 `test:int` **149/149**；`nest build`、eslint、手工 tsc（**含 int spec**——补了仓库既有的检查缺口，T11 复查也曾记过该缺口）、控制字节扫描全 0。
+- **注入约束的落实**：① TOCTOU —— `ds.transaction()` 内 repository **条件更新** `update({id, status}, patch)` 读 `affected`（`WHERE id AND status` 进 SQL），输家 `affected===0` → 409；**不用裸 `query()`**。协调者独立 grep 复核：`apps/api/src/reviews/` 内 `!r[0]` / `.length` 判行数**唯一命中是 `reviews.service.ts:56` 的注释**（在文档化该陷阱），非代码。② 权限在服务层、actor 只来自 `req.session.userId`。③ hook 做成令牌 + 模块内默认 provider（非 `@Optional()` 构造参数），理由：`overrideProvider` 只对已注册 provider 生效。
+- **实现者的 3 条顾虑（协调者裁决）**：
+  1. `REVIEW_TIMEOUT_REMOVER` 默认 no-op ⇒ **T13 若忘记替换 provider 不会有任何测试失败**（与 T7 的 `ImpactPanel` 生产无调用方同型：交付物在、但无人接线也不报错）。**裁决：接受，但必须转 T13 交接**——T13 验收须含「终态后 timeout job 真被移除」的断言。（写入下方 T13 交接。）
+  2. `kb_test` 中**无既有 `admin` 用户**（简报「用既有 admin」有误），改用自带前缀 `it-t12-admin`。**裁决：接受**（符合本仓 int spec 惯例，语义不变）。
+  3. hook 用令牌 provider 而非 `@Optional()`。**裁决：接受**（理由成立，且属实现细节）。
+- 风险自报：跨模块（`app.module.ts` 挂模块）／安全敏感面（授权矩阵、actor 来源、条件更新 SQL、DTO 校验）／并发共享可变状态（TOCTOU）／公共 API 契约（新增路由，既有契约零改动）／diff > 200 行（596）。**未命中** schema 迁移。
+
+#### T12 审查结果（opus，`review-877e3c2..075eba6.diff`）
+
+结论：**通过**。**0 CRITICAL、0 IMPORTANT、7 MINOR** ⇒ **无需修复轮**。
+
+- **审查者的额外定向核查（协调者未要求，均指向真实风险）**：① 新路由不冲突（全仓仅 `reviews.controller.ts:18` 一个 `@Controller('reviews')`）；② `reviews.assignee_ids INTEGER[] NOT NULL DEFAULT '{}'`（迁移 `:70`）⇒ `row.assigneeIds.includes()` 不会因 null 抛 500；③ `review_comments.review_id … ON DELETE CASCADE`（迁移 `:82`）⇒ 夹具清理不被 FK 卡住、套件可重跑；④ **生产侧 `ValidationPipe` 确实注册**（`apps/api/src/main.ts:14`），DTO 校验非「仅测试环境生效」。
+- **注入的四条硬约束逐条确认落实**：裸 `query()` 陷阱（服务层**完全没用** `ds.query` 做写操作，全 diff 无 `!r[0]`、无以 `.length` 判行数）／TOCTOU 条件更新（`reviews.service.ts:57-63`，且**分支可达**：READ COMMITTED 下并发输家 UPDATE 阻塞至赢家提交后重求值 WHERE → 0 行）／actor 只来自 `req.session.userId`（`controller:32`），body 里的 `role`/`userId` 无任何读取处且有专门用例／hook 保持最小形态（无队列抽象，未提前实现 T13）。
+- **审查者认可的亮点**：权限判定**先于**状态判定（`service.ts:47` 在 `:50` 之前）有注释说明理由——非指派人不会从 403/409 的差异读出「该评审当前是什么状态」，是真实的信息泄露面收口；`int.spec:281` 用 **PG text 拒 NUL 字节**让同事务 INSERT 在 UPDATE 之后失败，断言 500 且 DB 仍 `pending` —— **真回滚证据，不是 mock**。
+- **7 条 Minor（`Task 12: minor (deferred)`，全部记账转最终审查）**：① `service.ts:65-66` 的 `comment?.trim()` false 分支无用例覆盖（空白评论静默丢弃、200 无痕）；② `int.spec:260` 并发用例断言的是**结果**（`[200,409]`），连接池串行化时 409 来自 `canTransition` 而非 `affected===0` ⇒ 该防线**确定性覆盖弱于表面**；③ `int.spec:207` 的「未登录 401」与 T12 代码无关（RED 阶段即绿），协作者不应把「六格全绿」理解为「六格都在保护新代码」；④ `controller.ts:37-38` 与 `auth/roles.guard.ts:18-21` 是**逐字重复的角色查询**，且对「session 指向已删号用户」口径不同（本处 401 / guard 403）—— 语义确实不同、抽 helper 过早抽象，维持现状可接受但建议注释点明分歧是有意的；⑤ `types.ts` 一个文件混了 DTO／DI 令牌／hook 类型三种关注点（简报指定文件名故不违规），**若 T13 再往里加内容建议拆出 `review-timeout.ts`**；⑥ `service.ts:73-74` 的 `as ReviewEntity` 掩盖了 `after` 可能为 null（实际不可达，本事务持有行锁）；⑦ **`service.ts:57-58` 的条件更新 WHERE 只含 `id`+`status`，权限维度不在条件里**（用快照读到的 `assigneeIds`）——当前无改指派人的写路径故无实际风险，**待 T14/T15 支持改指派人后**「刚被移出指派人仍能流转」会成为真实竞态，届时须把 `assignee_ids` 纳入条件或改行锁内再校验。
+- **审查者确认的 ⚠️ 项（= 实现者顾虑①，两人独立判定为真）**：`reviews.module.ts:17` 的 `REVIEW_TIMEOUT_REMOVER` 默认 no-op，**T13 若忘记替换 provider 不会有任何测试变红**。**协调者裁决：这不是 T12 的缺口**（简报本就写「本任务先留可注入的 hook」，T13 才提供 queue）⇒ **不进修复轮**，而是作为 **T13 验收硬要求**（见上方「转 T13 的交接」）。
+
+#### ⭐ 转 T13 的交接（协调者记，派发 T13 时必须注入）
+
+- **T13 必须提供并替换 `REVIEW_TIMEOUT_REMOVER` provider**（T12 只留了默认 no-op 的注入点）。**验收必须含一条「到达终态后 timeout job 真被移除」的断言**——否则该接线会静默失效，套件不会红。
+- T12 的 `transition()` 是状态流转的**唯一出口**：T13 的自动建评审/结果通知、T14 的评论、T15 的前端都必须经它，不得绕过直接写 `reviews.status`。
+- `POST /reviews/:id/transition` 的权限判定在**服务层**（控制器无 `@Roles()`）：新增评审相关路由时沿用该口径，不要改用 `@Roles('admin')`。
+- **（T14/T15 交接，T12 审查 Minor ⑦）**：`transition()` 的条件更新 WHERE **只含 `id` + `status`，权限维度不在条件里**（权限用的是快照读到的 `assigneeIds`）。**一旦 T14/T15 支持修改指派人**，「刚被移出指派人仍能流转」会成为真实竞态 ⇒ 届时必须把 `assignee_ids` 纳入条件，或改为行锁内再校验。
+- **（T13 交接，T12 审查 Minor ⑤）**：`apps/api/src/reviews/types.ts` 已混装 DTO／DI 令牌／hook 类型；**T13 若再往该文件加内容，先拆出 `review-timeout.ts`**，不要让它继续膨胀。
 
 ### T11 派发记录（进行中）
 

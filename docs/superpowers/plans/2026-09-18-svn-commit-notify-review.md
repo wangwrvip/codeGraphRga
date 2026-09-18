@@ -1535,7 +1535,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/api/test/reviews-state.int.spec.ts --no-file-parallelism && pnpm vitest run apps/api/src/reviews && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 7: 提交（tasks.md 4.2 整条等 T15）**（Task 12：由协调者验收后勾选并提交）
+- [x] **Step 7: 提交（tasks.md 4.2 整条等 T15）**（Task 12：由协调者验收后勾选并提交）
 
 ```bash
 git add apps/api/src/reviews apps/api/src/app.module.ts apps/api/test/reviews-state.int.spec.ts
