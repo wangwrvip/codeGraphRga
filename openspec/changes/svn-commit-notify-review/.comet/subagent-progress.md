@@ -38,24 +38,18 @@
 
 ## 当前状态
 
-- 阶段：`implementing`
-- 当前 task：**T6**（即将派发）
-- 已完成：**T1**、**T2**、**T3**、**T4**、**T5**（均勾选并提交）
-- 协调者独立验证（2026-09-18，T5 修复轮 3 后）：build exit 0 / 单测 **203** / 集成 **13 文件 83 用例** 全绿
+- 阶段：`task-review` → **修复轮 1/1**（T6）
+- 当前 task：**T6**（implementer=ac885af）
+- 已完成：**T1**–**T5**（均勾选并提交）
 
-### T5 收口（耗时 59 分钟，为 T1–T4 各 8–16 分钟的 4–7 倍）
+### T6 记录
 
-- 提交区间：`83e3483`（主体）→ `9c380c9`（白名单例外补丁）→ `b9eeba6`（修复轮 1）→ `a14ff4a`（轮 2）→ `40cb3ff`（轮 3）
-- 三轮修复都卡在**告警去重**的同一机制上，根因是「**事故边界未显式建模**」：① 用 `projects.status` 当事故标识，被 `SvnSyncProcessor` 每轮开头 `status='syncing'` 重置绕过；② 用「历史最后一条 `watch/error`」，无时间边界 → 跨事故永久静默；③ 最终以「管道写的 `svn/info{phase:'done'}`」为成功边界（每轮成功含空闲轮必写、失败轮必不写），事故 = 两条 done 之间的失败。
-- **协调者指令被证伪一处**：我曾指定用 `watch/ok` 当边界，复查者以代码证据确认其错误（`watch/ok` 只在**有批次**时写；空闲轮在写 ok 前就 return，而轮询稳态就是空闲轮）→ implementer 改用的 `done` 边界才对。
-- **成本归因**（对用户质询「T5 为何跑一两小时」的回答）：任务本身最难（首次跨模块接线 + 4 条跨任务交接 + BLOCKED 于上游缺陷）+ 同一机制的边界复杂度 + **协调者两次规格失误**（搭车 Minor、去重键说错两次）。
-- 三轮修复均经**用户授权**才超出 `standard` 的 1 轮上限（第 2、3 轮）。
-
-**T5 残留（ledger，交最终整分支审查裁决）**：
-1. **`done` 之后的失败会逐轮重复告警**（低危）：`done` 写在 `sync.process` 末尾，其后还有 commits SELECT 与 impact `queue.add`；若这两步持续失败而 svn 健康，则每轮都写新 `done` → 每次失败判为新事故 → 每间隔刷一条 alert。是「事故边界」方案的固有代价（换回 `watch/ok` 边界则回到静默 bug，更糟）。建议后续把边界收窄为「`done` 且该轮 watch 成功」。
-2. 夹具注释与事实不符（`watch-scheduler.spec.ts:102` 仍写「不给 template」，实际已给默认 template），致 `sameManagedOpts(undefined)` 分支失去覆盖（生产中基本不可达）。
-3. int 用例的文案相等依赖夹具细节（坏 URL 落在任何仓库之外，故 `info`/`checkout` 首行 stderr 相同）；若改成仓库内路径则断言失效——注释的依据需改对。
-4. `watch-now` 仍 `attempts: 1`；`template.data` 未纳入对账比对；② 的 600s×3 放大需后续收口。
+- 任务唯一文本：`### Task 6: impact 任务（diff 搬迁 + 行区间→符号→调用方 + 三级降级）`；映射 tasks.md **2.1**
+- 实现提交：`3fa3eb6`（17 文件 +1444/−47，21 分钟）
+- RED/GREEN：单测 230、集成 14 文件 89、build 7 包；三级降级各有必红防线；**去掉 `kind <> 'file'` 的反证实验**经复查者用真实 FGV100 索引**独立复算确认为真**（3043 个整文件节点、过滤前后 `inRange`/`allInFile` 17 vs 18 全对得上）；diff 搬迁经独立比对**确为零行为变化**（既有 spec 一字未改）；行区间用 new 一套、闭区间、跳过 `newLines=0`，坐标系正确
+- 审查（opus）：**不通过**——1 条 blocking（I-1）+ 2 条 Important + 1 条跨任务耦合；自报「越界」（`query-client.spec.ts` 4 条新用例）判定为 **TDD 必要连带**
+- 修复轮 1/1（一轮上限，用户要求严格执行）：I-1 带凭据项目影响面恒 `unavailable`（补 cipher + resolveAuth，约 30 行，全在本任务文件内）、I-2 调用者扇出无总量闸（只对 symbol 级取 callers，file 级 `callers: []` + reason 标注）、I-3 未知 job 名静默落 notify（改为 throw + router 用例）、M-2 跨任务耦合（impact 终态审计用 `kind='watch'`+`message` 会顶掉 T5 告警闸的最新行 → 1 行 WHERE 收窄）
+- **T6 Minor 记账（交最终审查）**：M-1 降级矩阵两处断言缺失；M-3 `toProjectRelativePath` 的 indexOf 语义与 JSDoc 口径；M-4 file 级未写 reason；M-5 `import` 节点未排除（设计层已知误报）；M-6 `parseImpactJson` 无字段校验；M-7 报告口径少算一条用例；M-8 enqueue 与 UPDATE 次序
 
 ## 协调者自查修正（2026-09-18，经用户要求深度复核后）
 
@@ -120,6 +114,8 @@
 1. **风险任务修复轮上限硬性为 1 轮**（`review_mode: standard` 的协议原义）：1 轮修复 + 1 次定向复查后**必须收口**。未落实项一律记入 ledger 交**最终整分支审查**裁决，**不得中途向用户追加轮次**（T5 因两次追加轮次耗时 59 分钟，为 T1–T4 的 4–7 倍，用户已质询）。
 2. **修复轮只收 Critical/Important**；Minor 一律记账（`Task <N>: minor (deferred)`）。T5 修复轮唯一的回归正是搭车进来的 Minor。
 3. **协调者给 implementer 的技术指令要留白**：给目标与判据，不要把「我此刻能想到的做法」写成唯一答案（T5 的 `watch/ok` 边界即被 implementer 正确否决）。若指令里出现「若你的实现组合不同请按实际取」这类留白，保留它。
+
+**⭐ 跨任务教训②（供后续任务参考）**：**审计行的 `kind`/字段名是跨任务契约**。T6 选择用 `kind='watch'` + `detail.message` 写 impact 终态审计，恰好与 T5 告警幂等闸的取行条件（`kind='watch' AND status='error'` 取最后一条的 `message`）**同域**，于是顶掉了闸门的最新行 → 去重失效 → 重复告警。**新增审计行前先看有没有别人按同一条件取行**；同一 `kind` 下用不同 `phase` 区分时，取行方必须把 `phase` 写进条件。
 
 ## 风险任务记录（review_mode: standard）
 
