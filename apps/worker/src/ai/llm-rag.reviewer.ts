@@ -1,0 +1,150 @@
+import { changedRanges, type AIReviewer, type ContextSnippet, type Finding, type ReviewInput } from '@kb/shared';
+import { newSessionId, type LlmClient } from '@kb/llm-client';
+import { flattenDiff, formatImpact, pickContext } from './budget';
+import { parseFindings } from './parse-findings';
+
+/** 输出预算：800（`LlmClient` 适配层按 ~4× 放大成 3200 下发，留给 reasoning + 结构化输出） */
+const OUTPUT_BUDGET_TOKENS = 800;
+
+const SYSTEM_PROMPT =
+  '你是资深代码评审员。仅基于给定上下文逐条给出结构化 Finding，找不到问题就返回空数组 `[]`。只输出 JSON 数组，不要解释。';
+
+/**
+ * `llm-rag` 初审引擎（默认引擎，design §5.2）：单轮 RAG——把 diff、影响面、检索回的源码
+ * 拼成一段封闭上下文，让内网 OpenAI 兼容端点产出一份结构化意见。
+ *
+ * 三条设计要点：
+ *
+ * 1. **上下文必须封闭**：prompt 里只有我们给的东西，不给模型任何检索工具。防幻觉靠
+ *    「上下文封闭 + prompt 约束 + 行号后校验」三件套，缺一条就会有锚到别处去的意见。
+ * 2. **「没问题」与「没看成」必须分开**：`[]` 是合法答案（照原样返回，**不重试**——
+ *    重试只会把一句「没问题」反复问成编造意见）；解析失败才重试一次，仍失败则抛错，
+ *    由 T19 落到 `ai_state='unavailable'`。
+ * 3. **不自己拼 sessionId 就没人拼**：T11 的口径是「省略即每次新 UUID」，所以重试
+ *    必须显式带上首次的 id，否则第二次会是一次**全新会话**（上游路由/缓存都会分叉）。
+ */
+export class LlmRagReviewer implements AIReviewer {
+  readonly engine = 'llm-rag';
+
+  constructor(
+    private readonly deps: {
+      llm: LlmClient | null;
+      contextBudget: number;
+      diffBudget: number;
+      contextProvider: (input: ReviewInput) => Promise<ContextSnippet[]>;
+    },
+  ) {}
+
+  async review(input: ReviewInput): Promise<Finding[]> {
+    const llm = this.deps.llm;
+    if (llm === null) throw new Error('未配置 LLM 端点');
+
+    const user = await this.buildUserPrompt(input);
+    const sessionId = newSessionId();
+
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const raw = await llm.chat({ system: SYSTEM_PROMPT, user, maxTokens: OUTPUT_BUDGET_TOKENS, sessionId });
+        const { findings } = parseFindings(raw);
+        // 空数组是「看过了，没问题」：只有拿到**非空** raw 却一条都解析不出时才算失败。
+        // 注意 `parseFindings` 对 `[]` 也返回空数组，所以判据必须看 raw 本身。
+        if (findings.length === 0 && !isEmptyArrayAnswer(raw)) throw new Error('LLM 未产出任何合法 Finding');
+        return this.anchor(input.diff, findings);
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    // 两次都没成：抛错而不是返回 []——T19 靠这个区分 done 与 unavailable
+    throw new Error(`AI 初审失败（已重试 1 次）：${String((lastError as Error)?.message ?? lastError).slice(0, 200)}`);
+  }
+
+  async health(): Promise<boolean> {
+    return (await this.deps.llm?.health()) ?? false;
+  }
+
+  /** 组装 user prompt：diff（预算内截断）+ 影响面摘要 + 检索回的源码片段（预算内裁剪）+ 输出模板 */
+  private async buildUserPrompt(input: ReviewInput): Promise<string> {
+    // 上下文取不到（CLI 挂了、索引里没这个符号）不该阻塞初审，但也不该静默——
+    // contextProvider 自己负责记日志，这里按「可空上下文」继续
+    let snippets: ContextSnippet[] = [];
+    try {
+      snippets = await this.deps.contextProvider(input);
+    } catch {
+      snippets = [];
+    }
+    const { picked } = pickContext(this.prioritize(input, snippets), this.deps.contextBudget);
+
+    const sections = [
+      '上下文：',
+      '',
+      '## 变更 diff',
+      flattenDiff(input.diff, this.deps.diffBudget) || '（无 diff）',
+      '',
+      '## 影响面（变更符号 → 调用方）',
+      formatImpact(input.impact) || '（无影响面信息）',
+      '',
+      '## 相关源码',
+      picked.length > 0
+        ? picked.map((s) => `### ${s.path}:${s.line}\n${s.text}`).join('\n\n')
+        : '（未取到相关源码）',
+      '',
+      '请输出 Finding 数组，每项字段 `path`/`line`/`severity`(info|warn|error)/`message`/`evidence`(可选)。',
+    ];
+    return sections.join('\n');
+  }
+
+  /**
+   * 按「变更符号 → 调用方 → 其余相关」给片段排序（`pickContext` 只按给定顺序保序裁剪，
+   * 排序是调用方的职责——只有这里知道谁是变更符号）。
+   *
+   * 稳定排序：同优先级内部保持 `contextProvider` 给的顺序（那是索引的行序，比任意重排更有意义）。
+   */
+  private prioritize(input: ReviewInput, snippets: ContextSnippet[]): ContextSnippet[] {
+    const changed = new Set<string>();
+    const callers = new Set<string>();
+    for (const f of input.impact.files) {
+      for (const s of f.symbols) changed.add(anchorKey(s.path, s.line));
+      for (const c of f.callers) callers.add(anchorKey(c.path, c.line));
+    }
+
+    const rank = (s: ContextSnippet): number => {
+      const k = anchorKey(s.path, s.line);
+      if (changed.has(k)) return 0;
+      if (callers.has(k)) return 1;
+      return 2;
+    };
+    return [...snippets].sort((a, b) => rank(a) - rank(b));
+  }
+
+  /**
+   * 行号锚定校验：`line` 必须落在该文件 diff 的**变更行区间**内，否则置 `null`。
+   *
+   * 这是防幻觉的最后一道：模型经常给一个「看起来像」的行号（比如 change 之前的旧行号、
+   * 或同文件里相邻的函数），而评审页会把 `line` 直接当锚点渲染。宁可退化成整体性意见
+   * （`line=null`，仍显示在评审页上），也不能锚到错误的代码位置——那比没有锚点更有害。
+   *
+   * `path` 不在本次变更文件里时同样置 null（区间无从谈起）。
+   * 区间口径复用 `changedRanges`（跳过 `newLines===0` 的纯删除 hunk），与影响面计算同源。
+   */
+  private anchor(diff: ReviewInput['diff'], findings: Finding[]): Finding[] {
+    const ranges = new Map<string, Array<{ from: number; to: number }>>();
+    for (const f of diff) ranges.set(f.path, changedRanges(f));
+
+    return findings.map((f) => {
+      if (f.line === null) return f;
+      const rs = ranges.get(f.path);
+      if (rs === undefined) return { ...f, line: null };
+      const hit = rs.some((r) => f.line! >= r.from && f.line! <= r.to);
+      return hit ? f : { ...f, line: null };
+    });
+  }
+}
+
+/** 锚点键：路径与行号（与 `pickContext` 的片段定位同口径） */
+const anchorKey = (path: string, line: number): string => `${path}:${line}`;
+
+/** raw 是否是「模型明确回了空数组」：`[]`（含围栏/寒暄）算，什么都解析不出不算 */
+function isEmptyArrayAnswer(raw: string): boolean {
+  return /\[\s*\]/.test(raw);
+}

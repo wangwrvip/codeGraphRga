@@ -1,0 +1,290 @@
+import { describe, expect, it } from 'vitest';
+import type { CommitImpact, DiffFile } from '@kb/shared';
+import type { LlmChatRequest, LlmClient } from '@kb/llm-client';
+import { LlmRagReviewer } from './llm-rag.reviewer';
+import type { ContextSnippet, ReviewInput } from '@kb/shared';
+
+/**
+ * 用 fake LlmClient：这不是「断言 mock 被调用过」的自我确认——断言对象是**真正要发给模型的
+ * prompt 文本**（本引擎的全部价值就在这段文本里：上下文封闭、模板固定、预算生效），
+ * 以及**重试/降级/行号锚定**这些对外可见的行为。
+ */
+
+/** 记录每次请求并按规定脚本回话；两个 `sessionId` 是否相同是本文件的关键断言之一 */
+class FakeLlm implements LlmClient {
+  readonly calls: LlmChatRequest[] = [];
+  constructor(private readonly replies: Array<string | Error>) {}
+
+  async chat(req: LlmChatRequest): Promise<string> {
+    this.calls.push(req);
+    const reply = this.replies[Math.min(this.calls.length - 1, this.replies.length - 1)];
+    if (reply instanceof Error) throw reply;
+    return reply;
+  }
+
+  async *chatStream(): AsyncIterable<string> {
+    yield '';
+  }
+
+  async health(): Promise<boolean> {
+    return true;
+  }
+}
+
+const diff: DiffFile[] = [
+  {
+    path: 'libStore/StorePicMgr.c',
+    additions: 1,
+    deletions: 1,
+    hunks: [
+      {
+        oldStart: 513,
+        oldLines: 2,
+        newStart: 513,
+        newLines: 2,
+        lines: [
+          { t: '-', s: 'if(GetPicAvailableContainer( captime) == -1)' },
+          { t: '+', s: 'if(GetPicAvailableContainer(captime) == -1)' },
+          { t: ' ', s: '    return -1;' },
+        ],
+      },
+      { oldStart: 600, oldLines: 1, newStart: 600, newLines: 1, lines: [{ t: '+', s: '    fclose(fpContainerInfo);' }] },
+    ],
+  },
+];
+
+const impact: CommitImpact = {
+  level: 'symbol',
+  computed_at: '2026-09-18T00:00:00.000Z',
+  files: [
+    {
+      path: 'libStore/StorePicMgr.c',
+      level: 'symbol',
+      symbols: [
+        { name: 'picStore_DISK', path: 'libStore/StorePicMgr.c', line: 513, kind: 'function', url: '/browse/x#L513' },
+      ],
+      callers: [
+        { name: 'picStoreFromFile', path: 'libStore/StorePicMgr.c', line: 583, kind: 'function', url: '/browse/x#L583' },
+      ],
+    },
+  ],
+};
+
+const finding = (over: Partial<{ path: string; line: number | null; severity: string; message: string }> = {}) => ({
+  path: 'libStore/StorePicMgr.c',
+  line: 513,
+  severity: 'warn',
+  message: '未校验容器可用性',
+  ...over,
+});
+
+const input = (over: Partial<ReviewInput> = {}): ReviewInput => ({
+  diff,
+  impact,
+  context: [{ path: 'libStore/StorePicMgr.c', line: 513, text: 'int picStore_DISK(char *picBuff,int picLen)' }],
+  projectId: 7,
+  ...over,
+});
+
+const make = (
+  llm: LlmClient | null,
+  over: { contextBudget?: number; diffBudget?: number; contextProvider?: (input: ReviewInput) => Promise<never | ContextSnippet[]> } = {},
+) =>
+  new LlmRagReviewer({
+    llm,
+    contextBudget: over.contextBudget ?? 8192,
+    diffBudget: over.diffBudget ?? 4096,
+    // 缺省回放 input.context（= 引擎拿到的「检索结果」），只有显式传 provider 时才换行为
+    contextProvider: over.contextProvider ?? (async (i: ReviewInput) => i.context),
+  });
+
+describe('LlmRagReviewer', () => {
+  it('engine 为 llm-rag', () => {
+    expect(make(new FakeLlm(['[]'])).engine).toBe('llm-rag');
+  });
+
+  it('prompt 只含给定上下文：system 约束「仅基于给定上下文」，user 含 diff 片段与模板字段说明', async () => {
+    const llm = new FakeLlm(['[]']);
+
+    await make(llm).review(input());
+
+    const [call] = llm.calls;
+    expect(call.system).toContain('仅基于给定上下文');
+    expect(call.system).toContain('资深代码评审员');
+    expect(call.system).toContain('[]');
+    // diff 的产物进了 user：Index 头、@@ 头、具体变更行
+    expect(call.user).toContain('Index: libStore/StorePicMgr.c');
+    expect(call.user).toContain('@@ -513,2 +513,2 @@');
+    expect(call.user).toContain('+if(GetPicAvailableContainer(captime) == -1)');
+    // 影响面摘要：变更符号 → 调用方
+    expect(call.user).toContain('picStore_DISK');
+    expect(call.user).toContain('picStoreFromFile');
+    // contextProvider 取回的源码片段（带定位头）
+    expect(call.user).toContain('int picStore_DISK(char *picBuff,int picLen)');
+    // 输出模板逐字
+    expect(call.user).toContain('severity');
+    expect(call.user).toContain('evidence');
+    // 输出预算：800（适配层按 ~4× 放大成 3200 下发）
+    expect(call.maxTokens).toBe(800);
+  });
+
+  it('contextProvider 的片段优先于同文件整文件：只把 pickContext 选中的片段喂进 prompt', async () => {
+    const llm = new FakeLlm(['[]']);
+    const provider = async () => [
+      { path: 'libStore/StorePicMgr.c', line: 513, text: 'AAAA' },
+      { path: 'libStore/StorePicMgr.c', line: 700, text: 'BBBB' },
+      { path: 'libStore/diskManager.c', line: 1, text: 'CCCC' },
+    ];
+
+    await make(llm, { contextProvider: provider }).review(input());
+
+    // 全部装得下 → 三条都在
+    expect(llm.calls[0].user).toContain('AAAA');
+    expect(llm.calls[0].user).toContain('BBBB');
+    expect(llm.calls[0].user).toContain('CCCC');
+  });
+
+  it('正常返回 2 条 Finding → 原样通过（字段逐字保留）', async () => {
+    const llm = new FakeLlm([
+      JSON.stringify([finding(), finding({ line: 600, severity: 'info', message: '补了 fclose' })]),
+    ]);
+
+    const findings = await make(llm).review(input());
+
+    expect(findings).toEqual([
+      { path: 'libStore/StorePicMgr.c', line: 513, severity: 'warn', message: '未校验容器可用性' },
+      { path: 'libStore/StorePicMgr.c', line: 600, severity: 'info', message: '补了 fclose' },
+    ]);
+    expect(llm.calls).toHaveLength(1);
+  });
+
+  it(`返回 '[]' → 返回 []，不重试（"找不到问题"是合法答案）`, async () => {
+    const llm = new FakeLlm(['[]', JSON.stringify([finding()])]);
+
+    const findings = await make(llm).review(input());
+
+    expect(findings).toEqual([]);
+    expect(llm.calls).toHaveLength(1);
+  });
+
+  it(`返回 '[]' 且带寒暄 → 同样不重试`, async () => {
+    const llm = new FakeLlm(['经检查，本次变更未见明显问题。\n[]']);
+
+    expect(await make(llm).review(input())).toEqual([]);
+    expect(llm.calls).toHaveLength(1);
+  });
+
+  it('第一次返回非 JSON、第二次合法 → 重试 1 次后成功，且与首次【同一 sessionId】', async () => {
+    const llm = new FakeLlm(['这次提交我看不出问题。', JSON.stringify([finding()])]);
+
+    const findings = await make(llm).review(input());
+
+    expect(findings).toEqual([{ path: 'libStore/StorePicMgr.c', line: 513, severity: 'warn', message: '未校验容器可用性' }]);
+    expect(llm.calls).toHaveLength(2);
+    expect(llm.calls[0].sessionId).toBeTruthy();
+    // T11 口径：sessionId 不会隐式复用，必须显式传同一个值
+    expect(llm.calls[1].sessionId).toBe(llm.calls[0].sessionId);
+  });
+
+  it('第一次返回空 content（chat 抛错）→ 同样重试一次', async () => {
+    const llm = new FakeLlm([new Error('LLM 未产出 content（reasoning 可能占满预算）'), JSON.stringify([finding()])]);
+
+    expect(await make(llm).review(input())).toHaveLength(1);
+    expect(llm.calls).toHaveLength(2);
+  });
+
+  it('两次都失败 → 抛错（由 T19 落到 ai_state=unavailable）', async () => {
+    const llm = new FakeLlm(['还是不给你 JSON。']);
+
+    await expect(make(llm).review(input())).rejects.toThrow();
+    expect(llm.calls).toHaveLength(2);
+  });
+
+  it('第一次合法但全是非法项（等于解析不出任何 Finding）→ 重试一次', async () => {
+    const llm = new FakeLlm([JSON.stringify([finding({ severity: 'fatal' })]), JSON.stringify([finding()])]);
+
+    const findings = await make(llm).review(input());
+
+    expect(findings).toHaveLength(1);
+    expect(llm.calls).toHaveLength(2);
+  });
+
+  it('line 越界（不在该文件变更行区间内）→ 该项 line 被置 null', async () => {
+    const llm = new FakeLlm([
+      JSON.stringify([
+        finding({ line: 1 }), // 513 与 600 之外
+        finding({ line: 999 }),
+        finding({ line: 514 }), // 落在 513..514 内（hunk2 覆盖 513-514）
+        finding({ line: 600 }), // 恰好落在第二个 hunk 的起行
+      ]),
+    ]);
+
+    const findings = await make(llm).review(input());
+
+    expect(findings.map((f) => f.line)).toEqual([null, null, 514, 600]);
+    // message 不受影响：置 null 只是去锚点，不是丢意见
+    expect(findings).toHaveLength(4);
+  });
+
+  it('path 不在本次变更文件里 → line 一并置 null（不锚到别处）', async () => {
+    const llm = new FakeLlm([JSON.stringify([finding({ path: 'libStore/diskManager.c', line: 12 })])]);
+
+    const findings = await make(llm).review(input());
+
+    expect(findings).toEqual([{ path: 'libStore/diskManager.c', line: null, severity: 'warn', message: '未校验容器可用性' }]);
+  });
+
+  it('纯删除 hunk 覆盖的行不算是变更行（changedRanges 口径）', async () => {
+    const deletionOnly: DiffFile[] = [
+      {
+        path: 'a.c',
+        additions: 0,
+        deletions: 2,
+        hunks: [{ oldStart: 10, oldLines: 2, newStart: 10, newLines: 0, lines: [{ t: '-', s: 'x;' }, { t: '-', s: 'y;' }] }],
+      },
+    ];
+    const llm = new FakeLlm([JSON.stringify([finding({ path: 'a.c', line: 10 })])]);
+
+    const findings = await make(llm).review(input({ diff: deletionOnly }));
+
+    expect(findings[0].line).toBeNull();
+  });
+
+  it('diff 超预算 → user prompt 里含「已截断」', async () => {
+    const llm = new FakeLlm(['[]']);
+
+    await make(llm, { diffBudget: 60 }).review(input());
+
+    expect(llm.calls[0].user).toContain('已截断');
+  });
+
+  it('contextProvider 抛错 → 上下文降级为空，初审照常进行', async () => {
+    const llm = new FakeLlm([JSON.stringify([finding()])]);
+    const boom = async (): Promise<never> => {
+      throw new Error('codegraph 挂了');
+    };
+
+    const findings = await make(llm, { contextProvider: boom }).review(input());
+
+    expect(findings).toHaveLength(1);
+    // 上下文段不可为空串占位：没取到就不出现源码片段，但 diff 与影响面仍在
+    expect(llm.calls[0].user).toContain('Index: libStore/StorePicMgr.c');
+  });
+
+  it('llm=null → review() 抛「未配置 LLM 端点」；health() === false', async () => {
+    const reviewer = make(null);
+
+    await expect(reviewer.review(input())).rejects.toThrow('未配置 LLM 端点');
+    expect(await reviewer.health()).toBe(false);
+  });
+
+  it('health() 透传 llm.health() 的布尔值', async () => {
+    class Unhealthy extends FakeLlm {
+      override async health(): Promise<boolean> {
+        return false;
+      }
+    }
+    expect(await make(new FakeLlm(['[]'])).health()).toBe(true);
+    expect(await make(new Unhealthy(['[]'])).health()).toBe(false);
+  });
+});
