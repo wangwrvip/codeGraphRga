@@ -94,12 +94,22 @@ interface ProjectRow {
  * 把某条提交的 `changed_files` 归一成**项目相对路径**再喂给订阅匹配。
  *
  * 为什么必须归一（T20 实测的跨任务接缝）：写 `changed_files` 的是同步管道的
- * `svn log`（`svn-sync.processor.ts`），它给的是**仓库根相对**路径（FGV100 实测形如
+ * `svn log`（`svn-sync.processor.ts`），它给的是**仓库根锚定**路径（FGV100 实测形如
  * `/trunk/NVR_APP/branches/projectMixmultiple/libStore/x.c`）；而 `matchPath` 的契约
  * （`@kb/shared/glob.ts` 文件头）与影响面（`commits.impact.files[].path`，走
  * `toProjectRelativePath`）都是**项目相对**。不归一的话，管理端按 UI 提示写的
- * `app/video/**` 这类 pattern 在生产里**永不命中**——通知静默漏发，而整条链路没有任何报错。
- * svn_url 已是项目目录（FGV100 即如此）时该函数是空操作。
+ * `libStore/**`、`app/video/**` 这类 pattern 在生产里**永不命中**——通知静默漏发，
+ * 而整条链路没有任何报错。
+ *
+ * ⚠ 不要以为「svn_url 已是项目目录时这里是空操作」——**恰恰相反**：FGV100 的 `svn_url`
+ * **就是**项目目录（`…/branches/projectMixmultiple`），而 `svn log` 的路径仍是仓库根锚定的
+ * `/trunk/...`。能剥掉 FGV100 的**只有** `toProjectRelativePath` 的第②步（按 svn_url 的
+ * 最后一段 `projectMixmultiple` 定位并剥除）；第①步「剥仓库根」比的是不带前导 `/` 的
+ * 仓库路径段，对以 `/` 开头的 log 路径**永不生效**。
+ * （`svn-path.ts` 文件头里那句「空操作」描述的是 `svn diff` 的 Index 路径——它相对 URL 打印，
+ * 适用前提不同，不可搬到这里。）
+ * 删掉这次归一 = 上面那条「静默漏通知」整段复发；单测已按真实形态钉住
+ * （`notify.processor.spec.ts` 的「changed_files 是仓库根相对形态」用例）。
  */
 function changedFilesOf(project: ProjectRow, files: string[] | null): string[] {
   return (files ?? []).map((p) => toProjectRelativePath(project.svn_url, p));

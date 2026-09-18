@@ -98,9 +98,17 @@ const commitRow = (revision: number, files: string[], over: Record<string, unkno
   ...over,
 });
 
+/**
+ * 真实 FGV100 形态的 svn_url：**项目目录本身**（分支 URL，不是仓库根）。
+ * 夹具必须带上它——`changedFilesOf` 靠它做归一，缺了这一列（或让它取不到）会让归一在单测里
+ * 恒为空操作，从而**掩盖**「changed_files 是仓库根锚定路径」这个真实形态（T20 审查 I-2）。
+ */
+const SVN_URL = 'https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple';
+
 const projectRow = (over: Record<string, unknown> = {}) => ({
   name: '监控平台',
   slug: 'fgv100',
+  svn_url: SVN_URL,
   product_slug: 'surveillance',
   quiet_hours: null,
   ...over,
@@ -229,6 +237,47 @@ describe('NotifyProcessor.runBatch：批次聚合 + 订阅过滤 + 站内信兜�
     expect(inbox.map((i) => i.userId)).toEqual([2]);
     expect(wecom.sent.map((s) => s.address)).toEqual(['u2']);
     expect(r.subscribers).toBe(1);
+  });
+
+  it('路径订阅吃的是**项目相对**路径：changed_files 是 svn log 的仓库根锚定形态时必须先归一，否则 pattern 永不命中', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox } = makeProcessor(
+      {
+        // 真实 svn log 形态（FGV100 dev 库实测）：仓库根锚定，项目段只是路径中间的一段
+        commits: [commitRow(101, ['/trunk/NVR_APP/branches/projectMixmultiple/libStore/StorePicMgr.c'])],
+        // svn_url = 项目目录本身（见 SVN_URL）：能剥掉这个前缀的只有 toProjectRelativePath 的第②步
+        project: [projectRow()],
+        // 管理端按 UI 提示写的项目相对 pattern
+        subs: [subRow(1, 'libStore/**'), subRow(2, 'app/video/**')],
+        prefs: [prefRow(1, 'wecom', 'u1'), prefRow(2, 'wecom', 'u2')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    const r = await processor.runBatch(7, [101], 'b-3b');
+
+    // 不归一的话路径是 `trunk/NVR_APP/branches/projectMixmultiple/libStore/...`：
+    // 两条 pattern 都匹配不上 ⇒ subscribers=0、站内信 0 行、send 0 次（静默漏通知）
+    expect(inbox.map((i) => i.userId)).toEqual([1]);
+    expect(wecom.sent.map((s) => s.address)).toEqual(['u1']);
+    expect(r.subscribers).toBe(1);
+  });
+
+  it('越界文件不被误剥：别的分支下的同名目录仍算「项目外路径」，不命中项目内 pattern', async () => {
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(102, ['/trunk/NVR_APP/branches/otherBranch/libStore/x.c'])],
+        project: [projectRow()],
+        subs: [subRow(1, 'libStore/**')],
+      },
+      noChannels,
+    );
+
+    const r = await processor.runBatch(7, [102], 'b-3c');
+
+    // 路径里根本没有项目段 ⇒ toProjectRelativePath 原样返回 ⇒ 项目内 pattern 不该命中
+    expect(r.subscribers).toBe(0);
+    expect(inbox).toHaveLength(0);
   });
 
   it('项目未配渠道 → 3 人各写 1 条站内信、send 0 次、fallbackInbox=3、不抛错', async () => {

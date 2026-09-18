@@ -313,10 +313,17 @@ export class ReviewProcessor {
    * 该 revision 的**项目相对**变更文件集合（路由匹配的输入）。
    *
    * 必须在这里归一：`commits.changed_files` 是同步管道从 `svn log` 原样落库的，而 svn log 给的是
-   * **仓库根相对**路径（T20 在临时仓库与真实 FGV100 的 dev 库上都实测到 `/trunk/.../x.c` 形态）；
-   * `matchPath` / `matchAny` 的契约、以及影响面 `impact.files[].path` 都是项目相对。
-   * 不归一的话管理端按提示写的 `driver/**` 这类规则在生产里永不命中，而指派会静默回落到项目默认
-   * 评审人——「路由配了但没用」不会有任何报错。svn_url 已是项目目录时该函数是空操作。
+   * **仓库根锚定**路径（T20 在临时仓库与真实 FGV100 的 dev 库上都实测到
+   * `/trunk/NVR_APP/branches/projectMixmultiple/libStore/x.c` 形态）；`matchPath` / `matchAny`
+   * 的契约、以及影响面 `impact.files[].path` 都是项目相对。不归一的话管理端按提示写的
+   * `driver/**`、`libStore/**` 这类规则在生产里永不命中，而指派会静默回落到项目默认评审人
+   * ——「路由配了但没用」不会有任何报错。
+   *
+   * ⚠ 不要以为「svn_url 已是项目目录时这里是空操作」——**恰恰相反**：FGV100 的 `svn_url`
+   * **就是**项目目录（`…/branches/projectMixmultiple`），而 log 路径仍是仓库根锚定的 `/trunk/...`。
+   * 能剥掉它的**只有** `toProjectRelativePath` 的第②步（按 svn_url 最后一段定位并剥除）；
+   * 第①步「剥仓库根」对以 `/` 开头的 log 路径**永不生效**。删掉这次归一会让上面那条
+   * 「路由静默失效」整段复发；单测已按真实形态钉住（`review.processor.spec.ts`）。
    */
   private async changedFiles(project: ProjectRow, revision: number): Promise<string[]> {
     const rows = (await this.ds.query(`SELECT changed_files FROM commits WHERE project_id=$1 AND revision=$2`, [
