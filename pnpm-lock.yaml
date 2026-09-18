@@ -148,6 +148,9 @@ importers:
       '@kb/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@kb/llm-client':
+        specifier: workspace:*
+        version: link:../../packages/llm-client
       '@kb/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -225,6 +228,15 @@ importers:
       ts-node:
         specifier: ^10.9.2
         version: 10.9.2(@swc/core@1.16.2)(@types/node@22.20.3)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
+  packages/llm-client:
+    devDependencies:
+      '@kb/shared':
+        specifier: workspace:*
+        version: link:../shared
       typescript:
         specifier: ^5.7.2
         version: 5.9.3

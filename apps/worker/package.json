@@ -5,6 +5,7 @@
   "dependencies": {
     "@kb/codegraph-client": "workspace:*",
     "@kb/db": "workspace:*",
+    "@kb/llm-client": "workspace:*",
     "@kb/shared": "workspace:*",
     "@kb/svn-client": "workspace:*",
     "@nestjs/common": "^10.4.15",
