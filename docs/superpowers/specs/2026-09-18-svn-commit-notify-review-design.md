@@ -83,9 +83,18 @@ watch 在处理器返回后读取本批次新增的 revision 列表（`last_sync
 
 1. 取该 revision 的 diff（复用 `SvnClient.diff` + `parseUnifiedDiff`）。
 2. 对每个变更文件，用其**变更后的行区间**去 codegraph 项目的节点表匹配符号：
-   `nodes.file_path = ? AND start_line <= 区间上界 AND end_line >= 区间下界`。
-3. 命中的符号逐个取调用方（`getImpactRadius`/`affected`，经 `CodegraphQueryClient`）。
+   `nodes.file_path = ? AND kind <> 'file' AND start_line <= 区间上界 AND end_line >= 区间下界`。
+3. 命中的符号逐个取影响半径（**`codegraph impact <symbol> --json`**，经 `CodegraphQueryClient` 新增的 `impact()`）。
 4. 结果聚合去重，按「变更符号 → 其调用方」两层结构落库。
+
+**两条实测事实（2026-09-18 本机核实，实现必须遵守）**：
+
+- **影响半径用 `impact`，不是 `affected`**。`codegraph affected` 的语义是「找出被改动源文件影响的**测试文件**」，与影响半径无关；
+  影响半径是 `codegraph impact <symbol> [-d depth] --json`（其 JSON 数组字段名叫 `affected`，容易误读）。
+  上游 `openspec/.../design.md` 写的「getImpactRadius/affected」表述不准确，以本条为准。
+- **行区间匹配必须带 `kind <> 'file'`**。索引为每个文件额外建了一个 `kind='file'` 的整文件节点
+  （实测 `SoftKeyBoard.cpp(1-1280)`、`StorePicMgr.c(1-846)`，全库 3043 个）。不加这条过滤，
+  **任何行区间都会命中该文件节点**，符号级永远「有命中」，§2.2 的文件级降级将永不触发。
 
 ### 2.2 降级链
 
