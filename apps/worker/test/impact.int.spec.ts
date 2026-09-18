@@ -10,17 +10,21 @@ import Redis from 'ioredis';
 import { createDataSource } from '@kb/db';
 import {
   QUEUE_NOTIFY,
+  createCredentialCipher,
   loadPlatformConfig,
   notifyJobId,
   projectWorkdir,
   reviewJobId,
+  type CredentialCipher,
   type NotifyJobData,
   type ReviewJobData,
 } from '@kb/shared';
-import type { SvnClient } from '@kb/svn-client';
+import type { SvnAuth, SvnClient } from '@kb/svn-client';
 import type { ImpactRef } from '@kb/codegraph-client';
 import { ImpactProcessor, type ImpactDeps2 } from '../src/impact/impact.processor';
+import { ImpactWorkerService } from '../src/impact/impact-worker.service';
 import { SqliteNodeLookup } from '../src/impact/node-lookup';
+import { WatchWorkerService } from '../src/watch/watch-worker.service';
 
 const RUN = process.env.KB_IT === '1';
 const d = describe.skipIf(!RUN);
@@ -53,6 +57,10 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
   let dbPath: string;
   let projectId: number;
   let conn: { host: string; port: number; db: number };
+  let cipher: CredentialCipher;
+  let adminId: number;
+  /** fakeSvn 记录的最近一次 auth：带凭据项目必须收到解密后的 auth，匿名项目必须收到 undefined */
+  let authSeen: SvnAuth | undefined;
 
   /** 假 workdir 里的索引库：整文件节点 + 两个符号（行号与下面的 diff 对齐） */
   const createIndexDb = async (): Promise<void> => {
@@ -92,7 +100,8 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
   };
 
   const fakeSvn = {
-    diff: async (_url: string, _from: number, to: number): Promise<string> => {
+    diff: async (_url: string, _from: number, to: number, auth?: SvnAuth): Promise<string> => {
+      authSeen = auth;
       const out = DIFF_OF[to];
       if (!out) throw new Error(`用例未预置 r${to} 的 diff`);
       return out;
@@ -107,11 +116,16 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
     new ImpactProcessor({
       ds,
       svn: fakeSvn,
+      cipher,
       lookupFactory: (dir) => new SqliteNodeLookup(join(dir, '.codegraph', 'codegraph.db')),
       callersFactory: () => fakeCallers,
       queue,
       ...over,
     });
+
+  /** 只数本项目下发给我这个 admin 的站内信（notifications 会广播给全体 admin，必须按 user_id 过滤） */
+  const notesFor = async (userId: number): Promise<Array<{ level: string; title: string }>> =>
+    ds.query(`SELECT level, title FROM notifications WHERE project_id=$1 AND user_id=$2`, [projectId, userId]);
 
   const impactOf = async (revision: number): Promise<{ level: string; reason?: string; files: Array<{ path: string; level: string; symbols: Array<{ name: string; url: string }>; callers: Array<{ name: string }> }> }> =>
     (await ds.query(`SELECT impact FROM commits WHERE project_id=$1 AND revision=$2`, [projectId, revision]))[0].impact;
@@ -124,7 +138,10 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
     dbPath = join(workdir, '.codegraph', 'codegraph.db');
     await createIndexDb();
 
+    // 主密钥：带凭据项目的影响面要解密 svn 凭据（与 watch/sync 集成用例同一夹具口径）
+    process.env.KB_MASTER_KEY ||= Buffer.alloc(32, 10).toString('base64');
     const cfg = loadPlatformConfig(process.cwd());
+    cipher = createCredentialCipher(cfg.masterKey as string);
     ds = createDataSource(cfg.pg, { database: 'kb_test' });
     await ds.initialize();
     await ds.runMigrations();
@@ -135,6 +152,11 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
       [PROJECT_SLUG, SVN_URL, PRODUCT_SLUG],
     );
     projectId = (await ds.query(`SELECT id FROM projects WHERE slug=$1`, [PROJECT_SLUG]))[0].id;
+    // 站内信收件人：本用例自建管理员，避免依赖其它用例留下的用户
+    await ds.query(
+      `INSERT INTO users (username, password_hash, role) VALUES ('it-impact-admin','x','admin') ON CONFLICT (username) DO UPDATE SET role='admin'`,
+    );
+    adminId = (await ds.query(`SELECT id FROM users WHERE username='it-impact-admin'`))[0].id;
     // commits 行按 change 2 管道的产物形态插入：changed_files 有值、impact 为 NULL（本任务只写 impact）
     for (const rev of [4, 5, 6]) {
       await ds.query(
@@ -164,6 +186,9 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
     await redis?.flushdb().catch(() => undefined);
     await redis?.quit().catch(() => undefined);
     if (ds) {
+      // notifications.project_id 是 ON DELETE SET NULL：删项目不会带走站内信，必须显式清
+      await ds.query(`DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE username='it-impact-admin')`).catch(() => undefined);
+      await ds.query(`DELETE FROM users WHERE username='it-impact-admin'`).catch(() => undefined);
       await ds.query(`DELETE FROM sync_events WHERE project_id IN (SELECT id FROM projects WHERE slug LIKE 'it-impact-%')`).catch(() => undefined);
       await ds.query(`DELETE FROM commits WHERE project_id IN (SELECT id FROM projects WHERE slug LIKE 'it-impact-%')`).catch(() => undefined);
       await ds.query(`DELETE FROM projects WHERE slug LIKE 'it-impact-%'`).catch(() => undefined);
@@ -200,6 +225,9 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
     expect(impact.level).toBe('file');
     expect(impact.files[0]).toMatchObject({ path: 'libStore/StorePicMgr.c', level: 'file' });
     expect(impact.files[0].symbols.map((s) => s.name)).toEqual(['picStore_DISK', 'picStoreFromFile']);
+    // 文件级降级不取调用方（扇出闸）：整文件最多 200 个符号，逐符号取调用方会滚到数千条
+    expect(impact.files[0].callers).toEqual([]);
+    expect(impact.files[0].reason).toContain('文件级');
   }, 60_000);
 
   it('节点库缺失（删掉 .codegraph/codegraph.db）→ level=unavailable + reason，且 commits.impact 仍然写入（不抛错）', async () => {
@@ -254,5 +282,57 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
     );
     expect(events.map((e: { kind: string }) => e.kind).sort()).toEqual(['notify', 'review']);
     expect(events[0].detail.message).toContain('Redis 抖动');
+  }, 60_000);
+
+  it('带凭据项目：svn diff 必须带上解密后的 auth（匿名调用在带凭据项目上会被 svn 直接拒掉）', async () => {
+    // 匿名项目：auth 必须是 undefined（不要凭空造凭据）
+    await build().runBatch(projectId, [4], 'b7a');
+    expect(authSeen).toBeUndefined();
+
+    // 带凭据项目：密文三元组按 api 侧口径写入，掩码列只存掩码
+    const triple = cipher.encrypt(JSON.stringify({ username: 'impact-user', password: 'pw-1' }));
+    await ds.query(
+      `UPDATE projects SET cred_enc=$2, cred_iv=$3, cred_tag=$4, cred_username_masked=$5 WHERE id=$1`,
+      [projectId, triple.enc, triple.iv, triple.tag, 'imp***'],
+    );
+    try {
+      await build().runBatch(projectId, [4], 'b7b');
+
+      expect(authSeen).toMatchObject({ username: 'impact-user', password: 'pw-1' });
+      // 解密审计只留掩码，不落明文密码
+      const credRows = await ds.query(
+        `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='cred' ORDER BY id DESC LIMIT 1`,
+        [projectId],
+      );
+      expect(credRows[0].detail).toMatchObject({ op: 'decrypt', usernameMasked: 'imp***', hasCert: false });
+      expect(JSON.stringify(credRows[0].detail)).not.toContain('pw-1');
+    } finally {
+      await ds.query(
+        `UPDATE projects SET cred_enc=NULL, cred_iv=NULL, cred_tag=NULL, cred_username_masked=NULL WHERE id=$1`,
+        [projectId],
+      );
+    }
+  }, 60_000);
+
+  it('跨任务：impact 的终态审计不得顶掉 watch 的告警幂等闸（同事故同文案仍只发 1 条站内信）', async () => {
+    const err = new Error('数据库不可用：连接被拒绝');
+    const watch = new WatchWorkerService(ds);
+    const impact = new ImpactWorkerService(ds);
+    const watchJob = { id: 'watch-final', data: { projectId }, opts: { attempts: 1 }, attemptsMade: 1 } as never;
+
+    // ① 一次 watch 终态失败 → 1 条站内信 + 一条 phase='final' 的 watch/error 审计
+    await watch.handleJobFailed(watchJob, err);
+    expect(await notesFor(adminId)).toHaveLength(1);
+
+    // ② impact 终态失败：同 kind='watch' + status='error' 的审计（detail.phase='impact-final'）
+    await impact.handleJobFailed(
+      { id: 'impact-final', data: { projectId, batchId: 'b8' }, opts: { attempts: 1 }, attemptsMade: 1 } as never,
+      new Error('影响面批次失败：索引库缺失'),
+    );
+
+    // ③ 同一事故再来一轮同文案 watch 终态失败 → 幂等闸必须仍然命中（旧实现会因最近一条 watch/error
+    //    变成 impact 那条而误判成「新事故」，给全体 admin 重复发告警）
+    await watch.handleJobFailed(watchJob, err);
+    expect(await notesFor(adminId)).toHaveLength(1);
   }, 60_000);
 });

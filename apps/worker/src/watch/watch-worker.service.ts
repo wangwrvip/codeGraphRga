@@ -123,9 +123,13 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
       //   （SvnError 文案内嵌 URL，同一项目跨故障逐字相同完全可能）—— 而「失败没人看见」正是本功能要防的；
       // - 成功轮的收尾审计就取管道的 `svn/info{phase:'done'}`：空闲轮不写任何 watch 审计，
       //   只有它是「这一轮真的跑完了」的既成事实（跨进程重启、多 worker 实例同样有效）。
+      // - 还必须只认**本链路自己的终态行**（phase='final'，兼容无 phase 的历史行）：impact 任务的终态审计
+      //   同样落 kind='watch' + status='error'（detail.phase='impact-final'，字段名也含 message），
+      //   不过滤的话它会占住本闸门读的「最近一条」，把同文案的重复失败误判成新事故 → 给全体 admin 重复告警。
       const lastFinal: Array<{ message: string | null }> = await this.ds.query(
         `SELECT detail->>'message' AS message FROM sync_events
           WHERE project_id=$1 AND kind='watch' AND status='error'
+            AND (detail->>'phase' IS NULL OR detail->>'phase' = 'final')
             AND id > COALESCE((SELECT max(id) FROM sync_events
                                 WHERE project_id=$1 AND kind='svn' AND status='info'
                                   AND detail->>'phase'='done'), 0)

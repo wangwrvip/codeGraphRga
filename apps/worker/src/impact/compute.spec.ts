@@ -143,7 +143,25 @@ describe('computeImpact：行区间不命中 → 整文件降级', () => {
     });
 
     expect(impact.level).toBe('file');
-    expect(impact.files[0]).toEqual({ path: 'gen/empty.c', level: 'file', symbols: [], callers: [] });
+    expect(impact.files[0]).toMatchObject({ path: 'gen/empty.c', level: 'file', symbols: [], callers: [] });
+    expect(impact.files[0].reason).toBeTruthy();
+  });
+
+  it('文件级降级不取调用方（callers:[] + reason 标注），callers 一次都不许调', async () => {
+    let calls = 0;
+    const impact = await computeImpact([diffFile(FILE, [[900, 910]])], {
+      lookup: lookupOf({ range: [], file: [row('a', 1, 5), row('b', 10, 20)] }),
+      callers: async () => {
+        calls += 1;
+        return [{ name: 'caller', kind: 'function', path: 'p.c', line: 1 }];
+      },
+      url,
+    });
+
+    // 整文件符号可达 200 个 × 单符号 20 条 = 4000 条 caller 落一个 jsonb；文件级置信度最低，直接不取
+    expect(impact.files[0].callers).toEqual([]);
+    expect(calls).toBe(0);
+    expect(impact.files[0].reason).toContain('文件级');
   });
 });
 

@@ -9,6 +9,7 @@ import {
   QUEUE_REVIEW,
   SVN_TIMEOUT_MS,
   assertMasterKeyUsable,
+  createCredentialCipher,
   loadPlatformConfig,
   type ImpactJobData,
   type NotifyJobData,
@@ -51,9 +52,11 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit(): Promise<void> {
     const cfg = loadPlatformConfig(process.cwd());
-    // 本服务自己不解密凭据，但保留与 api/SyncWorkerService/WatchWorkerService 一致的拒启语义：
-    // 主密钥缺失而有密文时，带凭据的项目影响面会整片降级成 unavailable，宁可在启动期就报错
+    // 本服务不解密凭据（凭据解密在 ImpactProcessor.resolveAuth 里按项目做），但保留与
+    // api/SyncWorkerService/WatchWorkerService 一致的拒启语义：主密钥缺失而有密文时，
+    // 带凭据项目的影响面会整片降级成 unavailable，宁可在启动期就报错
     await assertMasterKeyUsable(this.ds, cfg.masterKey);
+    const cipher = cfg.masterKey ? createCredentialCipher(cfg.masterKey) : null;
 
     const query = new CodegraphQueryClient();
     this.impactQueue = new Queue(QUEUE_IMPACT, { connection: cfg.redis });
@@ -63,6 +66,7 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
     this.processor = new ImpactProcessor({
       ds: this.ds,
       svn: new SvnClient(),
+      cipher,
       lookupFactory: (workdir) => new SqliteNodeLookup(join(workdir, '.codegraph', 'codegraph.db')),
       callersFactory: (workdir) => (symbol) => query.impact(workdir, symbol, { depth: IMPACT_DEPTH }),
       queue: downstreamRouter(this.notifyQueue, this.reviewQueue),
@@ -125,10 +129,13 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
 
 /**
  * ImpactDeps2.queue 声明为**单条** Queue，但 notify 与 review 分属两条队列（QUEUE_NOTIFY / QUEUE_REVIEW，
- * 各自有独立消费者）。这里给一个只实现 add 的路由适配器按 job 名分流——处理器只用到 add，
- * 其余 Queue 成员不会被触及；分成两个字段会改掉 T5 简报定下的接口契约。
+ * 各自有独立消费者；两者通过 jobId 前缀共用「按批去重」的语义）。这里给一个只实现 add 的路由适配器按
+ * job 名分流——处理器只用到 add，其余 Queue 成员不会被触及；分成两个字段会改掉 T5 简报定下的接口契约。
+ *
+ * 未知 job 名直接抛错：静默落到 notify 会把「job 名错配」变成无信号故障（评审不建、通知重复），
+ * 抛错至少让处理器那侧的 try/catch + 审计把这件事记下来。
  */
-function downstreamRouter(
+export function downstreamRouter(
   notify: Queue<NotifyJobData>,
   review: Queue<ReviewJobData>,
 ): Queue<NotifyJobData | ReviewJobData> {
@@ -137,8 +144,12 @@ function downstreamRouter(
     [REVIEW_JOB_NAME]: review,
   };
   const router = {
-    add: (name: string, data: unknown, opts?: unknown) =>
-      (byName[name] ?? notify).add(name, data as never, opts as never),
+    // 保持真 Queue.add 的 promise 契约：未知 job 名以 rejected promise 形式失败，而不是同步抛
+    async add(name: string, data: unknown, opts?: unknown) {
+      const target = byName[name];
+      if (!target) throw new Error(`未知 job 名「${name}」：下游只有 ${NOTIFY_JOB_NAME}/${REVIEW_JOB_NAME} 两条队列`);
+      return target.add(name, data as never, opts as never);
+    },
   };
   return router as unknown as Queue<NotifyJobData | ReviewJobData>;
 }

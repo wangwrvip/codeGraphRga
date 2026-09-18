@@ -1,5 +1,6 @@
 import type { Queue } from 'bullmq';
 import type { DataSource } from 'typeorm';
+import { ProjectEntity } from '@kb/db';
 import {
   buildBrowseUrl,
   loadPlatformConfig,
@@ -9,11 +10,12 @@ import {
   reviewJobId,
   toProjectRelativePath,
   type CommitImpact,
+  type CredentialCipher,
   type NotifyJobData,
   type PlatformConfig,
   type ReviewJobData,
 } from '@kb/shared';
-import type { SvnClient } from '@kb/svn-client';
+import type { SvnAuth, SvnClient } from '@kb/svn-client';
 import type { ImpactRef } from '@kb/codegraph-client';
 import { computeImpact } from './compute';
 import type { NodeLookup } from './node-lookup';
@@ -26,22 +28,19 @@ export const REVIEW_JOB_NAME = 'review';
 export interface ImpactDeps2 {
   ds: DataSource;
   svn: SvnClient;
+  /** 主密钥可用时由 worker 装配；为 null 时带凭据项目会整批降级（与 SyncWorkerService 同款语义） */
+  cipher: CredentialCipher | null;
   lookupFactory: (workdir: string) => NodeLookup;
   callersFactory: (workdir: string) => (s: string) => Promise<ImpactRef[]>;
   /** 下游投递面；生产按 job 名路由到 notify / review 两条队列（见 ImpactWorkerService） */
   queue: Queue<NotifyJobData | ReviewJobData>;
 }
 
-interface ProjectRow {
-  id: number;
-  slug: string;
-  svnUrl: string;
-  productSlug: string;
-}
-
 /** 一批次只准备一次的外部面（见 prepare） */
 interface Prepared {
-  project: ProjectRow;
+  svnUrl: string;
+  /** 解密后的 svn 凭据；匿名项目为 undefined（svn diff 必须原样带上它，否则带凭据项目会立即被 E170001 拒掉） */
+  auth: SvnAuth | undefined;
   lookup: NodeLookup;
   callers: (s: string) => Promise<ImpactRef[]>;
   url: (loc: { path: string; line: number }) => string;
@@ -60,6 +59,7 @@ const REASON_MAX = 300;
 export class ImpactProcessor {
   private readonly ds: DataSource;
   private readonly svn: SvnClient;
+  private readonly cipher: CredentialCipher | null;
   private readonly lookupFactory: (workdir: string) => NodeLookup;
   private readonly callersFactory: (workdir: string) => (s: string) => Promise<ImpactRef[]>;
   private readonly queue: Queue<NotifyJobData | ReviewJobData>;
@@ -68,6 +68,7 @@ export class ImpactProcessor {
   constructor(deps: ImpactDeps2) {
     this.ds = deps.ds;
     this.svn = deps.svn;
+    this.cipher = deps.cipher;
     this.lookupFactory = deps.lookupFactory;
     this.callersFactory = deps.callersFactory;
     this.queue = deps.queue;
@@ -110,17 +111,53 @@ export class ImpactProcessor {
     }
   }
 
-  /** 准备一次批处理的外部面：项目行 + 索引库句柄 + 调用方取数 + 定位链接生成 */
+  /** 准备一次批处理的外部面：项目行 + 解密后的凭据 + 索引库句柄 + 调用方取数 + 定位链接生成 */
   private async prepare(projectId: number): Promise<Prepared> {
-    const project = await this.loadProject(projectId);
-    const workdir = projectWorkdir(this.cfg.productsRoot, project.productSlug, project.slug);
-    const { productSlug, slug } = project;
+    const project = await this.ds.getRepository(ProjectEntity).findOneBy({ id: projectId });
+    if (!project) throw new Error(`项目 ${projectId} 不存在，无法计算影响面`);
+    const productSlug = await this.productSlug(project.productId);
+    const workdir = projectWorkdir(this.cfg.productsRoot, productSlug, project.slug);
+    const auth = await this.resolveAuth(project);
+    const { slug, svnUrl } = project;
     return {
-      project,
+      svnUrl,
+      auth,
       lookup: this.lookupFactory(workdir),
       callers: this.callersFactory(workdir),
       url: (loc) => buildBrowseUrl({ productSlug, projectSlug: slug, ...loc }),
     };
+  }
+
+  /**
+   * api 加密 / worker 解密（与 svn-sync.processor.resolveAuth 同款口径，含 cred 审计、**只记掩码**）。
+   * 刻意不抽公共 helper：那要动 T5 已交付的 svn-sync.processor.ts（禁止修改文件），
+   * 这段重复由两侧各自的用例守护。匿名项目返回 undefined。
+   */
+  private async resolveAuth(project: ProjectEntity): Promise<SvnAuth | undefined> {
+    if (!project.credEnc) return undefined;
+    if (!this.cipher) throw new Error('主密钥不可用，无法解密凭据（检查 KB_MASTER_KEY）');
+    const plaintext = this.cipher.decrypt({
+      enc: project.credEnc,
+      iv: project.credIv as string,
+      tag: project.credTag as string,
+    });
+    const { username, password } = JSON.parse(plaintext) as { username: string; password: string };
+    let certPem: string | undefined;
+    if (project.hasCert && project.certEnc) {
+      certPem = this.cipher.decrypt({
+        enc: project.certEnc, iv: project.certIv as string, tag: project.certTag as string,
+      });
+    }
+    // 审计只记事实（用户名掩码/是否证书），不落明文
+    await writeAudit(this.ds, project.id, 'cred', 'ok', {
+      op: 'decrypt', usernameMasked: project.credUsernameMasked, hasCert: !!certPem,
+    });
+    return { username: username || undefined, password, certPem };
+  }
+
+  private async productSlug(productId: number): Promise<string> {
+    const rows: Array<{ slug: string }> = await this.ds.query('SELECT slug FROM products WHERE id=$1', [productId]);
+    return rows[0]?.slug ?? `product-${productId}`;
   }
 
   /** 整批标 unavailable：逐 revision 落库（单条 UPDATE 失败只忽略它自己，不影响其余 revision） */
@@ -138,11 +175,12 @@ export class ImpactProcessor {
   /** 单个 revision：svn diff → 解析 + 剥项目路径 → computeImpact（任何失败都降级成 unavailable） */
   private async computeOne(prep: Prepared, revision: number): Promise<CommitImpact> {
     try {
-      // 与 change 3 的 commits diff 同口径：`svn diff -r N-1:N <项目 URL>`
-      const stdout = await this.svn.diff(prep.project.svnUrl, revision - 1, revision);
+      // 与 change 3 的 commits diff 同口径：`svn diff -r N-1:N <项目 URL>`，**必须带上 auth**——
+      // BASE_SVN_FLAGS 含 --non-interactive，带凭据项目匿名调用会立刻 E170001/E215004
+      const stdout = await this.svn.diff(prep.svnUrl, revision - 1, revision, prep.auth);
       const files = parseUnifiedDiff(stdout).map((f) => ({
         ...f,
-        path: toProjectRelativePath(prep.project.svnUrl, f.path),
+        path: toProjectRelativePath(prep.svnUrl, f.path),
       }));
       return await computeImpact(files, { lookup: prep.lookup, callers: prep.callers, url: prep.url });
     } catch (e) {
@@ -184,17 +222,6 @@ export class ImpactProcessor {
         }
       }
     }
-  }
-
-  private async loadProject(projectId: number): Promise<ProjectRow> {
-    const rows: ProjectRow[] = await this.ds.query(
-      `SELECT p.id, p.slug, p.svn_url AS "svnUrl", pr.slug AS "productSlug"
-         FROM projects p JOIN products pr ON pr.id = p.product_id WHERE p.id=$1`,
-      [projectId],
-    );
-    const row = rows[0];
-    if (!row) throw new Error(`项目 ${projectId} 不存在，无法计算影响面`);
-    return row;
   }
 }
 
