@@ -70,7 +70,11 @@ interface ReviewRow {
  *    + admin 告警 + `ai/error` 审计。评审本身照常等人处理（spec `ai-reviewer` 场景「引擎故障降级」）。
  *    这里**不吞 DB 级异常**：连 UPDATE 都写不进去时向上抛，由 worker 的 `failed` 面留日志——
  *    「降级也没记下来」比「任务失败」更需要被看到。
- * 3. **AI 无状态变更权**：本处理器不调用 transition()：AI 无状态变更权（设计 §5.3）。
+ *    但「探不通」**不等于**「初审完不成」：设计 §5.2 要求「连续失败**自动回退默认引擎**」，
+ *    回退由 `EngineRegistry.get()` 实现，所以本层先 `probe` 判健康、再以 `get()` 的返回**为准**
+ *    （见 `run()` 里的分支说明）——只有无路可退时才落 unavailable。
+ * 3. **告警去重、审计不去重**：同一条告警（同原因同引擎）进程内只发一次，审计按次数记（见 `degrade`）。
+ * 4. **AI 无状态变更权**：本处理器不调用 transition()：AI 无状态变更权（设计 §5.3）。
  *    `status` / `decided_at` / `decided_by` 在任何路径下都不出现在本文件的写语句里。
  *
  * 落库的**字段语义与 T14 的 `ReviewCommentsService.addAi` 完全一致**（worker 不能调 api，
@@ -82,6 +86,11 @@ export class AiReviewProcessor {
   private readonly ds: DataSource;
   private readonly deps: AiReviewDeps;
   private readonly cfg: PlatformConfig;
+  /**
+   * 已发过告警的「原因 + 引擎」组合（**进程内**，不落库、不跨进程——与 T18 的 `fallbackAlerted`
+   * 同一条纪律：重启 worker 即重新提醒一次）。上限是两个 reason × 引擎词表，不会增长。
+   */
+  private readonly alerted = new Set<string>();
 
   constructor(deps: AiReviewDeps) {
     this.ds = deps.ds;
@@ -110,18 +119,25 @@ export class AiReviewProcessor {
     }
 
     try {
-      // 引擎名按**当前**项目配置重算：评审建好之后管理员可能改过 ai_engine，
+      // 引擎名按**当前项目配置**落一次：评审建好之后管理员可能改过 ai_engine，
       // `reviews.ai_engine` 是 T13 建评审时的快照，不能代表这次初审用的是谁
-      await this.ds.query(`UPDATE reviews SET ai_engine=$2 WHERE id=$1`, [reviewId, row.ai_engine]);
+      const requested = row.ai_engine ?? '';
+      await this.ds.query(`UPDATE reviews SET ai_engine=$2 WHERE id=$1`, [reviewId, requested]);
 
       const workdir = projectWorkdir(this.cfg.productsRoot, row.product_slug, row.project_slug);
       const registry = this.deps.engines(row.project_id, workdir);
 
-      // 探测先行：探不通就别把这次初审判给一个已经坏掉的引擎（白等一次超时，且降级更晚被发现）
-      const probe = await registry.probe(row.ai_engine ?? '');
-      if (!probe.ok) return await this.degrade(row, `引擎不可用：${row.ai_engine ?? ''}`, 'engine-unavailable');
-
-      const reviewer = registry.get(row.ai_engine ?? '');
+      // 探测 + 取引擎：**`get()` 才是「这次实际该用哪个引擎」的唯一事实源**（设计 §5.2 的
+      // 「连续失败自动回退默认引擎」就实现在它里面）。因此 `probe.ok === false` **不再直接等于**
+      // unavailable——探不通只说明「想要的那个引擎不可用」，还得看注册表有没有把它换成别的：
+      //   - 换成了别的（`reviewer.engine !== requested`）⇒ 走回退，**初审继续工作**（这是设计要的）；
+      //   - 没换成（`reviewer.engine === requested`，例如配置的就是默认引擎而它也不健康）
+      //     ⇒ 无路可退，才落 unavailable。
+      const probe = await registry.probe(requested);
+      const reviewer = registry.get(requested);
+      if (!probe.ok && reviewer.engine === requested) {
+        return await this.degrade(row, `引擎不可用：${requested}`, 'engine-unavailable');
+      }
       const base: ReviewInput = {
         diff: await this.deps.loadDiff(row.project_id, row.revision),
         // 影响面没算出来（NULL）时退成 unavailable：prompt 里会显示成「（无影响面信息）」，
@@ -145,8 +161,10 @@ export class AiReviewProcessor {
   /** 评审 + 项目 + 产品 + 影响面（一条 SQL 取全，避免「评审行存在但项目已被删」这类中间态） */
   private async review(reviewId: number): Promise<ReviewRow | null> {
     const rows = (await this.ds.query(
-      `SELECT r.id, r.revision, r.ai_state, r.ai_engine,
-              p.id AS project_id, p.name AS project_name, p.slug AS project_slug,
+      // `ai_engine` 取的是 **projects** 的当前配置，不是 `reviews.ai_engine`（T13 建评审时的快照）：
+      // 管理员改过引擎之后重投的初审必须按新配置走，否则「改了配置也不生效」且页面显示的还是旧引擎
+      `SELECT r.id, r.revision, r.ai_state,
+              p.ai_engine, p.id AS project_id, p.name AS project_name, p.slug AS project_slug,
               p.ai_review_enabled, pr.slug AS product_slug, c.impact
          FROM reviews r
          JOIN projects p ON p.id = r.project_id
@@ -201,22 +219,32 @@ export class AiReviewProcessor {
   private async degrade(row: ReviewRow, error: string, reason: 'engine-unavailable' | 'ai-review-failed'): Promise<AiReviewResult> {
     await this.markUnavailable(row.id, error);
 
-    try {
-      await this.deps.notify.notifyUsers(
-        row.project_id,
-        await adminUserIds(this.ds, row.project_id),
-        {
-          title: `AI 初审失败：${row.project_name} r${row.revision}`,
-          markdown:
-            `项目「${row.project_name}」提交 r${row.revision} 的 AI 初审未能完成，评审本身不受影响。\n\n` +
-            `原因：${error}\n\n可在评审页查看该评审的 AI 状态。`,
-          // alert：引擎故障不受静默时段限制（design §3.5），否则告警会在夜里被默默吃掉
-          level: 'alert',
-        },
-        `/reviews/${row.id}`,
-      );
-    } catch (e) {
-      console.warn(`[ai] 项目 ${row.project_id} 初审降级告警未送出：${errorText(e)}`);
+    // 告警**去重**（进程内，按「原因 + 引擎」）：同一条告警只发一次。
+    // 引擎长期不可用时，每个评审各发一条 alert 会很快把 admin 收件箱刷满——「反而没人看」正是
+    // T18 给降级告警设闸时写下的理由（`reportFallback` 的 fallbackAlerted），这里沿用同一条纪律。
+    // 审计**不去重**：审计是给排查用的，按次数记录才看得出「坏了多久、影响多少条评审」。
+    // 键里带 reason 而不是只按引擎：一次瞬时故障（如 diff 取不到）不该把后来的**引擎故障**告警吞掉。
+    const alertKey = `${reason}:${row.ai_engine ?? ''}`;
+    if (!this.alerted.has(alertKey)) {
+      // 先置位再发（与 T18 同款）：告警面自己故障时不再无限重试同一条，收件箱的「只发一次」是硬语义
+      this.alerted.add(alertKey);
+      try {
+        await this.deps.notify.notifyUsers(
+          row.project_id,
+          await adminUserIds(this.ds, row.project_id),
+          {
+            title: `AI 初审失败：${row.project_name} r${row.revision}`,
+            markdown:
+              `项目「${row.project_name}」提交 r${row.revision} 的 AI 初审未能完成，评审本身不受影响。\n\n` +
+              `原因：${error}\n\n可在评审页查看该评审的 AI 状态。`,
+            // alert：引擎故障不受静默时段限制（design §3.5），否则告警会在夜里被默默吃掉
+            level: 'alert',
+          },
+          `/reviews/${row.id}`,
+        );
+      } catch (e) {
+        console.warn(`[ai] 项目 ${row.project_id} 初审降级告警未送出：${errorText(e)}`);
+      }
     }
 
     try {
@@ -260,9 +288,14 @@ function anchorOf(finding: Finding): { path: string | null; line: number | null 
 /**
  * 评论正文：`[severity] message` + 可选 `\n\n证据：<evidence>`。
  *
- * 与 T14 的 `composeAiBody` 逐字一致（`severity` 没有独立列，前端只渲染一个文本块；
- * 两条 AI 写入路径的产物必须长得一样）。`severity` 的词表校验在引擎侧的 `parseFindings`
- * 已做过，这里不重复造一份词表。
+ * **与 T14 的 `composeAiBody` 逐字一致**——这里刻意不采用 T19 简报字面的 `body = message`，
+ * 三条理由（协调者已裁决维持本实现）：
+ * 1. 简报同一句的硬约束是「字段语义与 T14 的 `addAi` **完全一致**」，body 是字段之一；
+ * 2. `review_comments` **没有 severity 独立列**（只有 review_id/path/line/body/author_id/source/engine）
+ *    ⇒ 照简报字面只写 message 会**静默丢掉严重度**，页面上的告警强度随之消失；
+ * 3. 前端只渲染 `body` 一个文本块（T14 结论），严重度没有第二个落点。
+ * 两条 AI 写入路径的产物必须逐字一致：同一份意见不该因为「谁写的」而在评审页上长得不一样。
+ * `severity` 的词表校验在引擎侧的 `parseFindings` 已做过，这里不重复造一份词表。
  */
 function composeBody(finding: Finding): string {
   const head = `[${finding.severity}] ${finding.message.trim()}`;

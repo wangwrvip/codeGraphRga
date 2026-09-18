@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { Queue } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import { createDataSource } from '@kb/db';
+import type { LlmClient } from '@kb/llm-client';
 import {
   AI_DIFF_DEFAULT_BUDGET,
   QUEUE_AI_REVIEW,
@@ -121,9 +122,9 @@ d('AI 初审编排：意见落库、降级、上下文取回（集成：真实 P
   });
 
   /** 计数版 fake 引擎：用来钉「该调的一次不落、不该调的绝不调」 */
-  const countingReviewer = (findings: Finding[]): AIReviewer & { calls: number } => {
+  const countingReviewer = (findings: Finding[], engineName = 'fake'): AIReviewer & { calls: number } => {
     const r = {
-      engine: 'fake',
+      engine: engineName,
       calls: 0,
       health: async () => true,
       review: async () => {
@@ -386,10 +387,11 @@ d('AI 初审编排：意见落库、降级、上下文取回（集成：真实 P
     expect(audits[0].detail).toMatchObject({ reason: 'ai-review-failed', reviewId: id });
   }, 120_000);
 
-  it('probe 不通 → 走降级分支：不调用 review()、ai_error=引擎不可用、admin 收到告警 + 审计', async () => {
+  it('probe 不通且**无路可退**（配置的就是默认引擎、它也不健康）→ 降级分支：不调用 review()、ai_error=引擎不可用', async () => {
     await addCommit(108, NO_IMPACT);
     const id = await addReview(108);
-    const engine = countingReviewer([]);
+    // 引擎名与项目配置一致 = 注册表没有把请求换成别的引擎 = 没有回退可用
+    const engine = countingReviewer([], 'llm-rag');
 
     const result = await processor({ engines: () => registryStub(engine, { ok: false, fallback: false }) }).run(id);
 
@@ -402,6 +404,73 @@ d('AI 初审编排：意见落库、降级、上下文取回（集成：真实 P
     expect(await inbox()).toHaveLength(1);
     expect(await inbox()).toMatchObject([{ level: 'alert' }]);
     expect((await aiAudits())[0]).toMatchObject({ status: 'error' });
+  }, 120_000);
+
+  it('设计 §5.2 自动回退：连续探测失败降级后，初审改用默认引擎继续跑通（不是每次都落 unavailable）', async () => {
+    await addCommit(119, NO_IMPACT);
+    const id = await addReview(119);
+    await setProject({ aiEngine: 'claude-headless' });
+
+    // **真注册表**（真降级机制，不是替身）：claude 二进制探不通，llm-rag 侧注入真 LLM 客户端。
+    // 只有连续 2 次探测失败才降级，因此第 1 次投递会 unavailable、第 2 次才吃到回退——
+    // 这正是生产里「引擎坏了之后的下一个任务」的真实序列。
+    const llm: LlmClient = {
+      chat: async () => JSON.stringify([{ path: 'driver/a.c', line: 1, severity: 'warn', message: '由 llm-rag 产出', evidence: 'e' }]),
+      chatStream: async function* () {
+        yield '';
+      },
+      health: async () => true,
+    };
+    const registry = new EngineRegistry({
+      workdir: WORKDIR,
+      llm,
+      contextProvider: async () => [],
+      contextBudget: 8192,
+      diffBudget: AI_DIFF_DEFAULT_BUDGET,
+      projectId,
+      ds,
+      notify: notify as unknown as EngineNotifier,
+      run: async (args: string[]) => {
+        // --version = 健康探测；审查调用同样失败（CLI 坏掉时两者一起坏）
+        if (args[0] === '--version') throw new Error('spawn claude ENOENT');
+        throw new Error('claude 退出码 127');
+      },
+    });
+    const p = processor({ engines: () => registry });
+
+    // 第 1 次：探不通、计数未达阈值 ⇒ 无路可退 ⇒ 降级（AI 状态 unavailable，评审本身不受影响）
+    expect((await p.run(id)).state).toBe('unavailable');
+    expect(await reviewRow(id)).toMatchObject({ ai_state: 'unavailable', status: 'pending' });
+    expect(await comments(id)).toHaveLength(0);
+
+    // 第 2 次：连续失败达阈值 ⇒ 注册表降级 ⇒ get() 回退到 llm-rag ⇒ **初审继续工作**
+    const second = await p.run(id);
+    expect(second.state).toBe('done');
+    const row = await reviewRow(id);
+    expect(row.ai_state).toBe('done'); // 关键：不是 unavailable
+    expect(row.ai_engine).toBe('claude-headless'); // 项目配置仍是它（谁被配置 ≠ 谁实际干活）
+    expect(await comments(id)).toMatchObject([{ engine: 'llm-rag', body: '[warn] 由 llm-rag 产出\n\n证据：e' }]);
+  }, 120_000);
+
+  it('降级告警只发一次：同一原因+引擎在同进程内连刷多次，admin 站内信 1 条而审计按次数记录', async () => {
+    const boom = { review: async () => { throw new Error('LLM 端点 502'); } };
+    // 同一个处理器实例 = 同一个进程（告警闸是进程内状态，与 T18 的 fallbackAlerted 同款）
+    const p = processor({ engines: () => registryStub(fakeReviewer([], boom)) });
+    const ids: number[] = [];
+    for (const rev of [120, 121, 122]) {
+      await addCommit(rev, NO_IMPACT);
+      ids.push(await addReview(rev));
+    }
+
+    for (const id of ids) expect((await p.run(id)).state).toBe('unavailable');
+
+    // 三次都降级、三次都记账；但 admin 只被提醒一次——引擎长期不可用时刷屏等于没人看
+    expect(await aiAudits()).toHaveLength(3);
+    const mail = await inbox();
+    expect(mail).toHaveLength(1);
+    expect(mail[0]).toMatchObject({ user_id: admin, level: 'alert', link: `/reviews/${ids[0]}` });
+    // 三条评审各自的状态都照落（告警去重**不得**顺带吞掉状态与审计）
+    for (const id of ids) expect((await reviewRow(id)).ai_state).toBe('unavailable');
   }, 120_000);
 
   it("项目 ai_review_enabled=false → ai_state=unavailable + ai_error='项目未启用 AI 初审'，不建评论也不告警", async () => {
