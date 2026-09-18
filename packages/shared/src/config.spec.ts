@@ -234,7 +234,10 @@ describe('dto：jobId 契约', () => {
     expect(notifyJobId(7, 'b1')).toBe('notify:7:b1');
     expect(reviewJobId(7, 'b1')).toBe('review:7:b1');
     expect(aiReviewJobId(9)).toBe('ai-review:9');
-    expect(reviewTimeoutJobId(9)).toBe('review-timeout:9');
+    // review-timeout 是**唯一**带阶段的 jobId：remind 与 escalate 各一个延迟任务，
+    // 两个都必须能定点移除，故各自有独立的 3 段 jobId（见 dto.ts 的契约注释）。
+    expect(reviewTimeoutJobId(9, 'remind')).toBe('review-timeout:9:remind');
+    expect(reviewTimeoutJobId(9, 'escalate')).toBe('review-timeout:9:escalate');
   });
 
   it('jobId 契约：同一 projectId 下 watch 与 watch-now、同批不同 batchId 互不冲突；既有 syncJobId 语义不变', () => {

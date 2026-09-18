@@ -20,6 +20,7 @@ import { ImpactModule } from './impact/impact.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
+import { UsersModule } from './users/users.module';
 
 @Injectable()
 export class BootstrapLifeCycle implements OnApplicationBootstrap {
@@ -35,7 +36,7 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
 }
 
 @Module({
-  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule, HooksModule, ImpactModule, NotificationsModule, SubscriptionsModule, ReviewsModule],
+  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule, HooksModule, ImpactModule, NotificationsModule, SubscriptionsModule, ReviewsModule, UsersModule],
   providers: [
     BootstrapLifeCycle,
     { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录 401

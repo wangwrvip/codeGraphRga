@@ -1,4 +1,4 @@
-import type { IndexStatus, ProjectStatus, UserRole } from './constants';
+import type { IndexStatus, NotifyLevel, ProjectStatus, UserRole } from './constants';
 
 export interface UserViewDto { id: number; username: string; role: UserRole }
 export interface ProductViewDto { id: number; slug: string; name: string; status: 'active' | 'disabled' }
@@ -33,7 +33,28 @@ export interface WatchJobData { projectId: number }
 /** 空载荷：唤醒扫描是全量 tick，不带参数 */
 export interface WatchScanJobData { }
 export interface ImpactJobData { projectId: number; revisions: number[]; batchId: string }
-export interface NotifyJobData { projectId: number; revisions: number[]; batchId: string }
+/**
+ * 提交通知批次载荷。
+ *
+ * `direct` 是 T13 追加的**定向投递**分支（可选，老载荷逐字兼容）：存在时 worker 的
+ * `dispatchNotifyJob` 走 `notifyUsers` 而不是订阅广播——评审结果回流用它是为了**不经过
+ * api 侧的渠道解密能力**（design §3.2：解密只在 worker），api 只把「通知谁、说什么」投进
+ * 队列，站内信写入与渠道推送都在 worker 收口。
+ */
+export interface NotifyJobData {
+  projectId: number;
+  revisions: number[];
+  batchId: string;
+  /** 定向投递：存在时只发给 `userIds`，不查订阅表、不向订阅者扩散 */
+  direct?: {
+    userIds: number[];
+    title: string;
+    body: string;
+    /** 站内相对路径（绝对链接由渲染层承担），无链接为 null */
+    link: string | null;
+    level: NotifyLevel;
+  };
+}
 export interface ReviewJobData { projectId: number; revisions: number[]; batchId: string }
 export interface AiReviewJobData { reviewId: number }
 export interface ReviewTimeoutJobData { reviewId: number; escalate: boolean }
@@ -62,7 +83,18 @@ export function reviewJobId(projectId: number, batchId: string): string {
 export function aiReviewJobId(reviewId: number): string {
   return `ai-review:${reviewId}`;
 }
-/** 禁止作 bullmq jobId（2 段带冒号 → 抛 `Custom Id cannot contain :`） */
-export function reviewTimeoutJobId(reviewId: number): string {
-  return `review-timeout:${reviewId}`;
+/**
+ * 超时提醒的两个阶段：`remind` = 提醒评审人；`escalate` = 升级提醒 admin（最多一次）。
+ * 两个阶段各投一个 delayed job，评审到达终态时**两个都要移除**。
+ */
+export type ReviewTimeoutPhase = 'remind' | 'escalate';
+/**
+ * **允许作 bullmq jobId**（恰好 3 段冒号，满足 bullmq 的自定义 id 限制）。
+ *
+ * 为什么带阶段：两个延迟任务必须能**定点移除**——终态时若只记住一个 jobId，另一个会在
+ * 几小时/几天后照常炸出来提醒一个早已定稿的评审。阶段进 jobId 是最省事的定点手段
+ * （不必额外持久化 jobId，评审 id + 阶段即可重算）。
+ */
+export function reviewTimeoutJobId(reviewId: number, phase: ReviewTimeoutPhase): string {
+  return `review-timeout:${reviewId}:${phase}`;
 }

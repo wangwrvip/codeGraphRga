@@ -2,6 +2,7 @@ import type { DataSource } from 'typeorm';
 import {
   INBOX_MAX_BODY,
   NOTIFY_CHANNEL_RETRY,
+  NOTIFY_LEVELS,
   NOTIFY_RETRY_BACKOFF_MS,
   isQuietAt,
   loadPlatformConfig,
@@ -11,11 +12,12 @@ import {
   type ChannelKind,
   type CommitImpact,
   type NotifierChannel,
+  type NotifyJobData,
+  type NotifyLevel,
   type PlatformConfig,
   type QuietHours,
   type RenderedMessage,
   type RenderCtx,
-  type NotifyJobData,
 } from '@kb/shared';
 import type { LlmClient } from '@kb/llm-client';
 import { selectSubscribers } from './filter';
@@ -402,14 +404,57 @@ function toBatchRevs(rows: CommitRow[]): BatchRev[] {
  * 静默算空会让「通知没发出去」变成无信号故障（与 ImpactWorkerService.dispatch 同口径）。
  * 声明为 async 是为了保持 promise 契约：坏载荷以 **rejected promise** 失败而非同步抛
  * （与 ImpactWorkerService.downstreamRouter 同一纪律）。
+ *
+ * 两条分支（T13 追加 direct）：
+ * - 无 `direct` → `runBatch`：按本批次做订阅过滤 + 聚合渲染 + 广播（原语义，逐字不变）；
+ * - 有 `direct` → `notifyUsers`：只发给 `direct.userIds`，**不查订阅表、不做聚合渲染**。
+ *   评审结果回流走这条，是因为 api 侧不持有渠道解密能力（design §3.2：解密只在 worker），
+ *   api 只投「通知谁、说什么」。
  */
 export async function dispatchNotifyJob(
   processor: NotifyProcessor,
   job: { data?: unknown },
 ): Promise<NotifyResult> {
-  const { projectId, revisions, batchId } = (job?.data ?? {}) as Partial<NotifyJobData>;
+  const { projectId, revisions, batchId, direct } = (job?.data ?? {}) as Partial<NotifyJobData>;
   if (typeof projectId !== 'number' || !Array.isArray(revisions) || typeof batchId !== 'string') {
     throw new Error(`notify job 载荷非法：${JSON.stringify(job?.data)}`);
   }
+  const d = parseDirect(direct);
+  if (d) {
+    return processor.notifyUsers(
+      projectId,
+      d.userIds,
+      { title: d.title, markdown: d.body, level: d.level },
+      d.link,
+    );
+  }
   return processor.runBatch(projectId, revisions, batchId);
+}
+
+/**
+ * `direct` 的载荷校验：**缺省返回 null**（老载荷逐字兼容），给了就必须完整合法。
+ *
+ * 校验放在入口而不是散进 `notifyUsers`：`notifyUsers` 是给 worker 内部（指派/告警/升级）
+ * 直接调用的编排面，它的入参是已渲染好的 `RenderedMessage`；只有从**队列**进来的数据
+ * 才需要这道关。非法即抛错（与上面的载荷纪律一致），不做「猜一半」的宽容解析。
+ */
+function parseDirect(value: unknown): NonNullable<NotifyJobData['direct']> | null {
+  if (value === undefined) return null;
+  const bad = (why: string): never => {
+    throw new Error(`notify job 的 direct 载荷非法（${why}）：${JSON.stringify(value)}`);
+  };
+  if (typeof value !== 'object' || value === null) bad('不是对象');
+  const d = value as Record<string, unknown>;
+  if (!Array.isArray(d.userIds) || d.userIds.some((u) => typeof u !== 'number')) bad('userIds 必须是数字数组');
+  if (typeof d.title !== 'string') bad('title 必须是字符串');
+  if (typeof d.body !== 'string') bad('body 必须是字符串');
+  if (!NOTIFY_LEVELS.includes(d.level as NotifyLevel)) bad('level 必须是 info/alert');
+  if (d.link !== null && typeof d.link !== 'string') bad('link 必须是字符串或 null');
+  return {
+    userIds: d.userIds as number[],
+    title: d.title as string,
+    body: d.body as string,
+    level: d.level as NotifyLevel,
+    link: d.link as string | null,
+  };
 }

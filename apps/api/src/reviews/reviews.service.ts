@@ -5,6 +5,7 @@ import type { UserRole } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { canTransition, isTerminalTarget, transitionPatch, type TransitionTarget } from './state-machine';
 import { REVIEW_TIMEOUT_REMOVER, type ReviewTimeoutRemover } from './types';
+import { REVIEW_RESULT_NOTIFIER, type ReviewResultNotifier } from './review-result';
 
 /**
  * 评审状态流转的**唯一出口**（T13 自动建评审、T14 行级评论、T15 前端都从这里走）。
@@ -25,6 +26,7 @@ export class ReviewsService {
   constructor(
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
     @Inject(REVIEW_TIMEOUT_REMOVER) private readonly removeTimeoutJob: ReviewTimeoutRemover,
+    @Inject(REVIEW_RESULT_NOTIFIER) private readonly notifyResult: ReviewResultNotifier,
   ) {}
 
   /**
@@ -77,7 +79,10 @@ export class ReviewsService {
     // 到达终态即撤销超时提醒（T13 绑定真实队列；本任务默认 no-op）。
     // 放在事务提交之后：这是外部副作用，不该占着行锁；失败也不能回滚已经成立的评审结论
     // （否则调用方收到 5xx 却已落库，重试还会撞 409），只告警。
-    if (isTerminalTarget(to)) await this.removeTimeout(review);
+    if (isTerminalTarget(to)) {
+      await this.removeTimeout(review);
+      await this.publishResult(review);
+    }
     return review;
   }
 
@@ -86,6 +91,20 @@ export class ReviewsService {
       await this.removeTimeoutJob(review);
     } catch (e) {
       console.warn(`[reviews] 移除 review-timeout 失败（评审 ${review.id}）：${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * 结果回流：把「通知提交人」这件事投给 worker（`NotifyJobData.direct`）。
+   *
+   * 与移除超时任务同款地放在事务之后、失败只告警：站内信/渠道都是外部副作用，不该占用行锁，
+   * 更不该因为通知没发出去就把一次已经成立的评审结论回滚掉。
+   */
+  private async publishResult(review: ReviewEntity): Promise<void> {
+    try {
+      await this.notifyResult(review);
+    } catch (e) {
+      console.warn(`[reviews] 评审结果回流失败（评审 ${review.id}）：${(e as Error).message}`);
     }
   }
 }

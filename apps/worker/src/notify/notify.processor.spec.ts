@@ -687,6 +687,76 @@ describe('dispatchNotifyJob：载荷校验', () => {
   });
 });
 
+// —— 定向投递分支（T13 结果回流） ——
+//
+// 评审结果回流要通知**提交人**，但 api 侧不持有渠道解密能力（design §3.2：解密只在 worker）。
+// 于是 `NotifyJobData.direct` 成为这条链路的接口：api 只投「通知谁、说什么」，站内信写入与
+// 渠道推送仍在 worker 收口。本组用例钉的是**分支选择**本身——direct 存在时必须走
+// `notifyUsers`，绝不能落进订阅广播（否则一次评审结果会扇给全项目订阅者）。
+describe('dispatchNotifyJob：direct 定向投递分支', () => {
+  const result = { subscribers: 1, pushed: 1, fallbackInbox: 0, quiet: false, failures: [] };
+  const direct = { userIds: [7], title: '评审通过', body: 'r101 已通过', link: '/reviews/1', level: 'info' as const };
+
+  it('direct 存在 → 走 notifyUsers（不调 runBatch、不查订阅表）', async () => {
+    const runBatch = vi.fn(async () => result);
+    const notifyUsers = vi.fn(async () => result);
+    const processor = { runBatch, notifyUsers } as unknown as NotifyProcessor;
+
+    await expect(
+      dispatchNotifyJob(processor, { data: { projectId: 7, revisions: [101], batchId: 'review-done:1', direct } }),
+    ).resolves.toEqual(result);
+
+    expect(runBatch).not.toHaveBeenCalled();
+    expect(notifyUsers).toHaveBeenCalledWith(
+      7,
+      [7],
+      { title: '评审通过', markdown: 'r101 已通过', level: 'info' },
+      '/reviews/1',
+    );
+  });
+
+  it('direct 载荷非法（userIds 非数组 / title 非字符串 / level 非枚举 / link 非 string|null）→ 抛错', async () => {
+    const runBatch = vi.fn(async () => result);
+    const notifyUsers = vi.fn(async () => result);
+    const processor = { runBatch, notifyUsers } as unknown as NotifyProcessor;
+    const bad = (over: Record<string, unknown>) =>
+      dispatchNotifyJob(processor, { data: { projectId: 7, revisions: [1], batchId: 'b', direct: { ...direct, ...over } } });
+
+    await expect(bad({ userIds: 7 })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ userIds: [1, 'x'] })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ title: 7 })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ body: null })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ level: 'urgent' })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ link: 7 })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ link: undefined })).rejects.toThrow(/载荷非法/);
+    expect(runBatch).not.toHaveBeenCalled();
+    expect(notifyUsers).not.toHaveBeenCalled();
+  });
+
+  it('direct 存在时不走订阅广播：只有 direct.userIds 收到站内信，且一次 renderBatch 都不调', async () => {
+    const wecom = fakeChannel('wecom');
+    // 订阅表里有人（整项目订阅）：走错分支的话他们会被一起通知
+    const { processor, inbox } = makeProcessor(
+      {
+        commits: [commitRow(101, ['app/a.c'])],
+        project: [projectRow()],
+        subs: [subRow(4), subRow(5)],
+        prefs: [prefRow(4, 'wecom', 'u4')],
+      },
+      new Map([['wecom', wecom.channel]]),
+    );
+
+    await dispatchNotifyJob(processor, {
+      data: { projectId: 7, revisions: [101], batchId: 'review-done:9', direct },
+    });
+
+    expect(inbox.map((i) => i.userId)).toEqual([7]);
+    // 接线判据：direct 分支不得碰 runBatch 的两遍渲染（渲染次数是 T10 的既有契约）
+    expect(renderCtxs()).toHaveLength(0);
+    expect(wecom.send).not.toHaveBeenCalled(); // 用户 7 没配地址 → 只落站内信
+  });
+});
+
 // —— 归口纪律 ——
 
 describe('站内信写入面归口：worker 侧不再内联 INSERT INTO notifications', () => {
