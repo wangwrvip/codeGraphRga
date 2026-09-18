@@ -130,11 +130,12 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     expect(unset.llm.apiKey).toBeUndefined();
     expect(unset.llm.model).toBeUndefined();
 
-    process.env.KB_LLM_BASE_URL = 'http://192.168.50.32:8000/v1';
+    // 夹具刻意不带 /v1：该字段存的是 OpenAI 兼容的原始根，/v1 由 LLM 适配层拼接（见 config.ts 注释）
+    process.env.KB_LLM_BASE_URL = 'http://192.168.50.32:8000';
     process.env.KB_LLM_API_KEY = 'sk-test';
     process.env.KB_LLM_MODEL = 'qwen2.5-7b';
     const cfg = loadPlatformConfig(emptyCwd);
-    expect(cfg.llm.baseUrl).toBe('http://192.168.50.32:8000/v1');
+    expect(cfg.llm.baseUrl).toBe('http://192.168.50.32:8000');
     expect(cfg.llm.apiKey).toBe('sk-test');
     expect(cfg.llm.model).toBe('qwen2.5-7b');
   });
@@ -146,6 +147,31 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     expect(loadPlatformConfig(emptyCwd).webBaseUrl).toBe('http://127.0.0.1:5173');
 
     process.env.KB_WEB_BASE_URL = 'http://127.0.0.1:5173';
+    expect(loadPlatformConfig(emptyCwd).webBaseUrl).toBe('http://127.0.0.1:5173');
+  });
+
+  it('空串归一：容器下 ${VAR:-} 渲染出的空串等价于未配置，可选字符串字段归一为 undefined', () => {
+    process.env.KB_LLM_BASE_URL = '';
+    process.env.KB_LLM_API_KEY = '';
+    process.env.KB_LLM_MODEL = '';
+    process.env.KB_CLAUDE_HEADLESS_PROXY = '';
+    process.env.KB_WEB_BASE_URL = '';
+    const cfg = loadPlatformConfig(emptyCwd);
+    expect(cfg.llm.baseUrl).toBeUndefined();
+    expect(cfg.llm.apiKey).toBeUndefined();
+    expect(cfg.llm.model).toBeUndefined();
+    expect(cfg.claude.proxy).toBeUndefined();
+    expect(cfg.webBaseUrl).toBeUndefined();
+  });
+
+  it('空串归一例外：KB_CLAUDE_BINARY 空串不是「无」而是「用默认二进制」，落回 claude', () => {
+    process.env.KB_CLAUDE_BINARY = '';
+    const cfg = loadPlatformConfig(emptyCwd);
+    expect(cfg.claude.binary).toBe('claude');
+  });
+
+  it('空串归一不影响非空值：带尾斜杠的 KB_WEB_BASE_URL 仍按原语义去斜杠', () => {
+    process.env.KB_WEB_BASE_URL = 'http://127.0.0.1:5173///';
     expect(loadPlatformConfig(emptyCwd).webBaseUrl).toBe('http://127.0.0.1:5173');
   });
 

@@ -36,10 +36,21 @@ export interface PlatformConfig {
   notify: { maxRevsPerMessage: number };
   review: { defaultTimeoutHours: number };
   ai: { contextBudget: number; diffBudget: number };
+  /** baseUrl 存 OpenAI 兼容的原始根，不带 /v1；/v1 由 LLM 适配层拼接 */
   llm: { baseUrl?: string; apiKey?: string; model?: string; maxTokens: number };
   claude: { proxy?: string; binary: string };
   /** 通知里绝对链接的前缀；未配置 → 通知使用相对链接 */
   webBaseUrl?: string;
+}
+
+/**
+ * 空串归一：容器里 `${VAR:-}` 会把「未配置」渲染成空串而非不存在的键，
+ * 于是 process.env.X === ''，与 `?: string` 声明的 undefined 语义不符。
+ * 不归一的话 T13 拼 `${baseUrl}/v1` 会得到 `/v1`、T14 会把空串当有效代理传给子进程。
+ * 这里在配置层收敛，避免摊给每个消费方。
+ */
+function emptyToUndefined(v: string | undefined): string | undefined {
+  return v === '' ? undefined : v;
 }
 
 export function loadPlatformConfig(cwd: string): PlatformConfig {
@@ -78,15 +89,17 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
       diffBudget: Number(process.env.KB_AI_DIFF_BUDGET ?? AI_DIFF_DEFAULT_BUDGET),
     },
     llm: {
-      baseUrl: process.env.KB_LLM_BASE_URL,
-      apiKey: process.env.KB_LLM_API_KEY,
-      model: process.env.KB_LLM_MODEL,
+      // 存 OpenAI 兼容的原始根（如 https://opencode.ai/zen/go），不带 /v1——/v1 由 LLM 适配层拼接
+      baseUrl: emptyToUndefined(process.env.KB_LLM_BASE_URL),
+      apiKey: emptyToUndefined(process.env.KB_LLM_API_KEY),
+      model: emptyToUndefined(process.env.KB_LLM_MODEL),
       maxTokens: Number(process.env.KB_LLM_MAX_TOKENS ?? LLM_DEFAULT_MAX_TOKENS),
     },
     claude: {
-      proxy: process.env.KB_CLAUDE_HEADLESS_PROXY,
-      binary: process.env.KB_CLAUDE_BINARY ?? 'claude',
+      proxy: emptyToUndefined(process.env.KB_CLAUDE_HEADLESS_PROXY),
+      // binary 空串的语义是「没指定」而非「不要二进制」，因此落到默认值 claude
+      binary: emptyToUndefined(process.env.KB_CLAUDE_BINARY) ?? 'claude',
     },
-    webBaseUrl: process.env.KB_WEB_BASE_URL?.replace(/\/+$/, ''),
+    webBaseUrl: emptyToUndefined(process.env.KB_WEB_BASE_URL?.replace(/\/+$/, '')),
   };
 }
