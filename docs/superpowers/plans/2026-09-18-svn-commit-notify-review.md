@@ -914,7 +914,7 @@ EOF
   ```
   `ImpactPanel.vue` props：`{ impact: CommitImpact | null }`；展示"变更符号 → 调用方"两层结构，每项用 `impact.files[*].symbols[*].url` / `callers[*].url` 做 `router-link`；`level==='unavailable'` → 显示 `el-alert` 提示"影响面不可用（原因）"；文件名旁标注 `level==='file'` 的"文件级"tag；每项带一个"标记不准"按钮（本期只 `console.info` + 注释说明"本期仅落审计，见 T22 文档"，对应设计 §10 的已知限制）。
 
-- [ ] **Step 1: 写失败集成测试 `apps/api/test/impact.int.spec.ts`**
+- [x] **Step 1: 写失败集成测试 `apps/api/test/impact.int.spec.ts`**
 
 骨架同 T4。beforeAll 直插 `commits` 行（三种 impact：完整 jsonb / 只有 `level:'file'` / `impact=NULL`）。用例：
 1. `已计算 → 200 且响应体与 DB 里的 jsonb 逐字段相同`
@@ -924,21 +924,21 @@ EOF
 5. `未登录 → 401`
 6. `普通 user 角色可读`（不加 `@Roles`，即"登录可读"）
 
-- [ ] **Step 2: 跑集成测试确认失败**
+- [x] **Step 2: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/impact.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现 API**
+- [x] **Step 3: 实现 API**
 
 `impact.service.ts`（`SELECT impact FROM commits WHERE project_id=$1 AND revision=$2`；行不存在 404）；`impact.controller.ts`（`@Controller('projects')` + `@Get(':id/commits/:rev/impact')`，`ParseIntPipe`）；`impact.module.ts`（`imports:[DbModule]`）；`app.module.ts` 追加 `ImpactModule`。
 
-- [ ] **Step 4: 跑集成测试确认通过**
+- [x] **Step 4: 跑集成测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/impact.int.spec.ts --no-file-parallelism && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 5: 实现 `ImpactPanel.vue` 与 web 类型**
+- [x] **Step 5: 实现 `ImpactPanel.vue` 与 web 类型**
 
 - `apps/web/src/api.ts` 追加 `ImpactSymbol`/`ImpactFile`/`CommitImpact` 类型与 `fetchCommitImpact(projectId, rev)` 请求函数（沿用既有 `api` axios 实例）。
 - `ImpactPanel.vue`：`<script setup lang="ts">` + `defineProps<{ impact: CommitImpact | null }>()`；`<template>` 用 `v-if="!impact"` → 空态、`impact.level==='unavailable'` → `el-alert`、否则 `v-for` 两级列表。所有跳转走 `router-link :to="url"`。
@@ -948,7 +948,7 @@ Expected: 全绿。
   ```
   在 T15 的评审详情页里挂载后，手工 dev 冒烟（T21 记录）。
 
-- [ ] **Step 6: 勾选并提交**（Task 7：由协调者验收后勾选并提交）
+- [x] **Step 6: 勾选并提交**（Task 7：由协调者验收后勾选并提交）
 
 ```bash
 # 勾选 tasks.md 2.2

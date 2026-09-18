@@ -7,9 +7,11 @@
 ## 2. 影响面
 
 - [x] 2.1 impact 任务：变更文件+diff 行区间 → codegraph 符号映射 → getImpactRadius/affected 聚合；文件级降级；结果存 commits.impact
-- [ ] 2.2 影响面查询 API + 评审页展示组件（符号、调用方、定位链接）
+- [x] 2.2 影响面查询 API + 评审页展示组件（符号、调用方、定位链接）
   - **⭐ T15 必办**：`ImpactPanel.vue` 与 `fetchCommitImpact()` 在 T7 交付时**生产路径无调用方**（组件已交付但无人用不会以任何测试失败的形式出现）。T15 必须在评审详情页**挂载 `ImpactPanel` 并接 `fetchCommitImpact`**，且**用测试确认它真被渲染**（而非仅人眼冒烟）。
   - **⭐ 降级语义不同构（勿混）**：影响面接口**恒 200**（`impact IS NULL` → 合成 `level:'unavailable'` + `reason:'尚未计算'`），而 diff 接口 svn 不可达时 **503**。同页并存时，别让影响面的 200 掩盖 diff 的 503——评审页需分别呈现两种降级。
+  - **⭐ 部署回归（交最终审查，务必在跑 `--profile full` 前处理）**：T7 给 `apps/web` 的 build 加了 `vue-tsc --noEmit` 后，**`ops/Dockerfile.web` 的镜像构建会硬失败**——该 Dockerfile 只拷 `packages/shared` 源码、从不构建它，而 `@kb/shared` 的 `types` 指向被 gitignore 的 `dist/index.d.ts`。实测（移走 `dist`）：`vite build` exit 0、`vue-tsc --noEmit` exit 2（`TS2307: Cannot find module '@kb/shared'`）。修法：镜像内先构建 shared（或改用 `pnpm -r build`，兄弟 `Dockerfile.node` 就是这么做的）。影响：本地 `pnpm -r build`/测试不受影响，仅容器路径。
+  - **⭐ 同类残留（M-1 未覆的边缘）**：`impact-rows.ts` 的 `callersNote` 仍裸读 `file.callers.length`，而 `ImpactPanel.vue` 对每个文件**无条件**调它；`files` 是数组但元素内 `callers` 非数组时**渲染期抛错**（打掉整个评审页）。需与 `files`/`symbolCount` 同级加固并补用例。
 
 ## 3. 通知
 

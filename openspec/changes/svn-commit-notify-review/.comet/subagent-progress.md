@@ -39,23 +39,22 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T7**（即将派发）
-- 已完成：**T1**–**T6**（均勾选并提交）
-- 协调者独立验证（T6 修复轮后）：build exit 0 / 单测 **233** / 集成 **14 文件 91 用例** 全绿
+- 当前 task：**T8**（即将派发）
+- 已完成：**T1**–**T7**（均勾选并提交）
+- 协调者独立验证（T7 修复轮后）：build exit 0（**web 侧现已含 `vue-tsc`**）/ 单测 **249** / 集成 **15 文件 98 用例** 全绿
 
-### T6 收口
+### T7 收口
 
-- 提交：`3fa3eb6`（主体 17 文件 +1444）→ `4d1fd27`（修复轮 1/1，8 文件 +254）
-- 审查（opus）：**不通过** → 修复 4 项 → 复查 **4/4 ADDRESSED，收口**
-- 关键验证（复查者独立探针实测，非读代码推断）：I-1 auth 真的传到 `svn.diff`（第 4 参含解密后凭据）、审计只记掩码、解密失败走 `unavailable` 且下游 notify/review 照常投递；M-2 收窄后 T5 原行为仍成立（同事故 1 条 / 跨事故 2 条）
-- 三级降级防线经真实 FGV100 索引**独立复算**：`kind='file'` 3043 个、过滤前后 `inRange`/`allInFile` 17 vs 18 全对得上；diff 搬迁零行为变化（既有 spec 一字未改）
+- 提交：`3445e52`（主体 9 文件 +491）→ `3c4f052`（修复轮 1/1，7 文件 +103）
+- 审查（sonnet）：**有条件通过** → 修复 3 项 → 复查 **3/3 ADDRESSED，收口**
+- **修正了我此前的错误结论**：`apps/web` 的 `build` **从不跑 `vue-tsc`**（只有 `vite build`，esbuild 只剥离类型）→ 我从 T1 起把 `pnpm -r build` 当 web 侧类型防线**是错的**；change 3 的三个前端页面也是在无类型检查下合入的（复查者用真命令实测当前类型干净，属运气非防线）。已修为 `vue-tsc --noEmit && vite build`。
+- 复查者用**注入法**（而非论证）验证了 I-2 的断言在「镜像复活」时真会变红——这正是 implementer 自己踩到又识别出的坑（双向可赋值断言在镜像存在时也通过）。
 
-**⭐ T6 高优先级记账（交最终整分支审查，务必裁决）**：
-**`apps/worker/src/watch/watch.processor.spec.ts` 的假 DS 与 M-2 新增的 phase 子句脱节，使两条守护 T5 核心闸门的高价值用例退化为「假绿」。** 具体：该 mock 回读 `sync_events` 时只解析「成功轮边界」子句、**不解析 phase 子句**，且 `errRows` 会把它自己刚写的 INSERT 行也算进去 → 断言靠「第二轮读到第二轮自己写的行」而通过；**真实 SQL（带 phase 收窄）下这两条会翻转成 2 条、变红**。
-影响：不是产品行为回归（实现经实测正确），**但防线失效**——下一轮改这条闸门时不会有红灯。修法：让 mock 照实现解析 `detail->>'phase' IS NULL OR = 'final'`，并把 `errRows` 限制在「插入时刻已存在的行」。
-之所以标高优先级：本 change 已出现过多起「测试与生产不同构导致假绿」（T4 真空断言、T5 脚本化 snapshot、此处 mock 脱节），而这一处恰好落在 T5 花三轮才修对的核心闸门上。
+**⭐ T7 高优先级记账（已写入 tasks.md 2.2 条目，交最终审查，跑 `--profile full` 前必处理）**：
+1. **部署回归**：`apps/web` build 加 `vue-tsc` 后，`ops/Dockerfile.web` 的镜像构建会**硬失败**——该 Dockerfile 只拷 shared 源码、从不构建它，而 `@kb/shared` 的 `types` 指向被 gitignore 的 `dist/index.d.ts`（实测移走 dist：`vite build` exit 0、`vue-tsc` exit 2 `TS2307`）。修法：镜像内先构建 shared 或改用 `pnpm -r build`（兄弟 `Dockerfile.node` 即如此）。仅影响容器路径，本地测试不受影响。
+2. **M-1 未覆边缘**：`callersNote` 仍裸读 `file.callers.length` 且被**无条件**调用 → `callers` 非数组时渲染期抛错、打掉整个评审页。需与 `files`/`symbolCount` 同级加固 + 补用例。
 
-**T6 其余记账（Minor，交最终审查）**：M-1 降级矩阵两处断言缺失（svn diff 失败那一格、unavailable 路径未断言下游仍投递）；M-3 `toProjectRelativePath` 的 indexOf 语义与 JSDoc 口径（与 `history.service.ts` 的前缀匹配不同源；生产形态下为空操作，过裁会优雅降级）；M-4 file 级 reason（随 I-2 已落地）；M-5 `import` 节点未排除（设计层已知误报）；M-6 `parseImpactJson` 无字段校验；M-7 报告口径少算一条用例；M-8 enqueue 与 UPDATE 次序；**`resolveAuth` 第二份实现**（两份当前逐字相同，等 T5 文件解禁后抽 `@kb/shared` helper）。
+**T7 其余记账（交最终审查）**：M-2（`computed_at:''` 的格式化陷阱，建议在 `@kb/shared` 加 JSDoc 判空提示，不改类型）；M-3（未知 `level` 归 `ready`；`reason_code` 作为契约扩展记 T22）；`build-script.spec.ts` 是**文本形态断言**——防住「脚本被改回裸 `vite build`」，防不住「`vue-tsc` 在场但失效」（如 tsconfig 被掏空/指向空 include）。
 
 ## 协调者自查修正（2026-09-18，经用户要求深度复核后）
 
