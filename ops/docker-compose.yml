@@ -50,6 +50,22 @@ services:
       KB_PRODUCTS_ROOT: /data/products
       KB_API_PORT: "3000"
       NODE_ENV: production
+      # —— svn-commit-notify-review：监听 / 影响面 / 通知 / 评审 / AI 初审 ——
+      # 数值项加引号：未加引号时 compose 会把插值后的 "60" 当 YAML 数字，非字符串环境变量会被拒绝。
+      KB_WATCH_INTERVAL_SEC: "${KB_WATCH_INTERVAL_SEC:-60}"
+      KB_WATCH_MAX_PROJECTS_PER_TICK: "${KB_WATCH_MAX_PROJECTS_PER_TICK:-50}"
+      KB_WATCH_WAKE_TICK_SEC: "${KB_WATCH_WAKE_TICK_SEC:-10}"
+      KB_NOTIFY_MAX_REVS_PER_MESSAGE: "${KB_NOTIFY_MAX_REVS_PER_MESSAGE:-20}"
+      KB_REVIEW_TIMEOUT_HOURS: "${KB_REVIEW_TIMEOUT_HOURS:-24}"
+      KB_AI_CONTEXT_BUDGET: "${KB_AI_CONTEXT_BUDGET:-8192}"
+      KB_AI_DIFF_BUDGET: "${KB_AI_DIFF_BUDGET:-4096}"
+      KB_LLM_MAX_TOKENS: "${KB_LLM_MAX_TOKENS:-1024}"
+      KB_CLAUDE_HEADLESS_PROXY: ${KB_CLAUDE_HEADLESS_PROXY:-}
+      KB_CLAUDE_BINARY: ${KB_CLAUDE_BINARY:-claude}
+      KB_WEB_BASE_URL: ${KB_WEB_BASE_URL:-}
+      KB_LLM_BASE_URL: ${KB_LLM_BASE_URL:-}
+      KB_LLM_API_KEY: ${KB_LLM_API_KEY:-}
+      KB_LLM_MODEL: ${KB_LLM_MODEL:-}
     ports:
       - "${KB_API_PORT:-3000}:3000"
     volumes:
