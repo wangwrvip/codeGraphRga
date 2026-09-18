@@ -16,7 +16,7 @@
         <el-tag v-if="impact?.level === 'file'" size="small" type="warning">整份文件级</el-tag>
       </div>
 
-      <div v-for="f in impact?.files ?? []" :key="f.path" class="file">
+      <div v-for="f in files" :key="f.path" class="file">
         <div class="file-head">
           <b>{{ f.path }}</b>
           <el-tag v-if="fileTag(f)" size="small" type="warning" :title="fileTag(f)?.reason">{{ fileTag(f)?.text }}</el-tag>
@@ -25,21 +25,21 @@
         <div class="section">
           <div class="section-title">变更符号</div>
           <!-- 符号一并带上所在文件与行号，避免同名符号在不同文件间混淆 -->
-          <div v-for="(s, i) in f.symbols" :key="i" class="item">
+          <div v-for="(s, i) in f.symbols ?? []" :key="i" class="item">
             <code>{{ s.name }}</code>
             <span class="kind">{{ s.kind }}</span>
             <router-link :to="s.url">{{ s.path }}#L{{ s.line }}</router-link>
             <!-- 「标记不准」本期只落 console，见设计 §10 已知限制（错误反馈闭环属 T22 文档范围） -->
             <el-button link size="small" @click="markInaccurate(f.path, s)">标记不准</el-button>
           </div>
-          <div v-if="f.symbols.length === 0" class="none">
+          <div v-if="(f.symbols ?? []).length === 0" class="none">
             {{ f.level === 'file' ? (f.reason ?? '文件级降级，未取到符号') : '无变更符号' }}
           </div>
         </div>
 
         <div class="section">
           <div class="section-title">调用方</div>
-          <div v-for="(c, i) in f.callers" :key="i" class="item">
+          <div v-for="(c, i) in f.callers ?? []" :key="i" class="item">
             <code>{{ c.name }}</code>
             <span class="kind">{{ c.kind }}</span>
             <router-link :to="c.url">{{ c.path }}#L{{ c.line }}</router-link>
@@ -61,6 +61,9 @@ const props = defineProps<{ impact: CommitImpact | null }>();
 
 const state = computed(() => panelState(props.impact));
 const counts = computed(() => (props.impact ? symbolCount(props.impact) : { files: 0, symbols: 0, callers: 0 }));
+/** 形状防御：`files` 非数组时不渲染列表（`panelState` 已把这种情况归为 unavailable，
+ *  这里兜住 `files` 为真值但非数组（如字符串）时 `v-for` 的行为） */
+const files = computed<ImpactFile[]>(() => (Array.isArray(props.impact?.files) ? props.impact.files : []));
 
 /**
  * 「标记不准」：本期**只**打日志，不做任何网络写入与状态变更。

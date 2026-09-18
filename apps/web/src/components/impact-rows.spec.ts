@@ -33,6 +33,25 @@ describe('影响面面板派生逻辑', () => {
     expect(panelState(impact)).toBe('ready');
   });
 
+  it('panelState：files 非数组（jsonb 被写坏 / 形状变更）→ unavailable，不抛错', () => {
+    // 组件渲染的是 HTTP 响应，运行期无字段校验；若直接 for-of 遍历会 TypeError，
+    // 在渲染期打掉整个评审页（T15 会把它挂在评审详情页），而不只是影响面段落。
+    const broken = { level: 'symbol', computed_at: 'x', files: null } as unknown as CommitImpact;
+    expect(() => panelState(broken)).not.toThrow();
+    expect(panelState(broken)).toBe('unavailable');
+  });
+
+  it('panelState：files 缺失（undefined）→ unavailable，不抛错', () => {
+    const broken = { level: 'symbol', computed_at: 'x' } as unknown as CommitImpact;
+    expect(panelState(broken)).toBe('unavailable');
+  });
+
+  it('symbolCount：files 非数组 → 全零计数，不抛错', () => {
+    const broken = { level: 'symbol', computed_at: 'x', files: 'oops' } as unknown as CommitImpact;
+    expect(() => symbolCount(broken)).not.toThrow();
+    expect(symbolCount(broken)).toEqual({ files: 0, symbols: 0, callers: 0 });
+  });
+
   it('fileTag：level="file" 标「文件级」并带上 reason；level="symbol" 不标', () => {
     const fileLevel: ImpactFile = { path: 'a.c', level: 'file', reason: '文件级降级，未取调用方', symbols: [], callers: [] };
     const symbolLevel: ImpactFile = { path: 'b.c', level: 'symbol', symbols: [sym('f', 'b.c', 1)], callers: [sym('g', 'c.c', 2)] };

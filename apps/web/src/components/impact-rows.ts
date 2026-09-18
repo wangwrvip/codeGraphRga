@@ -5,14 +5,21 @@ import type { CommitImpact, ImpactFile } from '../api';
 export type PanelState = 'empty' | 'unavailable' | 'ready';
 
 /**
- * 以 `level` 为唯一判据（不看 `files` 长度）：
+ * 以 `level` 为唯一业务判据（不看 `files` 长度），外加一道形状防御：
  * - `null` → `empty`；
  * - `unavailable` → `unavailable`（整份影响面算不出来，或后端合成的「尚未计算」）；
+ * - **`files` 非数组** → `unavailable`（形状防御，见下）；
  * - 其余 → `ready`。注意**空 diff**（`level:'symbol'` 且 `files: []`）也属于 `ready`：
  *   那是「算过了、这次提交没有变更符号」（纯属性提交），与「还没算」不是一回事。
+ *
+ * `files` 非数组的防御：组件渲染的是 **HTTP 响应**（编译期类型在运行期不成立），
+ * 若 jsonb 被写坏或 T6 将来改了形状，直接 `for (const f of impact.files)` 会抛 `TypeError`。
+ * 那发生在**渲染期**，会打掉**整个评审页**（T15 会把本组件挂在评审详情页），而不只是影响面段落。
+ * 归 `unavailable` 可把故障限制在本段落内，与「整份算不出来」的既有降级路径同构。
  */
 export function panelState(impact: CommitImpact | null): PanelState {
   if (!impact) return 'empty';
+  if (!Array.isArray(impact.files)) return 'unavailable';
   if (impact.level === 'unavailable') return 'unavailable';
   return 'ready';
 }
@@ -42,13 +49,15 @@ export function callersNote(file: ImpactFile): { empty: boolean; text: string } 
   return { empty: true, text: '无调用方' };
 }
 
-/** 面板头部汇总。文件级降级的 `callers` 恒为空，自然计 0。 */
+/** 面板头部汇总。文件级降级的 `callers` 恒为空，自然计 0。
+ *  `files` 非数组时（形状防御，同 `panelState`）返回全零，不抛错。 */
 export function symbolCount(impact: CommitImpact): { files: number; symbols: number; callers: number } {
   let symbols = 0;
   let callers = 0;
-  for (const f of impact.files) {
-    symbols += f.symbols.length;
-    callers += f.callers.length;
+  const files = Array.isArray(impact.files) ? impact.files : [];
+  for (const f of files) {
+    symbols += f.symbols?.length ?? 0;
+    callers += f.callers?.length ?? 0;
   }
-  return { files: impact.files.length, symbols, callers };
+  return { files: files.length, symbols, callers };
 }
