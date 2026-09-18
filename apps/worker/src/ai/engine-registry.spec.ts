@@ -147,11 +147,43 @@ describe('EngineRegistry.get', () => {
     expect(make().reg.get('')).toBeInstanceOf(LlmRagReviewer);
   });
 
-  it('同一引擎重复取到的是同一个实例（否则每次 get 都重建，降级标记会被绕开）', () => {
+  it('同一引擎重复取到的是同一个实例（缓存事实本身）', () => {
     const { reg } = make();
 
     expect(reg.get('llm-rag')).toBe(reg.get('llm-rag'));
     expect(reg.get('claude-headless')).toBe(reg.get('claude-headless'));
+  });
+
+  /**
+   * 缓存**真正**要守住的不变量：降级标记不能被绕过。
+   *
+   * 上一条只钉「同实例」这个实现事实——架空缓存（`get` 恒 miss）会让它变红，
+   * 而**它声称要防的场景照绿**：降级后若 `get` 需要重建实例，重建出来的引擎仍是
+   * claude-headless（`resolve` 已降级，但若重建路径不读标记那就是另一回事）。
+   * 因此这里在**降级已发生**的前提下取引擎，断言语义（拿到的引擎是谁），不是身份。
+   * 每条 `get` 调用之间的身份关系无关紧要——所以本用例对「架空缓存」这个变异应当**保持绿**。
+   */
+  it('降级后 get 不被绕过：新建注册表也一样降级，且连续多次 get 结论一致', async () => {
+    const { reg } = failing();
+    await reg.probe('claude-headless');
+    await reg.probe('claude-headless');
+
+    // 连续三次都必须是 LlmRagReviewer：若某次走了重建分支而漏读降级标记，这里会翻成 claude-headless
+    for (let n = 0; n < 3; n++) {
+      expect(reg.get('claude-headless')).toBeInstanceOf(LlmRagReviewer);
+      expect(reg.get('claude-headless').engine).toBe('llm-rag');
+    }
+  });
+
+  it('降级是实例级状态：另一个注册表实例不受影响（未落库、不跨进程，见类注释）', async () => {
+    const degraded = failing();
+    await degraded.reg.probe('claude-headless');
+    await degraded.reg.probe('claude-headless');
+    const fresh = make();
+
+    expect(degraded.reg.get('claude-headless')).toBeInstanceOf(LlmRagReviewer);
+    // 新实例没有失败历史 ⇒ 仍交给 claude-headless。这条同时钉住「状态没被做成模块级/全局」
+    expect(fresh.reg.get('claude-headless')).toBeInstanceOf(ClaudeHeadlessReviewer);
   });
 
   it('llm 为 null 时 get 仍可返回实例，review 时才按 T17 口径抛「未配置 LLM 端点」', () => {

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CommitImpact, DiffFile } from '@kb/shared';
 import type { ContextSnippet, ReviewInput } from '@kb/shared';
@@ -265,16 +265,14 @@ describe('ClaudeHeadlessReviewer：失败即抛错（不返回 []）', () => {
     await expect(make({ run: rec.run, timeoutMs: 1000 }).review(input())).rejects.toThrow(/超时/);
   });
 
-  it('两次调用都失败 → 抛错而不是 []', async () => {
+  it('两次调用都失败 → 抛错而不是 []，且**恰好重试一次**（共 2 次 CLI 调用）', async () => {
     const rec = new Recorder(new Error('boom'));
 
-    const out = await make({ run: rec.run })
-      .review(input())
-      .then((f) => ({ ok: true as const, f }))
-      .catch((e: Error) => ({ ok: false as const, e }));
+    await expect(make({ run: rec.run }).review(input())).rejects.toThrow(/boom/);
 
-    expect(out.ok).toBe(false);
-    expect(rec.calls.length).toBeGreaterThanOrEqual(1);
+    // 「重试一次」是本引擎的对外契约（与 LlmRagReviewer 同构），必须由本用例自己钉住：
+    // 只断言 `>= 1` 时，把 `attempt < 2` 改成 `attempt < 1`（彻底取消重试）仍然全绿。
+    expect(rec.calls).toHaveLength(2);
   });
 
   it('失败时不留下 mcp-config 临时文件（含 workdir 的路径不该在进程结束后仍躺在 tmp）', async () => {
@@ -283,6 +281,57 @@ describe('ClaudeHeadlessReviewer：失败即抛错（不返回 []）', () => {
 
     await expect(reviewer.review(input())).rejects.toThrow();
     expect(rec.calls.length).toBeGreaterThan(0);
+
+    // 关键：断言必须在 review() **返回之后**取——`finally` 的 rm 发生在返回值之前，
+    // 从 `run` 的注入实现里查文件系统只会看到「当时确实存在」，是一条恒真的断言。
+    const dir = dirname(rec.mcpConfigPath()!);
+    expect(existsSync(dir)).toBe(false);
+  });
+});
+
+/** 失败后 mcp-config 临时目录必须已被清掉（`rec.mcpConfigPath()` 由注入的 `run` 记下） */
+describe('ClaudeHeadlessReviewer：临时文件清理', () => {
+  /** 前缀与实现里的 `mkdtemp(join(tmpdir(), 'kb-claude-mcp-'))` 对齐 */
+  const MCP_TMP_PREFIX = 'kb-claude-mcp-';
+
+  it('失败路径：review() 抛错后临时目录不再存在（finally 的 rm 真的执行了）', async () => {
+    const rec = new Recorder(new Error('boom'));
+
+    await expect(make({ run: rec.run }).review(input())).rejects.toThrow();
+
+    const dir = dirname(rec.mcpConfigPath()!);
+    expect(existsSync(dir)).toBe(false);
+    // 正向核对：这个路径确实是本实现的 mcp-config 目录（否则上面那句可能是拿错路径后的恒真）
+    expect(dir).toContain(MCP_TMP_PREFIX);
+  });
+
+  it('成功路径：正常返回后临时目录同样不再存在', async () => {
+    const rec = new Recorder(envelope('[]'));
+
+    expect(await make({ run: rec.run }).review(input())).toEqual([]);
+
+    expect(existsSync(dirname(rec.mcpConfigPath()!))).toBe(false);
+  });
+
+  /**
+   * 用**子进程 cwd** 交叉核对：`cwd` 是 workdir，而临时目录在 `os.tmpdir()` 下
+   * ⇒ 两者不构成包含关系，正好能证明「临时目录没有落进工作副本」这条只读铁律
+   * （含 mcp.json 的那个目录与 workdir 是兄弟关系，不是子目录）。
+   *
+   * ⚠ 这里刻意**不**用「调用前后 `tmpdir()` 下 `kb-claude-mcp-*` 目录数不增加」那条判据：
+   * 本条用例的三个兄弟用例在**同文件内并发**，各自都有一个活着的临时目录，
+   * 计数判据会把它们的「正在进行中」误判成泄漏（实测 11 轮里红了 4 轮）。
+   * 泄漏面已由上面两条基于**确切路径**的用例守（它们只受本次调用自己的目录影响）。
+   */
+  it('临时目录与 workdir 是兄弟而非父子（不能落进工作副本）', async () => {
+    const workdir = tmpWorkdir();
+    const rec = new Recorder(new Error('boom'));
+
+    await expect(make({ workdir, run: rec.run }).review(input())).rejects.toThrow();
+
+    const dir = dirname(rec.mcpConfigPath()!);
+    expect(relative(workdir, dir).startsWith('..')).toBe(true);
+    expect(rec.calls[0].cwd).toBe(workdir);
   });
 });
 
