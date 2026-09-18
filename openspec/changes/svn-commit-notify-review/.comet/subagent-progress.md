@@ -45,9 +45,10 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T13 已收口**；下一步 = **T14（行级评论 API，含 source=ai 共用写入面）**
-- 已完成：**T1**–**T13**（均勾选并提交；**tasks.md 4.2/4.3 按计划仍未勾、等 T15**）
-- HEAD：**`c12584e`**（T13 时限闸注释补注）；tasks.md 尚有 **10** 项未勾选
+- 当前 task：**T14 已收口**；下一步 = **T15（web 评审列表页 + 评审详情页，DiffViewer + 行级评论 + 权限显隐）**
+- 已完成：**T1**–**T14**（均勾选并提交；**tasks.md 4.2/4.3 按计划仍未勾、等 T15**）
+- HEAD：**`a3b6850`**（T14 修复轮）；tasks.md 尚有 **10** 项未勾选（4.2/4.3/4.5 的勾选时点均含 T15）
+- T14 交付链（**已收口**）：`1ab56d5`（实现 5 文件 +784/−3，`DONE`）→ 首审 opus **需要修复**（0 C / 1 I / 8 M）→ **修复轮 1/1 `a3b6850`**（2 文件 +21/−11）→ 定向复查 sonnet **全 ADDRESSED、无新增 Critical/Important**
 - T13 交付链（**已收口**）：`8897558`（实现 24 文件 +2065）→ 首审 opus **通过**（0 C/0 I/但挖出 3 条非 T13 引入的问题）→ **hotfix `305da78`**（C1/I1/I2）→ **hotfix 第 2 轮 `11874fd`**（N2/N1）→ 定向复查 opus **全部 ADDRESSED、无新增 Critical/Important** → 协调者补 `c12584e`
 - T12 交付链（**已收口**）：`075eba6`（实现 8 文件 +596/−1，`DONE`）→ 首审 opus **通过**（0 C / 0 I / 7 M，**无修复轮**）→ 计划任务已勾、tasks.md 4.2 留待 T15
 - T11 交付链（**已收口**）：`c6315c0`…`f153391`（实现 17 文件 +1045/−6，`DONE_WITH_CONCERNS`）→ 首审 opus **需要修复**（0 C / 1 I / 6 M）→ **修复轮 1/1 = `5859c34`**（2 文件 +127/−63，RED 为「挂住」形态）→ 定向复查 opus **1/2a/2b 全 ADDRESSED、无新增 Critical/Important**
@@ -161,7 +162,65 @@
 - **处置**：派**最后一轮修复**（第四个修复 agent，opus），范围严格 = **N2**（把 `connect()` 纳入总超时 + 处理 `finally` 的 `disconnect()` 不阻塞，并补一条「TCP 接受连接但不回握手」的**必红**用例——现有 3 条只覆盖 ECONNREFUSED）＋ **N1**（更正注释与报告的错误论断）。**明确排除** N3 与装配测试门禁问题。
 - **代价若有误**：N2 的修法是给探针加总超时，若不彻底则仍可能在极端形态下挂住（但那已比现状严格更好）；N1 只改注释文字、逻辑不动。
 
-#### T13 hotfix 第 2 轮（N2/N1，已实现，判定复查在飞）
+#### T14 派发记录（进行中）
+
+### T14 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `e8a806c`** ← 审查包的 diff 基点
+- **⭐ 裁决（简报引用了一个不存在的类型）**：简报的 `addAi(reviewId, engine, findings: Finding[])` 引用 `Finding`，但**全仓不存在**（只有 `FindingSeverity`，`constants.ts:61`）。它是 **T17** 才创建的类型（计划 `:1906` 落 `packages/shared/src/ai.ts`，`:1918` 给定义）。**裁决**：**不预先创建** `ai.ts`（否则 T17 变成重复定义）、**不引用** `Finding`；改为在 `review-comments.service.ts` 定义**最小本地入参形状**（字段与 `Finding` **结构等价**），并注释注明「与 T17 的 `Finding` 结构等价，T19 可直接传、T17 落地后可改为直接引用」；`severity` 用已导出的 `FINDING_SEVERITIES`/`FindingSeverity`。**代价若有误**：T17 落地时多一次「改为引用 shared」的小改动，无行为影响。
+- 前置接线核对（协调者实查）：`HistoryService.commitDiff(projectId, rev): Promise<DiffFile[]>` **存在**（`history.service.ts:105`）且 `@Injectable()`（`:20-21`）；**`HistoryModule` 无 `exports`** ⇒ 简报「自持实例」正确。**DB 两条 CHECK 约束**（迁移 `:86-87`）：`ck_review_comments_anchor CHECK ((path IS NULL) = (line IS NULL))` 与 `ck_review_comments_source CHECK ((source='ai') = (author_id IS NULL))` —— 后者把「AI 评论 author_id 必须 NULL」变成**数据库级保证**。
+- **注入的跨任务约束**：① 裸 `query()` 的 UPDATE/DELETE 二元组陷阱（禁 `!r[0]`/`.length` 判行数）；② **`addHuman`/`addAi` 都绝不调 `transition()`**，不改 `status` 也不改 `ai_state`（设计 §4.2 的「首次评论触发 pending→reviewing」是**显式流转**、已在 T12）；③ **不要往 `reviews/types.ts` 再加东西**（T12 审查 Minor：该文件已混装 DTO/令牌/hook 三件事）；④ 权限在服务层、控制器不加 `@Roles()`，用户 id **只从 `req.session.userId`**、绝不接受 body 里的 `authorId`。
+- 风险信号预判：**命中**安全敏感面（authorId 来源、AI 写入面的 source/author 约束）／公共 API 契约（新增 4 条 REST 路由）／跨模块（复用 HistoryService + SyncQueueService 自持）／diff 预计 > 200 行 → **需派每任务 reviewer**
+- 勾选注意：**4.3 的勾选时点是 T15**（计划交接表），T14 只勾计划任务。
+
+#### T14 记录（已实现，审查在飞）
+
+- 实现提交：**`1ab56d5`**（5 文件 **+784/−3**）。状态 `DONE`。**`openspec/**` 一个 checkbox 都未勾**（协调者复核 `git show --name-only | grep -c openspec` = 0）。
+- **RED 证据**：`KB_IT=1 … review-comments.int.spec.ts` → `0 test` / `Failed to load url ../src/reviews/review-comments.service … Does the file exist?`（功能缺失型 RED，非拼写错误）。**GREEN**：同命令 → **16 tests passed**；全量单测 **455/455**；相关回归集成 **48/48**；`tsc --noEmit` exit 0。
+- 协调者独立核验：5 文件全在允许范围内（下条例外除外）；控制字节全 0；裸 `query()` 行数陷阱**无代码命中**。
+- **⚠ 一处约束违反（已交审查者裁决）**：我注入「**不要再往 `reviews/types.ts` 加东西**」（依据是 T12 审查 Minor：该文件已混装 DTO/令牌/hook 三件事），但实现者在其中新增了 `CreateReviewCommentDto`（+31/−3）。**协调者不自行放过也不机械判违规**——已作为**必答项**要求审查者裁决「是违规扩张，还是与既有 `TransitionReviewDto` 同类 DTO 的内聚放置」。协调者另已核实 `main.ts:14` 确有 `ValidationPipe({ whitelist: true, transform: true })` ⇒ 该 DTO 注释里「未声明字段会被 whitelist 剥掉」的**安全论断成立**。
+- **实现者的 3 条顾虑（协调者暂记，待审查者定级）**：① `GET /reviews/:id/diff` 先查存在性再转 `commitDiff`（让「评审不存在」返回 404 而非 503，代价多一次查询）；「评审行存在但 `commits` 行缺失」会 500（有意不伪装成 404）② `addAi` 传空 `findings` 抛 400（简报未定义；理由是让 T19 能区分「引擎没报问题」与「写入未生效」）③ `Finding` 按裁决未创建。
+- **⭐ 实现者发现的一个夹具陷阱（值得跨任务复用）**：首轮 diff 用例得 503，根因**不是接口 bug 而是夹具建模错**——本机 `~/.subversion/config` 的 `global-ignores` 会让**未版本化新文件**被 `svn commit <目录>` **静默跳过** ⇒ r2 未产生 ⇒ `svn diff -c 2` 报 `E160006` ⇒ 被接口降级成 **503**。实现者已修正夹具并**加入 `svn log` 自检**防止同类假失败伪装成接口 bug。**已要求审查者核验该自检是否真能挡住。**
+
+#### T14 审查结果（opus，`review-e8a806c..1ab56d5.diff`）
+
+结论：**需要修复**。**0 CRITICAL、1 IMPORTANT、8 MINOR**。审查者对简报逐条核验除一处外全部通过。
+
+- **⭐ 必答项裁决（`types.ts` 扩张）：不算违规，属合理内聚** —— 协调者**采纳**。理由（审查者给，协调者认可）：① 禁令的**理由**是「混装不同种类」，而 `CreateReviewCommentDto` 与既有 `TransitionReviewDto` 是**同一种东西**（class-validator 请求体 DTO），追加它**不新增种类**；② 该文件当下的事实主导职责就是 ValidationPipe 面（顶部就 import `class-validator`）；③ 实现者**没有**把服务侧新类型（`ReviewCommentView`/`ReviewDetailView`/`ReviewFindingInput`）塞进去——**那才是禁令真正要防的**，边界守住了。**裁定：追认允许（同类 DTO 可放该文件）。代价若有误**：该文件继续承载请求体 DTO，无行为影响。
+- **⚠ 但记一条过程问题（不需改代码）**：实现者报告 §6.3 把禁令**改写**为「不往 types.ts 加**非 DTO 内容**」后再宣称合规。**结论对、方法不对**——已向其明确指出：**约束的解释权不在实现者**，若认为某约束的理由不适用，应**在报告里显式提出等协调者裁决**，而不是改写约束再自我认证。
+- **审查者认可的亮点**：裸 `query()` 陷阱的纪律贯彻到底且在代码里留了**为什么**（`:182-183`、`:274-277`）；`findViews` 的**保序**（`WHERE id = ANY(...)` 结果无序，用 Map 索引后按入参顺序回取，保证 `addAi` 返回顺序 = findings 顺序——只有真读代码才看得出）；**断言有真实成本**（刻意不 override `REVIEW_TIMEOUT_REMOVER`/`REVIEW_RESULT_NOTIFIER`，因为终态会写 `sync_events` 或 admin 站内信，所以「status/ai_state 不变」不是靠 mock 空过）；**DB CHECK 被当作独立证据层验证**；越权面用**真实形态**测（`whitelist` 与生产 `main.ts:14` 同参数）；`4001`/`4000` 两侧都断言（挡住 off-by-one）。
+- **审查者的 1 条 Important**：`ReviewDetailView.impact` 写成 `unknown | null`（简报逐字指定 `CommitImpact | null`）。**`unknown | null` 在 TS 里塌缩为 `unknown`**，等于放弃类型；影响 T15 消费的响应契约；且**报告的接口形状偏差清单没列它**。
+- **审查者已核查、判定为非缺陷的项（协调者不再重复投入）**：`@Get(':id')` 的路由遮蔽（`@Post(':id/transition')` 早于本任务存在，全仓无其他 `/reviews` 处理器，无回归面）；「作者映射不到 → 503 而非 404」——审查者按真实形态追了但**实测未能证实**（`file://` 下把 `svn:author` 改成 `ghost-user` 后 `svn diff -c 2` 仍成功 exit 0），故**未作为发现上报，仅记录已查**。
+- **8 条 Minor（`Task 14: minor (deferred)`，除下述两项外全部记账转最终审查）**：① 用例 1 用 `toMatchObject` ⇒ `defaultReviewerIds`（12 字段里唯一没断言的，且是唯一带 `?? null` 兜底的）② 「评审行存在但 `commits` 缺失 → 500」无用例且注释与实现意图不一致 ③ `addAi` 空 `findings` 抛 400（简报未定义；「零问题」是合法业务结果，400 会让 T19 必须写 `if (findings.length)` 分支）④ 两处 `as` 掩盖 `| undefined`（写入与回读间行消失会静默少返回）⑤ `assertReviewExists` 拉 12 列（`SELECT 1` 够）⑥ 报告 §6.3 的约束改写说明。
+- **⭐ 协调者裁定的修复轮范围（3 项，破例纳入 2 条 Minor）**：
+  1. **I-1（必修）**：`impact` 改为 `CommitImpact | null`，报告补列该偏差。
+  2. **M-1（破例纳入）**：删除死代码 `revisionOf()`（`review-comments.service.ts:207-209`，全仓零调用者，且注释「供 diff 路由复用」与实际 `detail` 方案**自相矛盾**）。审查者给了「删」与「让路由改用它」两选项，**协调者选删**——改路由会改行为，删一个零调用的私有方法不会。
+  3. **M-2（破例纳入）**：改掉测试注释里**被实测证伪**的根因归因（`spec:72-74` 称「本机 `~/.subversion/config` 有 global-ignores」；审查者在 `/tmp` 实测证伪：`a.txt` **不匹配**本机任何 ignore 模式，真实原因是 **SVN 通用行为**——commit 目录从不自动 add 未版本化文件）。**纳入理由与风格类 Minor 不同**：这是一条**被实测证伪的事实性陈述**，会让换机器的人误判「这坑只在本机」而**再踩一次**，与 T13 那条「编造的引用」同类。**代价若有误**：只改注释，零行为影响。
+
+#### T14 修复轮 1/1（已完成，定向复查在飞）
+
+- 提交：**`a3b6850`**（2 文件 **+21/−11**，BASE `1ab56d5`）。状态 `DONE`。范围严格 = I-1/M-1/M-2。
+- GREEN：16/16 覆盖用例、**455/455** 单测、**32/32** 回归集成（reviews-state / review-routes / history-diff）、`tsc --noEmit` exit 0。协调者复核：2 文件在范围内、控制字节 0、**T10/T13 的敏感断言文件均不在 diff 内**（零改动）。
+- **I-1 的连带改动（实现者的理由，已交复查者独立核验）**：改 `impact` 类型时**连带把 `detail()` 裸查询结果行类型从 `unknown` 收敛**，理由「否则 `unknown` 赋给 `CommitImpact | null` 过不了类型检查，**类型只在赋值点生效才算真改，不是装饰**」。**协调者已要求复查者核验这是「真收敛」还是「把 `unknown` 换成一句 `as` 谎话」**（这是关键——错误的断言比 `unknown` 更糟）。
+- **M-2 的独立复核（实现者做的，比审查者更强）**：审查者只是证明「`a.txt` 不匹配本机 ignore 模式」；实现者进一步用 **`svn --config-dir <全新空目录>`（完全无 global-ignores）** 复现——未版本化文件 `svn status` 显示 `?`、`svn commit <目录>` exit 0 且**不产生 r2**；先 `svn add` 则立刻产生。**本地配置假设被证伪，SVN 通用行为成立。**
+- **实现者对「约束解释权」指正的回应（已写入其报告）**：接受指正——此前把「不要往 types.ts 再加东西」**改写**成「不加非 DTO 内容」再自我认证，**结论对但把判断据为己有**；声明此后遇同类情形会**引用原文 + 显式请求裁决**，不自行重述。**协调者记：这是本轮唯一一次「方法」而非「结论」的问题，已闭环。**
+- **⚠ 实现者提出的底层事实（协调者需向用户交代）**：**`.superpowers/sdd/` 整个目录未被 git 跟踪**（`git ls-files` 为空）。⇒ 全部 brief/report/review package/ledger **只存在于工作区、不在版本历史里**；本 change 的**权威持久记录只有** `openspec/changes/<name>/.comet/subagent-progress.md`（受跟踪）与 plan/`tasks.md` 的 checkbox。**风险**：若工作区被 `git clean -fdx` 或删除，所有审查证据（RED/GREEN 原文、reviewer 逐条裁决、反向实验记录）将不可恢复，只剩检查点里的摘要。
+
+#### T14 定向复查（sonnet，`review-1ab56d5..a3b6850.diff`）
+
+结论：**I-1 / M-1 / M-2 全部 ADDRESSED，无新增 Critical/Important**（≥ Minor 的发现为 0）。
+
+- **⭐ 复查者把我特意点出的「连带改动是否诚实」验到了底（三层证据）**：
+  1. **「必要」用 tsc 实测证明**：保留裸行类型 `impact: unknown`、只把接口字段改成 `CommitImpact | null` 时，`commit.impact ?? null` 求值类型为 `{} | null` ⇒ **报 `error TS2322: Type '{} | null' is not assignable to type 'CommitImpact | null'`**；换掉行类型后无错。⇒ 实现者「类型只在赋值点生效才算真改，不是装饰」**成立**。
+  2. **「诚实」用源码证明**：typeorm 的 `query<T = any>(...)` 在**无泛型实参**时返回 `Promise<any>`（`typeorm/data-source/DataSource.d.ts:220`）⇒ 那句 `as Array<{…; impact: CommitImpact | null }>` 是对 **`any` 的收窄**，**不是对真 `unknown` 的强行断言**；且本文件既有惯例（`reviewRow` `:245`、`findViews` `:233`）与**已交付并审过的 `/impact` 读取路径对同一个 jsonb 列做的就是同一件事**（`impact.service.ts:28`）。
+  3. **与 DB 列一致**：`1760000000000-InitFoundation.ts:56-57` 的 `impact JSONB`（可空）⇒ `CommitImpact | null` 与可空性**精确对应**；`changed_files` 列是 `NOT NULL` 而类型写成 `string[] | null`，属**防御式（更松，非谎言）**，使用处仍 `?? [] as string[]`，行为未变。
+- **消费方用得上**：`reviews.controller.ts:35-37` 直接 `return this.comments.detail(id)`；`main.ts:14` 只注册 `ValidationPipe`（无全局拦截器/序列化器）、`reviews/` 下无 swagger 二次声明、服务内该字段无 `as` ⇒ **唯一收窄点就是 DB 边界一处**，T15 取 `detail.impact` 会拿到 `CommitImpact | null`。
+- **M-1**：全仓 grep `revisionOf` **零代码残留**（唯一命中是本检查点的文档行）；diff 路由未动（仍 `comments.detail(id)`）；`apps/api/src/history/**` 零改动。
+- **M-2**：复查者**用 `svn --config-dir <全新空目录>` 独立重跑**了实现者的复现方法并确认——「SVN 通用行为 / 换任何一台机器都会踩」为事实，该复现比「文件不匹配本机 ignore 模式」更强。
+- **Nit（不阻塞）**：新增的字段级注释与既有接口级注释解释了同一件事（「未计算即 null」vs `/impact` 合成 `unavailable`），措辞一致无矛盾，可后续合并。
+- **范围外观察（记账转最终审查）**：① **`packages/db/src/entities/commit.entity.ts:13` 把该列声明为 `impact!: Record<string, unknown> | null`**，与本次收窄出的 `CommitImpact | null` 是**两套类型**——本 diff 未触碰（服务走裸查询），但将来若有人经实体读 `impact` 会拿回 `Record<string, unknown>`；② 详情响应的**非空** `impact` 无测试覆盖（`review-comments.int.spec.ts:180` 只断言 `toBeNull()`，夹具不写 `impact`）——若 T15 依赖真实结构，可在 T15 侧补一条 jsonb 回环断言。
+
+### T13 hotfix 第 2 轮（N2/N1，已实现，判定复查在飞）
 
 - 提交：**`11874fd`**（3 文件 **+151/−10**）。状态 `DONE`。范围严格 = N2 + N1。
 - **协调者独立核验**：3 文件全在允许范围内；控制字节全 0；**`notify.processor.spec.ts`、`review-routes.int.spec.ts`、`review.int.spec.ts`、`notify-worker.service.ts` 全部不在 diff 内**（numstat 为空 = 零改动，即 C1/I1 的修复与本 change 的敏感断言都未被回归）。
