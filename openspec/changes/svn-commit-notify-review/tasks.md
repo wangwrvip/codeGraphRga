@@ -81,7 +81,16 @@
 
 ## 5. AI 初审
 
-- [ ] 5.1 AIReviewer provider 接口 + llm-rag 实现（diff+impact+buildContext，8k 预算，结构化 Finding）
+- [x] 5.1 AIReviewer provider 接口 + llm-rag 实现（diff+impact+buildContext，8k 预算，结构化 Finding）
+  - **⭐ T17 交付的复用口径（T18/T19 必读）**：
+    1. `packages/shared/src/ai.ts` 的 `Finding` / `AIReviewer` / `ReviewInput` / `ContextSnippet` 是 T18/T19 的实现面。
+    2. **`review()` 失败必须抛错、不得返回 `[]`** —— 空数组的语义是「AI 看过了，没问题」，与「AI 没看成」是两件事；T19 靠这个区分 `ai_state='done'` 与 `'unavailable'`。
+    3. **`parseFindings` 返回 `{ findings, dropped, emptyArrayAnswer }`**；调用方**不得**再用裸正则重扫 raw 判「是否空数组答案」——**有效反例 `'[{"findings":[]}]'` 实测会把裸正则骗过**（内层 `[]` 命中），而解析层正确判 `false`。
+    4. **`sessionId` 不会隐式复用**（T11 口径）⇒ 重试共用会话**必须显式传**。
+    5. **`codegraph-source.ts` 的三分法**：命令失败 → `[]`；非 codegraph 输出（符号未找到）→ `[]`；**有 `Location:` 但格式不匹配 → 抛 `UnparsableCodegraphOutputError`**。
+    6. **⚠ T19 必办（I-1 的保留意见）**：`contextProvider` 失败时本层只发 `console.warn`（**无 Logger、无聚合、无告警钩子**）⇒ **「生产上是否被看到」完全取决于部署侧是否收集 worker stdout**。**T19 装配时应把该信号接到项目级审计/告警**，否则「格式漂移可观测」只到「有信号」、未到「有人看」。
+    7. **`pickContext` 只保序、不重排**（排序在 `LlmRagReviewer.prioritize`）——简报那句「`pickContext(..., 符号源码优先)`」**措辞有误**（`ContextSnippet` 不含变更/调用方信息，纯函数层面无法判定）⇒ **后续任务不要照简报写出第二个排序点**。
+  - **记账（转最终审查）**：`pickContext` 的预算口径是「text 长度之和」、**不含片段头 `### path:line` 的渲染开销** ⇒ 「绝不越预算」在它上面**不严格成立**（`flattenDiff` 是严格的）；`formatImpact` 无用例；测试里写死 `8192/4096` 而非取 `@kb/shared` 常量；`Finding` 与 T14 的 `ReviewFindingInput` 是**两处独立声明**（**单向可赋值**：`Finding` 可赋给后者 ⇒ T19 可直接传 `Finding[]` 无需转换；反向不行，`path` 可空性不同）⇒ 未来漂移不会报错。
 - [ ] 5.2 claude-headless 实现（claude -p --output-format json + codegraph MCP + 代理/认证配置化）+ 健康检查与自动回退
 - [ ] 5.3 AI 意见落 review_comments（source=ai，引擎名标注）；AI 无状态变更权的权限测试
 
