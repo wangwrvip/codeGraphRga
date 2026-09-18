@@ -414,7 +414,7 @@ EOF
   CREATE INDEX ix_review_routes_project_priority ON review_routes (project_id, priority, id);
   ```
 
-- [ ] **Step 1: 写失败测试（`packages/db/test/migrate-commit-notify.int.spec.ts`）**
+- [x] **Step 1: 写失败测试（`packages/db/test/migrate-commit-notify.int.spec.ts`）**
 
 照抄 `packages/db/test/migrate.int.spec.ts` 的骨架（`describe.skipIf(!RUN)`、`createDataSource(cfg.pg, { database: 'kb_test' })`）。用例：
 1. `up() 后 7 张新表与 projects 的 12 个新列都存在`——查 `information_schema.tables` / `information_schema.columns` 断言集合。
@@ -425,12 +425,12 @@ EOF
 6. `down() 可完整回滚`——`down()` 后新表与 projects 新列全部消失（在**同一测试库**里最后跑，且用 `up()` 恢复，避免影响其它集成套件）。
 7. `up() 幂等可重跑`——`migrations` 表记录的迁移名与实际文件一致（`runMigrations` 第二次是 no-op）。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run packages/db/test/migrate-commit-notify.int.spec.ts --no-file-parallelism`
 Expected: FAIL——`relation "reviews" does not exist`。
 
-- [ ] **Step 3: 实现迁移与实体**
+- [x] **Step 3: 实现迁移与实体**
 
 - 新建 `1760000000002-CommitNotifyReview.ts`：`export class CommitNotifyReview1760000000002 implements MigrationInterface`，`up()`/`down()` 按上面 SQL；`down()` 顺序：先 `ALTER TABLE projects DROP COLUMN` 12 列，再倒序 `DROP TABLE`（review_routes → review_comments → reviews → notifications → user_notify_prefs → subscriptions → notification_channels）。
 - 新建 7 个实体文件（TypeORM 装饰器，`@Entity('<表名>')`，列名 `name:` 显式写 snake_case，与既有实体风格一致）。`reviews.assigneeIds` 用 `@Column({ name: 'assignee_ids', type: 'int', array: true })`。
@@ -438,19 +438,19 @@ Expected: FAIL——`relation "reviews" does not exist`。
 - `entities/index.ts`：`entities` 数组与具名导出各追加 7 项。
 - `data-source.ts`：`import` 新迁移类，`migrations = [既有两项, CommitNotifyReview1760000000002]`（**追加在末尾**，顺序不可前插）。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run packages/db/test/migrate-commit-notify.int.spec.ts --no-file-parallelism && KB_IT=1 pnpm vitest run packages/db/test/migrate.int.spec.ts --no-file-parallelism`
 Expected: 两个文件全绿（后者证明既有迁移未被破坏）。
 
-- [ ] **Step 5: 对 dev 库执行迁移**
+- [x] **Step 5: 对 dev 库执行迁移**
 
 ```bash
 pnpm migrate
 PGPASSWORD=kb_dev_password psql -h 127.0.0.1 -p 5433 -U kb -d kb -c '\dt'   # 预期 14 张表
 ```
 
-- [ ] **Step 6: 勾选并提交**
+- [x] **Step 6: 勾选并提交**
 
 ```bash
 # 勾选 tasks.md 4.1 中"数据模型"部分（该条在本任务完成前半，T14 补齐评论 API 后整条才算完；
