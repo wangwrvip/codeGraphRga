@@ -48,8 +48,9 @@ export class LlmRagReviewer implements AIReviewer {
         const raw = await llm.chat({ system: SYSTEM_PROMPT, user, maxTokens: OUTPUT_BUDGET_TOKENS, sessionId });
         const { findings, emptyArrayAnswer } = parseFindings(raw);
         // 空数组分两种：`emptyArrayAnswer` 才是「看过了，没问题」；其余空结果（全项非法）
-        // 算失败、值得重试。判据由**解析层**给出，不在上层重扫 raw 文本——裸正则会被
-        // 坏输出骗过（见 `parseFindings` 的 docstring，修复轮 I-2）。
+        // 算失败、值得重试。判据由**解析层**给出，不在上层重扫 raw 文本——裸正则会漏判
+        // **能通过解析的**坏输出（实测反例 `'[{"findings":[]}]'`：正则命中、解析层判 false，
+        // 见 `parseFindings` 的 docstring，修复轮 I-2）。
         if (findings.length === 0 && !emptyArrayAnswer) throw new Error('LLM 未产出任何合法 Finding');
         return this.anchor(input.diff, findings);
       } catch (e) {

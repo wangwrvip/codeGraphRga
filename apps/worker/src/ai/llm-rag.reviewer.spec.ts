@@ -316,28 +316,39 @@ describe('LlmRagReviewer', () => {
     expect(llm.calls[0].user).toContain('Index: libStore/StorePicMgr.c');
   });
 
-  it('模型回「围栏内为空」的坏输出（```json\n```）→ 不得当「看过了没问题」，两次都坏则抛错', async () => {
-    // 裸正则 /\[\s*\]/ 会因为整体文本里出现了一对空括号而误判成「模型明确回了空数组」
-    // ⇒ 不重试、直接返回 []，用户看到「AI 看过了，没问题」，而实际是模型输出坏了。
+  // ⚠ 以下三条考验的是 **`parseFindings` 的失败路径**（这些 raw 在解析层就抛错，
+  // 根本到不了 reviewer 的 `emptyArrayAnswer` 判据那行），**不是** reviewer 判据的反例。
+  // 曾把它们当成 I-2 的反例是错的：注入裸正则后这三条**全绿**。有效的反例见下一条。
+  it('坏输出（围栏内为空）→ 两次都坏则抛错（考验 parseFindings，非本层判据）', async () => {
     const llm = new FakeLlm(['```json\n```']);
 
     await expect(make(llm).review(input())).rejects.toThrow();
-    // 判据修对之后它会走重试，两次都坏才抛错
     expect(llm.calls).toHaveLength(2);
   });
 
-  it('对象包数组（{"findings":[]}）→ 不得当「看过了没问题」，两次都坏则抛错', async () => {
-    // 这条是「裸正则判据」的**真实**反例：`/\[\s*\]/` 在 {"findings":[]} 上为 true，
-    // 而解析层按括号配对 + 填充检查会抛错。判据若留在上层用裸正则，这里就会被误判成
-    // 「模型明确回了空数组」⇒ 不重试、直接返回 []（= 用户看到「AI 看过了，没问题」）。
+  it('坏输出（对象包数组，解析层直接抛错）→ 两次都坏则抛错（考验 parseFindings，非本层判据）', async () => {
     const llm = new FakeLlm(['{"findings":[]}']);
 
     await expect(make(llm).review(input())).rejects.toThrow();
     expect(llm.calls).toHaveLength(2);
   });
 
-  it('模型回带寒暄的坏输出（含 [] 但不是空数组答案）→ 同样按失败重试', async () => {
+  it('坏输出（带寒暄的围栏内为空）→ 两次都坏则抛错（考验 parseFindings，非本层判据）', async () => {
     const llm = new FakeLlm(['我不太确定。\n```json\n```']);
+
+    await expect(make(llm).review(input())).rejects.toThrow();
+    expect(llm.calls).toHaveLength(2);
+  });
+
+  it('【I-2 真反例】数组内某项的 findings 为空数组（[{"findings":[]}]）→ 必须重试，不得当成「看过了没问题」', async () => {
+    // 有效反例的两个必要条件（缺一不可，实测得出）：
+    //   ① 能通过 `parseFindings`——否则在解析层就抛错，到不了 `emptyArrayAnswer` 判据那行；
+    //   ② 裸正则 `/\[\s*\]/` 命中，而解析层判 `emptyArrayAnswer === false`。
+    // 本 raw 同时满足：它解析成功（该项因缺 path/message 记入 dropped=1），
+    // 裸正则在文本里的 `[]` 上命中为 true，而解析层判 false。
+    // ⇒ 判据若留在上层用裸正则，这里会被误判成「模型明确回了空数组」：**不重试**、
+    //   直接返回 `[]` ⇒ 用户看到「AI 看过了，没问题」，而实际是模型输出坏了（静默降级）。
+    const llm = new FakeLlm(['[{"findings":[]}]']);
 
     await expect(make(llm).review(input())).rejects.toThrow();
     expect(llm.calls).toHaveLength(2);
