@@ -210,6 +210,39 @@ describe('createLlmClient：非流式响应与错误语义', () => {
   });
 });
 
+describe('createLlmClient：deadline 必须覆盖 body 消费阶段（T11 审查 I-1）', () => {
+  /**
+   * 响应头**已经**返回（`fetchImpl` resolve 了），但 body 永不产出——网关/推理端点
+   * 「发完头就卡住」是常见故障形态。这类挂起**不是**响应头阶段的超时能兜住的：
+   * 若 deadline 在拿到头时就被撤掉，`chat` 会永久挂起，进而把整个 notify 批次挂死。
+   */
+  const headersOnly = (): Response => {
+    const stream = new ReadableStream<Uint8Array>({
+      start() {
+        // 故意不 enqueue、不 close：模拟「头到了、数据永远不来」
+      },
+    });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+
+  it('chat：响应头已到但 json() 永不 resolve → 在 deadline 内抛超时错，而不是永久挂起', async () => {
+    const { llm } = makeClient(() => headersOnly());
+
+    // 用例自带 5s 上限：实现若把 deadline 停在响应头阶段，这里会「测试超时」而不是抛超时错
+    await expect(llm.chat({ user: 'hi', timeoutMs: 10 })).rejects.toThrow(/超时/);
+  }, 5_000);
+
+  it('chatStream：响应头已到但读流永不产出 → 在 deadline 内抛超时错，而不是永久挂起', async () => {
+    const { llm } = makeClient(() => headersOnly());
+
+    const drain = async (): Promise<void> => {
+      for await (const piece of llm.chatStream({ user: 'hi', timeoutMs: 10 })) void piece;
+    };
+
+    await expect(drain()).rejects.toThrow(/超时/);
+  }, 5_000);
+});
+
 describe('createLlmClient：流式（chatStream）', () => {
   it('chatStream：SSE 多行 → 依次产出 content 增量，reasoning 增量不产出', async () => {
     const chunks = [

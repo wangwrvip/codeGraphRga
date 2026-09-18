@@ -83,7 +83,8 @@ async function httpError(res: Response): Promise<Error> {
  * 三条纪律：
  * 1. **`x-opencode-session` 必发**（缺 → 400 MissingSessionID）；
  * 2. **`reasoning_content` 永不当答案**（推理模型会先烧掉一大段思考）；
- * 3. **超时自带**（`AbortController` + deadline），不依赖服务端或调用方兜底。
+ * 3. **deadline 覆盖整次调用，直到 body 读完**（不只是「拿到响应头」——对端发完头后卡住
+ *    不吐数据是网关/推理端点的常见故障形态，只兜响应头会让 `chat` 永久挂起）。
  */
 export function createLlmClient(cfg: LlmClientConfig): LlmClient {
   const base = cfg.baseUrl.replace(/\/+$/, '');
@@ -106,35 +107,47 @@ export function createLlmClient(cfg: LlmClientConfig): LlmClient {
     };
   }
 
-  /** 统一发一次请求：自带 deadline，超时抛错（错误信息含已等待时长） */
-  async function call(
-    path: string,
-    init: { method: 'GET' | 'POST'; body?: Record<string, unknown>; sessionId?: string; timeoutMs?: number },
-  ): Promise<Response> {
-    const timeoutMs = init.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS;
+  const endpoint = (path: string): string => `${base}${path}`;
+
+  /**
+   * 起表：`expired` 到点以超时错收口，并把底层请求一并 abort。
+   * **调用方必须在整次调用（含 body 消费）结束后 `cleanup()`**——否则超时判定会被提前撤掉。
+   */
+  function startDeadline(timeoutMs: number): { signal: AbortSignal; expired: Promise<never>; cleanup: () => void } {
     const controller = new AbortController();
     const startedAt = now();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let fail: ((e: Error) => void) | undefined;
     const expired = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new Error(`LLM 请求超时（${timeoutMs}ms，已等待 ${now() - startedAt}ms）`));
-      }, timeoutMs);
+      fail = reject;
     });
+    // 兜底：万一调用方在 race 之前就退出，也不要留下 unhandled rejection
+    expired.catch(() => {});
+    const timer = setTimeout(() => {
+      // 先判定超时、再 abort：保证 race 拿到的是**超时错**，而不是竞态下的 AbortError
+      fail?.(new Error(`LLM 请求超时（${timeoutMs}ms，已等待 ${now() - startedAt}ms）`));
+      controller.abort();
+    }, timeoutMs);
+    return { signal: controller.signal, expired, cleanup: () => clearTimeout(timer) };
+  }
 
-    const pending = fetchImpl(`${base}${path}`, {
-      method: init.method,
-      headers: headers(init.sessionId),
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      signal: controller.signal,
-    });
-    // 超时后底层请求仍可能 reject（AbortError）：先挂一个空 handler，别让它变成 unhandled rejection
+  /** 让「可能挂住的一步」与 deadline 赛跑：超时时以超时错收口，而不是永久挂起 */
+  function withExpiry<T>(expired: Promise<never>, step: () => Promise<T>): Promise<T> {
+    const pending = step();
+    // 超时后该步仍会 reject（AbortError）：先挂空 handler，别让它变成 unhandled rejection
     pending.catch(() => {});
+    return Promise.race([pending, expired]);
+  }
 
+  /**
+   * 整次调用（发请求 + 消费 body）都在同一个 deadline 内。
+   * T11 审查 I-1：deadline 只覆盖到响应头是不够的——`res.json()` / 读流同样会无限挂起。
+   */
+  async function withDeadline<T>(timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const { signal, expired, cleanup } = startDeadline(timeoutMs);
     try {
-      return await Promise.race([pending, expired]);
+      return await withExpiry(expired, () => run(signal));
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      cleanup();
     }
   }
 
@@ -153,61 +166,79 @@ export function createLlmClient(cfg: LlmClientConfig): LlmClient {
 
   return {
     async chat(req: LlmChatRequest): Promise<string> {
-      const res = await call('/v1/chat/completions', {
-        method: 'POST',
-        body: payload(req, false),
-        sessionId: req.sessionId,
-        timeoutMs: req.timeoutMs,
-      });
-      if (!res.ok) throw await httpError(res);
+      return withDeadline(req.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS, async (signal) => {
+        const res = await fetchImpl(endpoint('/v1/chat/completions'), {
+          method: 'POST',
+          headers: headers(req.sessionId),
+          body: JSON.stringify(payload(req, false)),
+          signal,
+        });
+        if (!res.ok) throw await httpError(res);
 
-      const data = (await res.json()) as ChatCompletion;
-      const content = data?.choices?.[0]?.message?.content;
-      // 只认 content：reasoning_content 是思考过程，拿它当答案等于整段胡说
-      const answer = typeof content === 'string' ? content : '';
-      if (answer.trim() === '') throw new Error('LLM 未产出 content（reasoning 可能占满预算）');
-      return answer;
+        // `res.json()` 在 deadline **之内**：对端发完头后卡住不吐 body 时，
+        // 这里会以超时错收口，而不是把调用方永久挂住（T11 审查 I-1）
+        const data = (await res.json()) as ChatCompletion;
+        const content = data?.choices?.[0]?.message?.content;
+        // 只认 content：reasoning_content 是思考过程，拿它当答案等于整段胡说
+        const answer = typeof content === 'string' ? content : '';
+        if (answer.trim() === '') throw new Error('LLM 未产出 content（reasoning 可能占满预算）');
+        return answer;
+      });
     },
 
     async *chatStream(req: LlmChatRequest): AsyncIterable<string> {
-      const res = await call('/v1/chat/completions', {
-        method: 'POST',
-        body: payload(req, true),
-        sessionId: req.sessionId,
-        timeoutMs: req.timeoutMs,
-      });
-      if (!res.ok) throw await httpError(res);
-      if (!res.body) throw new Error(`LLM 流式响应没有正文（HTTP ${res.status}）`);
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
+      // 生成器要「边收边吐」，没法整体包进 withDeadline；改为让**每一步可能挂住的等待**
+      // （发请求 / 读错误体 / 每一次 read）都与同一个 deadline 赛跑。
+      const { signal, expired, cleanup } = startDeadline(req.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS);
       try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let index: number;
-          while ((index = buffer.indexOf('\n')) !== -1) {
-            const line = buffer.slice(0, index);
-            buffer = buffer.slice(index + 1);
-            const chunk = parseSseChunk(line);
-            if (!chunk) continue;
-            if (chunk.done) return; // data: [DONE]
-            if (chunk.content !== undefined) yield chunk.content;
+        const res = await withExpiry(expired, () =>
+          fetchImpl(endpoint('/v1/chat/completions'), {
+            method: 'POST',
+            headers: headers(req.sessionId),
+            body: JSON.stringify(payload(req, true)),
+            signal,
+          }),
+        );
+        if (!res.ok) throw await withExpiry(expired, () => httpError(res));
+        if (!res.body) throw new Error(`LLM 流式响应没有正文（HTTP ${res.status}）`);
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        try {
+          for (;;) {
+            // 每一次 read 都在 deadline 内：头到了但流不再吐数据时同样以超时错收口
+            const { value, done } = await withExpiry(expired, () => reader.read());
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let index: number;
+            while ((index = buffer.indexOf('\n')) !== -1) {
+              const line = buffer.slice(0, index);
+              buffer = buffer.slice(index + 1);
+              const chunk = parseSseChunk(line);
+              if (!chunk) continue;
+              if (chunk.done) return; // data: [DONE]
+              if (chunk.content !== undefined) yield chunk.content;
+            }
           }
+          // 尾行可能没有换行结尾
+          const tail = parseSseChunk(buffer);
+          if (tail?.content !== undefined) yield tail.content;
+        } finally {
+          await reader.cancel().catch(() => {});
         }
-        // 尾行可能没有换行结尾
-        const tail = parseSseChunk(buffer);
-        if (tail?.content !== undefined) yield tail.content;
       } finally {
-        await reader.cancel().catch(() => {});
+        cleanup();
       }
     },
 
     async health(): Promise<boolean> {
       try {
-        return (await call('/v1/models', { method: 'GET' })).ok;
+        // 探活只关心状态码，不读 body；deadline 由 withDeadline 自己收口
+        const res = await withDeadline(LLM_REQUEST_TIMEOUT_MS, (signal) =>
+          fetchImpl(endpoint('/v1/models'), { method: 'GET', headers: headers(), signal }),
+        );
+        return res.ok;
       } catch {
         return false; // 网络不可达/超时都是「不健康」，调用方只要一个布尔
       }
