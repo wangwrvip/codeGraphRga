@@ -1,0 +1,182 @@
+import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Queue } from 'bullmq';
+import type { DataSource } from 'typeorm';
+import { DATA_SOURCE, ProjectEntity } from '@kb/db';
+import {
+  QUEUE_WATCH,
+  WATCH_WAKE_TICK_SEC,
+  watchJobId,
+  watchScanJobId,
+  type PlatformConfig,
+  type WatchJobData,
+  type WatchScanJobData,
+} from '@kb/shared';
+import { effectiveIntervalSec } from './cursor';
+
+/**
+ * watch 调度器：把「哪些项目要轮询、间隔多少」对账成 BullMQ 的 Job Scheduler。
+ *
+ * 单一事实来源是 DB（projects.watch_interval_sec）——不维护内存态：每次对账都按 DB 重新算期望集合，
+ * 与队列现状比对（删掉不再期望的、覆盖间隔变了的），因此崩溃重启、管理端改配置、项目增删都能自愈。
+ *
+ * 为什么用 Job Scheduler（upsertJobScheduler/getJobSchedulers/removeJobScheduler）而不是老的
+ * `add(name, data, { jobId, repeat })`：本地用真实 Redis 验过（bullmq 5.81.5）——老 API 的
+ * `getRepeatableJobs()` 不回 `id`，`key` 是 md5 摘要，无法判断某条 repeatable 属于哪个项目，
+ * 于是「间隔变更」既认不出旧的、也删不掉旧的，只会在队列里堆出同一项目的两条调度（重复轮询）。
+ * 而 schedulerId 就是 jobId：`upsertJobScheduler('watch:1', { every }, …)` 天然幂等、按 id 覆盖。
+ * 另外 getJobSchedulers 也能列出老 API 建的 repeatable（key=md5、无 template），
+ * 因此老部署的遗留调度会被对账按名字识别并清理（见 reconcile 的受管范围）。
+ *
+ * 注意：单轮扫描的项目数上限（limitProjects）不在这里用——它属于 T5 的扫描链路，
+ * 调度器只负责「建立/重建调度」。
+ */
+
+type WatchQueue = Queue<WatchJobData | WatchScanJobData>;
+
+const PROJECT_WATCH_JOB_NAME = 'project-watch';
+const SCAN_JOB_NAME = 'wake-scan';
+
+/** 期望中的调度：schedulerId → (job 名, 载荷, 间隔) */
+interface DesiredSchedule {
+  name: string;
+  data: WatchJobData | WatchScanJobData;
+  everyMs: number;
+}
+
+/** getJobSchedulers() 条目里我们用到的字段（老 repeatable 没有 template，故其余字段全部可选） */
+interface SchedulerLike {
+  key: string;
+  name?: string | null;
+  every?: number | string | null;
+}
+
+/** 是否为 watcher 自己建的 job 名（老 repeatable 的 key 是摘要，只能靠名字识别归属） */
+function isWatchJobName(name: string | null | undefined): boolean {
+  return name === PROJECT_WATCH_JOB_NAME || name === SCAN_JOB_NAME;
+}
+
+@Injectable()
+export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
+  private queue: WatchQueue | null;
+  /** 重入守卫：onModuleInit 与管理端重建可能并发触发，串行化避免对同一 scheduler 反复增删 */
+  private chain: Promise<void> = Promise.resolve();
+
+  constructor(
+    @Inject(DATA_SOURCE) private readonly ds: DataSource,
+    queue: WatchQueue | null,
+    private readonly cfg: PlatformConfig,
+  ) {
+    this.queue = queue;
+  }
+
+  async onModuleInit(): Promise<void> {
+    // 未注入时（Nest 直接提供本服务）自建队列；注入场景（单测/自定义 provider）复用传入实例
+    this.queue ??= new Queue<WatchJobData | WatchScanJobData>(QUEUE_WATCH, { connection: this.cfg.redis });
+    await this.syncSchedules();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.queue?.close();
+  }
+
+  /** 全量对账：为每个项目建/更新调度，删除多余项（项目已删或已移出受管范围） */
+  async syncSchedules(): Promise<void> {
+    return this.serialize(() => this.reconcileAll());
+  }
+
+  /** 单项目重建：管理端改间隔后调用；项目已删时清理其残留调度 */
+  async syncProjectSchedule(projectId: number): Promise<void> {
+    return this.serialize(() => this.reconcileProject(projectId));
+  }
+
+  private get q(): WatchQueue {
+    if (!this.queue) throw new Error('watch 队列未初始化：请先调用 onModuleInit 或注入队列实例');
+    return this.queue;
+  }
+
+  private async reconcileAll(): Promise<void> {
+    const rows = await this.ds.getRepository(ProjectEntity).find({
+      select: { id: true, watchIntervalSec: true },
+      order: { id: 'ASC' },
+    });
+
+    const desired = new Map<string, DesiredSchedule>();
+    for (const row of rows) {
+      desired.set(watchJobId(row.id), this.projectSchedule(row.id, row.watchIntervalSec));
+    }
+    desired.set(watchScanJobId(), this.scanSchedule());
+
+    // 受管范围＝自家 job 名（含老 API 遗留的摘要 key 条目）：绝不碰队列里别人的调度
+    await this.reconcile(desired, (s) => isWatchJobName(s.name));
+  }
+
+  private async reconcileProject(projectId: number): Promise<void> {
+    const schedulerId = watchJobId(projectId);
+    const row = await this.ds.getRepository(ProjectEntity).findOne({
+      where: { id: projectId },
+      select: { id: true, watchIntervalSec: true },
+    });
+
+    const desired = new Map<string, DesiredSchedule>();
+    if (row) desired.set(schedulerId, this.projectSchedule(row.id, row.watchIntervalSec));
+
+    // 只受管这一个项目的调度：单项目重建不得顺手删掉其他项目
+    await this.reconcile(desired, (s) => s.key === schedulerId);
+  }
+
+  private async reconcile(desired: Map<string, DesiredSchedule>, isManaged: (s: SchedulerLike) => boolean): Promise<void> {
+    const current = (await this.q.getJobSchedulers()) as unknown as SchedulerLike[];
+
+    // 1) 差集删除：受管且不再期望（项目被删/移出范围）→ 按 key 移除
+    for (const exist of current) {
+      if (!isManaged(exist)) continue;
+      if (desired.has(exist.key)) continue;
+      await this.q.removeJobScheduler(exist.key);
+    }
+
+    // 2) 覆盖/新建：缺的建、every 变了的按同 id 覆盖（upsertJobScheduler 原地更新，不会堆出第二条）
+    for (const [id, want] of desired) {
+      const exist = current.find((s) => s.key === id);
+      if (exist && toMs(exist.every) === want.everyMs) continue;
+      await this.q.upsertJobScheduler(id, { every: want.everyMs }, {
+        name: want.name,
+        data: want.data,
+        opts: {
+          removeOnComplete: true,   // 调度的每次执行实例不保留
+          removeOnFail: 100,        // 失败实例留 100 条供排查
+        },
+      });
+    }
+  }
+
+  private projectSchedule(projectId: number, watchIntervalSec: number | null | undefined): DesiredSchedule {
+    return {
+      name: PROJECT_WATCH_JOB_NAME,
+      data: { projectId },
+      everyMs: effectiveIntervalSec(watchIntervalSec) * 1000,
+    };
+  }
+
+  private scanSchedule(): DesiredSchedule {
+    // 唤醒扫描是全局单例：hook 唤醒与兜底轮询都靠它；空串配置回落到常量而非 60s
+    return {
+      name: SCAN_JOB_NAME,
+      data: {},
+      everyMs: effectiveIntervalSec(this.cfg.watch.wakeTickSec, WATCH_WAKE_TICK_SEC) * 1000,
+    };
+  }
+
+  /** 串行化入口：后一次对账排在前一次之后跑，天然复用前一次的结果（不会重复建立） */
+  private serialize(run: () => Promise<void>): Promise<void> {
+    const next = this.chain.then(run, run);
+    // 前一次失败不阻断后续对账；本次失败仍抛出给调用方
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
+}
+
+/** every 归一为毫秒数：redis 回读可能是字符串，缺失/非法一律当作「对不上」触发覆盖 */
+function toMs(every: number | string | null | undefined): number {
+  const n = typeof every === 'string' ? Number(every) : every;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : Number.NaN;
+}

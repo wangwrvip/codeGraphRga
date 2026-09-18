@@ -1,0 +1,310 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DataSource } from 'typeorm';
+import { QUEUE_WATCH, type PlatformConfig, type WatchJobData, type WatchScanJobData } from '@kb/shared';
+
+// —— 照抄 apps/api/src/queue/jobid.spec.ts 的 vi.mock('bullmq') 模式，但现状做成有状态：
+//    upsert 按 schedulerId 覆盖写、getJobSchedulers 回读、removeJobScheduler 注销。
+//    语义按真实 bullmq 5.81.5 校准（本地用真 Redis 验过）：同 id 反复 upsert 只有一条；
+//    老 API 建的 repeatable 也会出现在 getJobSchedulers 里，但 key 是 md5 摘要、没有 template。
+type Scheduler = { key: string; name: string; every: number; template?: any };
+
+const state = {
+  schedulers: new Map<string, Scheduler>(),
+  upserts: [] as Array<{ id: string; repeat: any; template: any }>,
+  removed: [] as string[],
+  closed: 0,
+  created: [] as Array<{ name: string; opts: any }>,
+};
+
+vi.mock('bullmq', () => ({
+  Queue: class {
+    constructor(public name: string, public opts?: any) {
+      state.created.push({ name, opts });
+    }
+    async getJobSchedulers() {
+      return [...state.schedulers.values()].map((s) => ({ key: s.key, name: s.name, every: s.every, template: s.template }));
+    }
+    async upsertJobScheduler(id: string, repeat: any, template: any) {
+      state.upserts.push({ id, repeat, template });
+      state.schedulers.set(id, { key: id, name: template?.name ?? 'project-watch', every: Number(repeat?.every), template });
+      return { id };
+    }
+    async removeJobScheduler(id: string) {
+      state.removed.push(id);
+      // 真实实现返回的是 `!removed`（成功删除反而返回 false），消费方不应依赖返回值
+      return !state.schedulers.delete(id);
+    }
+    async close() {
+      state.closed++;
+    }
+  },
+}));
+
+import { Queue } from 'bullmq';
+import { WatchSchedulerService } from './watch-scheduler.service';
+
+type WatchQueue = Queue<WatchJobData | WatchScanJobData>;
+
+function makeCfg(over: Partial<PlatformConfig['watch']> = {}): PlatformConfig {
+  return {
+    pg: { host: '127.0.0.1', port: 5432, user: 'kb', password: 'kb', database: 'kb' },
+    redis: { host: '127.0.0.1', port: 6379 },
+    masterKey: undefined,
+    sessionSecret: undefined,
+    adminUser: undefined,
+    adminPassword: undefined,
+    productsRoot: '/tmp/kb-products',
+    apiPort: 3000,
+    watch: { defaultIntervalSec: 60, maxProjectsPerTick: 50, wakeTickSec: 10, ...over },
+    notify: { maxRevsPerMessage: 20 },
+    review: { defaultTimeoutHours: 24 },
+    ai: { contextBudget: 8192, diffBudget: 4096 },
+    llm: { maxTokens: 1024 },
+    claude: { binary: 'claude' },
+  };
+}
+
+type Row = { id: number; watchIntervalSec: number | null };
+
+function makeDs(rows: Row[]) {
+  const queries: unknown[] = [];
+  const ds = {
+    getRepository: () => ({
+      find: async (opts: unknown) => {
+        queries.push(opts);
+        return rows.map((r) => ({ ...r }));
+      },
+      findOne: async (opts: { where: { id: number } }) => {
+        queries.push(opts);
+        const row = rows.find((r) => r.id === opts.where.id);
+        return row ? { ...row } : null;
+      },
+    }),
+  } as unknown as DataSource;
+  return { ds, queries };
+}
+
+/** injectQueue=false 时不注入队列，用于验证 onModuleInit 会自建 QUEUE_WATCH 队列 */
+function makeService(rows: Row[], cfg: PlatformConfig = makeCfg(), injectQueue = true) {
+  const { ds, queries } = makeDs(rows);
+  const queue = injectQueue ? (new Queue(QUEUE_WATCH) as unknown as WatchQueue) : null;
+  return { svc: new WatchSchedulerService(ds, queue, cfg), queries };
+}
+
+/** 预置一条调度（老 API 遗留时 key 传摘要、不给 template） */
+function seed(key: string, every: number, name = 'project-watch', template?: any) {
+  state.schedulers.set(key, { key, name, every, template: template ?? { data: {}, opts: {} } });
+}
+
+const upsertIds = () => state.upserts.map((u) => u.id);
+const upsertEvery = (id: string) => {
+  const u = state.upserts.filter((x) => x.id === id);
+  return u.length === 1 ? Number(u[0].repeat.every) : undefined;
+};
+
+describe('WatchSchedulerService 对账', () => {
+  beforeEach(() => {
+    state.schedulers.clear();
+    state.upserts.length = 0;
+    state.removed.length = 0;
+    state.closed = 0;
+    state.created.length = 0;
+  });
+
+  it('首次对账：3 个项目 → 3 条 watch:1/2/3（every=间隔*1000）+ 1 条 watch-scan（every=10000）', async () => {
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }, { id: 2, watchIntervalSec: null }, { id: 3, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(upsertIds()).toEqual(['watch:1', 'watch:2', 'watch:3', 'watch-scan']);
+    expect(state.upserts.map((u) => Number(u.repeat.every))).toEqual([60000, 60000, 60000, 10000]);
+    expect(state.upserts.slice(0, 3).map((u) => u.template)).toEqual([
+      { name: 'project-watch', data: { projectId: 1 }, opts: { removeOnComplete: true, removeOnFail: 100 } },
+      { name: 'project-watch', data: { projectId: 2 }, opts: { removeOnComplete: true, removeOnFail: 100 } },
+      { name: 'project-watch', data: { projectId: 3 }, opts: { removeOnComplete: true, removeOnFail: 100 } },
+    ]);
+    expect(state.upserts[3].template).toEqual({
+      name: 'wake-scan',
+      data: {},
+      opts: { removeOnComplete: true, removeOnFail: 100 },
+    });
+    expect(state.removed).toHaveLength(0);
+  });
+
+  it('项目级间隔优先：项目 1 配 30 → every=30000；项目 2 未配 → 60000', async () => {
+    const { svc } = makeService([{ id: 1, watchIntervalSec: 30 }, { id: 2, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(upsertIds()).toEqual(['watch:1', 'watch:2', 'watch-scan']);
+    expect(upsertEvery('watch:1')).toBe(30000);
+    expect(upsertEvery('watch:2')).toBe(60000);
+  });
+
+  it('项目级间隔低于下限（5s）→ 钳到 10000；空串环境变量渲染出的 0 → 回落 60000', async () => {
+    const { svc } = makeService([{ id: 1, watchIntervalSec: 5 }, { id: 2, watchIntervalSec: Number('') }]);
+    await svc.syncSchedules();
+
+    expect(upsertEvery('watch:1')).toBe(10000);
+    expect(upsertEvery('watch:2')).toBe(60000);
+  });
+
+  it('间隔变更 → 按同 id 覆盖，不产生第二条调度（真实 upsert 语义）', async () => {
+    seed('watch:1', 60000);
+    const { svc } = makeService([{ id: 1, watchIntervalSec: 30 }]);
+    await svc.syncSchedules();
+
+    expect(upsertEvery('watch:1')).toBe(30000);
+    expect(state.schedulers.size).toBe(2);          // watch:1 + watch-scan，没有堆出第二条
+    expect(state.schedulers.get('watch:1')!.every).toBe(30000);
+  });
+
+  it('项目删除 → 其调度被移除（以 DB 为准）', async () => {
+    for (const id of [1, 2, 3]) seed(`watch:${id}`, 60000);
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }, { id: 3, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(state.removed).toEqual(['watch:2']);
+    expect(upsertIds()).toEqual(['watch-scan']);     // 项目 1/3 间隔未变；scan 此前不存在故补建
+    expect(state.schedulers.has('watch:2')).toBe(false);
+  });
+
+  it('老 API 遗留的 repeatable（key 是摘要、无 template）被按名字识别并清理，替换为按 jobId 的调度', async () => {
+    seed('784b6d6fa206e481b9fdf09780d978b7', 60000, 'project-watch');
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(state.removed).toEqual(['784b6d6fa206e481b9fdf09780d978b7']);
+    expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
+    expect(state.schedulers.size).toBe(2);          // 遗留条目清掉后不重复
+  });
+
+  it('watch-scan 全局只有一个、不随项目数增长，且由 cfg.watch.wakeTickSec 驱动', async () => {
+    const { svc } = makeService(
+      Array.from({ length: 6 }, (_, i) => ({ id: i + 1, watchIntervalSec: null })),
+      makeCfg({ wakeTickSec: 30 }),
+    );
+    await svc.syncSchedules();
+
+    expect(upsertIds().filter((id) => id === 'watch-scan')).toEqual(['watch-scan']);
+    expect(upsertEvery('watch-scan')).toBe(30000);
+
+    state.upserts.length = 0;
+    await svc.syncSchedules();                       // 再对账不得新增第二个 scan
+    expect(upsertIds()).toEqual([]);
+    expect(state.schedulers.size).toBe(7);
+  });
+
+  it('wakeTickSec 被空串环境变量渲染成 0 → 回落 WATCH_WAKE_TICK_SEC，不产生 every=0 的非法调度', async () => {
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }], makeCfg({ wakeTickSec: Number('') }));
+    await svc.syncSchedules();
+
+    expect(upsertEvery('watch-scan')).toBe(10000);
+  });
+
+  it('重复对账幂等：第二次不产生任何 upsert/remove', async () => {
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }, { id: 2, watchIntervalSec: 30 }]);
+    await svc.syncSchedules();
+    expect(state.upserts).toHaveLength(3);
+
+    state.upserts.length = 0;
+    state.removed.length = 0;
+    await svc.syncSchedules();
+
+    expect(state.upserts).toHaveLength(0);
+    expect(state.removed).toHaveLength(0);
+  });
+
+  it('重入守卫：并发两次对账只落一轮 upsert，不重复建立', async () => {
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }, { id: 2, watchIntervalSec: null }]);
+    await Promise.all([svc.syncSchedules(), svc.syncSchedules()]);
+
+    expect(upsertIds()).toEqual(['watch:1', 'watch:2', 'watch-scan']);
+  });
+
+  it('作用域安全：非 watch 受管的调度不被动到', async () => {
+    seed('other:1', 60000, 'other');
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(state.removed).toHaveLength(0);
+    expect(state.schedulers.has('other:1')).toBe(true);
+  });
+
+  it('每轮对账都按 DB 重新计算（不缓存内存态）：DB 行变化后无需重启即生效', async () => {
+    const rows: Row[] = [{ id: 1, watchIntervalSec: null }];
+    const { ds, queries } = makeDs(rows);
+    const svc = new WatchSchedulerService(ds, new Queue(QUEUE_WATCH) as unknown as WatchQueue, makeCfg());
+
+    await svc.syncSchedules();
+    rows.push({ id: 2, watchIntervalSec: null });
+    await svc.syncSchedules();
+
+    expect(upsertIds()).toEqual(['watch:1', 'watch-scan', 'watch:2']);
+    expect(queries).toHaveLength(2);
+  });
+
+  it('无项目时仍建 watch-scan（不因项目为空而漏建）', async () => {
+    const { svc } = makeService([]);
+    await svc.syncSchedules();
+
+    expect(upsertIds()).toEqual(['watch-scan']);
+  });
+});
+
+describe('WatchSchedulerService 生命周期与单项目重建', () => {
+  beforeEach(() => {
+    state.schedulers.clear();
+    state.upserts.length = 0;
+    state.removed.length = 0;
+    state.closed = 0;
+    state.created.length = 0;
+  });
+
+  it('onModuleInit 自建 QUEUE_WATCH 队列（连接取自 cfg.redis）并完成首次对账', async () => {
+    const cfg = makeCfg();
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }], cfg, false);
+    await svc.onModuleInit();
+
+    expect(state.created).toHaveLength(1);
+    expect(state.created[0].name).toBe(QUEUE_WATCH);
+    expect(state.created[0].opts).toEqual({ connection: cfg.redis });
+    expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
+  });
+
+  it('已注入队列时 onModuleInit 复用注入实例、不另建队列', async () => {
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    const baseline = state.created.length;   // 测试自身 new Queue 的那一次不算
+    await svc.onModuleInit();
+
+    expect(state.created).toHaveLength(baseline);
+    expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
+  });
+
+  it('onModuleDestroy 关闭队列', async () => {
+    const { svc } = makeService([], makeCfg(), false);
+    await svc.onModuleInit();
+    await svc.onModuleDestroy();
+
+    expect(state.closed).toBe(1);
+  });
+
+  it('syncProjectSchedule：改间隔后只覆盖该项目，其他项目不动', async () => {
+    seed('watch:1', 60000);
+    seed('watch:2', 60000);
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }, { id: 2, watchIntervalSec: 45 }]);
+    await svc.syncProjectSchedule(2);
+
+    expect(upsertIds()).toEqual(['watch:2']);
+    expect(upsertEvery('watch:2')).toBe(45000);
+    expect(state.removed).toHaveLength(0);
+    expect(state.schedulers.get('watch:1')!.every).toBe(60000);
+  });
+
+  it('syncProjectSchedule：项目已删除 → 移除其残留调度', async () => {
+    seed('watch:9', 60000);
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    await svc.syncProjectSchedule(9);
+
+    expect(state.removed).toEqual(['watch:9']);
+    expect(state.upserts).toHaveLength(0);
+  });
+});
