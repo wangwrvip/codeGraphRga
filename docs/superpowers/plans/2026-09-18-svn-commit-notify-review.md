@@ -116,7 +116,8 @@ T18 claude-headless 实现 + 健康检查 + 自动回退告警                  
 T19 AI 意见落库 + ai-review 任务编排 + AI 无状态变更权断言                (5.3)
 T20 集成测试：svnadmin 临时仓库全闭环（hook+轮询两路 → 一条通知 → 评审闭环）(6.1)
 T21 FGV100 真实提交全闭环实测（两引擎各一次）                            (6.2)
-T22 文档收尾（评审指南 / 通知配置手册 / AI 引擎与边界）+ tasks.md 全量勾选 (6.3)
+T22 项目级配置 API（范围扩展，经用户确认追加）                              (7.1)
+T23 文档收尾（评审指南 / 通知配置手册 / AI 引擎与边界）+ tasks.md 全量勾选 (6.3)
 ```
 
 | tasks.md | 计划任务 | 勾选时点 |
@@ -139,7 +140,8 @@ T22 文档收尾（评审指南 / 通知配置手册 / AI 引擎与边界）+ ta
 | 5.3 | T19 | T19 |
 | 6.1 | T20 | T20 |
 | 6.2 | T21 | T21 |
-| 6.3 | T22 | T22 |
+| 6.3 | T23 | T23 |
+| 7.1 | T22 | T22 |
 
 > 约定：每个任务的**最后一步**都是「勾选 tasks.md 中本任务完成的条目，并与本任务的代码一起提交」。tools/hook 处于 `build` 阶段，普通写入被允许。
 
@@ -2287,56 +2289,7 @@ EOF
 
 ---
 
-### Task 22: 文档收尾 + tasks.md 全量勾选
-
-**Files:**
-- Create: `docs/kb-platform/review-workflow-guide.md`（评审流程指南）、`docs/kb-platform/notify-channels-setup.md`（通知配置手册）、`docs/kb-platform/ai-engine-setup.md`（AI 引擎配置与边界说明）
-- Modify: `docs/kb-platform/deploy.md`（追加新 `KB_*` 环境变量表）、`CLAUDE.md`（若新增了架构层内容则同步）、`AGENTS.md`（与 CLAUDE.md 同步）、`openspec/changes/svn-commit-notify-review/tasks.md`
-
-**Interfaces:**
-- Consumes: T1–T21 全部产物与实测输出
-- Produces: 三份用户/管理员文档 + 环境变量表 + 全量勾选的 tasks.md
-
-- [ ] **Step 1: 写 `notify-channels-setup.md`**
-
-内容：企微自建应用的 corpid/corpsecret/agentid 获取步骤与可见范围配置、钉钉自定义机器人的 webhook 与加签、SMTP 参数与常见端口（465/587）、管理端「测试发送」用法、掩码与加密说明（api 加密 / worker 解密、`KB_MASTER_KEY` 缺失时的行为）、静默时段配置、站内信兜底规则、渠道凭据轮换步骤。
-
-- [ ] **Step 2: 写 `review-workflow-guide.md`**
-
-内容：自动建评审开关与 `review_routes` 的 pattern 语义（**照抄 T9 的四种元字符与目录前缀规则**）、默认评审人回落的优先级、状态机与权限矩阵（谁能流转）、行级评论用法、超时提醒与升级配置、结果回流与作者未映射时的行为、**AI 意见的阅读方式与"AI 无状态变更权"的边界**。
-
-- [ ] **Step 3: 写 `ai-engine-setup.md`**
-
-内容：两引擎对比与选择建议、`KB_LLM_*` 配置（含**实测约束**：`/v1` 根、`x-opencode-session` 必需、推理模型预算 ~4× 放大）、`KB_AI_CONTEXT_BUDGET`/`KB_AI_DIFF_BUDGET` 预算说明、claude-headless 的前置（安装 `claude` CLI、认证、出网代理 `KB_CLAUDE_HEADLESS_PROXY`、codegraph MCP）、健康检查与自动回退行为、**出网与隐私边界**（发送内容仅限 diff 片段与符号源码，不含完整文件与凭据；当前端点为公网服务且用户已知情同意，生产可切内网）、已知限制（headless 未充分验证）。
-
-- [ ] **Step 4: 更新 `deploy.md` 的环境变量表**
-
-追加本 change 引入的全部 `KB_*`（T1 Step 6 的清单）与默认值、作用域（api/worker/两者）。同步 `CLAUDE.md` / `AGENTS.md`：在"产品知识库速览"之后追加一段"提交-通知-评审-AI"的架构要点（含 products/ 只读原则不变的复述）。
-
-- [ ] **Step 5: 全量勾选 tasks.md 并核对**
-
-```bash
-grep -c '\- \[ \]' openspec/changes/svn-commit-notify-review/tasks.md   # 预期 0
-grep -n '\- \[x\]' openspec/changes/svn-commit-notify-review/tasks.md   # 预期 19 行
-```
-
-逐条对照本计划头部的映射表核对：19 项全部有对应交付与验证证据（测试输出 / E2E 文档）。若有因阻塞（如 T21 方式 B 未获同意）而未完成项，**保持未勾选**并在文件里写明原因。
-
-- [ ] **Step 6: 提交**（Task 22：由协调者验收后勾选并提交）
-
-```bash
-git add docs/kb-platform CLAUDE.md AGENTS.md openspec/changes/svn-commit-notify-review/tasks.md
-git commit -m "$(cat <<'EOF'
-docs: 评审流程指南、通知渠道配置手册、AI 引擎配置与边界说明、环境变量表；勾选 tasks.md 全量任务
-
-Co-Authored-By: Claude Code <noreply@anthropic.com>
-EOF
-)"
-```
-
----
-
-### Task 23: 项目级配置 API（范围扩展——2026-09-18 协调者追加，经用户确认）
+### Task 22: 项目级配置 API（范围扩展——2026-09-18 协调者追加，经用户确认）
 
 **背景**：本计划《全局约束》白名单第 11 项允许改 `apps/api/src/projects/{dto.ts,projects.view.ts,projects.service.ts}`，但原 22 个任务**无一认领**，导致 T2 建好的项目级配置列没有读写入口。而 delta spec 多条 SHALL 要求依赖它：`commit-watch-notify` 的「间隔项目级可配」「静默时段」，`code-review-workflow` 的「时限与提醒渠道项目级可配」「自动评审开关」，以及 T4 查出的「hook token 无配置入口」。用户于 2026-09-18 确认追加本任务。
 
@@ -2366,10 +2319,59 @@ EOF
 - [ ] **Step 4: 跑测试确认通过**
 - [ ] **Step 5: 实现 `/api/hooks/` 限速**（nginx 或应用层；若无法自动化验证，在报告写明取舍与手工验证方式）
 - [ ] **Step 6: 跑全量单测 + 集成 + `pnpm -r build` 确认无回归**
-- [ ] **Step 7: 勾选并提交**（Task 23：由协调者验收后勾选并提交）
+- [ ] **Step 7: 勾选并提交**（Task 22：由协调者验收后勾选并提交）
 
 **Consumes**：T2 的 `projects` 新列与 `ProjectEntity`；T4 的 `maskHookToken` 与 hook 端点语义。
 **Produces**：项目级配置的读写入口，使 `commit-watch-notify` / `code-review-workflow` 的「项目级可配」SHALL 要求可被验收。
+
+---
+
+### Task 23: 文档收尾 + tasks.md 全量勾选
+
+**Files:**
+- Create: `docs/kb-platform/review-workflow-guide.md`（评审流程指南）、`docs/kb-platform/notify-channels-setup.md`（通知配置手册）、`docs/kb-platform/ai-engine-setup.md`（AI 引擎配置与边界说明）
+- Modify: `docs/kb-platform/deploy.md`（追加新 `KB_*` 环境变量表）、`CLAUDE.md`（若新增了架构层内容则同步）、`AGENTS.md`（与 CLAUDE.md 同步）、`openspec/changes/svn-commit-notify-review/tasks.md`
+
+**Interfaces:**
+- Consumes: T1–T22 全部产物与实测输出（T22 的项目级配置 API 为其文档化的对象之一）
+- Produces: 三份用户/管理员文档 + 环境变量表 + 全量勾选的 tasks.md
+
+- [ ] **Step 1: 写 `notify-channels-setup.md`**
+
+内容：企微自建应用的 corpid/corpsecret/agentid 获取步骤与可见范围配置、钉钉自定义机器人的 webhook 与加签、SMTP 参数与常见端口（465/587）、管理端「测试发送」用法、掩码与加密说明（api 加密 / worker 解密、`KB_MASTER_KEY` 缺失时的行为）、静默时段配置、站内信兜底规则、渠道凭据轮换步骤。
+
+- [ ] **Step 2: 写 `review-workflow-guide.md`**
+
+内容：自动建评审开关与 `review_routes` 的 pattern 语义（**照抄 T9 的四种元字符与目录前缀规则**）、默认评审人回落的优先级、状态机与权限矩阵（谁能流转）、行级评论用法、超时提醒与升级配置、结果回流与作者未映射时的行为、**AI 意见的阅读方式与"AI 无状态变更权"的边界**。
+
+- [ ] **Step 3: 写 `ai-engine-setup.md`**
+
+内容：两引擎对比与选择建议、`KB_LLM_*` 配置（含**实测约束**：`/v1` 根、`x-opencode-session` 必需、推理模型预算 ~4× 放大）、`KB_AI_CONTEXT_BUDGET`/`KB_AI_DIFF_BUDGET` 预算说明、claude-headless 的前置（安装 `claude` CLI、认证、出网代理 `KB_CLAUDE_HEADLESS_PROXY`、codegraph MCP）、健康检查与自动回退行为、**出网与隐私边界**（发送内容仅限 diff 片段与符号源码，不含完整文件与凭据；当前端点为公网服务且用户已知情同意，生产可切内网）、已知限制（headless 未充分验证）。
+
+- [ ] **Step 4: 更新 `deploy.md` 的环境变量表**
+
+追加本 change 引入的全部 `KB_*`（T1 Step 6 的清单）与默认值、作用域（api/worker/两者）。同步 `CLAUDE.md` / `AGENTS.md`：在"产品知识库速览"之后追加一段"提交-通知-评审-AI"的架构要点（含 products/ 只读原则不变的复述）。
+
+- [ ] **Step 5: 全量勾选 tasks.md 并核对**
+
+```bash
+grep -c '\- \[ \]' openspec/changes/svn-commit-notify-review/tasks.md   # 预期 0
+grep -n '\- \[x\]' openspec/changes/svn-commit-notify-review/tasks.md   # 预期 19 行
+```
+
+逐条对照本计划头部的映射表核对：19 项全部有对应交付与验证证据（测试输出 / E2E 文档）。若有因阻塞（如 T21 方式 B 未获同意）而未完成项，**保持未勾选**并在文件里写明原因。
+
+- [ ] **Step 6: 提交**（Task 23：由协调者验收后勾选并提交）
+
+```bash
+git add docs/kb-platform CLAUDE.md AGENTS.md openspec/changes/svn-commit-notify-review/tasks.md
+git commit -m "$(cat <<'EOF'
+docs: 评审流程指南、通知渠道配置手册、AI 引擎配置与边界说明、环境变量表；勾选 tasks.md 全量任务
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+EOF
+)"
+```
 
 ---
 
