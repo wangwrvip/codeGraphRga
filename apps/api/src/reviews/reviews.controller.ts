@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, HttpException, Inject, Param, ParseIntPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, HttpException, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { DataSource } from 'typeorm';
 import type { DiffFile } from '@kb/shared';
@@ -6,9 +6,9 @@ import type { ReviewEntity } from '@kb/db';
 import type { UserRole } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { HistoryService } from '../history/history.service';
-import { ReviewsService } from './reviews.service';
+import { ReviewsService, type ReviewsPageView } from './reviews.service';
 import { ReviewCommentsService, type ReviewCommentView, type ReviewDetailView } from './review-comments.service';
-import { CreateReviewCommentDto, TransitionReviewDto } from './types';
+import { CreateReviewCommentDto, ListReviewsQueryDto, TransitionReviewDto } from './types';
 
 /**
  * 评审的写入口（**登录可读，不加 `@Roles`**）：谁能流转由 ReviewsService 按
@@ -26,6 +26,25 @@ export class ReviewsController {
     private readonly history: HistoryService,
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
   ) {}
+
+  /**
+   * 评审列表（T15 列表页的数据源）。
+   *
+   * `mine=true` 是「待我评审」：用户 id **只**取自 `req.session.userId`，查询串里没有用户 id，
+   * 所以这不是「查别人待办」的入口（与 transition/comments 同一越权面收口口径）。
+   * 登录可读：本控制器不加 `@Roles`。
+   */
+  @Get()
+  list(@Req() req: Request, @Query() query: ListReviewsQueryDto): Promise<ReviewsPageView> {
+    return this.reviews.list({
+      actorId: req.session.userId as number,   // 全局 SessionsGuard 已保证存在
+      projectId: query.projectId,
+      status: query.status,
+      mine: query.mine,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+  }
 
   /**
    * 评审详情（评审页首屏）：评审行 + `commits.changed_files`（变更文件）+ `commits.impact`（未计算为 null）。

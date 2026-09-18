@@ -359,4 +359,78 @@ d('行级评论 API 与评审详情（集成，svnadmin 临时仓库）', () => 
     await expect(comments.addHuman(pendingId, raId, { line: 3, body: 'x' })).rejects.toMatchObject({ status: 400 });
     await expect(comments.addHuman(pendingId, raId, { body: '  ' })).rejects.toMatchObject({ status: 400 });
   });
+
+  /**
+   * 列表 API（T15 追加的 `GET /reviews`）。
+   *
+   * 为什么单独立一组：这一条是**前端列表页唯一的数据来源**，它的过滤条件与前端查询串
+   * （`buildReviewsQuery`）是一份契约的两端——两边都「看起来对」但拼错参数名时，
+   * 页面只表现为「过滤没生效」，没有任何红灯。
+   *
+   * `mine=true` 的口径由服务端拍板：`assignee_ids @> ARRAY[当前用户]`（T12/T14 的权限口径同源：
+   * 登录可读、只看自己是否在指派名单里）。**不接受请求体里传用户 id**——那会变成「查别人的待办」。
+   */
+  describe('GET /reviews（列表）', () => {
+    it('返回分页外壳与列表项（JOIN projects/commits 取项目名与提交人），createdAt 是 ISO 串', async () => {
+      const r = await get(`/reviews?projectId=${projectId}&page=1&pageSize=20`, cookieRa);
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ page: 1, pageSize: 20 });
+      expect(typeof r.body.total).toBe('number');
+      const mine = r.body.items.filter((i: { id: number }) => i.id === pendingId);
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toMatchObject({
+        id: pendingId, projectId, revision: 2, status: 'pending', assigneeIds: [raId],
+        aiState: 'pending', projectName: '评审详情项目', author: 'alice',
+      });
+      expect(new Date(mine[0].createdAt).toISOString()).toBe(mine[0].createdAt);
+      // 按 revision 倒序：新的在前（列表页的默认顺序）
+      expect(r.body.items.map((i: { revision: number }) => i.revision))
+        .toEqual([...r.body.items.map((i: { revision: number }) => i.revision)].sort((a, b) => b - a));
+    });
+
+    it('status 过滤生效：只回该状态的评审', async () => {
+      await ds.query(`UPDATE reviews SET status='approved', decided_at=now(), decided_by=$2 WHERE id=$1`, [otherId, raId]);
+      const r = await get(`/reviews?projectId=${projectId}&status=approved`, cookieRa);
+      expect(r.status).toBe(200);
+      expect(r.body.items.map((i: { id: number }) => i.id)).toEqual([otherId]);
+      // 反向：pending 里不该再出现它
+      const p = await get(`/reviews?projectId=${projectId}&status=pending`, cookieRa);
+      expect(p.body.items.map((i: { id: number }) => i.id)).toContain(pendingId);
+      expect(p.body.items.map((i: { id: number }) => i.id)).not.toContain(otherId);
+    });
+
+    it('mine=true 只回「指派给我」的评审：给别人指派的那些不出现（rb 的视角，同一条数据两种答案）', async () => {
+      const forRa = await get(`/reviews?projectId=${projectId}&mine=true`, cookieRa);
+      expect(forRa.status).toBe(200);
+      expect(forRa.body.items.map((i: { id: number }) => i.id).sort()).toEqual([pendingId, otherId].sort());
+
+      // pendingId / otherId 都只指派了 ra；rb 打开「待我评审」应当是空的
+      const forRb = await get(`/reviews?projectId=${projectId}&mine=true`, cookieRb);
+      expect(forRb.body.items).toEqual([]);
+      // 反向对照：不带 mine 时 rb 也读得到（列表是登录可读，不是仅指派人可读）
+      const all = await get(`/reviews?projectId=${projectId}`, cookieRb);
+      expect(all.body.items.map((i: { id: number }) => i.id).sort()).toEqual([pendingId, otherId].sort());
+    });
+
+    it('分页：pageSize 生效且 total 是过滤后的总数（不是当前页条数）', async () => {
+      const r = await get(`/reviews?projectId=${projectId}&page=1&pageSize=1`, cookieRa);
+      expect(r.status).toBe(200);
+      expect(r.body.items).toHaveLength(1);
+      expect(r.body.total).toBeGreaterThanOrEqual(2);
+      const p2 = await get(`/reviews?projectId=${projectId}&page=2&pageSize=1`, cookieRa);
+      expect(p2.body.page).toBe(2);
+      expect(p2.body.items).toHaveLength(1);
+      expect(p2.body.items[0].id).not.toBe(r.body.items[0].id);
+    });
+
+    it('未登录 → 401（与其他读入口一致）', async () => {
+      expect((await get('/reviews')).status).toBe(401);
+    });
+
+    it('非法分页参数 → 400（DTO 校验，不落到 SQL 上）', async () => {
+      expect((await get('/reviews?page=0', cookieRa)).status).toBe(400);
+      expect((await get('/reviews?pageSize=0', cookieRa)).status).toBe(400);
+      expect((await get('/reviews?pageSize=99999', cookieRa)).status).toBe(400);
+    });
+  });
 });

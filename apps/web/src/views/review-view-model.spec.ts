@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import type { CommitImpact, ReviewComment } from '../api';
+import {
+  anchorTargets,
+  buildReviewsQuery,
+  canOperateReview,
+  commentsAt,
+  diffSectionState,
+  impactSectionState,
+  pageCount,
+  splitComments,
+  statusLabel,
+} from './review-view-model';
+
+const comment = (over: Partial<ReviewComment>): ReviewComment => ({
+  id: 1, path: null, line: null, body: 'x', authorId: 1, authorName: 'u',
+  source: 'human', engine: null, createdAt: '2026-09-18T00:00:00.000Z', ...over,
+});
+
+describe('评审页派生逻辑', () => {
+  describe('状态操作按钮的体验层显隐', () => {
+    it('指派人看得到操作按钮', () => {
+      expect(canOperateReview([7, 8], 8, 'user')).toBe(true);
+    });
+
+    it('admin 即使不是指派人也看得到', () => {
+      expect(canOperateReview([7], 99, 'admin')).toBe(true);
+    });
+
+    it('非指派人且非 admin 看不到（服务端仍会 403，这里只是不给出必然失败的按钮）', () => {
+      expect(canOperateReview([7], 8, 'user')).toBe(false);
+    });
+
+    it('未登录（没有 me）且非 admin → 看不到', () => {
+      expect(canOperateReview([7], null, 'user')).toBe(false);
+    });
+
+    it('登录态未加载（role 为空串）时按非 admin 处理：除非在指派名单里，否则不显示', () => {
+      expect(canOperateReview([7], 7, '')).toBe(true);
+      expect(canOperateReview([7], 8, '')).toBe(false);
+    });
+  });
+
+  describe('评论分组', () => {
+    it('AI 一组的 source 全是 ai，人工一组不含 ai；两组并集等于原列表、顺序保持不变', () => {
+      const list = [
+        comment({ id: 1, source: 'human' }),
+        comment({ id: 2, source: 'ai', authorId: null, authorName: null, engine: 'llm-rag' }),
+        comment({ id: 3, source: 'human' }),
+      ];
+      const { ai, human } = splitComments(list);
+      expect(ai.map((c) => c.id)).toEqual([2]);
+      expect(human.map((c) => c.id)).toEqual([1, 3]);
+      expect([...ai, ...human].length).toBe(list.length);
+    });
+
+    it('没有 AI 评论时 AI 组为空数组（不抛错、不返回 undefined）', () => {
+      expect(splitComments([comment({ id: 1 })]).ai).toEqual([]);
+      expect(splitComments([]).human).toEqual([]);
+    });
+  });
+
+  describe('行级锚点', () => {
+    it('只取人工评论的行级锚点，AI 行级意见不在锚点面板里重复列', () => {
+      const list = [
+        comment({ id: 1, path: 'a.c', line: 3, source: 'human' }),
+        comment({ id: 2, path: 'a.c', line: 3, source: 'ai', authorId: null }),
+        comment({ id: 3, path: 'b.c', line: 9, source: 'human' }),
+        comment({ id: 4, source: 'human' }),
+      ];
+      expect(anchorTargets(list)).toEqual([{ path: 'a.c', line: 3 }, { path: 'b.c', line: 9 }]);
+    });
+
+    it('同一锚点出现多次只列一次（去重），首次出现的顺序即顺序', () => {
+      const list = [
+        comment({ id: 1, path: 'b.c', line: 1 }),
+        comment({ id: 2, path: 'a.c', line: 2 }),
+        comment({ id: 3, path: 'b.c', line: 1 }),
+      ];
+      expect(anchorTargets(list)).toEqual([{ path: 'b.c', line: 1 }, { path: 'a.c', line: 2 }]);
+    });
+
+    it('commentsAt 只数该锚点上的评论', () => {
+      const list = [comment({ id: 1, path: 'a.c', line: 3 }), comment({ id: 2, path: 'a.c', line: 3 }), comment({ id: 3, path: 'a.c', line: 4 })];
+      expect(commentsAt(list, 'a.c', 3)).toBe(2);
+      expect(commentsAt(list, 'a.c', 4)).toBe(1);
+      expect(commentsAt(list, 'z.c', 1)).toBe(0);
+    });
+  });
+
+  describe('列表查询串', () => {
+    it('全部过滤条件给齐时逐项落到查询串上', () => {
+      expect(buildReviewsQuery({ projectId: 5, status: 'pending', mine: true, page: 2, pageSize: 20 }))
+        .toEqual({ page: 2, pageSize: 20, projectId: 5, status: 'pending', mine: true });
+    });
+
+    it('mine 关掉时不发该参数（服务端的语义是「drained 到 mine=true」，发 false 只是噪音）', () => {
+      expect(buildReviewsQuery({ mine: false, page: 1, pageSize: 20 })).toEqual({ page: 1, pageSize: 20 });
+    });
+
+    it('空 projectId / 空 status 不发：空串会被服务端当成一个真实的状态值', () => {
+      expect(buildReviewsQuery({ projectId: null, status: '', mine: false, page: 1, pageSize: 20 }))
+        .toEqual({ page: 1, pageSize: 20 });
+    });
+  });
+
+  describe('两种降级语义不同构', () => {
+    const unavailable: CommitImpact = { level: 'unavailable', computed_at: '', reason: '尚未计算', files: [] };
+
+    it('影响面：请求未回来是 loading', () => {
+      expect(impactSectionState({ loading: true, impact: null })).toBe('loading');
+      expect(impactSectionState({ loading: true, impact: unavailable })).toBe('loading');
+    });
+
+    it('影响面：impact 为 null（未计算）→ unavailable，而不是错误态', () => {
+      expect(impactSectionState({ loading: false, impact: null })).toBe('unavailable');
+    });
+
+    it('影响面：后端合成的 level=unavailable（那一次是 200）也算拿到了数据 → ready 交给 ImpactPanel 自己显示降级提示', () => {
+      // 关键区别：这是**成功的响应**，不该在详情页再套一层「影响面不可用」的错误提示，
+      // 否则「没算」（200 + 合成对象）与「算不出来」会在页面上显示成同一句话。
+      expect(impactSectionState({ loading: false, impact: unavailable })).toBe('ready');
+    });
+
+    it('diff：svn 不可达的 503（error 非空）→ error，且不受影响面状态影响', () => {
+      expect(diffSectionState({ loading: false, error: 'svn 不可达（503）', files: null })).toBe('error');
+      expect(diffSectionState({ loading: false, error: 'svn 不可达（503）', files: [{ path: 'a.c' }] })).toBe('error');
+    });
+
+    it('diff：加载中优先于错误；无变更文件是 empty 而不是 error', () => {
+      expect(diffSectionState({ loading: true, error: '', files: null })).toBe('loading');
+      expect(diffSectionState({ loading: false, error: '', files: [] })).toBe('empty');
+      expect(diffSectionState({ loading: false, error: '', files: [{ path: 'a.c' }] })).toBe('ready');
+    });
+  });
+
+  it('分页：总数与页大小算页数，空列表也至少 1 页', () => {
+    expect(pageCount(0, 50)).toBe(1);
+    expect(pageCount(51, 50)).toBe(2);
+    expect(pageCount(100, 50)).toBe(2);
+    expect(pageCount(5, 0)).toBe(1);   // 页大小为 0 是非法输入，不返回 Infinity/NaN
+  });
+
+  it('状态中文名：认识的四态有中文，不认识的原样显示（不装作认识）', () => {
+    expect(statusLabel('pending')).toBe('待评审');
+    expect(statusLabel('approved')).toBe('已通过');
+    expect(statusLabel('某个将来的状态')).toBe('某个将来的状态');
+  });
+});

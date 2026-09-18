@@ -4,8 +4,33 @@ import { ReviewCommentEntity, ReviewEntity } from '@kb/db';
 import type { UserRole } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { canTransition, isTerminalTarget, transitionPatch, type TransitionTarget } from './state-machine';
-import { REVIEW_TIMEOUT_REMOVER, type ReviewTimeoutRemover } from './types';
+import { DEFAULT_REVIEW_PAGE_SIZE, MAX_REVIEW_PAGE_SIZE, REVIEW_TIMEOUT_REMOVER, type ReviewTimeoutRemover } from './types';
 import { REVIEW_RESULT_NOTIFIER, type ReviewResultNotifier } from './review-result';
+
+/**
+ * 列表项（REST 响应形状）：评审行 + `projects.name` + `commits.author`。
+ *
+ * `author` 取自该 revision 的 `commits` 行；`commits` 行缺失时是空串（评审行存在但没有提交
+ * 元数据是种可发生的状态，列表页不该因此整页报错——详情接口才需要严格 500）。
+ */
+export interface ReviewListItemView {
+  id: number;
+  projectId: number;
+  revision: number;
+  status: string;
+  assigneeIds: number[];
+  aiState: string;
+  createdAt: string;
+  projectName: string;
+  author: string;
+}
+
+export interface ReviewsPageView {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: ReviewListItemView[];
+}
 
 /**
  * 评审状态流转的**唯一出口**（T13 自动建评审、T14 行级评论、T15 前端都从这里走）。
@@ -86,6 +111,74 @@ export class ReviewsService {
     return review;
   }
 
+  /**
+   * 评审列表（T15 前端列表页的数据源）：过滤 + 分页 + 按 revision 倒序。
+   *
+   * **权限口径沿用 T12/T14**：登录即可读（控制器不加 `@Roles`）。`mine=true` 是**当前登录用户**
+   * 的待办过滤（`assignee_ids @> ARRAY[me]`），`me` 由控制器从 `req.session.userId` 传入——
+   * 查询串里没有用户 id，所以这不是「查别人的待办」的入口。
+   *
+   * 两处容易写错的地方在这里一次性收口：
+   * 1. **`%` 与 `_` 不是特殊字符**：这是「零个或多个任意字符」的过滤（子串匹配），不是 LIKE 模式，
+   *    所以 `mine`/`status`/`projectId` 一律走参数化数组，不做转义。
+   * 2. **`total` 必须是过滤后的总数**，不能复用当前页条数（`items.length`）：前端翻页器要的是
+   *    总数，把它算成当前页长度会让第二页往后永远只有一页。COUNT 与明细用**同一份 WHERE**，
+   *    所以把条件与参数拼在一个数组里，避免两处 conditions 漂移。
+   */
+  async list(input: {
+    actorId: number;
+    projectId?: number;
+    status?: string;
+    mine?: boolean;
+    page?: number;
+    pageSize?: number;
+  }): Promise<ReviewsPageView> {
+    const page = clampInt(input.page, 1, Number.MAX_SAFE_INTEGER, 1);
+    const pageSize = clampInt(input.pageSize, 1, MAX_REVIEW_PAGE_SIZE, DEFAULT_REVIEW_PAGE_SIZE);
+
+    const cond: string[] = [];
+    const params: unknown[] = [];
+    if (input.projectId !== undefined) {
+      params.push(input.projectId);
+      cond.push(`r.project_id = $${params.length}`);
+    }
+    if (input.status) {
+      params.push(input.status);
+      cond.push(`r.status = $${params.length}`);
+    }
+    if (input.mine) {
+      // 参数化数组：`@>`（数组包含）在驱动里要显式给类型，`::int[]` 让 PG 不必猜
+      params.push([input.actorId]);
+      cond.push(`r.assignee_ids @> $${params.length}::int[]`);
+    }
+    const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
+
+    // SELECT 用裸 query() 是安全面（返回的是行数组，不是 UPDATE/DELETE 的 [rows, rowCount] 二元组）
+    const totalRows = (await this.ds.query(
+      `SELECT count(*)::int AS total FROM reviews r ${where}`,
+      params,
+    )) as Array<{ total: number }>;
+
+    const rows = (await this.ds.query(
+      `SELECT r.id, r.project_id, r.revision, r.status, r.assignee_ids, r.ai_state, r.created_at,
+              p.name AS project_name, c.author AS author
+       FROM reviews r
+       JOIN projects p ON p.id = r.project_id
+       LEFT JOIN commits c ON c.project_id = r.project_id AND c.revision = r.revision
+       ${where}
+       ORDER BY r.revision DESC, r.id DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, pageSize, (page - 1) * pageSize],
+    )) as Record<string, unknown>[];
+
+    return {
+      total: totalRows[0]?.total ?? 0,
+      page,
+      pageSize,
+      items: rows.map((r) => toListItem(r)),
+    };
+  }
+
   private async removeTimeout(review: ReviewEntity): Promise<void> {
     try {
       await this.removeTimeoutJob(review);
@@ -107,4 +200,25 @@ export class ReviewsService {
       console.warn(`[reviews] 评审结果回流失败（评审 ${review.id}）：${(e as Error).message}`);
     }
   }
+}
+
+/** 列表行的视图映射（`commits` LEFT JOIN 未命中时 author 给空串，而不是 null：列宽固定，前端少一个分支） */
+function toListItem(r: Record<string, unknown>): ReviewListItemView {
+  return {
+    id: r.id as number,
+    projectId: r.project_id as number,
+    revision: r.revision as number,
+    status: r.status as string,
+    assigneeIds: (r.assignee_ids ?? []) as number[],
+    aiState: r.ai_state as string,
+    createdAt: new Date(r.created_at as string).toISOString(),
+    projectName: (r.project_name ?? '') as string,
+    author: (r.author ?? '') as string,
+  };
+}
+
+/** 把可能来自查询串的数字夹到合法区间（DTO 已校验过，这里是服务被直接调用时的兜底） */
+function clampInt(value: number | undefined, min: number, max: number, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
 }
