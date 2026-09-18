@@ -393,4 +393,103 @@ d('评审自动创建、路由、超时提醒（集成：真实 PG + Redis）', 
     expect(r.created).toHaveLength(1);
     expect(await inboxRows()).toHaveLength(1);
   }, 120_000);
+
+  // —— ⑥ 副作用失败后的重试补偿（审查 I1） ——
+  //
+  // 生产端 `QUEUE_REVIEW` 设了 attempts:3 ⇒ 瞬时故障会重试整个 job，但三层副作用
+  // （排超时 / 指派通知 / AI 入队）**不是事务性的**：先成功一半、再抛错，重试时评审已存在
+  // ⇒ `ON CONFLICT DO NOTHING` 不 RETURNING ⇒ 旧实现直接 `continue`，副作用被永久跳过
+  // ⇒ 评审人**永远收不到指派通知**、评审**永远没有超时提醒**（静默失效）。
+  // 本组用例钉住「重试必须补齐」，而不只是「重试不炸」。
+  it('指派通知首次抛错 → retry 后补齐指派通知与两个 delayed job（不留静默失效）', async () => {
+    await addRoute('driver/**', [ra], 10);
+    await addCommit(214, ['driver/a.c']);
+
+    // 假 notify：第一次 notifyUsers 抛错（模拟渠道重试耗尽），之后放行——严格复刻
+    // 「notifyUsers → deliver 的渠道重试耗尽后 throw」这一条真实失败面
+    const real = notify.notifyUsers.bind(notify);
+    const notifySpy = vi
+      .spyOn(notify, 'notifyUsers')
+      .mockRejectedValueOnce(new Error('渠道重试耗尽'))
+      .mockImplementation(real as never);
+    const p = (): ReviewProcessor =>
+      new ReviewProcessor({ ds, notify, timeoutQueue: timeoutQueue as never, aiQueue: null });
+
+    // 首次：评审已建成，但排超时之后的指派通知抛错 ⇒ 该 job 在生产里会重试
+    await expect(p().runBatch(projectId, [214], 'b-t13-i1a')).rejects.toThrow('渠道重试耗尽');
+
+    const row = await reviewRow(214);
+    const id = row!.id as number;
+    expect(row!.status).toBe('pending');
+    expect(await inboxRows()).toHaveLength(0); // 通知确实没发出去
+    // 首次抛错发生在排超时**之后** ⇒ 两个 delayed job 此刻已在队列里，
+    // 「有没有排过」不能作为补偿判据（这正是不能只靠 jobId 存在性判断的原因）
+    expect(await timeoutQueue.getJob(reviewTimeoutJobId(id, 'remind'))).toBeDefined();
+
+    // 重试：同一个 revision 再来一次 —— 评审已存在，但副作用必须补齐
+    const retry = await p().runBatch(projectId, [214], 'b-t13-i1a');
+    notifySpy.mockRestore();
+
+    expect(retry.created).toEqual([]);
+    expect(retry.existing).toEqual([id]);
+    // ① 指派通知补发（严格一次，不因重试重复骚扰）
+    const inbox = await inboxRows();
+    expect(inbox.map((i) => i.user_id)).toEqual([ra]);
+    expect(inbox[0]).toMatchObject({ level: 'info', link: `/reviews/${id}` });
+    expect(inbox[0].body).toContain('r214');
+    // ② 两个 delayed job 都在（remind + escalate），delay 与首次建评审时同一口径
+    const remind = await timeoutQueue.getJob(reviewTimeoutJobId(id, 'remind'));
+    const escalate = await timeoutQueue.getJob(reviewTimeoutJobId(id, 'escalate'));
+    expect(remind).toBeDefined();
+    expect(escalate).toBeDefined();
+    expect(remind!.data).toMatchObject({ reviewId: id, escalate: false });
+    expect(escalate!.data).toMatchObject({ reviewId: id, escalate: true });
+    expect(remind!.opts.delay).toBe(24 * 3600e3);
+    expect(escalate!.opts.delay).toBe((24 + 24) * 3600e3);
+    // ③ 只有一条评审（补偿不得变成第二条）
+    expect((await ds.query(`SELECT count(*)::int AS n FROM reviews WHERE project_id=$1`, [projectId]))[0].n).toBe(1);
+
+    // 再跑一次（已补齐）→ 整齐：不重复补发通知、不重复排 job
+    const again = await p().runBatch(projectId, [214], 'b-t13-i1c');
+    expect(again.existing).toEqual([id]);
+    expect(await inboxRows()).toHaveLength(1);
+  }, 120_000);
+
+  it('重试补齐时重新读取当前指派人与项目开关（不用过期的建评审时快照，也不给终态评审补通知）', async () => {
+    await addRoute('driver/**', [ra], 10);
+    await addCommit(215, ['driver/a.c']);
+    const p = (): ReviewProcessor =>
+      new ReviewProcessor({ ds, notify, timeoutQueue: timeoutQueue as never, aiQueue: null });
+
+    // 先「丢」一次：让第一次只建评审、不排任何 job（jobId 全不存在 ⇒ 走补齐分支）
+    const deadQueue = { add: vi.fn(async () => { throw new Error('Redis 抖动'); }) } as never;
+    await expect(
+      new ReviewProcessor({ ds, notify, timeoutQueue: deadQueue, aiQueue: null }).runBatch(projectId, [215], 'b-t13-i1d'),
+    ).rejects.toThrow('Redis 抖动');
+
+    const id = (await reviewRow(215))!.id as number;
+    expect(await timeoutQueue.getJob(reviewTimeoutJobId(id, 'remind'))).toBeUndefined();
+
+    // 建评审之后、补齐之前，指派被改成 rb：补偿用的是**读取时**的 assignee_ids（rb）
+    await ds.query(`UPDATE reviews SET assignee_ids=$2 WHERE id=$1`, [id, [rb]]);
+    await resetInbox();
+
+    const retry = await p().runBatch(projectId, [215], 'b-t13-i1d');
+    expect(retry.existing).toEqual([id]);
+    expect((await inboxRows()).map((i) => i.user_id)).toEqual([rb]);
+
+    // 已终态的评审：补偿分支只补 delayed job，**不补通知**（结果通知已由状态机发过，
+    // 再发一条指派通知就是事后骚扰）
+    await ds.query(`UPDATE reviews SET status='approved', decided_at=now(), decided_by=$2, assignee_ids=$3 WHERE id=$1`,
+      [id, rb, [ra]]);
+    const remindId = reviewTimeoutJobId(id, 'remind');
+    await timeoutQueue.remove(remindId).catch(() => undefined);
+    await timeoutQueue.remove(reviewTimeoutJobId(id, 'escalate')).catch(() => undefined);
+    await resetInbox();
+
+    const third = await p().runBatch(projectId, [215], 'b-t13-i1e');
+    expect(third.existing).toEqual([id]);
+    expect(await inboxRows()).toHaveLength(0);
+    expect(await timeoutQueue.getJob(remindId)).toBeDefined();
+  }, 120_000);
 });

@@ -1,12 +1,14 @@
 import type { Queue } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import {
+  REVIEW_STATUS,
   loadPlatformConfig,
   reviewTimeoutJobId,
   type AiEngine,
   type AiReviewJobData,
   type PlatformConfig,
   type ReviewTimeoutJobData,
+  type ReviewStatus,
 } from '@kb/shared';
 import type { NotifyProcessor } from '../notify/notify.processor';
 import { writeAudit } from '../sync/audit';
@@ -34,6 +36,22 @@ export interface ReviewRunResult {
   /** 项目未开启自动评审 → 整批跳过（`created`/`existing` 都为空） */
   skipped: boolean;
 }
+
+/** 补偿分支读的评审现状（见 `reconcileEffects`） */
+interface ReviewState {
+  status: ReviewStatus;
+  /** 当前指派（重新读取，不用建评审时的快照） */
+  assignees: number[];
+  /** 已经收到过指派通知的人（按通知表反查；补偿据此只补「还没发到的」那部分） */
+  notified: Set<number>;
+}
+
+/**
+ * 评审终态：补偿分支不给这些状态补指派通知（结果通知已由状态机发过）。
+ * 取自 `@kb/shared` 的 `REVIEW_STATUS`（数组末尾两个即终态），不另写一份字符串字面量——
+ * 状态集合将来扩了，这里跟着走，不会静默漏掉一个新终态。
+ */
+const TERMINAL_STATUSES: ReadonlySet<ReviewStatus> = new Set(REVIEW_STATUS.slice(2));
 
 /** projects 行投影：本处理器真正读到的列 */
 interface ProjectRow {
@@ -122,7 +140,10 @@ export class ReviewProcessor {
           projectId,
           revision,
         ])) as Array<{ id: number }>;
-        if (rows[0]) existing.push(rows[0].id);
+        if (rows[0]) {
+          existing.push(rows[0].id);
+          await this.reconcileEffects(project, rows[0].id, revision);
+        }
         continue;
       }
 
@@ -184,6 +205,80 @@ export class ReviewProcessor {
   private async enqueueAi(project: ProjectRow, reviewId: number): Promise<void> {
     if (!this.aiQueue || !project.ai_review_enabled) return;
     await this.aiQueue.add(AI_REVIEW_JOB_NAME, { reviewId }, { removeOnComplete: true });
+  }
+
+  /**
+   * 重试补偿：评审**已存在**时补齐三层副作用里缺的那部分。
+   *
+   * 为什么必须补：`QUEUE_REVIEW` 的生产端设了 `attempts: 3`（impact.processor 入队处），
+   * 但三层副作用**不是事务性的**——`scheduleTimeouts` 成功而 `notifyAssignees` 抛错
+   * （`notifyUsers` → `deliver` 的渠道重试耗尽后 throw）时，整个 job 失败重试；重试时评审
+   * 已在，`ON CONFLICT DO NOTHING` 不再 `RETURNING` ⇒ 旧实现直接 `continue` ⇒ **三层副作用
+   * 被永久跳过**：评审人永远收不到指派通知、评审永远没有超时提醒。静默失效，正是本 change
+   * 反复要避免的形态。
+   *
+   * 为什么按 jobId 存在性补齐而不是「先写审计标记、重试时读标记」（审查者给的两种写法之一）：
+   * `timeoutQueue.getJob(reviewTimeoutJobId(id, phase))` 是**有界的**（2 次查询），语义就是
+   * 「这个待办还在不在」——问「还要不要再排一次」。审计标记要新增一种 detail 形状、
+   * 且与 DB 行与队列状态三方对账，反而更大更难证。副作用本身都幂等：delayed job 用固定
+   * jobId（重复 add 不产生第二条），指派通知由「先查通知表、缺才发」兜住。
+   */
+  private async reconcileEffects(project: ProjectRow, reviewId: number, revision: number): Promise<void> {
+    // ① 两个 delayed job：只补缺的那个（不 remove 再 add——两个都缺时那条 4 段 jobId 的
+    //    `remove` 会被 bullmq 拒绝：`Custom Id cannot contain :`，见 dto.ts 的契约注释）
+    await this.ensureTimeoutJobs(project, reviewId);
+
+    const current = await this.reviewState(project.id, reviewId);
+    if (!current) return; // 行已删（并发清理）：外键会拒绝后续写入，直接收手
+
+    // ② 指派通知：终态评审不补（结果通知已由状态机发过，事后追加指派通知就是骚扰），
+    //    非终态按**当前** assignee_ids 补（重新读取，不用可能过期的建评审时快照）
+    if (!TERMINAL_STATUSES.has(current.status) && current.assignees.length > 0) {
+      const pending = current.assignees.filter((userId) => !current.notified.has(userId));
+      if (pending.length > 0) await this.notifyAssignees(project, reviewId, revision, pending);
+    }
+
+    // ③ AI 初审：评审行存在即建评审那次已经入过队（或按开关本就不该入队），不补排——
+    //    无自定义 jobId 的 `add` 每次都是新任务，补排会把同一份 diff 烧第二遍
+  }
+
+  /** 补齐缺的 delayed job（存在的那个原样留着：重复 add 只会在 Redis 里做一次读-比-写，不会重置 delay） */
+  private async ensureTimeoutJobs(project: ProjectRow, reviewId: number): Promise<void> {
+    for (const phase of ['remind', 'escalate'] as const) {
+      const jobId = reviewTimeoutJobId(reviewId, phase);
+      if (await this.timeoutQueue.getJob(jobId)) continue;
+      const timeoutHours = project.review_timeout_hours ?? this.cfg.review.defaultTimeoutHours;
+      const escalateHours = project.review_escalate_hours ?? timeoutHours;
+      await this.timeoutQueue.add(
+        REVIEW_TIMEOUT_JOB_NAME,
+        { reviewId, escalate: phase === 'escalate' },
+        {
+          jobId,
+          delay: hoursToMs(phase === 'escalate' ? timeoutHours + escalateHours : timeoutHours),
+          removeOnComplete: true,
+        },
+      );
+    }
+  }
+
+  /** 补偿分支要读「现在的」评审状态：状态 + 当前指派 + 该评审人是否已收到过指派通知 */
+  private async reviewState(projectId: number, reviewId: number): Promise<ReviewState | null> {
+    const rows = (await this.ds.query(
+      `SELECT r.status, r.assignee_ids, ARRAY(
+                SELECT n.user_id FROM notifications n
+                 WHERE n.project_id = r.project_id AND n.title = '指派评审：' || p.name || ' r' || r.revision
+              ) AS notified_ids
+         FROM reviews r JOIN projects p ON p.id = r.project_id
+        WHERE r.id=$1`,
+      [reviewId],
+    )) as Array<{ status: ReviewStatus; assignee_ids: number[] | null; notified_ids: number[] | null }>;
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      status: row.status,
+      assignees: row.assignee_ids ?? [],
+      notified: new Set((row.notified_ids ?? []).map(Number)),
+    };
   }
 
   private async project(projectId: number): Promise<ProjectRow | null> {

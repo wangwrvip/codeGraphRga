@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { Worker, type Job } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import { DATA_SOURCE } from '@kb/db';
@@ -57,7 +57,20 @@ export class NotifyWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly deps: NotifyWorkerDeps;
   private worker?: Worker;
 
-  constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource, deps: NotifyWorkerDeps = {}) {
+  /**
+   * `deps` 必须标 `@Optional()`——**不是**风格问题，是启动期的硬约束：
+   * `NotifyWorkerDeps` 是 interface，`emitDecoratorMetadata` 只会把它记成 `Object`，
+   * Nest 拿 `Object` 当 token 去容器找 provider，找不到就在**实例化之前**抛
+   * `UnknownDependenciesException`（有默认值 `= {}` 也救不了——异常早于 `new metatype(...)`）。
+   * 生产侧从不传第二个参数（本服务在 AppModule 里是被容器构造的），所以它天然解析为
+   * `undefined`，落到构造函数的默认 `{}`；`@Optional()` 只是把这个事实显式化：
+   * 这个参数是**纯可选的测试注入点**，不进容器、不设令牌（改成具名 token + 默认 provider
+   * 会把一个测试钩子升格成正式注入面，改动面比必要的大）。
+   *
+   * 回归探针：`apps/worker/test/app-module.int.spec.ts` 引导真实 AppModule 并断言编译成功；
+   * 删掉这个 `@Optional()` 它立刻变红。
+   */
+  constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource, @Optional() deps: NotifyWorkerDeps = {}) {
     this.deps = deps;
   }
 

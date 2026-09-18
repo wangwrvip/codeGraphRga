@@ -25,14 +25,85 @@ export class ReviewQueues implements OnModuleDestroy {
   constructor() {
     const cfg = loadPlatformConfig(process.cwd());
     const connection = { host: cfg.redis.host, port: cfg.redis.port };
-    this.timeout = new Queue(QUEUE_REVIEW_TIMEOUT, { connection });
-    this.notify = new Queue(QUEUE_NOTIFY, { connection });
+    // fail-fast（同 hooks.controller 口径）：默认选项会把命令塞进 offline queue 并退避重试，
+    // Redis 抽风时 `Queue.add` **不抛错**——`Job.create` 先 await queue.client，默认
+    // `maxRetriesPerRequest: null` 会一直退避重连而不是 reject，拿到 client 后 `addJob` 的返回值
+    // 直接当 job.id，既不过期也不校验。于是 `POST /reviews/:id/transition` 返回 200、结果回流通知
+    // 却根本没入队，而 reviews.service 的 try/catch 抓不到（没抛）。
+    //
+    // 这里用**连接探针**而不是只靠 ioredis 的 `enableOfflineQueue/maxRetriesPerRequest`：
+    // 在无监听端口的实测里，那两个选项能让 `add` 永久挂起（30s 仍未 settle）而不是 reject——
+    // 「挂住数十秒」同样不是可用信号，还与 hooks 的注释口径相反。探针用
+    // 「不允许排队 + 只试一次」的短超时连接先 ping，ping 不过就**直接抛**，
+    // 让故障立刻变成显式失败 ⇒ 被 reviews.service 记成告警，而不是一次静默 200。
+    this.timeout = withFailFastRedis(new Queue(QUEUE_REVIEW_TIMEOUT, { connection }), connection);
+    this.notify = withFailFastRedis(new Queue(QUEUE_NOTIFY, { connection }), connection);
   }
 
   async onModuleDestroy(): Promise<void> {
     await this.timeout.close();
     await this.notify.close();
   }
+}
+
+/**
+ * fail-fast 的 Redis 连接探针（Redis 可用时是零开销：一次 ping 后连接即关闭）。
+ *
+ * 为什么要探针而不是只配 ioredis 选项：`Queue.add` / `Queue.remove` 在 Redis 不可达时
+ * **既不抛也不返回失败**（bullmq 的 `Job.create` 把 `addJob` 的返回值直接当 job.id），
+ * 而这些命令的 reject 时点取决于 ioredis 自身的连接策略——实测在无监听端口下会长时间不 settle，
+ * 让「Redis 不可用」表现为请求挂住，而不是错误。这里在**每次**命令前先做一次有界探活，
+ * 探活失败（连接错误 / 超时 / ping 无响应）→ 直接抛一个说得清原因的错误。
+ *
+ * 探针连接自己带 `maxRetriesPerRequest: 0` + 极短的 `connectTimeout`/`retryStrategy: () => null`，
+ * 因此它绝不会像默认策略那样无限退避；且它有 `error` 监听者（无监听者的 'error' 会打挂进程）。
+ */
+const REDIS_PROBE_TIMEOUT_MS = 300;
+
+function withFailFastRedis<T extends Queue>(
+  queue: T,
+  connection: { host: string; port: number },
+): T {
+  const probe = async (): Promise<void> => {
+    const { default: Redis } = await import('ioredis');
+    const client = new Redis({
+      host: connection.host,
+      port: connection.port,
+      maxRetriesPerRequest: 0,
+      connectTimeout: REDIS_PROBE_TIMEOUT_MS,
+      retryStrategy: () => null,
+      lazyConnect: true,
+    });
+    // 无监听者的 'error' 事件会终止进程：探活失败正是预期的分支，兜住它
+    client.on('error', () => undefined);
+    try {
+      await client.connect();
+      await Promise.race([
+        client.ping(),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Redis ping 超时')), REDIS_PROBE_TIMEOUT_MS),
+        ),
+      ]);
+    } catch (e) {
+      throw new Error(`Redis 不可用（${connection.host}:${connection.port}）：${(e as Error).message}`);
+    } finally {
+      client.disconnect();
+    }
+  };
+
+  // 只包「会静默丢结果」的入口：`add`（入队）与 `remove`（撤销超时提醒）
+  for (const method of ['add', 'remove'] as const) {
+    const original = queue[method].bind(queue) as (...args: unknown[]) => Promise<unknown>;
+    Object.defineProperty(queue, method, {
+      configurable: true,
+      writable: true,
+      value: async (...args: unknown[]) => {
+        await probe();
+        return original(...args);
+      },
+    });
+  }
+  return queue;
 }
 
 /**
