@@ -119,6 +119,33 @@
 - **另记**：`apps/api/src/auth/pg-session.store.ts` 的 DELETE/UPDATE 与
   `apps/api/src/notifications/channels.service.ts:81` 的 DELETE **不判行数**，正确无隐患（作对照）。
 
+### 6.5.1 同类形状防御缺失（T15 hotfix 发现，**非本 change 引入**，交最终审查）
+
+- **`packages/shared/src/render-batch.ts:118` 的 `impactLine` 裸读 `impact.files.flatMap(...)`**（元素级有
+  `f.symbols ?? []` / `f.callers ?? []`，但**没防 `files` 本身**）。`impact` 源自 `jsonb` 列的原样 cast
+  （`notify.processor.ts` 的 `CommitRow.impact`），无运行时校验。
+  - **⚠ 后果（勿轻描淡写）**：它在**通知投递路径**上。`renderBatch` 是 `await this.deliver(...)` 的**实参**、
+    在 `deliver` 之前**同步**求值且**不在任何 try/catch** 中 ⇒ 抛错时 `deliver()` **从未被进入**：
+    **站内信一行都不写、三渠道全不投**，且要 **3 次重试耗尽**才走 `handleJobFailed` 留审计。
+    **不是「一个页面崩了」的量级，是整批投递全损。**
+  - **可达性（协调者与复查者独立核过，当前不可达）**：`computeImpact` 的产出点共**四处**
+    （`compute.ts:57` 正常、`:60` 异常降级、`impact.processor.ts:188-193` 的 `computeOne` catch、
+    `:168` 的 `markUnavailable`）**全部产出 `files` 数组**；写 `commits.impact` 的**唯一**路径是
+    `impact.processor.ts:99` 与 `:170` 两处 `UPDATE`，写的都是上述产物。另已排除一条最可能的污染源：
+    `svn-sync.processor.ts:86` 的 `INSERT INTO commits` **不列 `impact`**、`:88` 的 `ON CONFLICT DO UPDATE`
+    **不更新 `impact`** ⇒ **重同步不会写坏或清空该列**。
+  - **裁决：不在 T15 阶段插队修，转最终审查**。理由：**正常生产路径不可达**（需 DB 里先存在形状不符的
+    `impact`，而本仓代码做不到）。**但触发条件罕见 ≠ 后果轻微**——两件事分开记账。
+    **若最终审查发现任何第二条写点，或 DB 侧接受外来写入（运维手工 SQL、将来的数据迁移），本裁决应立即翻转为「现在就修」**，
+    修法可直接复用 T15 的模式：`Array.isArray(impact.files) ? impact.files : []`。
+- **对照（已修，可作模式参考）**：`apps/web/src/components/impact-rows.ts:52` 的 `callersNote` 同类裸读
+  **已在 T15 hotfix 修复**（`8897989`）——它当时**可达**（T15 把 `ImpactPanel` 挂上详情页后每次打开都执行），
+  且漏的正是同文件 `symbolCount`/`panelState` 已有的 `Array.isArray ? : []` 防御。
+  **该缺陷有两种表现，第二种更隐蔽**：`null`/`undefined` 抛 `TypeError` 打掉整页；而**字符串**（如 `'oops'`）
+  **不抛错**，但 `'oops'.length > 0` 为真 ⇒ **被静默判成「有调用方」**（页面显示空白的调用方段落，无从察觉）。
+  该缺口正是复查者列出的 Minor 6：新用例两路 `reason` 用了与 `??` 默认值**同字面值**的字符串，
+  锁不住「`reason` 透传」语义（**既有盲区**，`:62-64` 同病，本轮未扩大）。
+
 ## 7. 项目级配置面（范围扩展，2026-09-18 经用户确认追加）
 
 > 原计划《全局约束》白名单第 11 项声明可改 `apps/api/src/projects/{dto,view,service}`，但原 22 个任务无一认领；而 `commit-watch-notify` 的「间隔项目级可配」「静默时段」、`code-review-workflow` 的「时限与提醒渠道项目级可配」「自动评审开关」等 SHALL 要求依赖该配置面，T4 亦查出 hook token 无配置入口。
