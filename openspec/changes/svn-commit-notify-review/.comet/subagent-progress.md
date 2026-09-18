@@ -45,11 +45,120 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T9 已派发**（2026-09-18 压缩后，用户指令「继续」；派发前完成预检 → 裁决 10/11）
-- 风险信号预判：**命中 2 条**（公共 API 契约 —— 三个 shared 导出被 T10/T13 消费且 gr「订阅与评审路由共用同一个匹配器」；diff > 200 行，测试占大头）→ **需派每任务 reviewer**（计划用 opus）
-- 已完成：**T1**–**T8**（均勾选并提交）
-- HEAD：`1addc96`；tasks.md 尚有 **14** 项未勾选
-- 协调者独立验证（T7 修复轮后）：build exit 0（web 侧含 `vue-tsc`）/ 单测 249 / 集成 15 文件 98 用例
+- 当前 task：**T10 已收口**（notify 任务编排 + 订阅/用户偏好 API）；下一步 = **T11（3.3 LLM commit 摘要，可选）**
+- 已完成：**T1**–**T10**（均勾选并提交）
+- HEAD：**`7f8a8b8`**（T10 修复轮）；tasks.md 尚有 **12** 项未勾选
+- T9 交付链（已收口）：`bfa8a15`（实现）→ 首审 opus **有条件通过**（3 I + 8 M）→ 修复轮 1/1 `e86ab57` → 定向复查 opus **收口**（5/5 ADDRESSED、0 回归、6 M 记账）→ `TASK_CHECKOFF: PASS`
+- T10 交付链（**已收口**）：`1088966`（实现 13 文件 +1801/−19，`DONE_WITH_CONCERNS`）→ 首审 opus **有条件通过**（无 CRITICAL；1 I + 6 M）→ **修复轮 1/1 = `7f8a8b8`**（第一次派发被用户中止 → 接管 agent 重写）→ 定向复查 opus **全部 ADDRESSED、无新增 Critical/Important**
+- 工作树：仅协调者产物（`tasks.md`、`subagent-progress.md`）与未跟踪的 `.comet/current-change.json`
+- 协调者独立验证：T10 两次提交（`1088966` 13 文件 / `7f8a8b8` 2 文件）全在允许范围内、无夹带、控制字节 0 命中、git 判为文本
+
+### 恢复记录（2026-09-18 17:12，新一轮会话）
+
+- `/comet` → classic → selection = `svn-commit-notify-review`（`.comet/current-change.json`）。另一 active change `ai-qa-and-mcp` 的 `bound_branch: null`，按显式 selection 不参与本需求
+- `comet state check <name> build`：**ALL CHECKS PASSED**；`build_pause: null`、`isolation/build_mode/tdd_mode/review_mode` 四项齐备，无需补选
+- **dirty worktree 归因**：三类改动**全部属当前 change**（修复轮半成品 + 协调者产物 + 未跟踪状态文件），**无用户来源改动**
+- **现场判定（关键）**：修复轮**第一次派发被用户中止**（非失败），留下上述 161 行**未经任何审查**的半成品；**第二次派发无任何落盘**——`ListAgents` 无活跃 agent，且两文件 mtime（16:49/16:56）早于本检查点最后写入（17:07）
+- **协议判断**：修复轮被用户中止 **不等于**轮次用尽。恢复后从被中止处继续，**不追加轮次**。协调者不代写实现（硬约束），故重新派发修复 agent 接管
+- **Ruling（范围切分）**：MINOR-3 拆两半——代码注释由修复 agent 写，`tasks.md` 3.2 的口径说明由**协调者**写（OpenSpec 产物属协调者可写面，同时保持修复 agent 的 diff 纯净便于审查）。若判断有误，代价 = 一条记账说明的落点不同，不影响代码
+- 接管派发（第三次）：BASE = `1088966`，model = **opus**，范围 = **I-1**（接线判据 + 反向实验）＋ **M-3**（站内信落点预算）＋ **MINOR-3 注释**；排除 M-2/M-4/M-5/M-6/N-1/N-2（记账转最终审查）
+
+### T10 修复轮记录（1/1，**已收口**）
+
+**接管派发的结果**：提交 **`7f8a8b8`**（parent = `1088966`，2 文件 **+152/−7**；`openspec/**` 与 `.comet/**` 未触碰）。状态 `DONE_WITH_CONCERNS`。
+
+- **那 161 行半成品的处置（接管 agent 的判断，协调者复核）**：`CTX_*` 观测机制**推翻**——它从 commits 查询的 `params[2..4]` 读 ctx，而该查询只有 `[projectId, revisions]` 两个参数，那些值**从来不是查询参数**，断言恒真（这正是两条用例红的根因）；`clipForInbox` 思路沿用但重写；半成品新增的「配置层归一」用例**删除**（与 `config.spec.ts:153-176` 重复覆盖）。
+- **I-1 的解法**：`spec.ts` 用 `vi.mock('@kb/shared')` 包裹 `renderBatch`（`...actual` 透传、逐字转发真实现）直接观测送出的 `ctx`，判据落在 `spec.ts:436-437 / :466 / :489-490`。
+- **反向实验 7 组**（验收核心，接管 agent 报告）：RE-1（空串原样传下去）／RE-4（`maxRevs` 只接渠道侧）／RE-5（绕过配置层传原始 env）三条的「接线改错在**产物层面逐字不可见**」成立。
+- **定向复查（opus，复核范围 = 3 条 finding + fix diff）**：**I-1 / M-3 / M-1 全部 ADDRESSED，无新增 Critical/Important**。复查者在**仓外全量副本 `/tmp/t10rc`**独立复跑（仓内零改动，复查前后 `git status --porcelain` 输出一致）：
+  - 基线 31 passed；**RE-1 复现**（只有空串用例红，停 `spec.ts:467`，同用例产物断言全绿 ⇒ 证明判据与产物两两分明）；**RE-4 复现**（只有 `:437` 红）；**RE-5 复现**（`:467` 与 `:490` 双红，有值用例的产物断言 `:486` 保持绿）。
+  - **复查者补做了报告未写、但 I-1 原文点名的场景**：去掉 `config.ts:103` 的 `emptyToUndefined`（配置层回归）→ `spec.ts:468` 红 ⇒ I-1 的两条退化路径（配置层去掉归一 / 接线层不归一）**双向都有判据把守**。
+  - M-3 双向复现：撤掉 `clipForInbox` → `:609` 与 `:629` 双红；去掉早返回 → 只有 `:591` 红；渠道侧不受约束由 `:612` 钉住。
+  - M-1 注释三项口径与 `deliver`（`:249-275`）逐分支枚举一致。
+- **复查新报 2 条 Minor（均为测试过触发，非漏检；记账转最终审查，不入本轮）**：
+  - `Task 10: minor (deferred)`：`spec.ts:436-437 / :466 / :489` 的 `toHaveLength(2)` 与硬编码 `[2,2]` 把「`runBatch` 恰好渲染两遍」写成契约——将来若合法合并为一次渲染会**假红**（可见，不掩盖缺陷）。
+  - `Task 10: minor (deferred)`：`spec.ts:463` 的 `not.toContain('http')` 依赖「本用例夹具 `impact: null`」；若将来给夹具补上带 `symbol.url` 的影响面，接线正确也会**假红**。
+- **范围外观察（记账转最终审查）**：`notify-worker.service.ts:122-129` 的 admin 告警站内信正文同样未做落点预算（与 M-3 同类模式），但实测口径够不到 1000，属潜在而非现实问题；该文件本轮未触碰。
+- **接管 agent 的顾虑（协调者裁决：均记录，不改）**：① I-1 的「归一在哪一层」选**测试双侧覆盖**而非生产侧再加真值判断——**接受**，理由（`config.ts:103` 已归一，再包一层反而掩盖配置层回归）经复查者用配置层回归实验证实成立；② `spec.ts` 依赖 `vi.mock('@kb/shared')` 只替换一个导出——复查确认 `...actual` 透传、31/31 实跑证明未破坏行为；③ M-3 护栏**只有单测覆盖**——**接受**，`notify.int.spec.ts` 不经过 `notifyUsers` 且不在本轮允许修改清单内，缺口记账转最终审查。
+- **MINOR-3 的另一半（`tasks.md` 3.2 口径说明）由协调者写入**，并已把其中「待定向复查确认」的措辞在复查通过后改为确定表述。
+
+### T10 派发记录
+
+- **BASE（派发时 `git rev-parse HEAD`）= `19f0acf`** ← 审查包的 diff 基点
+- 风险信号预判：**命中多条**（跨包协调 worker+api／公共 API 契约 = 新增 REST 面／安全敏感面 = session 取用户 id、404 不泄露存在性、掩码／diff 预计 > 200 行）→ **需派每任务 reviewer**
+- 简报 `.superpowers/.../task-10-brief.md` 已由协调者预处理 A–F 六节：A 计划陈旧修正（`notify-worker.service.ts` 是 Modify 非 Create；站内信写入面归口 shared；计划 `git add` 含 `tasks.md` 是错的）／B `maxRevs` **与** `maxChars` 必须同时显式传／C T9 交接（glob 修复后的语义、空批次路径订阅边界）／D 跨任务契约（审计 `kind` 不许占用 `watch` 域取行条件、`link` 用站内相对路径、jobId 分段备忘）／E 安全约束／F 工具链陷阱
+- **A.3 的授权依据经协调者复核**：白名单约束的对象是「**change 1/2/3 既有资产**」，而 `watch-worker.service.ts` 是 T5 在本 change 内 `Create` 的新文件（计划 644 行），故改它不触回滚约束；同时**禁止改弱 T5 既有断言**
+
+### T10 记录（已实现，审查在飞）
+
+- 实现提交：**`1088966`**（13 文件 **+1801/−19**）；状态 **`DONE_WITH_CONCERNS`**
+- RED：processor 单测模块不存在／`handleJobFailed is not a function`（5 failed）／`dispatchNotifyJob is not a function`／**归口纪律用例抓到 watch-worker 确实还有内联 INSERT**／api 集成 11 条全 404（路由未注册）
+- GREEN：notify 单测 43/43；`test:unit` **386/386（50 files）**；两个集成 **14/14**（worker 3 + api 11，带 `--no-file-parallelism`）；`pnpm -r build` 三包过；A.3 回归 `watch.int.spec` **7/7**
+- A–F 落实：A.1 `channelsFor` 直接做 `channelsOf`（无第二份装配）／A.2 **零内联 INSERT**（有独立纪律测试把守）／A.3 已改 watch-worker／B 两轴显式传（`maxRevs` 两次渲染都传；`maxChars: INBOX_MAX_BODY` **只给站内信那次**，渠道保持旧语义）／C 未断言字面 glob 语义／D 审计全落 `kind='notify'`（**有断言本项目 `watch` 行数为 0**）／E 越权防线 + 掩码／F 13 文件控制字节全 0
+- 风险自报：跨模块（worker notify / api subscriptions / watch）／安全敏感面／新增对外 API／diff > 200 行 —— 均命中
+
+**协调者独立核验**：提交 13 文件全在允许范围内、**未夹带**协调者产物；13 文件控制字节 0 命中。
+
+#### T10 审查结果（opus，审查包 `review-19f0acf..1088966.diff`）
+
+结论：**有条件通过**，无 CRITICAL；**1 IMPORTANT + 6 MINOR**；审查者在真库 5433 `kb_test` 事务内 ROLLBACK 做了 **8 组定向最小实验**，仓内零改动。
+
+- **IMPORTANT-1**：`notify.processor.spec.ts:404-422` 的判据 `toContain('(/reviews?...')` **恒为 false** ⇒「测试存在但不保护任何东西」。
+  **协调者独立核实根因（比审查者的表述更精确）**：`config.ts` 的 `emptyToUndefined()` 已把空串归一为 `undefined`（实测 `KB_WEB_BASE_URL=''` → `cfg.webBaseUrl === undefined`），
+  故 processor（`:289`）传给 `renderBatch` 的**永远是 `undefined`**，**空串分支在 processor 路径上不可达**；
+  该断言描述的是**渲染层**行为，与**处理器产物**无关 ⇒ 补充节 B 要求的「空串按未配处理」在**处理器这一层无有效回归保护**。
+  ⚠ **教训**：我批注里写的「已实测确认」措辞**超出了我当时的证据**——我验证的是**渲染层**在两种输入下行为相同，并未验证处理器产物。是核验时才把接线读穿的。
+- **审查者独立判定的三件事**（均与协调者一致）：① 越权洞**已堵住**（`getRepository().delete()` 实测删他人 `affected=0` 且行仍在、删自己 `1`、删不存在 `0`；并逐条检查新增代码无「二元组当数组用」）② T5 白盒断言**等强或更强**（真库并排跑归口前后 SQL 并回读行，写入行**逐字相同**；新 `params[4]==='alert'` 实测对归口前判红、对 `writeInbox` 的 SQL 也判红——非形式化）③ 两处口径**自洽采纳**（`pushed + fallbackInbox ≤ subscribers`，逐分支枚举无重复无遗漏）
+- MINOR：`pushed`/`fallbackInbox` 口径未进验收文档（静默+3 订阅者 → `pushed=0, fallbackInbox=0` 而 3 行站内信已写入 ⇒ **T13/T19 易误读**）／`notifyUsers` 站内信**无 `maxChars` 护栏**（即 I-2 失败模式在新路径重现）／两条用例标题与判据不符／四处注释口径不一致／api 侧缺纪律用例（生产调用方为 0）／**记账 T9 交付物两条**（`render-batch.ts:152-164` 预算少列一条——实测预算 30..1200 全扫描 **0 超限**故不影响验收；`subscriptions.service.ts:94-97` 即 **R-1 放大面**：任意登录用户可写 ~170 组 `**/`，worker `concurrency=1` ⇒ 可让所有人通知停摆）
+- 审查者主动声明：审查期间 `tasks.md` 与检查点由**协调者**写入，其中含由本次审查触发的记账内容，**非其独立复核产物**（纪律良好）
+
+**协调者复核的一处事实冲突**：审查者写「`tasks.md` 3.2 已勾选」，我记录为**未勾选**——已实查，`- [ ] 3.2` 确为**未勾选**，审查者此处笔误（不影响其结论）。
+
+#### T10 修复轮（1/1，**第一次派发被用户中止 → 已重派**）
+
+**第一次派发被中止的现场（必须记录，防止恢复时误判）**：用户主动停止该 agent（非失败）。它最后一句是
+「参数位置差一位 —— producer 先传整个 `revisions` 数组（`[101]` 而非 `101`），我去修下标」，方向正确（其反向实验已能让用例捕获问题）。
+中止后工作树留下**未提交半成品**：`notify.processor.ts` +31、`notify.processor.spec.ts` +130（**协调者未审过这 161 行**）。
+已核实：`tasks.md` 的未提交 28 行改动是**协调者**写的（6.3 手册待办 + 新增 6.5 节），与被中止的 agent 无关。
+
+**重派（第二次）**：把上述现场写进 prompt，要求新修复者**先读未提交 diff、自行判断沿用或推翻、对这些行的正确性负责**；
+并特别叮嘱「**不要靠猜下标**——先把被断言对象的真实形状打出来再写断言，下标猜错会得到『又一条跑绿但保护不了任何东西』的用例，正是本轮要消灭的东西」。
+
+派发时 BASE = **`1088966`**。范围严格三项：**IMPORTANT-1**（把恒真断言改为**能咬住接线**的判据，要求**反向实验**证明新用例会因接线错误变红——验收核心）／**MINOR-2**（给 `notifyUsers` 加落点护栏，站内信带预算、渠道不截断；这是 I-2 失败模式在新路径重现，故破例纳入）／**MINOR-3**（把 `pushed`/`fallbackInbox` 口径写进代码注释**并**追加到 `tasks.md` 3.2 条目下——T13/T19 靠受跟踪文件接接口）。
+**排除**（一律记账，避免重演 T5 搭车 Minor 引发回归）：两条用例标题、四处注释口径、api 纪律用例、T9 那两条记账。
+
+**⭐ 中止处置的协议判断（供恢复时参考）**：修复轮被**用户中止**不等于轮次用尽——协议停止条件之一即「用户明确要求暂停」，
+恢复后可从被中止处继续，**不得**因此向用户追加轮次。协调者**不代写实现**（硬约束），故只能重派新 agent 接管。
+
+#### ⭐ T10 发现并修掉一个真实越权洞（协调者已端到端实测确认机制）
+
+typeorm 裸 `query()` 对 **UPDATE/DELETE** 一律返回 `[rows, rowCount]`（**与是否带 `RETURNING` 无关**；
+typeorm 0.3.31 `driver/postgres/PostgresQueryRunner.js:198-203`）。第一版 `DELETE … RETURNING` 用 `.length` 判行数
+⇒ **恒为 2** ⇒「删别人的订阅」被判成功返回 **204（越权删除静默成功）**。api 集成用例 3 抓到，已改用
+`getRepository().delete()` 读 `affected`。
+
+**我用零副作用探针（`WHERE id=-1` / `name=name`）在真库 5433 实测确认**（原假设成立且有更多后果）：
+
+| 语句 | 返回值 | 陷阱 |
+|---|---|---|
+| `UPDATE … RETURNING` 0 行 | `[[], 0]` ⇒ `r[0] = []` | **`Boolean([]) === true`** ⇒ `if (!r[0])` **永不成立**（死代码） |
+| `UPDATE … RETURNING` ≥1 行 | `r[0] = [{…}]`（**数组**） | 直接 `return r[0]` 返回数组，与 SELECT 路径的**对象**形状不一致 |
+| `DELETE` 0 行 | `[rows, 0]`，`length === 2` | `.length` 判「删掉了」**恒真** |
+| `SELECT` | 直接是行数组 | 只有 SELECT 是直觉形状 |
+
+**顺此查出两个既有缺陷（非本 change 引入，已记账 `tasks.md` 6.5 交最终审查与用户裁决）**：
+A `products.service.ts:36-38` —— `!r[0]` 守卫永不死、产品不存在**静默不报 404**、成功分支**返回数组**导致
+`PATCH /products/:id` 响应体形状不稳定（该文件**不在本 change 白名单**，只记账不动）；
+B `projects.service.ts:126` 同写法，但随后 `return this.get(id)` 重新查询 ⇒ 实际返回形状正确，
+仅读己写语义有理论影响（**T22 会改本文件，届时顺带评估**）。
+
+#### T5 白盒断言替换 —— 协调者裁定：**等强或更强，接受**
+
+`watch.processor.spec.ts` 随 A.3 归口改了 2 条断言。逐条比对：
+`toContain("FROM users WHERE role='admin'")` → `toMatch(/FROM users WHERE role\s*=\s*'admin'/)`（仅放宽空白，**等强**）；
+`toContain("'alert'")` → `params?.[4]).toBe('alert')`（原断言在 SQL 文本里找字面 `'alert'`，任何参数含该串也能通过；
+现直接钉住 level **参数位置**，**更强**）。四个业务参数断言（`params[0..3]`）逐字保留，未删任何断言。
+真实库行为面由 `watch.int.spec` 7/7 守住 ⇒ **既不是改弱，也不构成「改弱既有断言」违规**。
 
 ### T9 派发记录
 
@@ -62,7 +171,7 @@
 - 落点分工：三个纯函数进 `packages/shared`（api/worker 共用），`selectSubscribers` 留 `apps/worker/src/notify/filter.ts`；**不动** T8 的 `notify-worker.service.ts`（T10 才接线）
 - 已注入跨任务提醒：T5 教训「消费可选字段一律真值判断」（容器空串）；链接来源单一（复用 impact 里已生成的 `symbol.url`，不二次拼）
 
-### T9 记录（进行中：已实现，审查在飞）
+### T9 记录（已收口：实现 → 首审 → 修复轮 → 定向复查「收口」）
 
 - 实现提交：**`bfa8a15`**（9 文件 **+616/−0**，全在允许清单内；测试 331 行 / 实现 282 行 / `index.ts` +3）
   新增：`shared/src/{glob,quiet-hours,render-batch}.ts` + 三个同名 spec、`worker/src/notify/filter.ts` + spec

@@ -1314,7 +1314,7 @@ Expected: FAIL。
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/notify.int.spec.ts apps/api/test/subscriptions.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/notify && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 7: 勾选并提交**（Task 10：由协调者验收后勾选并提交）
+- [x] **Step 7: 勾选并提交**（Task 10：由协调者验收后勾选并提交）
 
 勾选 tasks.md `3.2`（整条）。
 

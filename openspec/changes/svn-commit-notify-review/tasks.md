@@ -19,7 +19,7 @@
   - **⭐ 后续任务必办（T9/T10/T16）**：① 渠道 test 端点**限速**归 7.1（须显式含 `POST /admin/projects/:id/channels/:kind/test`）；② **email 未实现 STARTTLS**，`secure:false` 时 base64 凭据走**明文 TCP** → 归 6.3 手册 + UI 警告（注：不能在 `verifyConfig` 里加警告文案——它返回非 null 即「渠道不可用」，会直接判死明文 SMTP 渠道）；③ worker 的内联 INSERT（`watch-worker.service.ts`）改用 `@kb/shared` 的写入面（否则三份写入 SQL）；④ 「send 抛错 → 站内信真被调用」这条**生产接线在 T10 之前不存在**，需 T10 用测试确认；⑤ 管理端「enabled 前强制一次成功 test」归 T16。
   - **⭐ 本轮引入的诊断性回归（交最终审查）**：`channel-test.runner.ts` 的异常折叠把非 `ChannelSendError` 的诊断**整个丢弃**（通用文案进 warn、底层原因哪里都没记）。触发场景恰是管理员用该端点诊断的典型错配：`fetch` 被拒（DNS/TCP/超时）与 `res.json()` 遇 HTML。修法：保留通用响应，同时按 debug 级记录**已消毒且抹凭据**的原始错误。
   - 其余记账：`inbox.ts` 的 `link === null ? null : clip(link)` 对 `undefined` 会抛（类型调用方不可达，稳妥写法 `link ? clip(...) : null`）；`wecom.channel.ts`/`dingtalk.channel.ts` 各有一处注释仍写「错误带 errcode/errmsg」（已被代码推翻）；`body` 在 TEXT 列上仍按 1000 截断（与 worker 口径对齐，T16 读取面需知）。
-- [ ] 3.2 聚合渲染（同批 revisions 一条 markdown，含影响面摘要与评审链接）+ 订阅过滤（项目/路径 pattern）+ 夜间静默
+- [x] 3.2 聚合渲染（同批 revisions 一条 markdown，含影响面摘要与评审链接）+ 订阅过滤（项目/路径 pattern）+ 夜间静默
   - **T9 已交付**（`bfa8a15`，审查有条件通过 → 修复轮 1/1 处理 I-1/I-2/I-3）。
   - **⭐ T10 必办（否则 T9 的配置入口是假的）**：`renderBatch` 必须显式传 `ctx.maxRevs = cfg.notify.maxRevsPerMessage`，并加一条「env 覆盖生效」用例。审查者独立复核：`maxRevsPerMessage` 全仓**生产读取方为 0**（只有 `config.ts:82` 定义与测试 fixture），而 T10 计划正文第 1262 行的调用示例**没写 `maxRevs`** —— 照抄计划正文即重现「文档承诺可调、实际无效」。
   - **⭐ T10 必办（I-2 的落点侧）**：站内信正文预算。`renderBatch` 已支持正文预算（T9 修复轮），T10 写站内信时须传 `INBOX_MAX_BODY` 量级的预算，使**持久化的那一行**不会「看起来完整、实际丢了大半」。注意 `notifications.body` 是 **TEXT**（无列宽约束），T8 的 1000 只是防御约定——所以「正文按预算折叠到完整」是正解，「抬上限」不是。
@@ -32,6 +32,14 @@
     - **R-4**：`symbol.url` 含 `(`/`)`/空格/`<`/`>` 时链接**完全消失**（降级纯文本，优于修复前指向错地址的半截链接）；根治点在 `buildBrowseUrl` 缺 percent-encoding。
     - **R-5**：`inline()` 的 `slice(0,200)` 可切在代理对中间（残留高代理 → 替换字符），但**不会让 INSERT 失败**（只有 NUL 会，本轮已正确处置）。
     - **R-6（已当场修）**：T10 简报的调用示例缺 `maxChars` —— 协调者已补进简报正文（见该文件 E/B 节）。
+  - **⭐ T10 交付的审计口径（T13/T19 必读，首审 M-1）**：`NotifyResult` 的计数单位是**人**，不是渠道：
+    - `pushed` = **成功推送到至少一个渠道的用户数**（作者同时配了三个渠道也只 `+1`）；
+    - `fallbackInbox` = 计入「渠道投递失败」与「用户无可用渠道」，**不含**静默期被跳过的 `info` 用户；
+    - 不变式 `pushed + fallbackInbox ≤ subscribers`，**差额 = 静默期跳过的用户数**。
+    - ⚠ 反例（实测，勿踩）：静默期 + 3 订阅者 → `pushed=0, fallbackInbox=0`，而**3 行站内信都已写入**。
+      故 T19 若把审计当「送达告警」读，**必须先看 `quiet`**，否则会把静默期用户误报为未送达。
+    - ⚠ **T13 注意**：定向消息（指派／评审结果／告警）按设计是**短消息**，不要用 `notifyUsers` 发 `renderBatch` 造的聚合长文。
+      站内信落点的预算护栏已在 T10 修复轮落地（`clipForInbox`，仅站内信侧生效；已由定向复查双向复现确认，见下方修复轮记录）。
 - [ ] 3.3 LLM commit 摘要（可选，失败降级原始 message）
 
 ## 4. 评审工作流
@@ -53,6 +61,34 @@
 - [ ] 6.1 集成测试：svnadmin 临时仓库模拟多提交（hook+轮询两路）→ 聚合通知 → 评审闭环 → 超时提醒
 - [ ] 6.2 FGV100 真实提交全闭环实测（含 AI 初审两种引擎各一次）
 - [ ] 6.3 文档：评审流程指南、通知配置手册（企微/钉钉/邮件）、AI 引擎配置与边界说明
+  - **必写进手册**：T8 记账② email 未实现 STARTTLS，`secure:false` 时 base64 凭据走**明文 TCP**；**不得**在 `verifyConfig` 里加警告文案（返回非 null 即「渠道不可用」，会判死明文 SMTP 渠道），只能在手册与 UI 层面告知。
+  - **必写进手册**：T8 记账① 渠道 test 端点限速归 7.1，须显式含 `POST /admin/projects/:id/channels/:kind/test`。
+  - **必写进手册（T10 实测）**：`**` 为标准 glob 语义，`**/` 匹配**零或多**层目录（`**/*.c` 命中根级 `a.c`）。管理端 pattern 输入说明须与此一致，否则用户按错误直觉写 pattern 会**静默漏通知**。
+
+## 6.5 平台既有缺陷（T10 实测发现，**非本 change 引入**，交最终审查与用户裁决）
+
+> **通用机制（已实测，协调者复核）**：typeorm 裸 `query()` 对 **UPDATE/DELETE** 返回 `[rows, rowCount]` 二元组
+> （与是否带 `RETURNING` **无关**；typeorm 0.3.31 `driver/postgres/PostgresQueryRunner.js:198-203`）。
+> 真库实测（5433，用 `WHERE id=-1` / `name=name` 零副作用探针）：
+>
+> | 语句 | 返回值 | 陷阱 |
+> |---|---|---|
+> | `UPDATE … RETURNING` 匹配 0 行 | `[[], 0]` ⇒ `r[0] = []` | **`Boolean([]) === true`** ⇒ `if (!r[0])` **永不成立**，守卫是**死代码** |
+> | `UPDATE … RETURNING` 匹配 ≥1 行 | `r[0] = [{…}]`（**数组**） | 直接 `return r[0]` 返回的是**数组**，与 `SELECT` 路径的**对象**形状不一致 |
+> | `DELETE` 匹配 0 行 | `[rows, 0]`，`length === 2` | 按 `.length` 判「删掉了」**恒真** ⇒ 越权删除静默成功 |
+> | 对照 `SELECT` | 直接是行数组 | 只有 SELECT 是直觉形状 |
+>
+> **T10 已按此修掉自己那处**（越权删除，改用 `getRepository().delete()` 读 `affected`；api 集成用例 3 抓到）。以下两处为**既有代码**，本 change 不修但要记账：
+
+- [ ] **既有缺陷 A（正确性，中危）**：`apps/api/src/products/products.service.ts:36-38` —— `update()` 的
+  `if (!r[0]) throw 404` 在 `r[0] = []` 下**永不触发**（产品不存在时静默失败，不报 404）；
+  且匹配成功时 `return r[0]` 返回的是**数组** `[{id,slug,name,status}]`，与 `SELECT` 分支返回的**对象**形状不一致
+  ⇒ `PATCH /products/:id` 的响应体形状不稳定。**注**：该文件不在本 change 白名单，属既有资产。
+- [ ] **既有缺陷 B（同型，低危）**：`apps/api/src/projects/projects.service.ts:126` 同写法
+  （`!r[0]` 守卫同样永不成立）；但该函数随后 `return this.get(id)` 走重新查询，
+  故**仅在读己写（read-your-writes）语义上有理论影响，实际返回形状正确**。T22 会改本文件，届时顺带评估。
+- **另记**：`apps/api/src/auth/pg-session.store.ts` 的 DELETE/UPDATE 与
+  `apps/api/src/notifications/channels.service.ts:81` 的 DELETE **不判行数**，正确无隐患（作对照）。
 
 ## 7. 项目级配置面（范围扩展，2026-09-18 经用户确认追加）
 
