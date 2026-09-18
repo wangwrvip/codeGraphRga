@@ -109,7 +109,7 @@ interface ProjectRow {
  * （`svn-path.ts` 文件头里那句「空操作」描述的是 `svn diff` 的 Index 路径——它相对 URL 打印，
  * 适用前提不同，不可搬到这里。）
  * 删掉这次归一 = 上面那条「静默漏通知」整段复发；单测已按真实形态钉住
- * （`notify.processor.spec.ts` 的「changed_files 是仓库根相对形态」用例）。
+ * （用例名以「路径订阅吃的是**项目相对**路径」开头，见 `notify.processor.spec.ts`）。
  */
 function changedFilesOf(project: ProjectRow, files: string[] | null): string[] {
   return (files ?? []).map((p) => toProjectRelativePath(project.svn_url, p));
