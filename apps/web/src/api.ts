@@ -19,3 +19,14 @@ export interface CommitsPage { total: number; page: number; pageSize: number; it
 export interface DiffLineDto { t: '+' | '-' | ' '; s: string }
 export interface DiffHunkDto { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: DiffLineDto[] }
 export interface DiffFileDto { path: string; additions: number; deletions: number; hunks: DiffHunkDto[] }
+
+// 影响面（T6 落库 commits.impact 的形状；与 packages/shared/src/impact.ts 同形——
+// web 不直接 import @kb/shared 的类型到运行期代码，沿用本文件既有的 DTO 镜像做法）
+export interface ImpactSymbol { name: string; path: string; line: number; kind: string; url: string }
+export interface ImpactFile { path: string; level: 'symbol' | 'file'; symbols: ImpactSymbol[]; callers: ImpactSymbol[]; reason?: string }
+export interface CommitImpact { level: 'symbol' | 'file' | 'unavailable'; computed_at: string; reason?: string; files: ImpactFile[] }
+
+/** 影响面查询：GET /projects/:id/commits/:rev/impact（登录可读；直接回 jsonb，无外壳） */
+export function fetchCommitImpact(projectId: number, rev: number): Promise<CommitImpact> {
+  return api.get<CommitImpact>(`/projects/${projectId}/commits/${rev}/impact`).then((r) => r.data);
+}
