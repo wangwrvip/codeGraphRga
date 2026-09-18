@@ -17,6 +17,8 @@
 | 5 | T3 偏离简报指定的 BullMQ API（计划层 API 选择错误） | 简报 Step 3 要求用 `queue.add(..., {repeat})` + `getRepeatableJobs()` + `removeRepeatableByKey()` 实现「间隔变更即重建」 | **保留 Job Scheduler 实现**（`upsertJobScheduler`/`getJobSchedulers`/`removeJobScheduler`，`schedulerId` 即 `watchJobId(id)`）。审查者在真 Redis 上复核：简报口径确实会堆出同项目两条调度，且**简报期望的 `jobId`（`watch:1`）在 repeatable API 下无法成立**（带冒号 key 抛错且留孤儿）；而「旧 API 完全不可用」是过度概括（显式无冒号 key 本可原地覆盖）——故更正记录口径而非推翻实现。可观测契约（job 名/载荷/schedulerId）全程一致。 | 若该换而未换：同项目重复轮询，且 T4/T5 会照简报继续用已 deprecated 的 API；若不该换：白换一次 API 调用方式，可逆 |
 | 6 | **范围扩展**：项目级配置读写入口无任务认领（计划层遗漏） | 计划白名单第 11 项声明可改 `apps/api/src/projects/{dto,view,service}`，但 22 个任务的 Files 中**无一**认领；而 delta spec 多条 SHALL 要求依赖该面（watch 间隔与静默时段项目级可配、评审时限与升级项目级可配、自动评审开关），T4 亦查出 hook token 无配置入口 | **追加 Task 23（项目级配置 API），经用户 2026-09-18 确认**。plan 末尾新增 T23 定义、tasks.md 新增第 7 节 7.1；delta spec 无需改（它本就要求项目级可配）。T23 置于 T22 之后执行。 | 若不该加：多一个纯追加的 API 任务，可 revert；若该加而未加：上述 SHALL 要求未达成，verify 会报缺口、归档需带已知缺陷 |
 | 7 | **白名单例外**：`svn-sync.processor.ts` 的游标追平缺陷（上游 change 2 缺陷） | 计划「明确不改」清单含 `apps/worker/src/sync/svn-sync.processor.ts` | **授权打补丁（3 行守卫）**：游标追平时 `fromRev = lastSyncedRev+1` 会大于仓库全局 HEAD，`svn log -r N:HEAD` 报 `E160006: No such revision` → 轮询稳态每轮失败、项目被置 error 且每 tick 告警，watch 整体不可用。已在真机复核并界定触发条件（**项目路径最新 == 仓库 HEAD** 时必现；真实 FGV100 因仓库有其它分支提交把全局 HEAD 推高而幸免，故此前未暴露）。该缺陷同样影响平台既有「同步」按钮。已把该文件作为白名单第 13 项例外写进计划、从「明确不改」移除、回滚说明注明。 | 若不该改：多 3 行改动进入既有资产，回滚需一并回退；若不改：本 change 核心功能（轮询稳态）无法验收，且平台同步按钮在专属仓库场景持续报错 |
+| 8 | **三渠道实现落点**（T8 执行中提出） | 简报 Files 把 wecom/dingtalk/email/smtp 放 `apps/worker/src/notify/channels/`，但简报第 48 行契约要求 `POST .../channels/:kind/test` **真发一条**，而 api 不能 import worker（两 app dependencies 互不包含、全仓无 api→worker import 先例） | **裁决落 `packages/shared/src/notify/channels/`，api 与 worker 共用一份**（与 T6 搬迁 diff 解析器同构，避免两份 `verifyConfig` 漂移）。已写入计划留痕（commit `1e60d9e`） | 若该搬而未搬：只能放宽契约（test 端点不真发 → 用户配错 secret 也不知道）；若不该搬：多一个 shared 模块，可回退 |
+| 9 | **T8 审查建议「外发前拒绝私网/环回地址」——协调者否决该半条** | 审查者发现存储型 SSRF（test 端点对 admin 配置的任意 host 真实外发，email 的 host:port 无限制），建议加私网 CIDR 拦截 | **否决 CIDR 拦截**：本 change 的渠道**本来就是内网的**（企微自建应用、内网 SMTP），拦私网会把功能拦死。改为「限速（归 tasks.md 7.1，显式含本端点）+ admin 可信边界写进 6.3 手册」。**SSRF 发现成立、处方误伤设计意图** | 若不该否决：内网渠道被自家防护拦死，功能不可用；若该否决而未否决：admin-only 的低成本内网扫描面留存（已落 7.1 限速） |
 
 ### 跨任务档案/接口共享（已核，无冲突）
 
@@ -39,22 +41,18 @@
 ## 当前状态
 
 - 阶段：`implementing`
-- 当前 task：**T8**（即将派发）
+- 当前 task：**T8**（实现已提交 `3ebd257`，**修复轮 1/1 在飞**，implementer=a659a3c；上一轮 implementer 会话已结束无法唤醒，故派了全新 agent 并自带完整现场）
 - 已完成：**T1**–**T7**（均勾选并提交）
 - 协调者独立验证（T7 修复轮后）：build exit 0（**web 侧现已含 `vue-tsc`**）/ 单测 **249** / 集成 **15 文件 98 用例** 全绿
 
-### T7 收口
+### T8 记录（进行中）
 
-- 提交：`3445e52`（主体 9 文件 +491）→ `3c4f052`（修复轮 1/1，7 文件 +103）
-- 审查（sonnet）：**有条件通过** → 修复 3 项 → 复查 **3/3 ADDRESSED，收口**
-- **修正了我此前的错误结论**：`apps/web` 的 `build` **从不跑 `vue-tsc`**（只有 `vite build`，esbuild 只剥离类型）→ 我从 T1 起把 `pnpm -r build` 当 web 侧类型防线**是错的**；change 3 的三个前端页面也是在无类型检查下合入的（复查者用真命令实测当前类型干净，属运气非防线）。已修为 `vue-tsc --noEmit && vite build`。
-- 复查者用**注入法**（而非论证）验证了 I-2 的断言在「镜像复活」时真会变红——这正是 implementer 自己踩到又识别出的坑（双向可赋值断言在镜像存在时也通过）。
-
-**⭐ T7 高优先级记账（已写入 tasks.md 2.2 条目，交最终审查，跑 `--profile full` 前必处理）**：
-1. **部署回归**：`apps/web` build 加 `vue-tsc` 后，`ops/Dockerfile.web` 的镜像构建会**硬失败**——该 Dockerfile 只拷 shared 源码、从不构建它，而 `@kb/shared` 的 `types` 指向被 gitignore 的 `dist/index.d.ts`（实测移走 dist：`vite build` exit 0、`vue-tsc` exit 2 `TS2307`）。修法：镜像内先构建 shared 或改用 `pnpm -r build`（兄弟 `Dockerfile.node` 即如此）。仅影响容器路径，本地测试不受影响。
-2. **M-1 未覆边缘**：`callersNote` 仍裸读 `file.callers.length` 且被**无条件**调用 → `callers` 非数组时渲染期抛错、打掉整个评审页。需与 `files`/`symbolCount` 同级加固 + 补用例。
-
-**T7 其余记账（交最终审查）**：M-2（`computed_at:''` 的格式化陷阱，建议在 `@kb/shared` 加 JSDoc 判空提示，不改类型）；M-3（未知 `level` 归 `ready`；`reason_code` 作为契约扩展记 T22）；`build-script.spec.ts` 是**文本形态断言**——防住「脚本被改回裸 `vite build`」，防不住「`vue-tsc` 在场但失效」（如 tsconfig 被掏空/指向空 include）。
+- 任务唯一文本：`### Task 8: 渠道抽象 + 企微/钉钉/邮件三实现 + 凭据加密 + 站内信写入面`；映射 tasks.md **3.1**
+- 实现提交：`3ebd257`（22 文件 +1783，含三渠道搬 shared）
+- RED/GREEN：单测 285、集成 117、build 7 包；审查者**独立复跑** GREEN 数字逐字一致（36 + 19）
+- 审查（opus）：**有条件通过**，无 Critical；安全面核心约束在正常路径成立（密文列**不进内存**、掩码 fail-safe 默认 `'***'`、钉钉签名固定 timestamp 独立复算、SMTP 脚本化 socket 断言完整握手）
+- **修复轮 1/1 的 5 项**：I-5 远端文本原样外逃（SMTP 应答回显 AUTH → base64 密码进响应与日志；报告称「已脱敏」**不成立**）、I-2 站内信写入面归口搬 `@kb/shared`、I-3 PUT 跳过时补 warn（只带 kind）、I-4 写入面加防御性截断、判断 3 注册表覆盖用例
+- **T8 记账（交最终审查 / 后续任务）**：① 渠道 test 端点限速 → 归 `tasks.md` 7.1（**须显式含本端点**）② email 未 STARTTLS、`secure:false` 下 base64 凭据走**明文 TCP** → 归 6.3 手册 + UI 警告 ③ 管理端「enabled 前强制一次成功 test」→ T16 ④ worker 的内联 INSERT（`watch-worker.service.ts`）改用 shared 写入面 → **T10 接线时必须处理**（否则三份拷贝）⑤ 「send 抛错 → 站内信真被调用」这条生产接线在 T10 之前不存在
 
 ## 协调者自查修正（2026-09-18，经用户要求深度复核后）
 
