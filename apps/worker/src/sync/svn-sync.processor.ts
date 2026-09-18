@@ -5,6 +5,7 @@ import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
 import { projectWorkdir, type CredentialCipher, type SvnSyncJobData } from '@kb/shared';
 import type { SvnAuth, SvnClient } from '@kb/svn-client';
+import { SvnError } from '@kb/svn-client';
 import type { CodegraphClient } from '@kb/codegraph-client';
 import { writeAudit } from './audit';
 
@@ -67,6 +68,17 @@ export class SvnSyncProcessor {
     // 判定 `-r N:HEAD` 是否合法需要的是仓库 youngest。
     const fromRev = (project.lastSyncedRev ?? 0) + 1;
     const repoYoungest = (await this.svn.info(project.svnUrl, auth)).revision;
+    // 只跳过「已追平」。游标**越过** youngest（仓库回滚 / svn_url 改指旧库，或 info 的 Revision
+    // 解析回落 0）必须照旧抛错：静默 entries=[] 会让 status=ready、游标不推进、也没有任何错误审计，
+    // 表现为「项目再也同步不到 commits，界面却一切正常」。
+    if (repoYoungest + 1 < fromRev) {
+      throw new SvnError(
+        'other',
+        `游标 ${project.lastSyncedRev} 已越过仓库 youngest ${repoYoungest}（仓库回滚或 svn_url 变更？）`,
+        '',
+        'svn log',
+      );
+    }
     const entries =
       repoYoungest < fromRev ? [] : await this.svn.log(project.svnUrl, { fromRev }, auth);
     for (const e of entries) {

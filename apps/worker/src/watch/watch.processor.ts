@@ -152,10 +152,20 @@ export class WatchProcessor {
       return await this.runLocked(projectId, project.lastSyncedRev);
     } finally {
       if (locked) {
-        // 解锁失败不得覆盖原始异常（连接已断时锁会自动释放，只留痕）
-        await runner
-          .query('SELECT pg_advisory_unlock($1::int,$2::int)', [this.lockKey, projectId])
-          .catch((e: unknown) => console.warn(`[watch] 项目 ${projectId} 咨询锁释放失败：${String(e)}`));
+        try {
+          const unlocked: Array<{ ok: boolean }> = await runner.query('SELECT pg_advisory_unlock($1::int,$2::int)', [
+            this.lockKey,
+            projectId,
+          ]);
+          // 返回 false = 本会话并未持有该锁：要么锁早已丢失，要么解锁落到了别的连接
+          // （后者正是这套设计要防的回归，而它在这里会表现为「连接仍持锁、项目此后不再同步」）
+          if (unlocked[0]?.ok !== true) {
+            console.warn(`[watch] 项目 ${projectId} 咨询锁解锁返回 false：本连接可能仍在持锁，需排查看守进程`);
+          }
+        } catch (e) {
+          // 解锁失败不得覆盖原始异常（连接断开时锁会随会话释放，只留痕）
+          console.warn(`[watch] 项目 ${projectId} 咨询锁释放失败：${String(e)}`);
+        }
       }
       await runner.release().catch(() => undefined);
     }

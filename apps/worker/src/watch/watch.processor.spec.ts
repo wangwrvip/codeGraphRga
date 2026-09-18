@@ -309,6 +309,23 @@ describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () =>
     expect(audits().some((a) => a.status === 'error')).toBe(false); // 终态语义由 watch-worker 负责，处理器不自作主张
   });
 
+  it('解锁返回 false（本会话并未持锁）→ 告警留痕，但绝不覆盖原始异常', async () => {
+    // 这是这套锁设计最怕的回归：解锁落到别人的会话/失败时不吭声，本进程就会一直握着锁。
+    const { processor, sync, runner } = makeProcessor();
+    runner.query.mockImplementation(async (sql: string) => {
+      if (String(sql).includes('pg_try_advisory_lock')) return [{ ok: true }];
+      if (String(sql).includes('pg_advisory_unlock')) return [{ ok: false }];
+      return [];
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    sync.process.mockRejectedValueOnce(new Error('原始异常'));
+
+    await expect(processor.runProjectWatch(7)).rejects.toThrow('原始异常');
+
+    expect(warn.mock.calls.flat().join(' ')).toMatch(/咨询锁/);
+    warn.mockRestore();
+  });
+
   it('项目不存在 → 抛错（交由 BullMQ 重试/终态，不静默吞掉）', async () => {
     const { processor, sync } = makeProcessor({ projectExists: false });
     await expect(processor.runProjectWatch(7)).rejects.toThrow('7');
@@ -443,6 +460,36 @@ describe('WatchWorkerService.handleJobFailed（终态告警）', () => {
     expect(String(note?.params?.[1])).toContain('项目甲');
     expect(String(note?.params?.[2])).toContain('svn: E170013: 无法连接');
     expect(note?.params?.[3]).toBe('/projects/7');
+  });
+
+  it('同因重复失败（watch 路径一次失败即终态）→ 站内信只插一次，其余轮次只回写+审计', async () => {
+    // 契约是「重试耗尽才终态告警」，但 watch 路径的重试上限是 1：任何一次瞬时失败都会立刻终态化，
+    // 而 T3 调度器每个间隔照常投递下一轮 → 持续失败会变成每 tick 一批 admin 告警（无去重、无静默）。
+    const { ds, repo, queries } = makeDs({
+      snapshots: [{ status: 'syncing', errorMsg: null }, { status: 'error', errorMsg: 'svn: E155004: 工作副本被锁' }],
+    });
+    const svc = new WatchWorkerService(ds);
+    const err = new Error('svn: E155004: 工作副本被锁');
+
+    await svc.handleJobFailed(failedJob(), err);   // 第一次：还没终态化过 → 告警
+    await svc.handleJobFailed(failedJob(), err);   // 同一失败原因的第二轮 → 不再刷告警
+
+    const notes = queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'));
+    expect(notes).toHaveLength(1);
+    // 回写与审计仍然每轮都留（状态与事件时间线要真实反映「又失败了一次」）
+    expect(repo.update).toHaveBeenCalledTimes(2);
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO sync_events'))).toHaveLength(2);
+  });
+
+  it('失败原因变化（新故障）→ 仍然要告警（幂等闸只挡同因重复）', async () => {
+    const { ds, queries } = makeDs({
+      snapshots: [{ status: 'error', errorMsg: '旧故障' }, { status: 'error', errorMsg: '旧故障' }],
+    });
+    const svc = new WatchWorkerService(ds);
+
+    await svc.handleJobFailed(failedJob(), new Error('新故障'));
+
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(1);
   });
 
   it('无项目维度（wake-scan 失败）→ 不写项目态、不误发站内信', async () => {

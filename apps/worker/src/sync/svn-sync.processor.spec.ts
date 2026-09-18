@@ -129,4 +129,24 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     expect(repo.update).toHaveBeenCalledWith(7, { status: 'ready' });
     expect(projectUpdates.some((u) => 'lastSyncedRev' in u)).toBe(false);
   });
+
+  it('游标越过仓库 youngest（仓库回滚 / svn_url 改指旧库）→ 抛错，不得静默空转', async () => {
+    // 只跳过「追平」而不区分「越过」，会把游标 > 远端这把真故障静默化：
+    // entries=[] → status=ready、无错误审计、游标不推进 → 项目再也同步不到 commits，界面却一切正常。
+    const ds = makeDs(fakeProject({ lastSyncedRev: 105 }));
+    (svn.info as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ url: 'https://svn.example/repo', revision: 104 });
+    const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
+
+    await expect(p.process(job())).rejects.toThrow(/越过/);
+    expect(svn.log).not.toHaveBeenCalled();
+  });
+
+  it('info 解析不到 Revision（回落 0）而游标非 0 → 同样抛错（不把 commits 管道永久静默化）', async () => {
+    const ds = makeDs(fakeProject({ lastSyncedRev: 105 }));
+    (svn.info as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ url: 'https://svn.example/repo', revision: 0 });
+    const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
+
+    await expect(p.process(job())).rejects.toThrow(/越过/);
+    expect(svn.log).not.toHaveBeenCalled();
+  });
 });

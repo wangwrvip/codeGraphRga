@@ -82,7 +82,8 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
   /**
    * 失败处理体（worker.on('failed') 的实体）：
    * - 重试未耗尽：只告警，不动项目状态（避免把「还会重试」误报成终态）；
-   * - 重试耗尽：项目置 error + watch/error 审计 + 给所有 admin 投 level=alert 的站内信。
+   * - 重试耗尽：项目置 error + watch/error 审计 + 给所有 admin 投 level=alert 的站内信；
+   * - 同因重复（已是 error 且 errorMsg 未变）：只回写 + 审计，不再刷站内信（见下方幂等闸说明）。
    *
    * 站内信只落库、不读静默时段、不走渠道：渠道路径属于 T8/T10，
    * 本任务先把「监听挂掉」这件事写进收件箱，保证失败一定有人看得见。
@@ -103,16 +104,28 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     }
 
     const message = err.message.slice(0, 300);
+    const errorMsg = err.message.slice(0, 500);
     try {
       const repo = this.ds.getRepository(ProjectEntity);
-      const project = await repo.findOne({ where: { id: projectId }, select: { id: true, name: true } });
+      const project = await repo.findOne({
+        where: { id: projectId },
+        select: { id: true, name: true, status: true, errorMsg: true },
+      });
       // 项目已删：sync_events/notifications 都有外键，写入只会持续报错，且没有收件对象
       if (!project) {
         console.error(`[watch] 项目 ${projectId} 不存在，跳过终态回写：${message}`);
         return;
       }
-      await repo.update(projectId, { status: 'error', errorMsg: err.message.slice(0, 500) });
+      // 告警幂等闸：watch 路径的重试上限是 1（唤醒 job attempts:1；T3 调度器 template 未设 attempts），
+      // 任何一次瞬时失败都会立刻终态化，而调度器每个间隔照常投递下一轮 —— 同因持续失败会变成
+      // 每 tick 给每个 admin 刷一条告警。故「已是 error 且 errorMsg 未变」时只回写 + 审计，不再插站内信。
+      const alreadyAlerted = project.status === 'error' && project.errorMsg === errorMsg;
+      await repo.update(projectId, { status: 'error', errorMsg });
       await writeAudit(this.ds, projectId, 'watch', 'error', { phase: 'final', message });
+      if (alreadyAlerted) {
+        console.warn(`[watch] 项目 ${projectId} 同因失败重复终态化，跳过站内信：${message}`);
+        return;
+      }
       await this.ds.query(
         `INSERT INTO notifications (user_id, project_id, title, body, link, level)
          SELECT id, $1, $2, $3, $4, 'alert' FROM users WHERE role='admin'`,
