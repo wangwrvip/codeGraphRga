@@ -15,6 +15,7 @@ import { SyncModule } from './sync/sync.module';
 import { SearchModule } from './search/search.module';
 import { BrowseModule } from './browse/browse.module';
 import { HistoryModule } from './history/history.module';
+import { HooksModule } from './hooks/hooks.module';
 
 @Injectable()
 export class BootstrapLifeCycle implements OnApplicationBootstrap {
@@ -30,7 +31,7 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
 }
 
 @Module({
-  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule],
+  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule, HooksModule],
   providers: [
     BootstrapLifeCycle,
     { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录 401
