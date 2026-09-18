@@ -1,0 +1,274 @@
+import 'reflect-metadata';
+import { execSync } from 'node:child_process';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { DataSource } from 'typeorm';
+import { Queue, Worker } from 'bullmq';
+import Redis from 'ioredis';
+import { createDataSource } from '@kb/db';
+import {
+  HOOK_WAKE_KEY_PREFIX,
+  QUEUE_IMPACT,
+  QUEUE_WATCH,
+  impactJobId,
+  loadPlatformConfig,
+  watchNowJobId,
+} from '@kb/shared';
+import { SvnClient } from '@kb/svn-client';
+import { CliCodegraphClient } from '@kb/codegraph-client';
+import { SvnSyncProcessor } from '../src/sync/svn-sync.processor';
+import { WatchProcessor, dispatchWatchJob } from '../src/watch/watch.processor';
+import { WatchWorkerService } from '../src/watch/watch-worker.service';
+
+const RUN = process.env.KB_IT === '1';
+const d = describe.skipIf(!RUN);
+
+process.env.KB_PG_DB ||= 'kb_test';
+const root = execSync('git rev-parse --show-toplevel').toString().trim();
+
+/**
+ * watch 链路集成：真实 PG(kb_test) + 真实 Redis(db15，与其它集成用例隔离) + 真实 svnadmin 临时仓库。
+ *
+ * 交付物全部通过依赖注入装配（与 WatchWorkerService 生产装配同构），因此这里不启动 Nest：
+ * - WatchProcessor 直接持有真实 DataSource/SvnClient/SvnSyncProcessor；
+ * - watch 队列上挂一个真实 Worker，走 dispatchWatchJob，以覆盖「唤醒键 → job → 游标追平」的真实闭环；
+ * - 终态告警不走 worker.on('failed')（那需要真跑一条失败 job），而是直接调 handleJobFailed——
+ *   它正是 on('failed') 的处理体本体，落库行为完全一致。
+ */
+d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => {
+  let ds: DataSource;
+  let redis: Redis;
+  let watchQueue: Queue;
+  let impactQueue: Queue;
+  let worker: Worker;
+  let processor: WatchProcessor;
+  let tmpRepo: string;
+  let productsRoot: string;
+  let productRow: { id: number };
+  let projectRow: { id: number };
+  let badRow: { id: number };
+  let adminRow: { id: number };
+  let conn: { host: string; port: number; db: number };
+
+  const wakeKey = (pid: number) => `${HOOK_WAKE_KEY_PREFIX}${pid}`;
+  const project = async (pid: number) => (await ds.query(`SELECT * FROM projects WHERE id=$1`, [pid]))[0];
+  const commitRevs = async (pid: number) =>
+    (await ds.query(`SELECT revision FROM commits WHERE project_id=$1 ORDER BY revision`, [pid])).map((r: { revision: number }) => r.revision);
+  const impactJobs = async () => {
+    const jobs = await impactQueue.getJobs(['waiting', 'active', 'delayed', 'completed', 'failed']);
+    return jobs.map((j) => ({ id: String(j.id), data: j.data as { revisions: number[]; batchId: string } }));
+  };
+  /** 轮询等待条件成立（真实 job 在别的事件循环里跑，不等就断言会随机失败） */
+  const until = async (cond: () => Promise<boolean>, ms = 120_000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (await cond()) return true;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return false;
+  };
+
+  /** 向临时仓库提交一笔（rev 号由仓库自增，调用方按需断言） */
+  const commitFile = async (name: string, body: string) => {
+    const seed = join(tmpRepo, 'seed', 'src');
+    await mkdir(seed, { recursive: true });
+    await writeFile(join(seed, name), `${body}\n`);
+    execSync(`svn import -m "${name}" "${join(seed, name)}" "file://${join(tmpRepo, 'repo')}/trunk/src/${name}"`, { stdio: 'ignore' });
+  };
+
+  beforeAll(async () => {
+    // ① 临时 svn 仓库（file:// 协议）：rev1、rev2 作为基线
+    tmpRepo = await mkdtemp(join(tmpdir(), 'kb-it-watch-'));
+    execSync(`svnadmin create "${join(tmpRepo, 'repo')}"`);
+    await mkdir(join(tmpRepo, 'seed', 'src'), { recursive: true });
+    await writeFile(join(tmpRepo, 'seed', 'src', 'main.c'), 'int main(void){return 0;}\n');
+    execSync(`svn import -m "init" "${tmpRepo}/seed" "file://${join(tmpRepo, 'repo')}/trunk"`, { stdio: 'ignore' });
+    await commitFile('util.c', 'int util(void){return 1;}');
+
+    // ② 工作副本根：一律落在 tmpdir，绝不写仓库里的 products/
+    productsRoot = await mkdtemp(join(tmpdir(), 'kb-it-watch-products-'));
+    process.env.KB_PRODUCTS_ROOT = productsRoot;
+
+    // ③ 测试库与夹具
+    const cfg = loadPlatformConfig(root);
+    ds = createDataSource(cfg.pg, { database: 'kb_test' });
+    await ds.initialize();
+    await ds.runMigrations();
+    await ds.query(`INSERT INTO products (slug, name) VALUES ('it-watch-p','提交监听集成产品') ON CONFLICT (slug) DO NOTHING`);
+    productRow = (await ds.query(`SELECT id FROM products WHERE slug='it-watch-p'`))[0];
+    await ds.query(`DELETE FROM projects WHERE slug LIKE 'it-watch-%'`);
+    await ds.query(
+      `INSERT INTO projects (product_id, slug, name, svn_url, status) VALUES ($1,'it-watch-main','监听主项目',$2,'creating')`,
+      [productRow.id, `file://${join(tmpRepo, 'repo')}/trunk`],
+    );
+    projectRow = (await ds.query(`SELECT id FROM projects WHERE slug='it-watch-main'`))[0];
+    await ds.query(
+      `INSERT INTO projects (product_id, slug, name, svn_url, status) VALUES ($1,'it-watch-bad','坏项目','file://${tmpRepo}/nope','creating')`,
+      [productRow.id],
+    );
+    badRow = (await ds.query(`SELECT id FROM projects WHERE slug='it-watch-bad'`))[0];
+    // 站内信收件人：本用例自建管理员，避免依赖其它用例留下的用户
+    await ds.query(
+      `INSERT INTO users (username, password_hash, role) VALUES ('it-watch-admin','x','admin') ON CONFLICT (username) DO UPDATE SET role='admin'`,
+    );
+    adminRow = (await ds.query(`SELECT id FROM users WHERE username='it-watch-admin'`))[0];
+
+    // ④ 装配（与 WatchWorkerService.onModuleInit 同构，除队列/唤醒键落在 db15：
+    //    watch 队列只被本例的 Worker 消费，避免与其它集成用例在同一个 db 上互相抢 job）
+    conn = { host: cfg.redis.host, port: cfg.redis.port, db: 15 };
+    redis = new Redis(conn.port, conn.host, { db: conn.db, maxRetriesPerRequest: 1, enableOfflineQueue: false });
+    redis.on('error', () => undefined); // Redis 抖动不该打挂测试进程
+    if (redis.status !== 'ready') {
+      // enableOfflineQueue=false（与生产同款配置）下，连接就绪前的命令会直接抛错，故先等就绪
+      await new Promise<void>((resolve, reject) => {
+        redis.once('ready', () => resolve());
+        redis.once('error', (e: Error) => reject(e));
+      });
+    }
+    await redis.flushdb();
+    watchQueue = new Queue(QUEUE_WATCH, { connection: conn });
+    impactQueue = new Queue(QUEUE_IMPACT, { connection: conn });
+    const sync = new SvnSyncProcessor(ds, null, new SvnClient({ timeoutMs: 60_000 }), new CliCodegraphClient(), productsRoot);
+    processor = new WatchProcessor({ ds, svn: new SvnClient(), sync, queue: impactQueue, watchQueue, redis, cfg });
+    worker = new Worker(QUEUE_WATCH, (job) => dispatchWatchJob(processor, job), { connection: conn, concurrency: 1 });
+    await worker.waitUntilReady();
+  }, 180_000);
+
+  afterAll(async () => {
+    await worker?.close().catch(() => undefined);
+    await watchQueue?.close().catch(() => undefined);
+    await impactQueue?.close().catch(() => undefined);
+    await redis?.flushdb().catch(() => undefined);
+    await redis?.quit().catch(() => undefined);
+    if (ds) {
+      // notifications.project_id 是 ON DELETE SET NULL：删项目不会带走站内信，必须显式清
+      await ds.query(`DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE username='it-watch-admin')`).catch(() => undefined);
+      await ds.query(`DELETE FROM users WHERE username='it-watch-admin'`).catch(() => undefined);
+      await ds.query(`DELETE FROM sync_events WHERE project_id IN (SELECT id FROM projects WHERE slug LIKE 'it-watch-%')`).catch(() => undefined);
+      await ds.query(`DELETE FROM commits WHERE project_id IN (SELECT id FROM projects WHERE slug LIKE 'it-watch-%')`).catch(() => undefined);
+      await ds.query(`DELETE FROM projects WHERE slug LIKE 'it-watch-%'`).catch(() => undefined);
+      await ds.destroy().catch(() => undefined);
+    }
+    if (tmpRepo) await rm(tmpRepo, { recursive: true, force: true });
+    if (productsRoot) await rm(productsRoot, { recursive: true, force: true });
+  });
+
+  it('契约（真实 bullmq）：自定义 jobId 只接受 3 段式——所以唤醒 job 不能用 watchNowJobId', async () => {
+    // bullmq 5.x 的兼容口径：jobId 含 ':' 时冒号分段数必须正好是 3（老 repeatable 的 id 形状）。
+    // 后果：shared 里的 watchNowJobId/watchJobId（2 段）与 aiReviewJobId/reviewTimeoutJobId 都不能当 jobId 用；
+    // impactJobId/notifyJobId/reviewJobId（3 段）可以。这条断言就是「不设 jobId」这个决策的依据。
+    await expect(
+      watchQueue.add('probe', { projectId: projectRow.id }, { jobId: watchNowJobId(projectRow.id) }),
+    ).rejects.toThrow(/Custom Id cannot contain/);
+
+    const probeId = impactJobId(projectRow.id, 'probe');
+    await expect(impactQueue.add('probe', { projectId: projectRow.id }, { jobId: probeId })).resolves.toBeTruthy();
+    await (await impactQueue.getJob(probeId))?.remove();
+  }, 60_000);
+
+  it('首轮：空工作副本 → checkout + 索引 + commits 入库，游标 null→HEAD 且不产生「新提交」批次', async () => {
+    const before = await project(projectRow.id);
+    expect(before.last_synced_rev).toBeNull();
+    expect(before.status).toBe('creating');
+
+    const round = await processor.runProjectWatch(projectRow.id);
+
+    const after = await project(projectRow.id);
+    expect(after.status).toBe('ready');
+    expect(after.last_synced_rev).toBe(2);
+    expect(await commitRevs(projectRow.id)).toEqual([1, 2]);
+    // 坑 2：首轮是基线，不得把 (0,2] 整段历史当成新提交
+    expect(round).toEqual({ revisions: [], batchId: null });
+    expect(await impactJobs()).toHaveLength(0);
+    const events = await ds.query(`SELECT kind, status, detail FROM sync_events WHERE project_id=$1 ORDER BY id`, [projectRow.id]);
+    expect(events.some((e: { detail?: { op?: string } }) => e.detail?.op === 'checkout')).toBe(true);
+    expect(events.some((e: { detail?: { phase?: string } }) => e.detail?.phase === 'baseline')).toBe(true);
+  }, 300_000);
+
+  it('第二轮无新提交 → 幂等空转：游标不变、不入队 impact', async () => {
+    const round = await processor.runProjectWatch(projectRow.id);
+
+    expect(round).toEqual({ revisions: [], batchId: null });
+    expect((await project(projectRow.id)).last_synced_rev).toBe(2);
+    expect(await commitRevs(projectRow.id)).toEqual([1, 2]);
+    expect(await impactJobs()).toHaveLength(0);
+  }, 300_000);
+
+  it('第三轮有新提交 → 游标推进且只把新 revision 交给 impact（旧的不重复）', async () => {
+    await commitFile('third.c', 'int third(void){return 2;}');
+    const round = await processor.runProjectWatch(projectRow.id);
+
+    expect(round).toEqual({ revisions: [3], batchId: `${projectRow.id}-3` });
+    expect((await project(projectRow.id)).last_synced_rev).toBe(3);
+    expect(await commitRevs(projectRow.id)).toEqual([1, 2, 3]);
+    const jobs = await impactJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].id).toBe(impactJobId(projectRow.id, `${projectRow.id}-3`));
+    expect(jobs[0].data).toEqual({ projectId: projectRow.id, revisions: [3], batchId: `${projectRow.id}-3` });
+  }, 300_000);
+
+  it('hook 唤醒：写唤醒键 → runWakeScan 入队 watch-now → job 跑完后游标追平且键被删除', async () => {
+    await commitFile('fourth.c', 'int fourth(void){return 3;}');
+    await redis.set(wakeKey(projectRow.id), '1', 'EX', 3600);
+
+    expect(await processor.runWakeScan()).toBe(1);
+    // job 由真实 Worker 消费；轮询等待游标追上 HEAD(=4)
+    expect(await until(async () => (await project(projectRow.id)).last_synced_rev === 4)).toBe(true);
+
+    expect(await redis.exists(wakeKey(projectRow.id))).toBe(0);
+    expect(await commitRevs(projectRow.id)).toEqual([1, 2, 3, 4]);
+    const jobs = await impactJobs();
+    expect(jobs.map((j) => j.data.revisions[0]).sort()).toEqual([3, 4]);
+  }, 300_000);
+
+  it('hook 与轮询并存：唤醒轮之后再跑普通轮 → 不重复入库、游标不回退、不再入队', async () => {
+    const before = await project(projectRow.id);
+    const round = await processor.runProjectWatch(projectRow.id);
+    const after = await project(projectRow.id);
+
+    expect(round).toEqual({ revisions: [], batchId: null });
+    expect(after.last_synced_rev).toBe(before.last_synced_rev);
+    expect(await commitRevs(projectRow.id)).toEqual([1, 2, 3, 4]);   // ON CONFLICT 幂等：没有重复行
+    expect(await impactJobs()).toHaveLength(2);                        // 唤醒轮的 impact 不因轮询重放
+  }, 300_000);
+
+  it('svn 不可达：抛错上抛 → 终态置 error + watch/error 审计 + admin 收到 level=alert 站内信', async () => {
+    const err = await processor.runProjectWatch(badRow.id).then(
+      () => { throw new Error('本应抛错'); },
+      (e: Error) => e,
+    );
+    expect(err.message).toBeTruthy();
+    expect((await project(badRow.id)).status).toBe('syncing');   // 同步管道失败后停在 syncing，靠终态化收口
+
+    // on('failed') 的处理体本体：重试耗尽（attempts=1）后落库告警
+    const svc = new WatchWorkerService(ds);
+    await svc.handleJobFailed(
+      { id: 'watch-now-bad', data: { projectId: badRow.id }, opts: { attempts: 1 }, attemptsMade: 1 } as never,
+      err,
+    );
+
+    const after = await project(badRow.id);
+    expect(after.status).toBe('error');
+    expect(after.error_msg).toBeTruthy();
+    const events = await ds.query(
+      `SELECT kind, status, detail FROM sync_events WHERE project_id=$1 AND kind='watch' ORDER BY id DESC LIMIT 1`,
+      [badRow.id],
+    );
+    expect(events[0].status).toBe('error');
+    expect(events[0].detail?.phase).toBe('final');
+
+    const notes = await ds.query(
+      `SELECT user_id, project_id, title, body, link, level, read_at FROM notifications WHERE project_id=$1`,
+      [badRow.id],
+    );
+    expect(notes.length).toBeGreaterThan(0);
+    const mine = notes.filter((n: { user_id: number }) => n.user_id === adminRow.id);
+    expect(mine).toHaveLength(1);
+    expect(mine[0].level).toBe('alert');
+    expect(mine[0].read_at).toBeNull();
+    expect(mine[0].link).toBe(`/projects/${badRow.id}`);
+    expect(mine[0].title).toContain('坏项目');
+  }, 300_000);
+});

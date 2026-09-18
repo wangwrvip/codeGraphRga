@@ -1,0 +1,299 @@
+import type { Job, Queue } from 'bullmq';
+import type { DataSource } from 'typeorm';
+import { ProjectEntity } from '@kb/db';
+import {
+  HOOK_WAKE_KEY_PREFIX,
+  impactJobId,
+  loadPlatformConfig,
+  watchJobId,
+  type ImpactJobData,
+  type PlatformConfig,
+  type SvnSyncJobData,
+  type WatchJobData,
+  type WatchScanJobData,
+} from '@kb/shared';
+import type { SvnClient } from '@kb/svn-client';
+import { limitProjects } from './cursor';
+import { writeAudit } from '../sync/audit';
+
+/**
+ * 提交监听的编排层：把 T3 的调度（何时扫）与 change 2 的同步管道（怎么扫）串起来。
+ *
+ * 职责刻意收窄，避免出现第二份同步管道：
+ * - svn update/checkout、增量索引、commits upsert、游标推进全部复用 SvnSyncProcessor；
+ * - 本类只做四件事：并发互斥（status + 会话级咨询锁）、批次发现（游标区间 → commits）、
+ *   向下游投递 impact job、把「跳过」与「批次」写进 sync_events 审计。
+ * - 失败不做终态化（不写 projects.status / 不发站内信）：那是 watch-worker 的 on('failed') 的职责。
+ *   在这里终态化会把「还在重试」的失败误报成最终失败。
+ */
+
+/** 单项目一轮的结果：本批新增 revision（升序）；未推进则为空批次 */
+export interface WatchRoundResult {
+  revisions: number[];
+  batchId: string | null;
+}
+
+/** watch 队列载荷（与 T3 调度器的 WatchQueue 同型，两处必须是同一条队列） */
+export type WatchQueue = Queue<WatchJobData | WatchScanJobData>;
+
+/** pg_advisory_lock 的两参命名空间键，同 change 内固定；换值等于放弃跨进程互斥 */
+export const DEFAULT_WATCH_LOCK_KEY = 4711;
+
+/** 唤醒扫描 job 名：必须与 T3 调度器（watch-scheduler.service.ts）的 SCAN_JOB_NAME 逐字一致 */
+export const WAKE_SCAN_JOB_NAME = 'wake-scan';
+/** 单项目 watch job 名：同上，与 T3 调度器的 PROJECT_WATCH_JOB_NAME 一致 */
+export const PROJECT_WATCH_JOB_NAME = 'project-watch';
+/** 影响面 job 名（载荷 ImpactJobData） */
+export const IMPACT_JOB_NAME = 'impact';
+
+/** SCAN 每页条数：唤醒键数量与项目数同量级，100 足够一趟取完 */
+const WAKE_SCAN_PAGE = 100;
+
+/** runWakeScan 需要的 Redis 能力（ioredis 实例结构上满足；单测传 fake 实现） */
+export interface WakeRedis {
+  scan(
+    cursor: string,
+    matchToken: 'MATCH',
+    pattern: string,
+    countToken: 'COUNT',
+    count: number,
+  ): Promise<[cursor: string, elements: string[]]>;
+  del(...keys: string[]): Promise<number>;
+}
+
+/** 同步管道的最小契约：生产传 SvnSyncProcessor 实例 */
+export interface WatchSyncRunner {
+  process(job: Job<SvnSyncJobData>): Promise<void>;
+}
+
+export interface WatchDeps {
+  ds: DataSource;
+  svn: SvnClient;
+  sync: WatchSyncRunner;
+  /** 影响面队列（投递 impact job）——字段名沿用 T5 简报 */
+  queue: Queue<ImpactJobData>;
+  /**
+   * watch 队列：唤醒键要提升成 watch-now job 交给本队列，才能每个项目单独持有自己的 job 锁；
+   * 若在 wake-scan 里串行直跑，多项目时单条 job 时长会超过 lockDuration 而变成 stalled。
+   */
+  watchQueue: WatchQueue;
+  /** pg_advisory_lock 第一参数，默认 DEFAULT_WATCH_LOCK_KEY */
+  lockKey?: number;
+  /** 唤醒键读写连接；生产由 WatchWorkerService 注入并负责关闭。缺失时 runWakeScan 直接报错（不静默关掉唤醒路径） */
+  redis?: WakeRedis;
+  /** 平台配置；缺失时按部署环境读一次 */
+  cfg?: PlatformConfig;
+}
+
+const emptyRound = (): WatchRoundResult => ({ revisions: [], batchId: null });
+const wakeKeyOf = (projectId: number): string => `${HOOK_WAKE_KEY_PREFIX}${projectId}`;
+
+export class WatchProcessor {
+  private readonly ds: DataSource;
+  private readonly sync: WatchSyncRunner;
+  private readonly queue: Queue<ImpactJobData>;
+  private readonly watchQueue: WatchQueue;
+  /**
+   * 本任务的编排全部走 sync.process（change 2 管道），因此处理器自身不直接调用 svn；
+   * 仍按 T5 接口契约保留可注入，后续任务要 svn 元信息时直接从装配处取，不必再改一次构造。
+   */
+  private readonly svn: SvnClient;
+  private readonly lockKey: number;
+  private readonly cfg: PlatformConfig;
+  private readonly redis: WakeRedis | null;
+
+  constructor(deps: WatchDeps) {
+    this.ds = deps.ds;
+    this.svn = deps.svn;
+    this.sync = deps.sync;
+    this.queue = deps.queue;
+    this.watchQueue = deps.watchQueue;
+    this.lockKey = deps.lockKey ?? DEFAULT_WATCH_LOCK_KEY;
+    this.cfg = deps.cfg ?? loadPlatformConfig(process.cwd());
+    this.redis = deps.redis ?? null;
+  }
+
+  /**
+   * 单项目一轮：返回本批新增 revision 列表（升序），未推进则返回 []。
+   *
+   * 编排：状态互斥 → 咨询锁 → 复用同步管道 → 读回游标 → 取区间 → 投递 impact。
+   * 同步管道抛错时原样上抛（交给 BullMQ 重试/终态），但咨询锁一定释放。
+   */
+  async runProjectWatch(projectId: number): Promise<WatchRoundResult> {
+    const repo = this.ds.getRepository(ProjectEntity);
+    const project = await repo.findOne({
+      where: { id: projectId },
+      select: { id: true, status: true, lastSyncedRev: true },
+    });
+    if (!project) throw new Error(`项目 ${projectId} 不存在，无法执行提交监听`);
+
+    // ① 同步管道自己会把 status 置 syncing；已在同步中就跳过，不必再排队等锁
+    if (project.status === 'syncing') {
+      await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'skip', skip: 'already-syncing' });
+      return emptyRound();
+    }
+
+    // ② 会话级咨询锁必须借 QueryRunner 独占一条连接：pg_advisory_lock 是会话级的，
+    //    若锁与解锁分别落到连接池里两条不同连接，解锁会作用在别人的会话上（返回 false），
+    //    本进程握着的那把锁将一直留到该连接断开 —— 现象是「这个项目此后无论 hook 还是轮询都不再同步」。
+    const runner = this.ds.createQueryRunner();
+    let locked = false;
+    try {
+      await runner.connect();
+      const acquired: Array<{ ok: boolean }> = await runner.query(
+        'SELECT pg_try_advisory_lock($1::int,$2::int) AS ok',
+        [this.lockKey, projectId],
+      );
+      if (acquired[0]?.ok !== true) {
+        await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'skip', skip: 'lock-busy' });
+        return emptyRound();
+      }
+      locked = true;
+      return await this.runLocked(projectId, project.lastSyncedRev);
+    } finally {
+      if (locked) {
+        // 解锁失败不得覆盖原始异常（连接已断时锁会自动释放，只留痕）
+        await runner
+          .query('SELECT pg_advisory_unlock($1::int,$2::int)', [this.lockKey, projectId])
+          .catch((e: unknown) => console.warn(`[watch] 项目 ${projectId} 咨询锁释放失败：${String(e)}`));
+      }
+      await runner.release().catch(() => undefined);
+    }
+  }
+
+  /**
+   * 唤醒扫描一轮：读 kb:hook:wake:* → 逐个项目入队 watch-now。
+   * 返回本轮入队的项目数（= 本轮消耗掉的唤醒键数）。
+   */
+  async runWakeScan(): Promise<number> {
+    const redis = this.requireRedis();
+    const keys = await this.scanWakeKeys(redis);
+
+    const ids: number[] = [];
+    const invalid: string[] = [];
+    for (const key of keys) {
+      // 空串陷阱的另一面：`kb:hook:wake:` 切出来是 ''，Number('') === 0，必须显式按「非正整数」判废
+      const id = Number(key.slice(HOOK_WAKE_KEY_PREFIX.length));
+      if (Number.isInteger(id) && id > 0) ids.push(id);
+      else invalid.push(key);
+    }
+    // 非法键在自家命名空间下就是脏数据：留着会每轮占掉预算，直接清理并留痕
+    if (invalid.length > 0) {
+      await redis.del(...invalid);
+      console.warn(`[watch] 清理 ${invalid.length} 个格式非法的唤醒键：${invalid.slice(0, 5).join(',')}`);
+    }
+
+    // 单轮上限：按项目 id 升序取前 N —— 顺序稳定，未处理的键留到下一轮，不会出现「有的项目永远轮不到」
+    const picked = limitProjects(
+      ids.map((id) => ({ id })),
+      this.cfg.watch.maxProjectsPerTick,
+    ).map((p) => p.id);
+
+    for (const projectId of picked) {
+      await this.watchQueue.add(
+        PROJECT_WATCH_JOB_NAME,
+        { projectId },
+        {
+          // 刻意不设 jobId：bullmq 只接受「冒号分段数恰为 3」的自定义 jobId（兼容老 repeatable 口径），
+          // `watch-now:<pid>`（2 段）会直接抛 `Custom Id cannot contain :`；
+          // 而换成 3 段这种稳定 id 又会把「job 还在排队时的下一次唤醒」静默去重掉 ——
+          // 唤醒键在扫描时已删除，队列是该轮之后唯一的信号，丢一次就是丢一次。
+          // 重复的 watch-now job 本身很便宜：状态检查 + 咨询锁会把它挡成一次跳过。
+          attempts: 1, // 唤醒只是「尽快跑一轮」：失败由下一次轮询兜底，不在队列里指数退避重试
+          removeOnComplete: true, // 每 10s 一轮的唤醒 job 不能留在队列里堆积
+          removeOnFail: true, // 失败事实已由 watch/error 审计 + projects.status + 站内信记录
+        },
+      );
+      // 入队成功才删键：键是「本轮还没扫过这个项目」的唯一凭据，先删后入队会丢唤醒
+      await redis.del(wakeKeyOf(projectId));
+    }
+    if (picked.length > 0) console.log(`[watch] 唤醒扫描：入队 ${picked.length} 个项目（发现 ${ids.length} 个唤醒键）`);
+    return picked.length;
+  }
+
+  /** 已持锁的一轮：复用 change 2 的同步管道 → 读回游标 → 取区间 → 投递影响面 */
+  private async runLocked(projectId: number, before: number | null): Promise<WatchRoundResult> {
+    // ③④ svn update|checkout → 增量索引 → commits upsert → last_synced_rev 推进
+    await this.sync.process({
+      data: { projectId, mode: 'auto' },
+      id: watchJobId(projectId),
+    } as unknown as Job<SvnSyncJobData>);
+
+    // ⑤ 游标只有管道这一个写者，必须回库重读，不能用内存里的旧值推断
+    const fresh = await this.ds.getRepository(ProjectEntity).findOne({
+      where: { id: projectId },
+      select: { id: true, lastSyncedRev: true },
+    });
+    const after = fresh?.lastSyncedRev ?? 0;
+
+    // ⑥ 首次启用（此前从未同步过）：这一轮只是把基线拉到 HEAD，仓库的全部历史都不是「新提交」。
+    //    若按 (0,HEAD] 取区间，会把整段历史一次性灌给影响面/通知/评审。
+    if (before === null) {
+      if (after > 0) await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'baseline', head: after });
+      return emptyRound();
+    }
+
+    // 空转：hook 重复投递、或 svn 侧没有新提交
+    if (after <= before) return emptyRound();
+
+    // ⑦ 本批区间 (before, after]：不假设连续（中间可能存在被过滤/无权限的修订）
+    const rows: Array<{ revision: number }> = await this.ds.query(
+      'SELECT revision FROM commits WHERE project_id=$1 AND revision>$2 AND revision<=$3 ORDER BY revision',
+      [projectId, before, after],
+    );
+    const revisions = rows.map((r) => Number(r.revision)).filter((r) => Number.isFinite(r));
+    if (revisions.length === 0) return emptyRound();
+
+    // ⑧ batchId 取 `${projectId}-${after}`：项目内单调递增，同一个 after 被处理两次也只产出同一个批次
+    //    （下游按 jobId 去重；用时间戳会为同一 after 造出两个批次）
+    const batchId = `${projectId}-${after}`;
+    await this.queue.add(
+      IMPACT_JOB_NAME,
+      { projectId, revisions, batchId },
+      {
+        jobId: impactJobId(projectId, batchId),
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: { age: 86400, count: 200 },
+        removeOnFail: { age: 86400 },
+      },
+    );
+    await writeAudit(this.ds, projectId, 'watch', 'ok', {
+      phase: 'batch',
+      batchId,
+      after,
+      revisions: revisions.length,
+    });
+    return { revisions, batchId };
+  }
+
+  /** 用 SCAN 而非 KEYS：同一实例上住着 BullMQ 的键空间，KEYS 会阻塞整个 Redis */
+  private async scanWakeKeys(redis: WakeRedis): Promise<string[]> {
+    const found = new Set<string>();
+    let cursor = '0';
+    do {
+      const [next, page] = await redis.scan(cursor, 'MATCH', `${HOOK_WAKE_KEY_PREFIX}*`, 'COUNT', WAKE_SCAN_PAGE);
+      for (const key of page) found.add(key);
+      cursor = next;
+    } while (cursor !== '0');
+    return [...found];
+  }
+
+  private requireRedis(): WakeRedis {
+    if (!this.redis) throw new Error('唤醒扫描缺少 Redis 客户端：请通过 WatchDeps.redis 注入');
+    return this.redis;
+  }
+}
+
+/** watch 队列的分派：wake-scan 是全局扫描（无项目维度），其余按 job.data.projectId 跑单项目一轮 */
+export async function dispatchWatchJob(
+  processor: Pick<WatchProcessor, 'runProjectWatch' | 'runWakeScan'>,
+  job: { name?: string; data?: unknown },
+): Promise<unknown> {
+  if (job.name === WAKE_SCAN_JOB_NAME) return processor.runWakeScan();
+  const { projectId } = (job.data ?? {}) as { projectId?: unknown };
+  if (typeof projectId !== 'number') {
+    throw new Error(`watch job 载荷缺少 projectId：${JSON.stringify(job.data)}`);
+  }
+  return processor.runProjectWatch(projectId);
+}

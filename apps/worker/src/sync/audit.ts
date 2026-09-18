@@ -4,7 +4,7 @@ import type { DataSource } from 'typeorm';
 export async function writeAudit(
   ds: DataSource,
   projectId: number,
-  kind: 'svn' | 'index' | 'cred',
+  kind: 'svn' | 'index' | 'cred' | 'watch' | 'notify' | 'review' | 'ai',
   status: 'ok' | 'error' | 'info',
   detail: Record<string, unknown>,
 ): Promise<void> {

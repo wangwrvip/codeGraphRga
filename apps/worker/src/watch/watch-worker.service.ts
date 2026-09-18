@@ -1,0 +1,140 @@
+import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Queue, Worker, type Job } from 'bullmq';
+import Redis from 'ioredis';
+import type { DataSource } from 'typeorm';
+import { DATA_SOURCE, ProjectEntity } from '@kb/db';
+import {
+  QUEUE_IMPACT,
+  QUEUE_WATCH,
+  SVN_TIMEOUT_MS,
+  assertMasterKeyUsable,
+  createCredentialCipher,
+  loadPlatformConfig,
+  type ImpactJobData,
+} from '@kb/shared';
+import { SvnClient } from '@kb/svn-client';
+import { createCodegraphClient } from '@kb/codegraph-client';
+import { SvnSyncProcessor } from '../sync/svn-sync.processor';
+import { writeAudit } from '../sync/audit';
+import { WatchSchedulerService } from './watch-scheduler.service';
+import { WatchProcessor, dispatchWatchJob, type WatchQueue } from './watch.processor';
+
+/**
+ * 提交监听的 worker：装配 watch 链路的全部外部依赖，并持有 worker 与调度器。
+ *
+ * 为什么调度器在这里 new 而不是注册进 app.module：
+ * WatchSchedulerService 的构造参数（queue / PlatformConfig）不是可注入 token，
+ * WatchProcessor 的 WatchDeps 同理——注册成 Nest provider 会在启动期 DI 解析失败。
+ * 两者都由本服务（真正需要它们的人）装配并持有，app.module 只登记可自行构造的服务。
+ *
+ * 失败语义：处理器抛错 → BullMQ 重试；重试耗尽后统一在本服务的 failed 处理里收口
+ * （项目置 error + watch/error 审计 + 给所有 admin 投一条 level=alert 站内信）。
+ */
+@Injectable()
+export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
+  private worker?: Worker;
+  private redis?: Redis;
+  private watchQueue?: Queue;
+  private impactQueue?: Queue;
+  private scheduler?: WatchSchedulerService;
+
+  constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
+
+  async onModuleInit(): Promise<void> {
+    const cfg = loadPlatformConfig(process.cwd());
+    await assertMasterKeyUsable(this.ds, cfg.masterKey); // 拒启语义与 api/SyncWorkerService 一致
+    const cipher = cfg.masterKey ? createCredentialCipher(cfg.masterKey) : null;
+    const svn = new SvnClient();
+    const sync = new SvnSyncProcessor(this.ds, cipher, svn, createCodegraphClient(), cfg.productsRoot);
+
+    // 唤醒键连接独立于 BullMQ 的连接（后者被 blocking 命令长期占用）
+    this.redis = new Redis(cfg.redis.port, cfg.redis.host, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
+    // 无监听者的 'error' 事件会直接抛出并终止进程：Redis 抖动不该打挂 worker
+    this.redis.on('error', (e: Error) => console.warn(`[watch] Redis 连接异常：${e.message}`));
+
+    this.watchQueue = new Queue(QUEUE_WATCH, { connection: cfg.redis });
+    this.impactQueue = new Queue(QUEUE_IMPACT, { connection: cfg.redis });
+
+    const processor = new WatchProcessor({
+      ds: this.ds,
+      svn,
+      sync,
+      queue: this.impactQueue as Queue<ImpactJobData>,
+      watchQueue: this.watchQueue as WatchQueue,
+      redis: this.redis,
+      cfg,
+    });
+
+    this.worker = new Worker(QUEUE_WATCH, (job) => dispatchWatchJob(processor, job), {
+      connection: cfg.redis,
+      concurrency: 1, // 单项目 watch 串行：一个项目的 svn update 不该和另一个项目抢带宽/索引
+      lockDuration: SVN_TIMEOUT_MS + 60_000,
+    });
+    this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
+    this.worker.on('error', (err) => console.error(`[watch] worker 异常：${err.message}`));
+
+    // 调度器复用本服务持有的 watch 队列：队列生命周期归本服务（onModuleDestroy 统一关闭）
+    this.scheduler = new WatchSchedulerService(this.ds, this.watchQueue as WatchQueue, cfg);
+    await this.scheduler.syncSchedules();
+    console.log(`[watch] 已连接 ${QUEUE_WATCH}（concurrency=1）并完成调度对账`);
+  }
+
+  /**
+   * 失败处理体（worker.on('failed') 的实体）：
+   * - 重试未耗尽：只告警，不动项目状态（避免把「还会重试」误报成终态）；
+   * - 重试耗尽：项目置 error + watch/error 审计 + 给所有 admin 投 level=alert 的站内信。
+   *
+   * 站内信只落库、不读静默时段、不走渠道：渠道路径属于 T8/T10，
+   * 本任务先把「监听挂掉」这件事写进收件箱，保证失败一定有人看得见。
+   */
+  async handleJobFailed(job: Job<unknown> | undefined, err: Error): Promise<void> {
+    if (!job) return;
+    const attempts = job.opts.attempts ?? 1;
+    if (job.attemptsMade < attempts) {
+      console.warn(`[watch] 任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${err.message}`);
+      return;
+    }
+
+    const { projectId } = (job.data ?? {}) as { projectId?: unknown };
+    if (typeof projectId !== 'number') {
+      // wake-scan 没有项目维度：只留日志（它的失败会表现为整体监听停滞）
+      console.error(`[watch] 任务 ${job.id} 终态失败（无项目维度）：${err.message}`);
+      return;
+    }
+
+    const message = err.message.slice(0, 300);
+    try {
+      const repo = this.ds.getRepository(ProjectEntity);
+      const project = await repo.findOne({ where: { id: projectId }, select: { id: true, name: true } });
+      // 项目已删：sync_events/notifications 都有外键，写入只会持续报错，且没有收件对象
+      if (!project) {
+        console.error(`[watch] 项目 ${projectId} 不存在，跳过终态回写：${message}`);
+        return;
+      }
+      await repo.update(projectId, { status: 'error', errorMsg: err.message.slice(0, 500) });
+      await writeAudit(this.ds, projectId, 'watch', 'error', { phase: 'final', message });
+      await this.ds.query(
+        `INSERT INTO notifications (user_id, project_id, title, body, link, level)
+         SELECT id, $1, $2, $3, $4, 'alert' FROM users WHERE role='admin'`,
+        [
+          projectId,
+          `提交监听失败：${project.name}`.slice(0, 200),
+          `项目「${project.name}」的代码同步在重试耗尽后仍然失败，提交监听本轮未完成：${message}`.slice(0, 1000),
+          `/projects/${projectId}`,
+        ],
+      );
+      console.error(`[watch] 项目 ${projectId} 提交监听最终失败：${message}`);
+    } catch (e) {
+      // 失败路径自身再失败不能把 worker 打挂（与 SyncWorkerService 同款兜底）
+      console.error(`[watch] 终态回写失败：${String(e)}`);
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.worker?.close();
+    // 调度器与处理器共用本服务持有的队列，故不调用 scheduler.onModuleDestroy（避免双关闭）
+    await this.watchQueue?.close();
+    await this.impactQueue?.close();
+    await this.redis?.quit().catch(() => undefined);
+  }
+}

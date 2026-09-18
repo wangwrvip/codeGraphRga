@@ -1,0 +1,473 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DataSource } from 'typeorm';
+import {
+  HOOK_WAKE_KEY_PREFIX,
+  QUEUE_WATCH,
+  WATCH_MAX_PROJECTS_PER_TICK,
+  type PlatformConfig,
+} from '@kb/shared';
+
+// —— 契约钉住用：WatchSchedulerService（T3）的 job 名必须与 WatchProcessor 的分派常量一致。
+//    漂移的后果是静默的：wake-scan 会被当成单项目 watch（job.data.projectId === undefined）而每轮报错。
+//    这里只做最小 mock（对账时捕获 upsertJobScheduler 的 template），不复刻 T3 的完整有状态 mock。
+const schedulerTemplates: Array<{ id: string; name: string }> = [];
+
+vi.mock('bullmq', () => ({
+  Queue: class {
+    constructor(public name?: string, public opts?: unknown) {}
+    async getJobSchedulers() {
+      return [];
+    }
+    async upsertJobScheduler(id: string, _repeat: unknown, template: { name: string }) {
+      schedulerTemplates.push({ id, name: template?.name });
+      return { id };
+    }
+    async removeJobScheduler() {
+      return true;
+    }
+    async close() {
+      /* noop */
+    }
+  },
+}));
+
+import { Queue } from 'bullmq';
+import { WatchSchedulerService } from './watch-scheduler.service';
+import {
+  PROJECT_WATCH_JOB_NAME,
+  WAKE_SCAN_JOB_NAME,
+  WatchProcessor,
+  type WatchDeps,
+} from './watch.processor';
+import { WatchWorkerService } from './watch-worker.service';
+
+/** 单元测试用的最小 PlatformConfig（只填被 WatchProcessor 消费的字段） */
+function makeCfg(over: Partial<PlatformConfig['watch']> = {}): PlatformConfig {
+  return {
+    pg: { host: '127.0.0.1', port: 5432, user: 'kb', password: 'kb', database: 'kb' },
+    redis: { host: '127.0.0.1', port: 6379 },
+    masterKey: undefined,
+    sessionSecret: undefined,
+    adminUser: undefined,
+    adminPassword: undefined,
+    productsRoot: '/tmp/kb-products',
+    apiPort: 3000,
+    watch: { defaultIntervalSec: 60, maxProjectsPerTick: WATCH_MAX_PROJECTS_PER_TICK, wakeTickSec: 10, ...over },
+    notify: { maxRevsPerMessage: 20 },
+    review: { defaultTimeoutHours: 24 },
+    ai: { contextBudget: 8192, diffBudget: 4096 },
+    llm: { maxTokens: 1024 },
+    claude: { binary: 'claude' },
+  };
+}
+
+type Query = { sql: string; params?: unknown[] };
+
+/**
+ * 脚本化 DataSource：
+ * - `snapshots` 按调用次序喂给 repo.findOne（第一次＝状态检查读，第二次＝sync 后重读游标）；
+ * - 取用完后重复最后一条，避免用例为「只读一次」的场景多写一份；
+ * - 咨询锁走 QueryRunner（会话级锁必须锁在同一个连接上，见 watch.processor.ts 的说明）。
+ */
+function makeDs(plan: {
+  snapshots?: Array<Record<string, unknown>>;
+  commits?: number[];
+  lockOk?: boolean;
+  projectExists?: boolean;
+} = {}) {
+  const queries: Query[] = [];
+  const snapshots = (plan.snapshots ?? [{}]).map((s) => ({
+    id: 7,
+    name: '项目甲',
+    status: 'ready',
+    lastSyncedRev: 4156,
+    ...s,
+  }));
+  let reads = 0;
+  const runner = {
+    connect: vi.fn(async () => undefined),
+    query: vi.fn(async (sql: string, params?: unknown[]) => {
+      queries.push({ sql, params });
+      if (sql.includes('pg_try_advisory_lock')) return [{ ok: plan.lockOk ?? true }];
+      if (sql.includes('pg_advisory_unlock')) return [{ ok: true }];
+      return [];
+    }),
+    release: vi.fn(async () => undefined),
+  };
+  const repo = {
+    findOne: vi.fn(async () => {
+      const snap = snapshots[Math.min(reads, snapshots.length - 1)];
+      reads += 1;
+      return plan.projectExists === false ? null : snap;
+    }),
+    update: vi.fn(async () => undefined),
+  };
+  const ds = {
+    getRepository: vi.fn(() => repo),
+    createQueryRunner: vi.fn(() => runner),
+    query: vi.fn(async (sql: string, params?: unknown[]) => {
+      queries.push({ sql, params });
+      if (sql.startsWith('INSERT INTO sync_events')) return [];
+      if (sql.includes('FROM commits')) return (plan.commits ?? []).map((revision) => ({ revision }));
+      if (sql.startsWith('INSERT INTO notifications')) return [];
+      return [];
+    }),
+  } as unknown as DataSource;
+  return { ds, queries, runner, repo };
+}
+
+/** 只记录 add 入参的假队列（WatchProcessor 只用 add）；impact 与 watch 分属两条队列 */
+function makeQueue() {
+  const add = () => {
+    const adds: Array<{ name: string; data: Record<string, unknown>; opts: Record<string, unknown> }> = [];
+    const queue = {
+      add: vi.fn(async (name: string, data: Record<string, unknown>, opts: Record<string, unknown>) => {
+        adds.push({ name, data, opts });
+        return { id: opts?.jobId };
+      }),
+    };
+    return { queue, adds };
+  };
+  const impact = add();
+  const watch = add();
+  return {
+    queue: impact.queue as unknown as WatchDeps['queue'],
+    watchQueue: watch.queue as unknown as WatchDeps['watchQueue'],
+    adds: impact.adds,
+    watchAdds: watch.adds,
+  };
+}
+
+function makeRedis(allKeys: string[]) {
+  const deleted: string[] = [];
+  const redis = {
+    scan: async (cursor: string, _m: 'MATCH', pattern: string, _c: 'COUNT', count: number) => {
+      expect(pattern).toBe(`${HOOK_WAKE_KEY_PREFIX}*`);
+      const start = Number(cursor);
+      const page = allKeys.slice(start, start + count);
+      const next = start + page.length >= allKeys.length ? '0' : String(start + page.length);
+      return [next, page] as [string, string[]];
+    },
+    del: async (...keys: string[]) => {
+      deleted.push(...keys);
+      return keys.length;
+    },
+  };
+  return { redis, deleted, remaining: () => allKeys.filter((k) => !deleted.includes(k)) };
+}
+
+function makeSync() {
+  // 参数取 unknown：SvnSyncProcessor.process 的真实签名是 Job<SvnSyncJobData>，这里只关心「被传了什么」
+  return { process: vi.fn(async (_job: unknown) => undefined) };
+}
+
+function makeProcessor(
+  plan: Parameters<typeof makeDs>[0] = {},
+  opts: { cfg?: PlatformConfig; redisKeys?: string[] } = {},
+) {
+  const { ds, queries, runner, repo } = makeDs(plan);
+  const { queue, watchQueue, adds, watchAdds } = makeQueue();
+  const sync = makeSync();
+  const fake = makeRedis(opts.redisKeys ?? []);
+  const processor = new WatchProcessor({
+    ds,
+    svn: {} as WatchDeps['svn'],
+    sync,
+    queue,
+    watchQueue,
+    redis: opts.redisKeys ? fake.redis : undefined,
+    cfg: opts.cfg ?? makeCfg(),
+  });
+  const audits = () =>
+    queries
+      .filter((q) => q.sql.startsWith('INSERT INTO sync_events'))
+      .map((q) => {
+        const [projectId, kind, status, detail] = q.params as [number, string, string, string];
+        return { projectId, kind, status, detail: JSON.parse(detail) as Record<string, unknown> };
+      });
+  return { processor, ds, queries, runner, repo, sync, adds, watchAdds, audits, redis: fake };
+}
+
+describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('契约钉子：交给 svn 同步管道的 Job 只有 projectId/mode/id 三个字段，mode 恒为 auto', async () => {
+    const { processor, sync } = makeProcessor({ snapshots: [{ lastSyncedRev: 4156 }, { lastSyncedRev: 4156 }] });
+    await processor.runProjectWatch(7);
+
+    expect(sync.process).toHaveBeenCalledTimes(1);
+    const job = sync.process.mock.calls[0][0] as { id?: string; data: Record<string, unknown> };
+    // 前置事实：SvnSyncProcessor.process 只读 job.data.projectId / job.data.mode / String(job.id)。
+    // 多给字段会被静默忽略、少给会在同步管道里炸，所以本断言钉死形状。
+    expect(Object.keys(job.data)).toEqual(['projectId', 'mode']);
+    expect(job.data.projectId).toBe(7);
+    expect(job.data.mode).toBe('auto');
+    expect(job.id).toBe('watch:7');
+  });
+
+  it('游标 4156→4159：取 (4156,4159] 的 3 条 revision 入队 1 个 impact job，jobId=impact:7:7-4159', async () => {
+    const { processor, adds, queries } = makeProcessor({
+      snapshots: [{ lastSyncedRev: 4156 }, { lastSyncedRev: 4159 }],
+      commits: [4157, 4158, 4159],
+    });
+    const round = await processor.runProjectWatch(7);
+
+    expect(round).toEqual({ revisions: [4157, 4158, 4159], batchId: '7-4159' });
+    const commitQuery = queries.find((q) => q.sql.includes('FROM commits'));
+    expect(commitQuery?.params).toEqual([7, 4156, 4159]);
+    expect(adds).toHaveLength(1);
+    expect(adds[0].name).toBe('impact');
+    expect(adds[0].data).toEqual({ projectId: 7, revisions: [4157, 4158, 4159], batchId: '7-4159' });
+    expect(adds[0].opts).toEqual({
+      jobId: 'impact:7:7-4159',
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: { age: 86400, count: 200 },
+      removeOnFail: { age: 86400 },
+    });
+  });
+
+  it('sync 空转（after === before）→ 不入队、返回空批次', async () => {
+    const { processor, adds } = makeProcessor({
+      snapshots: [{ lastSyncedRev: 4156 }, { lastSyncedRev: 4156 }],
+      commits: [4157],
+    });
+    const round = await processor.runProjectWatch(7);
+
+    expect(round).toEqual({ revisions: [], batchId: null });
+    expect(adds).toHaveLength(0);
+  });
+
+  it('游标前进但区间内查不到 commit 行 → 不入队空载荷的 impact job', async () => {
+    const { processor, adds } = makeProcessor({
+      snapshots: [{ lastSyncedRev: 4156 }, { lastSyncedRev: 4159 }],
+      commits: [],
+    });
+    const round = await processor.runProjectWatch(7);
+
+    expect(round).toEqual({ revisions: [], batchId: null });
+    expect(adds).toHaveLength(0);
+  });
+
+  it('首次启用（last_synced_rev 为 null）→ 只立基线：不动用 status 检查之外的分支，且把整段历史排除在新提交外', async () => {
+    // 坑：before=0 时直接算 (0,HEAD] 会把仓库全部历史当成「新提交」→ 一次性给全量历史发通知/建评审
+    const { processor, adds, audits } = makeProcessor({
+      snapshots: [{ lastSyncedRev: null }, { lastSyncedRev: 4159 }],
+      commits: [1, 2, 4159],
+    });
+    const round = await processor.runProjectWatch(7);
+
+    expect(round).toEqual({ revisions: [], batchId: null });
+    expect(adds).toHaveLength(0);
+    expect(audits().some((a) => a.detail.phase === 'baseline' && a.detail.head === 4159)).toBe(true);
+  });
+
+  it('项目正在同步（status=syncing）→ 跳过：不调 sync.process、不入队，写 skip 审计', async () => {
+    const { processor, sync, adds, audits, runner } = makeProcessor({ snapshots: [{ status: 'syncing' }] });
+    const round = await processor.runProjectWatch(7);
+
+    expect(round).toEqual({ revisions: [], batchId: null });
+    expect(sync.process).not.toHaveBeenCalled();
+    expect(adds).toHaveLength(0);
+    expect(audits()).toEqual([
+      { projectId: 7, kind: 'watch', status: 'info', detail: { phase: 'skip', skip: 'already-syncing' } },
+    ]);
+    expect(runner.connect).not.toHaveBeenCalled(); // 状态检查在拿锁之前，不必占用连接
+  });
+
+  it('拿不到咨询锁（另一进程正在同步同一项目）→ 跳过并释放 QueryRunner', async () => {
+    const { processor, sync, adds, audits, runner } = makeProcessor({ lockOk: false });
+    const round = await processor.runProjectWatch(7);
+
+    expect(round).toEqual({ revisions: [], batchId: null });
+    expect(sync.process).not.toHaveBeenCalled();
+    expect(adds).toHaveLength(0);
+    expect(audits()).toEqual([
+      { projectId: 7, kind: 'watch', status: 'info', detail: { phase: 'skip', skip: 'lock-busy' } },
+    ]);
+    expect(runner.release).toHaveBeenCalled();
+    // 没拿到锁就不该解锁（否则会解掉别人的锁）
+    expect(runner.query.mock.calls.filter(([sql]) => String(sql).includes('pg_advisory_unlock'))).toHaveLength(0);
+  });
+
+  it('sync 抛错 → 异常上抛给 BullMQ，且同一条连接上解锁并释放（会话级锁不能跨连接释放）', async () => {
+    const { processor, sync, runner, audits } = makeProcessor();
+    sync.process.mockRejectedValueOnce(new Error('svn: E170001: 认证失败'));
+
+    await expect(processor.runProjectWatch(7)).rejects.toThrow('svn: E170001: 认证失败');
+
+    const lockCalls = runner.query.mock.calls.filter(([sql]) => String(sql).includes('pg_try_advisory_lock'));
+    const unlockCalls = runner.query.mock.calls.filter(([sql]) => String(sql).includes('pg_advisory_unlock'));
+    expect(lockCalls).toHaveLength(1);
+    expect(unlockCalls).toHaveLength(1);
+    expect(lockCalls[0][1]).toEqual([4711, 7]);
+    expect(unlockCalls[0][1]).toEqual([4711, 7]);
+    // 同一 QueryRunner（同一连接）才可能真正解开：这正是用 QueryRunner 而非 ds.query 的原因
+    expect(runner.release).toHaveBeenCalled();
+    expect(audits().some((a) => a.status === 'error')).toBe(false); // 终态语义由 watch-worker 负责，处理器不自作主张
+  });
+
+  it('项目不存在 → 抛错（交由 BullMQ 重试/终态，不静默吞掉）', async () => {
+    const { processor, sync } = makeProcessor({ projectExists: false });
+    await expect(processor.runProjectWatch(7)).rejects.toThrow('7');
+    expect(sync.process).not.toHaveBeenCalled();
+  });
+});
+
+describe('WatchProcessor.runWakeScan（Redis 唤醒键 → watch-now job）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('两个唤醒键 → 入队 2 个 watch-now job 并逐个删除键', async () => {
+    const { processor, watchAdds, redis } = makeProcessor({}, { redisKeys: [`${HOOK_WAKE_KEY_PREFIX}7`, `${HOOK_WAKE_KEY_PREFIX}9`] });
+    const woken = await processor.runWakeScan();
+
+    expect(woken).toBe(2);
+    expect(watchAdds.map((a) => a.name)).toEqual([PROJECT_WATCH_JOB_NAME, PROJECT_WATCH_JOB_NAME]);
+    expect(watchAdds.map((a) => a.data)).toEqual([{ projectId: 7 }, { projectId: 9 }]);
+    expect(new Set(redis.deleted)).toEqual(new Set([`${HOOK_WAKE_KEY_PREFIX}7`, `${HOOK_WAKE_KEY_PREFIX}9`]));
+  });
+
+  it('无唤醒键 → 入队 0 个，且不对空键列表调 del（ioredis 的 del 无参即报错）', async () => {
+    const { processor, watchAdds, redis } = makeProcessor({}, { redisKeys: [] });
+    expect(await processor.runWakeScan()).toBe(0);
+    expect(watchAdds).toHaveLength(0);
+    expect(redis.deleted).toHaveLength(0);
+  });
+
+  it('单轮项目数上限生效：60 个键 / 上限 50 → 只入队并删除 id 最小的 50 个，未处理的 10 个留给下一轮', async () => {
+    const keys = Array.from({ length: 60 }, (_, i) => `${HOOK_WAKE_KEY_PREFIX}${i + 1}`);
+    const { processor, watchAdds, redis } = makeProcessor({}, { redisKeys: keys, cfg: makeCfg({ maxProjectsPerTick: 50 }) });
+    const woken = await processor.runWakeScan();
+
+    expect(woken).toBe(50);
+    expect(watchAdds).toHaveLength(50);
+    expect(watchAdds.map((a) => a.data.projectId)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
+    expect(redis.remaining()).toEqual(Array.from({ length: 10 }, (_, i) => `${HOOK_WAKE_KEY_PREFIX}${i + 51}`));
+  });
+
+  it('上限被空串环境变量渲染成 0 → 回落到默认上限（不静默扫 0 个项目）', async () => {
+    const keys = Array.from({ length: 5 }, (_, i) => `${HOOK_WAKE_KEY_PREFIX}${i + 1}`);
+    const { processor, watchAdds } = makeProcessor({}, { redisKeys: keys, cfg: makeCfg({ maxProjectsPerTick: Number('') }) });
+
+    expect(await processor.runWakeScan()).toBe(5);
+    expect(watchAdds).toHaveLength(5);
+  });
+
+  it('格式非法的唤醒键（非数字 / 空串 / 负数）不入队，但被清理掉，不占住下一轮预算', async () => {
+    const { processor, watchAdds, redis } = makeProcessor(
+      {},
+      { redisKeys: [`${HOOK_WAKE_KEY_PREFIX}7`, `${HOOK_WAKE_KEY_PREFIX}abc`, `${HOOK_WAKE_KEY_PREFIX}`, `${HOOK_WAKE_KEY_PREFIX}-3`] },
+    );
+    const woken = await processor.runWakeScan();
+
+    expect(woken).toBe(1);
+    expect(watchAdds.map((a) => a.data.projectId)).toEqual([7]);
+    expect(new Set(redis.deleted)).toEqual(
+      new Set([`${HOOK_WAKE_KEY_PREFIX}7`, `${HOOK_WAKE_KEY_PREFIX}abc`, `${HOOK_WAKE_KEY_PREFIX}`, `${HOOK_WAKE_KEY_PREFIX}-3`]),
+    );
+  });
+
+  it('未注入 Redis 客户端 → 明确报错（而不是静默把唤醒路径关掉）', async () => {
+    const { processor } = makeProcessor({}, {});
+    await expect(processor.runWakeScan()).rejects.toThrow(/Redis/);
+  });
+
+  it('watch-now job 不设自定义 jobId：2 段带冒号的 id 会被 bullmq 拒绝，稳定 id 又会吞掉后续唤醒', async () => {
+    const { processor, watchAdds } = makeProcessor({}, { redisKeys: [`${HOOK_WAKE_KEY_PREFIX}7`] });
+    await processor.runWakeScan();
+
+    // 键存在性断言：一旦有人加回 jobId，无论值是什么都会在这里失败
+    expect('jobId' in watchAdds[0].opts).toBe(false);
+    expect(watchAdds[0].opts).toEqual({
+      attempts: 1,
+      removeOnComplete: true,
+      removeOnFail: true,
+    });
+  });
+});
+
+describe('watch 分派与 T3 调度器的 job 名契约', () => {
+  beforeEach(() => {
+    schedulerTemplates.length = 0;
+  });
+
+  it('契约钉住：调度器建的两个 job 名与 WatchProcessor 的分派常量逐字一致', async () => {
+    const ds = {
+      getRepository: () => ({ find: async () => [{ id: 1, watchIntervalSec: null }] }),
+    } as unknown as DataSource;
+    await new WatchSchedulerService(ds, new Queue(QUEUE_WATCH) as never, makeCfg()).syncSchedules();
+
+    const names = Object.fromEntries(schedulerTemplates.map((t) => [t.id, t.name]));
+    expect(names['watch:1']).toBe(PROJECT_WATCH_JOB_NAME);
+    expect(names['watch-scan']).toBe(WAKE_SCAN_JOB_NAME);
+  });
+});
+
+describe('WatchWorkerService.handleJobFailed（终态告警）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const failedJob = (over: Record<string, unknown> = {}) =>
+    ({ id: 'watch-now:7', name: PROJECT_WATCH_JOB_NAME, data: { projectId: 7 }, opts: { attempts: 1 }, attemptsMade: 1, ...over }) as never;
+
+  it('重试未耗尽 → 只告警不落库（不误报终态）', async () => {
+    const { ds, repo, queries } = makeDs({});
+    const svc = new WatchWorkerService(ds);
+    await svc.handleJobFailed(failedJob({ opts: { attempts: 3 }, attemptsMade: 1 }), new Error('第一次失败'));
+
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO sync_events'))).toHaveLength(0);
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(0);
+  });
+
+  it('重试耗尽 → 项目置 error + watch/error 审计 + 给所有 admin 投递 level=alert 站内信', async () => {
+    const { ds, repo, queries } = makeDs({ snapshots: [{ id: 7, name: '项目甲', status: 'syncing', lastSyncedRev: 4156 }] });
+    const svc = new WatchWorkerService(ds);
+    await svc.handleJobFailed(failedJob(), new Error('svn: E170013: 无法连接'));
+
+    expect(repo.update).toHaveBeenCalledWith(7, { status: 'error', errorMsg: 'svn: E170013: 无法连接' });
+    const audit = queries.find((q) => q.sql.startsWith('INSERT INTO sync_events'));
+    expect(audit?.params?.slice(0, 3)).toEqual([7, 'watch', 'error']);
+    expect(JSON.parse(String(audit?.params?.[3]))).toEqual({ phase: 'final', message: 'svn: E170013: 无法连接' });
+
+    const note = queries.find((q) => q.sql.startsWith('INSERT INTO notifications'));
+    // 站内信兜底：SELECT ... FROM users WHERE role='admin' 一次写入全部管理员，level 直接是字面量 alert
+    expect(String(note?.sql)).toContain(`FROM users WHERE role='admin'`);
+    expect(String(note?.sql)).toContain(`'alert'`);
+    expect(note?.params?.[0]).toBe(7);
+    expect(String(note?.params?.[1])).toContain('项目甲');
+    expect(String(note?.params?.[2])).toContain('svn: E170013: 无法连接');
+    expect(note?.params?.[3]).toBe('/projects/7');
+  });
+
+  it('无项目维度（wake-scan 失败）→ 不写项目态、不误发站内信', async () => {
+    const { ds, repo, queries } = makeDs({});
+    const svc = new WatchWorkerService(ds);
+    await svc.handleJobFailed({ id: 'watch-scan', name: WAKE_SCAN_JOB_NAME, data: {}, opts: {}, attemptsMade: 1 } as never, new Error('Redis 不可达'));
+
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(0);
+  });
+
+  it('项目已删除 → 不写（audit/notifications 都有外键，写入只会持续报错）', async () => {
+    const { ds, repo, queries } = makeDs({ projectExists: false });
+    const svc = new WatchWorkerService(ds);
+    await svc.handleJobFailed(failedJob(), new Error('boom'));
+
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(queries.filter((q) => q.sql.startsWith('INSERT INTO notifications'))).toHaveLength(0);
+  });
+
+  it('终态回写自身失败 → 不向外抛（失败路径不能把 worker 打挂）', async () => {
+    const { ds, repo } = makeDs({});
+    repo.update.mockRejectedValueOnce(new Error('db down'));
+    const svc = new WatchWorkerService(ds);
+
+    await expect(svc.handleJobFailed(failedJob(), new Error('boom'))).resolves.toBeUndefined();
+  });
+});
