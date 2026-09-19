@@ -1,4 +1,4 @@
-import type { IndexStatus, NotifyLevel, ProjectStatus, UserRole } from './constants';
+import type { AiEngine, IndexStatus, NotifyLevel, ProjectStatus, UserRole } from './constants';
 
 export interface UserViewDto { id: number; username: string; role: UserRole }
 export interface ProductViewDto { id: number; slug: string; name: string; status: 'active' | 'disabled' }
@@ -16,6 +16,18 @@ export interface ProjectViewDto {
   lastSyncedRev: number | null;
   errorMsg: string | null;
   workdir: string;
+  // —— svn-commit-notify-review：项目级配置（T22 的读写入口；既有字段一字未动） ——
+  // 只有 `hookTokenMasked` 一个 hook 字段：密文三元组与明文**永远**不下发（见 projects.view.ts）
+  watchIntervalSec: number | null;
+  quietHours: { from: string; to: string; tz: string } | null;
+  autoReview: boolean;
+  defaultReviewerIds: number[] | null;
+  reviewTimeoutHours: number | null;
+  reviewEscalateHours: number | null;
+  aiReviewEnabled: boolean;
+  aiEngine: AiEngine;
+  llmSummaryEnabled: boolean;
+  hookTokenMasked: string | null;
 }
 export interface SyncEventViewDto { id: number; kind: string; status: string; detail: unknown; createdAt: string }
 export interface SyncJobDto { jobId: string }

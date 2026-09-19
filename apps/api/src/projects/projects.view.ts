@@ -17,5 +17,17 @@ export function toProjectView(p: ProjectEntity, productSlug: string, productsRoo
     lastSyncedRev: p.lastSyncedRev ?? null,
     errorMsg: p.errorMsg ?? null,
     workdir: projectWorkdir(productsRoot, productSlug, p.slug), // 规范路径 products/<产品>/<项目>/
+    // —— 项目级配置（T22）：按值回显；hook token 只出掩码 ——
+    // 掩码在写入口（service）算好存进 `hook_token_masked`，这里不回读密文、不解密、不派生明文。
+    watchIntervalSec: p.watchIntervalSec ?? null,
+    quietHours: p.quietHours ?? null,
+    autoReview: p.autoReview,
+    defaultReviewerIds: p.defaultReviewerIds ?? null,
+    reviewTimeoutHours: p.reviewTimeoutHours ?? null,
+    reviewEscalateHours: p.reviewEscalateHours ?? null,
+    aiReviewEnabled: p.aiReviewEnabled,
+    aiEngine: p.aiEngine,
+    llmSummaryEnabled: p.llmSummaryEnabled,
+    hookTokenMasked: p.hookTokenMasked ?? null,
   };
 }

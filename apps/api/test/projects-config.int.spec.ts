@@ -1,0 +1,309 @@
+import 'reflect-metadata';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import session from 'express-session';
+import type { DataSource } from 'typeorm';
+import { Redis } from 'ioredis';
+import { createDataSource } from '@kb/db';
+import {
+  HOOK_WAKE_KEY_PREFIX, SESSION_TTL_MS, createCredentialCipher, loadPlatformConfig,
+} from '@kb/shared';
+import { AppModule } from '../src/app.module';
+import { DATA_SOURCE } from '../src/bootstrap/data-source.provider';
+import { PgSessionStore } from '../src/auth/pg-session.store';
+
+/**
+ * 项目级配置 API（T22）集成用例。
+ *
+ * 每条用例都断言**真值**：落库后的 DB 行、响应字段、HTTP 状态码——不断言「响应里出现过某个词」。
+ * 反向用例一律同时断言「DB 值没被改动」，否则「400」只能说明请求被拒，不能说明没写坏数据。
+ */
+const RUN = process.env.KB_IT === '1';
+const d = describe.skipIf(!RUN);
+
+const MASTER_KEY = Buffer.alloc(32, 23).toString('base64');
+/** 管理员提供的 hook token（长度 ≥ 16）；掩码按「前 2 后 2」推得 'kb***23'，用例里写死字面量而非调产品函数 */
+const TOKEN = 'kb-it-hook-token-0123';
+const TOKEN_MASKED = 'kb***23';
+
+d('管理端：项目级配置读写（PATCH /admin/projects/:id，集成）', () => {
+  let app: INestApplication;
+  let ds: DataSource;
+  let redis: Redis;
+  let adminCookie: string;
+  let userCookie: string;
+  let pid: number;
+  let adminId: number;
+  let userId: number;
+  const tmp = mkdtempSync(join(tmpdir(), 'kb-pcfg-'));
+
+  const patch = (body: Record<string, unknown>) =>
+    request(app.getHttpServer()).patch(`/admin/projects/${pid}`).set('Cookie', adminCookie).send(body);
+
+  /** 直接读 DB 行：所有「落库/未被改动」的断言都走这里，避免只信响应 */
+  const row = async (): Promise<Record<string, unknown>> =>
+    (await ds.query(`SELECT * FROM projects WHERE id=$1`, [pid]))[0];
+
+  /**
+   * 断言「400 来自**校验层**，且拒的正是这个字段」。
+   *
+   * 只断言状态码 400 是不够的：全局 ValidationPipe 的 `whitelist` 会把未声明的字段剥掉，
+   * 于是 service 的「无可更新字段」也会回 400 —— 那样即使 DTO 上一条约束都没有，
+   * 用例照样绿。校验层的 400 是 Nest 的 `message: string[]`，service 的是单个字符串，
+   * 这里按这个差别把两者分开。
+   */
+  const expectRejected = (r: { status: number; body: { message?: unknown } }, field: string): void => {
+    expect(r.status, `${field} 应为 400`).toBe(400);
+    expect(Array.isArray(r.body.message), `${field} 的 400 必须来自校验层（message 应为数组）`).toBe(true);
+    expect((r.body.message as string[]).join(' | '), `${field} 的报错应点名该字段`).toContain(field);
+  };
+
+  beforeAll(async () => {
+    process.env.KB_PG_DB = 'kb_test';
+    process.env.KB_PRODUCTS_ROOT = tmp;   // 只读铁律：夹具一律落临时目录
+    process.env.KB_MASTER_KEY = MASTER_KEY;
+    process.env.KB_SESSION_SECRET ||= 'it-secret';
+    const cfg = loadPlatformConfig(process.cwd());
+    ds = createDataSource(cfg.pg, { database: 'kb_test' });
+    await ds.initialize();
+    await ds.runMigrations();
+    const bcrypt = (await import('bcryptjs')).default;
+    await ds.query(`INSERT INTO users (username, password_hash, role) VALUES ('pc', $1, 'admin'), ('pu9', $2, 'user')
+      ON CONFLICT (username) DO UPDATE SET password_hash=EXCLUDED.password_hash`,
+      [await bcrypt.hash('pw1', 4), await bcrypt.hash('pw2', 4)]);
+    adminId = (await ds.query(`SELECT id FROM users WHERE username='pc'`))[0].id;
+    userId = (await ds.query(`SELECT id FROM users WHERE username='pu9'`))[0].id;
+    await ds.query(`INSERT INTO products (slug, name) VALUES ('it-pcfg', '集成产品') ON CONFLICT DO NOTHING`);
+    await ds.query(`DELETE FROM projects WHERE slug='it-pcfg-1'`);
+    await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
+      SELECT id, 'it-pcfg-1', '配置项目', 'file:///tmp/kb-pcfg-fake', 'ready', 'ready' FROM products WHERE slug='it-pcfg'`);
+    pid = (await ds.query(`SELECT id FROM projects WHERE slug='it-pcfg-1'`))[0].id;
+
+    redis = new Redis(cfg.redis.port, cfg.redis.host);
+    app = await NestFactory.create(AppModule, { logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    app.use(session({
+      name: 'kbsid', secret: 'it-secret', resave: false, saveUninitialized: false, rolling: true,
+      store: new PgSessionStore(app.get<DataSource>(DATA_SOURCE)), cookie: { httpOnly: true, sameSite: 'lax', maxAge: SESSION_TTL_MS },
+    }));
+    await app.init();
+    const login = async (u: string, p: string) => {
+      const r = await request(app.getHttpServer()).post('/auth/login').send({ username: u, password: p });
+      return r.headers['set-cookie'][0].split(';')[0] as string;
+    };
+    adminCookie = await login('pc', 'pw1');
+    userCookie = await login('pu9', 'pw2');
+  }, 120_000);
+
+  afterAll(async () => {
+    const keys = await redis?.keys(`${HOOK_WAKE_KEY_PREFIX}*`).catch(() => []);
+    if (keys?.length) await redis.del(...keys).catch(() => undefined);
+    await ds?.query(`DELETE FROM projects WHERE slug='it-pcfg-1'`).catch(() => undefined);
+    await ds?.query(`DELETE FROM products WHERE slug='it-pcfg'`).catch(() => undefined);
+    rmSync(tmp, { recursive: true, force: true });
+    await redis?.quit().catch(() => undefined);
+    await app?.close();
+    await ds?.destroy();
+  });
+
+  it('PATCH 全部配置字段 → 200，响应按值回显且 DB 行逐列落下真值', async () => {
+    const r = await patch({
+      watchIntervalSec: 120,
+      quietHours: { from: '22:00', to: '07:30', tz: 'Asia/Shanghai' },
+      autoReview: true,
+      defaultReviewerIds: [adminId, userId],
+      reviewTimeoutHours: 24,
+      reviewEscalateHours: 48,
+      aiReviewEnabled: true,
+      aiEngine: 'claude-headless',
+      llmSummaryEnabled: true,
+      hookToken: TOKEN,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      id: pid,
+      watchIntervalSec: 120,
+      quietHours: { from: '22:00', to: '07:30', tz: 'Asia/Shanghai' },
+      autoReview: true,
+      defaultReviewerIds: [adminId, userId],
+      reviewTimeoutHours: 24,
+      reviewEscalateHours: 48,
+      aiReviewEnabled: true,
+      aiEngine: 'claude-headless',
+      llmSummaryEnabled: true,
+      hookTokenMasked: TOKEN_MASKED,
+    });
+
+    const r0 = await row();
+    expect(r0.watch_interval_sec).toBe(120);
+    expect(r0.quiet_hours).toEqual({ from: '22:00', to: '07:30', tz: 'Asia/Shanghai' });
+    expect(r0.auto_review).toBe(true);
+    expect(r0.default_reviewer_ids).toEqual([adminId, userId]);
+    expect(r0.review_timeout_hours).toBe(24);
+    expect(r0.review_escalate_hours).toBe(48);
+    expect(r0.ai_review_enabled).toBe(true);
+    expect(r0.ai_engine).toBe('claude-headless');
+    expect(r0.llm_summary_enabled).toBe(true);
+  });
+
+  it('hookToken 以 AES-256-GCM 三元组落库（可用平台主密钥解回原值），响应只有掩码', async () => {
+    const r0 = await row();
+    expect(r0.hook_token_enc).toBeTruthy();
+    expect(r0.hook_token_iv).toBeTruthy();
+    expect(r0.hook_token_tag).toBeTruthy();
+    expect(String(r0.hook_token_enc)).not.toContain(TOKEN);
+    expect(r0.hook_token_masked).toBe(TOKEN_MASKED);
+    // 密文必须能解回原值：否则「加密落库」可能只是存了一坨无法使用的垃圾
+    expect(createCredentialCipher(MASTER_KEY).decrypt({
+      enc: r0.hook_token_enc as string, iv: r0.hook_token_iv as string, tag: r0.hook_token_tag as string,
+    })).toBe(TOKEN);
+
+    const got = await request(app.getHttpServer()).get(`/admin/projects/${pid}`).set('Cookie', adminCookie);
+    const listed = await request(app.getHttpServer()).get('/admin/projects').set('Cookie', adminCookie);
+    const patched = await patch({ watchIntervalSec: 120 });   // PATCH 响应也是投影，一并钉住
+    const one = (listed.body as { id: number }[]).find((p) => p.id === pid);
+    expect(one).toBeTruthy();
+    for (const [label, body] of [['详情', got.body], ['列表项', one], ['PATCH 响应', patched.body]] as const) {
+      // 只有掩码这一个 hook 字段能出去；密文三列（*Enc/*Iv/*Tag）与明文一律不出现
+      expect(Object.keys(body).filter((k) => /hook/i.test(k)), `${label} 只该有 hookTokenMasked`).toEqual(['hookTokenMasked']);
+      expect(Object.keys(body).filter((k) => /(Enc|Iv|Tag)$/.test(k)), `${label} 不该下发密文列`).toEqual([]);
+      expect(body.hookTokenMasked, label).toBe(TOKEN_MASKED);
+      expect(JSON.stringify(body), label).not.toContain(TOKEN);
+    }
+  });
+
+  it('配置的 token 立即生效：hook 端点 202；清除后（传 null）三列置空、端点恢复 404', async () => {
+    const wakeKey = `${HOOK_WAKE_KEY_PREFIX}${pid}`;
+    await redis.del(wakeKey);
+    const before = await request(app.getHttpServer()).post(`/hooks/svn/${pid}`).set('X-KB-Hook-Token', TOKEN);
+    expect(before.status).toBe(202);                       // 夹具非空：先证明这个 token 真的能用
+    expect(await redis.get(wakeKey)).toBe('1');
+
+    const cleared = await patch({ hookToken: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.hookTokenMasked).toBeNull();
+
+    const r1 = await row();
+    expect(r1.hook_token_enc).toBeNull();
+    expect(r1.hook_token_iv).toBeNull();
+    expect(r1.hook_token_tag).toBeNull();
+    expect(r1.hook_token_masked).toBeNull();
+
+    await redis.del(wakeKey);
+    const after = await request(app.getHttpServer()).post(`/hooks/svn/${pid}`).set('X-KB-Hook-Token', TOKEN);
+    expect(after.status).toBe(404);                        // 清掉之后原 token 不再放行
+    expect(await redis.get(wakeKey)).toBeNull();
+  });
+
+  it('watchIntervalSec 钳位到 [10, 86400]：5 → 10，999999 → 86400，null → 回落（NULL）', async () => {
+    const low = await patch({ watchIntervalSec: 5 });
+    expect(low.status).toBe(200);
+    expect(low.body.watchIntervalSec).toBe(10);
+    expect((await row()).watch_interval_sec).toBe(10);
+
+    const high = await patch({ watchIntervalSec: 999_999 });
+    expect(high.status).toBe(200);
+    expect(high.body.watchIntervalSec).toBe(86_400);
+    expect((await row()).watch_interval_sec).toBe(86_400);
+
+    const reset = await patch({ watchIntervalSec: null });
+    expect(reset.status).toBe(200);
+    expect(reset.body.watchIntervalSec).toBeNull();
+    expect((await row()).watch_interval_sec).toBeNull();
+  });
+
+  it('aiEngine 合法值照常落库（约束不是「一律拒绝」）', async () => {
+    const r = await patch({ aiEngine: 'llm-rag' });
+    expect(r.status).toBe(200);
+    expect(r.body.aiEngine).toBe('llm-rag');
+    expect((await row()).ai_engine).toBe('llm-rag');
+  });
+
+  it('aiEngine 未知名 → 400（且是校验层拒的），DB 里的取值一字未动（交接 1：未知名会让 T19 的降级判据失效）', async () => {
+    const before = (await row()).ai_engine;
+    expect(before).toBe('llm-rag');        // 夹具非空，否则「未被改动」是空断言
+    for (const bad of ['llm-rag-v2', '', 'claude-headless-v2']) {
+      expectRejected(await patch({ aiEngine: bad }), 'aiEngine');
+    }
+    expect((await row()).ai_engine).toBe('llm-rag');
+  });
+
+  it('非法值一律 400 且不落库：hookToken 过短 / quietHours 格式错 / 布尔传 null / 时限为 0 / 间隔小数 / 评审人非整数', async () => {
+    // 先放一份合法配置，作为「未被改动」的基准
+    const seed = await patch({
+      hookToken: TOKEN, quietHours: { from: '22:00', to: '07:30', tz: 'Asia/Shanghai' },
+      autoReview: true, reviewTimeoutHours: 24, watchIntervalSec: 120, defaultReviewerIds: [adminId],
+    });
+    expect(seed.status).toBe(200);
+    const before = await row();
+
+    const bads: [string, Record<string, unknown>][] = [
+      ['hookToken', { hookToken: 'a'.repeat(15) }],
+      ['hookToken', { hookToken: 12345678901234567 }],
+      ['quietHours', { quietHours: { from: '25:00', to: '07:30', tz: 'Asia/Shanghai' } }],
+      ['quietHours', { quietHours: { from: '22:00', to: '07:30' } }],
+      ['quietHours', { quietHours: '22:00-07:30' }],
+      ['autoReview', { autoReview: null }],
+      ['aiReviewEnabled', { aiReviewEnabled: 'true' }],
+      ['reviewTimeoutHours', { reviewTimeoutHours: 0 }],
+      ['reviewEscalateHours', { reviewEscalateHours: -1 }],
+      ['watchIntervalSec', { watchIntervalSec: 12.5 }],
+      ['defaultReviewerIds', { defaultReviewerIds: ['1'] }],
+      ['aiEngine', { aiEngine: null }],
+    ];
+    for (const [field, body] of bads) {
+      expectRejected(await patch(body), field);
+    }
+
+    const after = await row();
+    for (const col of ['hook_token_enc', 'hook_token_iv', 'hook_token_tag', 'hook_token_masked',
+      'quiet_hours', 'auto_review', 'review_timeout_hours', 'watch_interval_sec', 'default_reviewer_ids']) {
+      expect(after[col], `${col} 不该被非法请求改动`).toEqual(before[col]);
+    }
+    // 过短的 token 被拒后，原 token 仍然可用（400 没有把已有凭据弄坏）
+    const hook = await request(app.getHttpServer()).post(`/hooks/svn/${pid}`).set('X-KB-Hook-Token', TOKEN);
+    expect(hook.status).toBe(202);
+  });
+
+  it('只发新字段时既有字段不被清空/覆盖（既有 SET 分支行为不变）', async () => {
+    const before = await row();
+    const r = await patch({ watchIntervalSec: 30 });
+    expect(r.status).toBe(200);
+    const after = await row();
+    expect(after.watch_interval_sec).toBe(30);
+    expect(after.name).toBe(before.name);
+    expect(after.svn_url).toBe(before.svn_url);
+    expect(after.auto_review).toBe(before.auto_review);
+    expect(after.ai_engine).toBe(before.ai_engine);
+  });
+
+  it('name/svnUrl 与配置字段可同时更新（追加分支与既有分支共存）', async () => {
+    const r = await patch({ name: '配置项目（改名）', svnUrl: 'https://svn.example/renamed', autoReview: false });
+    expect(r.status).toBe(200);
+    const after = await row();
+    expect(after.name).toBe('配置项目（改名）');
+    expect(after.svn_url).toBe('https://svn.example/renamed');
+    expect(after.auto_review).toBe(false);
+  });
+
+  it('user 角色 PATCH → 403 且无副作用', async () => {
+    const before = (await row()).watch_interval_sec;
+    expect(before).toBe(30);   // 夹具非空
+    const r = await request(app.getHttpServer()).patch(`/admin/projects/${pid}`)
+      .set('Cookie', userCookie).send({ watchIntervalSec: 999, autoReview: true });
+    expect(r.status).toBe(403);
+    expect((await row()).watch_interval_sec).toBe(30);
+    expect((await row()).auto_review).toBe(false);
+  });
+
+  it('空 body → 400「无可更新字段」（既有守卫不变）', async () => {
+    const r = await patch({});
+    expect(r.status).toBe(400);
+  });
+});

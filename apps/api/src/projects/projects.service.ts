@@ -11,8 +11,9 @@ import {
 } from '@kb/shared';
 import type { ProjectEntity } from '@kb/db';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import { maskHookToken } from '../hooks/hook-token';
 import { toProjectView } from './projects.view';
-import type { CreateProjectDto, SvnCredentialsDto, UpdateProjectDto } from './dto';
+import { clampWatchIntervalSec, type CreateProjectDto, type SvnCredentialsDto, type UpdateProjectDto } from './dto';
 
 @Injectable()
 export class ProjectsService {
@@ -121,6 +122,34 @@ export class ProjectsService {
       }
     }
 
+    // —— 项目级配置（T22 追加；上面的既有分支一字未动） ——
+    // 一律用 `!== undefined` 判断：`null` 是**有语义的取值**（回落全局默认 / 清除），不是「未提供」。
+    if (dto.watchIntervalSec !== undefined) {
+      // 钳位后再落库：与 worker 读入时的钳位同区间，保证「响应回显的值 = 实际生效的值」
+      push(dto.watchIntervalSec === null ? null : clampWatchIntervalSec(dto.watchIntervalSec), 'watch_interval_sec');
+    }
+    if (dto.quietHours !== undefined) push(dto.quietHours === null ? null : JSON.stringify(dto.quietHours), 'quiet_hours');
+    if (dto.autoReview !== undefined) push(dto.autoReview, 'auto_review');
+    if (dto.defaultReviewerIds !== undefined) push(dto.defaultReviewerIds, 'default_reviewer_ids');
+    if (dto.reviewTimeoutHours !== undefined) push(dto.reviewTimeoutHours, 'review_timeout_hours');
+    if (dto.reviewEscalateHours !== undefined) push(dto.reviewEscalateHours, 'review_escalate_hours');
+    if (dto.aiReviewEnabled !== undefined) push(dto.aiReviewEnabled, 'ai_review_enabled');
+    if (dto.aiEngine !== undefined) push(dto.aiEngine, 'ai_engine');
+    if (dto.llmSummaryEnabled !== undefined) push(dto.llmSummaryEnabled, 'llm_summary_enabled');
+    if (dto.hookToken !== undefined) {
+      if (dto.hookToken === null) {
+        // 清除：三列与掩码一并置空 ⇒ hook 端点回到「未配置」（404）
+        for (const col of ['hook_token_enc', 'hook_token_iv', 'hook_token_tag', 'hook_token_masked']) push(null, col);
+      } else {
+        // 明文只在调用栈内：加密后即弃，掩码在写入口算好存列（响应侧只读掩码列，不回读密文）
+        const triple = this.cipherOrThrow().encrypt(dto.hookToken);
+        push(triple.enc, 'hook_token_enc');
+        push(triple.iv, 'hook_token_iv');
+        push(triple.tag, 'hook_token_tag');
+        push(maskHookToken(dto.hookToken), 'hook_token_masked');
+      }
+    }
+
     if (!sets.length) throw new BadRequestException('无可更新字段');
     params.push(id);
     const r = await this.ds.query(`UPDATE projects SET ${sets.join(', ')} WHERE id=$${params.length} RETURNING id`, params);
@@ -142,6 +171,17 @@ export class ProjectsService {
       indexStatus: r.index_status,
       lastSyncedRev: r.last_synced_rev ?? null,
       errorMsg: r.error_msg ?? null,
+      // —— 项目级配置（T22） ——
+      watchIntervalSec: r.watch_interval_sec ?? null,
+      quietHours: (r.quiet_hours ?? null) as ProjectEntity['quietHours'],
+      autoReview: r.auto_review,
+      defaultReviewerIds: (r.default_reviewer_ids ?? null) as number[] | null,
+      reviewTimeoutHours: r.review_timeout_hours ?? null,
+      reviewEscalateHours: r.review_escalate_hours ?? null,
+      aiReviewEnabled: r.ai_review_enabled,
+      aiEngine: r.ai_engine,
+      llmSummaryEnabled: r.llm_summary_enabled,
+      hookTokenMasked: (r.hook_token_masked ?? null) as string | null,
     } as ProjectEntity;
     return toProjectView(p, r.product_slug as string, productsRoot);
   }

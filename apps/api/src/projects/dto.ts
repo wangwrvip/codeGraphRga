@@ -1,5 +1,9 @@
-import { IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
-import { SLUG_PATTERN } from '@kb/shared';
+import { Type } from 'class-transformer';
+import {
+  IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength,
+  ValidateIf, ValidateNested,
+} from 'class-validator';
+import { AI_ENGINES, SLUG_PATTERN, WATCH_MIN_INTERVAL_SEC } from '@kb/shared';
 
 export class SvnCredentialsDto {
   @IsOptional() @IsString() @MaxLength(128) username?: string;
@@ -18,9 +22,92 @@ export class CreateProjectDto {
   @IsOptional() credentials?: SvnCredentialsDto;   // 留空 = 匿名只读
 }
 
+// —— 项目级配置的取值约束（T22 追加；上面的既有 DTO 一字未动） ——
+// 这些常量与 `present` 必须定义在 `UpdateProjectDto` **之前**：装饰器表达式在类定义时求值，
+// 写在类后面会落到 const 的暂时性死区里（ReferenceError）。
+
+/** watch 间隔钳位下限：复用 shared 的常量（worker 侧 `effectiveIntervalSec` 用的是同一个） */
+export const WATCH_INTERVAL_MIN_SEC = WATCH_MIN_INTERVAL_SEC;
+/** watch 间隔钳位上限：与 worker 的 `WATCH_MAX_INTERVAL_SEC` 同值（那个常量定义在 worker 侧，不跨包引） */
+export const WATCH_INTERVAL_MAX_SEC = 86_400;
+
+/** hook token 最短长度：短于此值等于没有防护，宁可 400 也不入库 */
+export const HOOK_TOKEN_MIN_LENGTH = 16;
+
+/** HH:mm（24 小时制，00:00–23:59） */
+const QUIET_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * 静默时段。这里只校验**形状**（HH:mm + 非空时区）：跨零点、边界开闭这些语义由 worker 的
+ * `isQuietAt` 决定，在写入口再复刻一份必然与它漂移。
+ */
+export class QuietHoursDto {
+  @Matches(QUIET_HHMM, { message: 'quietHours.from 必须是 HH:mm（24 小时制，例 22:00）' })
+  from!: string;
+  @Matches(QUIET_HHMM, { message: 'quietHours.to 必须是 HH:mm（24 小时制，例 07:30）' })
+  to!: string;
+  @IsString() @MinLength(1) @MaxLength(64) tz!: string;
+}
+
+/**
+ * watch 间隔钳位到 [10, 86400]。写入口径必须与 worker 读入口径一致，否则响应回显的
+ * 「5 秒」和实际生效的 10 秒不一致——回显就成了假话。
+ */
+export function clampWatchIntervalSec(sec: number): number {
+  // NaN 单独兜底：Math.max/min 遇 NaN 返回 NaN，写进 INTEGER 列只会变成 500 而不是 400
+  if (Number.isNaN(sec)) return WATCH_INTERVAL_MIN_SEC;
+  return Math.min(WATCH_INTERVAL_MAX_SEC, Math.max(WATCH_INTERVAL_MIN_SEC, Math.trunc(sec)));
+}
+
+/**
+ * 「传了就校验，不传就不管」。**不能**用 `@IsOptional()`：它把 `null` 也一并跳过，
+ * 而 `auto_review` / `ai_review_enabled` / `llm_summary_enabled` / `ai_engine` 都是
+ * NOT NULL（有 DEFAULT），收下 null 会在 UPDATE 时炸成 500，而不是一句 400。
+ */
+const present = (_o: unknown, v: unknown): boolean => v !== undefined;
+
 export class UpdateProjectDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(128) name?: string;
   @IsOptional() @Matches(/^https?:\/\//, { message: 'svnUrl 必须是 http(s) 地址' }) @MaxLength(512) svnUrl?: string;
   /** 补填/更换凭据传对象；清除凭据传 null（回匿名） */
   @IsOptional() credentials?: SvnCredentialsDto | null;
+
+  // —— svn-commit-notify-review：项目级配置（T22 追加；上面三行一字未动） ——
+
+  /** 轮询间隔（秒）。传 null 表示回落全局默认（`KB_WATCH_INTERVAL_SEC`） */
+  @IsOptional() @IsInt() watchIntervalSec?: number | null;
+
+  /** 静默时段；传 null 表示清除（不再静默） */
+  @IsOptional() @ValidateNested() @Type(() => QuietHoursDto) quietHours?: QuietHoursDto | null;
+
+  @ValidateIf(present) @IsBoolean() autoReview?: boolean;
+
+  /** 默认评审人（用户 id）；传 null 表示清除（回到路由规则决定） */
+  @IsOptional() @IsArray() @IsInt({ each: true }) defaultReviewerIds?: number[] | null;
+
+  /** 评审时限（正整数小时）；传 null 表示无时限 */
+  @IsOptional() @IsInt() @Min(1) reviewTimeoutHours?: number | null;
+  /** 升级时限（正整数小时）；传 null 表示不升级 */
+  @IsOptional() @IsInt() @Min(1) reviewEscalateHours?: number | null;
+
+  @ValidateIf(present) @IsBoolean() aiReviewEnabled?: boolean;
+  /**
+   * 初审引擎。**只能取 `AI_ENGINES` 里的值**——这不是洁癖：`EngineRegistry` 对未知名一律
+   * resolve 到默认引擎，而 `probe` 也只探默认引擎，于是 T19 的「无路可退」判据
+   * （`!probe.ok && reviewer.engine === requested`）会把未知名误判成「已经发生过回退」，
+   * 从而**跳过降级**：哪怕默认引擎本身不健康，初审照样跑，且不写降级审计。
+   * 未知名在这里 400 掉，那条路径就不可达。
+   */
+  @ValidateIf(present) @IsIn([...AI_ENGINES], { message: `aiEngine 只能是 ${AI_ENGINES.join(' / ')}` })
+  aiEngine?: (typeof AI_ENGINES)[number];
+
+  @ValidateIf(present) @IsBoolean() llmSummaryEnabled?: boolean;
+
+  /**
+   * svn post-commit hook 令牌，**由管理员提供**（服务端不生成、不回读明文）：
+   * 服务端生成会多出一条「明文从 API 出去」的路径，而管理员本来就能直接拿到自己的 token。
+   * 长度 ≥ 16；传 null 表示清除（置回未配置，hook 端点恢复 404）。
+   */
+  @IsOptional() @IsString() @MinLength(HOOK_TOKEN_MIN_LENGTH, { message: `hookToken 至少 ${HOOK_TOKEN_MIN_LENGTH} 位` })
+  @MaxLength(512) hookToken?: string | null;
 }
