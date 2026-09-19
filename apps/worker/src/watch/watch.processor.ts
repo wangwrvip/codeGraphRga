@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
 import {
   HOOK_WAKE_KEY_PREFIX,
+  SVN_TIMEOUT_MS,
   impactJobId,
   loadPlatformConfig,
   watchJobId,
@@ -39,6 +40,13 @@ export type WatchQueue = Queue<WatchJobData | WatchScanJobData>;
 /** pg_advisory_lock 的两参命名空间键，同 change 内固定；换值等于放弃跨进程互斥 */
 export const DEFAULT_WATCH_LOCK_KEY = 4711;
 
+/**
+ * 单项目一轮的**租约时长**：与 watch worker 的 `lockDuration` 同源（同一常量，避免两处漂移）。
+ * `projects.status='syncing'` 超过这个时长仍未被任何人收尾 ⇒ 持有者已死（进程被杀 / 线程卡死），
+ * 守卫此时必须放手（D1②），否则一次中途死亡就让该项目的 watch 路径永久死亡。
+ */
+export const WATCH_LOCK_DURATION_MS = SVN_TIMEOUT_MS + 60_000;
+
 /** 唤醒扫描 job 名：必须与 T3 调度器（watch-scheduler.service.ts）的 SCAN_JOB_NAME 逐字一致 */
 export const WAKE_SCAN_JOB_NAME = 'wake-scan';
 /** 单项目 watch job 名：同上，与 T3 调度器的 PROJECT_WATCH_JOB_NAME 一致 */
@@ -63,7 +71,8 @@ export interface WakeRedis {
 
 /** 同步管道的最小契约：生产传 SvnSyncProcessor 实例 */
 export interface WatchSyncRunner {
-  process(job: Job<SvnSyncJobData>): Promise<void>;
+  /** 第二个参数显式声明游标归属——watch 是 last_synced_rev 的唯一所有者（见 SvnSyncProcessor.SyncRunOptions） */
+  process(job: Job<SvnSyncJobData>, opts?: { advanceCursor?: boolean }): Promise<void>;
 }
 
 export interface WatchDeps {
@@ -123,14 +132,24 @@ export class WatchProcessor {
     const repo = this.ds.getRepository(ProjectEntity);
     const project = await repo.findOne({
       where: { id: projectId },
-      select: { id: true, status: true, lastSyncedRev: true },
+      select: { id: true, status: true, lastSyncedRev: true, updatedAt: true },
     });
     if (!project) throw new Error(`项目 ${projectId} 不存在，无法执行提交监听`);
 
-    // ① 同步管道自己会把 status 置 syncing；已在同步中就跳过，不必再排队等锁
-    if (project.status === 'syncing') {
+    // ① 同步管道自己会把 status 置 syncing；已在同步中就跳过，不必再排队等锁。
+    //    但**必须有基于时间的过期接管**：进程在 svn update 与终态回写之间被杀（或同步线程卡死）时
+    //    status 就永远停在 syncing，此后每一轮（含 BullMQ 的 stalled 重试）都命中同一守卫 →
+    //    该项目的 watch 路径**永久死亡**，而且只写 info 跳过审计（不触发任何终态告警，完全静默）。
+    //    超过租约即视为陈旧：不再跳过，把真互斥交给下面的会话级咨询锁（同进程/跨进程都拦得住）。
+    const staleMs = project.updatedAt instanceof Date ? Date.now() - project.updatedAt.getTime() : Number.POSITIVE_INFINITY;
+    const stalled = !(staleMs < WATCH_LOCK_DURATION_MS);
+    if (project.status === 'syncing' && !stalled) {
       await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'skip', skip: 'already-syncing' });
       return emptyRound();
+    }
+    if (project.status === 'syncing') {
+      await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'takeover', skip: 'stale-syncing' });
+      console.warn(`[watch] 项目 ${projectId} 的 syncing 已超过租约 ${WATCH_LOCK_DURATION_MS}ms，按陈旧接管并重跑本轮`);
     }
 
     // ② 会话级咨询锁必须借 QueryRunner 独占一条连接：pg_advisory_lock 是会话级的，
@@ -226,10 +245,14 @@ export class WatchProcessor {
   /** 已持锁的一轮：复用 change 2 的同步管道 → 读回游标 → 取区间 → 投递影响面 */
   private async runLocked(projectId: number, before: number | null): Promise<WatchRoundResult> {
     // ③④ svn update|checkout → 增量索引 → commits upsert → last_synced_rev 推进
-    await this.sync.process({
-      data: { projectId, mode: 'auto' },
-      id: watchJobId(projectId),
-    } as unknown as Job<SvnSyncJobData>);
+    //    显式声明 advanceCursor=true：本路径是游标的唯一所有者，下面第⑤步读回的 after 才是「本批新增」的右端点。
+    await this.sync.process(
+      {
+        data: { projectId, mode: 'auto' },
+        id: watchJobId(projectId),
+      } as unknown as Job<SvnSyncJobData>,
+      { advanceCursor: true },
+    );
 
     // ⑤ 游标只有管道这一个写者，必须回库重读，不能用内存里的旧值推断
     const fresh = await this.ds.getRepository(ProjectEntity).findOne({
@@ -259,11 +282,31 @@ export class WatchProcessor {
     // ⑧ batchId 取 `${projectId}-${after}`：项目内单调递增，同一个 after 被处理两次也只产出同一个批次
     //    （下游按 jobId 去重；用时间戳会为同一 after 造出两个批次）
     const batchId = `${projectId}-${after}`;
+    const jobId = impactJobId(projectId, batchId);
+
+    // ⑨ 入队前**先查同 jobId 的既有 job**：batchId 内容无关，同一个 after 重放（游标回拨是运维唯一的重放/
+    //    恢复动作）会撞上同一个 jobId，而 bullmq 对仍在 completed/failed 集合里的 jobId 会让 `add` **静默
+    //    no-op**（不抛错、返回旧 job）—— 批次永远不再执行，且原来的实现还会无条件写下 phase='batch' 的成功审计
+    //    （谎报）。前一条在 failed 时重放同样不重跑 ⇒ 永久失败的批次无法靠重放救回，所以 failed 必须和
+    //    completed 一样 remove 后重投；只有在途（waiting/active/delayed）才是真正的幂等去重。
+    //    与 apps/api/src/queue/sync-queue.service.ts 的 enqueueSync 同一套模式（全仓本来就有正确先例）。
+    const existing = await this.queue.getJob(jobId);
+    if (existing) {
+      const state = await existing.getState();
+      if (state === 'completed' || state === 'failed') {
+        await existing.remove();
+        await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'impact-rerun', batchId, after, state });
+      } else {
+        await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'impact-duplicate', batchId, after, state });
+        return { revisions, batchId };
+      }
+    }
+
     await this.queue.add(
       IMPACT_JOB_NAME,
       { projectId, revisions, batchId },
       {
-        jobId: impactJobId(projectId, batchId),
+        jobId,
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: { age: 86400, count: 200 },

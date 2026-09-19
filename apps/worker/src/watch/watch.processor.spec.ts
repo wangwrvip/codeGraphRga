@@ -82,6 +82,8 @@ function makeDs(plan: {
   lockRow?: (alias: boolean) => unknown;
   unlockOk?: boolean;
   projectExists?: boolean;
+  /** UPDATE projects（启动对账）真实驱动回的第二元：受影响行数 */
+  healedProjects?: number;
 } = {}) {
   const queries: Query[] = [];
   const events: Array<{ kind: string; status: string; detail: Record<string, unknown> }> = [];
@@ -90,6 +92,9 @@ function makeDs(plan: {
     name: '项目甲',
     status: 'ready',
     lastSyncedRev: 4156,
+    // 默认「刚刚更新过」：syncing 守卫的过期接管（D1）按 updated_at 判老，
+    // 夹具给陈旧时间才代表「进程死在同步中途」，默认值必须是新鲜的，否则既有用例会被接管分支吃掉。
+    updatedAt: new Date(),
     ...s,
   }));
   let reads = 0;
@@ -146,14 +151,22 @@ function makeDs(plan: {
       }
       if (sql.includes('FROM commits')) return (plan.commits ?? []).map((revision) => ({ revision }));
       if (sql.startsWith('INSERT INTO notifications')) return [];
+      // 启动对账（D1①）是裸 UPDATE：真实驱动回的是 [rows, rowCount] 二元组，
+      // mock 必须照这个形状回，否则「忘了读 affected」的实现也能测成绿（真实形状由 int 用例守）
+      if (sql.startsWith('UPDATE projects')) return [[], plan.healedProjects ?? 0];
       return [];
     }),
   } as unknown as DataSource;
   return { ds, queries, runner, repo };
 }
 
-/** 只记录 add 入参的假队列（WatchProcessor 只用 add）；impact 与 watch 分属两条队列 */
-function makeQueue() {
+/**
+ * 只记录 add 入参的假队列（WatchProcessor 只用 add）；impact 与 watch 分属两条队列。
+ *
+ * `existing` 模拟 D2 的场景：同 jobId 的 impact job 已经躺在 bullmq 里（completed/failed 时
+ * `add` 会**静默 no-op**，连异常都没有，所以入队前必须先 getJob 查状态）。
+ */
+function makeQueue(existing?: { state: string }) {
   const add = () => {
     const adds: Array<{ name: string; data: Record<string, unknown>; opts: Record<string, unknown> }> = [];
     const queue = {
@@ -166,11 +179,17 @@ function makeQueue() {
   };
   const impact = add();
   const watch = add();
+  const remove = vi.fn(async () => undefined);
+  const getJob = vi.fn(async (_jobId: string) =>
+    existing ? { getState: async () => existing.state, remove } : undefined,
+  );
   return {
-    queue: impact.queue as unknown as WatchDeps['queue'],
+    queue: { ...impact.queue, getJob } as unknown as WatchDeps['queue'],
     watchQueue: watch.queue as unknown as WatchDeps['watchQueue'],
     adds: impact.adds,
     watchAdds: watch.adds,
+    getJob,
+    removed: remove,
   };
 }
 
@@ -199,10 +218,12 @@ function makeSync() {
 
 function makeProcessor(
   plan: Parameters<typeof makeDs>[0] = {},
-  opts: { cfg?: PlatformConfig; redisKeys?: string[] } = {},
+  opts: { cfg?: PlatformConfig; redisKeys?: string[]; impactJobState?: string } = {},
 ) {
   const { ds, queries, runner, repo } = makeDs(plan);
-  const { queue, watchQueue, adds, watchAdds } = makeQueue();
+  const { queue, watchQueue, adds, watchAdds, getJob, removed } = makeQueue(
+    opts.impactJobState ? { state: opts.impactJobState } : undefined,
+  );
   const sync = makeSync();
   const fake = makeRedis(opts.redisKeys ?? []);
   const processor = new WatchProcessor({
@@ -221,7 +242,7 @@ function makeProcessor(
         const [projectId, kind, status, detail] = q.params as [number, string, string, string];
         return { projectId, kind, status, detail: JSON.parse(detail) as Record<string, unknown> };
       });
-  return { processor, ds, queries, runner, repo, sync, adds, watchAdds, audits, redis: fake };
+  return { processor, ds, queries, runner, repo, sync, adds, watchAdds, audits, redis: fake, getJob, removed };
 }
 
 describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () => {
@@ -243,8 +264,18 @@ describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () =>
     expect(job.id).toBe('watch:7');
   });
 
+  it('N1：watch 是游标唯一所有者——调同步管道时显式声明 advanceCursor=true', async () => {
+    // last_synced_rev 是 watch 发现「新 revision」的唯一凭据。绕过 watch 的同步（管理端 sync/import/reindex、
+    // 历史页自动回源）若也推进它，watch 下一轮读到 before==after 就整批静默丢弃（不建影响面/不通知/不建评审，
+    // 且不写任何审计）。因此游标归属必须在**调用点**显式声明：watch 传 true，SyncWorkerService 传 false。
+    const { processor, sync } = makeProcessor();
+    await processor.runProjectWatch(7);
+
+    expect(sync.process.mock.calls[0][1]).toEqual({ advanceCursor: true });
+  });
+
   it('游标 4156→4159：取 (4156,4159] 的 3 条 revision 入队 1 个 impact job，jobId=impact:7:7-4159', async () => {
-    const { processor, adds, queries } = makeProcessor({
+    const { processor, adds, queries, audits } = makeProcessor({
       snapshots: [{ lastSyncedRev: 4156 }, { lastSyncedRev: 4159 }],
       commits: [4157, 4158, 4159],
     });
@@ -263,7 +294,57 @@ describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () =>
       removeOnComplete: { age: 86400, count: 200 },
       removeOnFail: { age: 86400 },
     });
+    // 只有真的投出去了才允许写成功审计（D2：原实现无条件写 phase='batch'，去重时谎报成功）
+    expect(audits().some((a) => a.detail.phase === 'batch' && a.detail.batchId === '7-4159')).toBe(true);
   });
+
+  it('D2：同 jobId 的 impact job 已 completed（游标回拨重放）→ 先 remove 再重投，写 impact-rerun 审计', async () => {
+    // batchId = `${projectId}-${after}` 是内容无关的：同一个 after 重放会产出同一个 jobId，
+    // 而该 job 还在 bullmq 的 completed 集合里时 `queue.add` **静默 no-op**（不抛错、返回旧 job）。
+    // 手动回拨游标正是运维唯一的重放/恢复动作，撞上就是「批次永远不再执行」且毫无提示。
+    const { processor, adds, getJob, removed, audits } = makeProcessor(
+      { snapshots: [{ lastSyncedRev: 4156 }, { lastSyncedRev: 4159 }], commits: [4157, 4158, 4159] },
+      { impactJobState: 'completed' },
+    );
+    const round = await processor.runProjectWatch(7);
+
+    expect(getJob).toHaveBeenCalledWith('impact:7:7-4159');
+    expect(removed).toHaveBeenCalledTimes(1);
+    expect(adds).toHaveLength(1);
+    expect(adds[0].opts.jobId).toBe('impact:7:7-4159');
+    expect(audits().some((a) => a.detail.phase === 'impact-rerun' && a.detail.batchId === '7-4159')).toBe(true);
+    expect(round).toEqual({ revisions: [4157, 4158, 4159], batchId: '7-4159' });
+  });
+
+  it('D2：同 jobId 的 impact job 已 failed（重试耗尽的批次）→ 同样重投，重放能把它救回来', async () => {
+    // 比 completed 更该修的一种：前一条已经终态失败时，重放连「重新排队」都不会发生
+    const { processor, adds, removed, audits } = makeProcessor(
+      { snapshots: [{ lastSyncedRev: 4156 }, { lastSyncedRev: 4159 }], commits: [4157, 4158, 4159] },
+      { impactJobState: 'failed' },
+    );
+    await processor.runProjectWatch(7);
+
+    expect(removed).toHaveBeenCalledTimes(1);
+    expect(adds).toHaveLength(1);
+    expect(audits().some((a) => a.detail.phase === 'impact-rerun')).toBe(true);
+  });
+
+  it.each(['waiting', 'active', 'delayed'])(
+    'D2：同 jobId 的 impact job 仍在途（%s）→ 不重复入队（这才是注释里想要的真幂等），写 impact-duplicate 审计',
+    async (state) => {
+      const { processor, adds, removed, audits } = makeProcessor(
+        { snapshots: [{ lastSyncedRev: 4156 }, { lastSyncedRev: 4159 }], commits: [4157, 4158, 4159] },
+        { impactJobState: state },
+      );
+      const round = await processor.runProjectWatch(7);
+
+      expect(removed).not.toHaveBeenCalled();
+      expect(adds).toHaveLength(0);
+      expect(audits().some((a) => a.detail.phase === 'impact-duplicate' && a.detail.batchId === '7-4159')).toBe(true);
+      expect(audits().some((a) => a.detail.phase === 'batch')).toBe(false); // 没投出去就不许写成功审计
+      expect(round).toEqual({ revisions: [4157, 4158, 4159], batchId: '7-4159' });
+    },
+  );
 
   it('sync 空转（after === before）→ 不入队、返回空批次', async () => {
     const { processor, adds } = makeProcessor({
@@ -311,6 +392,31 @@ describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () =>
       { projectId: 7, kind: 'watch', status: 'info', detail: { phase: 'skip', skip: 'already-syncing' } },
     ]);
     expect(runner.connect).not.toHaveBeenCalled(); // 状态检查在拿锁之前，不必占用连接
+  });
+
+  it('D1②：status=syncing 但 updated_at 早于租约（进程/线程死在同步中途）→ 不再跳过，交出咨询锁做真互斥', async () => {
+    // 守卫原本没有任何过期接管：进程被杀在 svn update 与终态之间，status 就永远停在 syncing，
+    // 此后每一轮（含 BullMQ 的 stalled 重试）都命中同一守卫 → watch 路径永久死亡且只写 info 跳过审计（静默）。
+    const { processor, sync, adds, audits, runner } = makeProcessor({
+      snapshots: [{ status: 'syncing', updatedAt: new Date(Date.now() - 20 * 60_000) }],
+    });
+    const round = await processor.runProjectWatch(7);
+
+    expect(sync.process).toHaveBeenCalledTimes(1); // 陈旧 syncing 不再是死刑
+    expect(runner.connect).toHaveBeenCalled(); // 真互斥交给会话级咨询锁
+    expect(audits().some((a) => a.detail.phase === 'takeover' && a.detail.skip === 'stale-syncing')).toBe(true);
+    expect(audits().some((a) => a.detail.skip === 'already-syncing')).toBe(false);
+    expect(adds).toHaveLength(0);
+    expect(round).toEqual({ revisions: [], batchId: null });
+  });
+
+  it('D1②：status=syncing 且 updated_at 缺失 → 按陈旧处理（宁可多试一次咨询锁，也不永久跳过）', async () => {
+    // updated_at 是 NOT NULL 列，取不到只可能是查询/装配出错；此时 fail-open 到咨询锁是安全的兜底
+    const { processor, sync, audits } = makeProcessor({ snapshots: [{ status: 'syncing', updatedAt: undefined }] });
+    await processor.runProjectWatch(7);
+
+    expect(sync.process).toHaveBeenCalledTimes(1);
+    expect(audits().some((a) => a.detail.phase === 'takeover')).toBe(true);
   });
 
   it('拿不到咨询锁（另一进程正在同步同一项目）→ 跳过并释放 QueryRunner', async () => {
@@ -469,6 +575,25 @@ describe('watch 分派与 T3 调度器的 job 名契约', () => {
     const names = Object.fromEntries(schedulerTemplates.map((t) => [t.id, t.name]));
     expect(names['watch:1']).toBe(PROJECT_WATCH_JOB_NAME);
     expect(names['watch-scan']).toBe(WAKE_SCAN_JOB_NAME);
+  });
+});
+
+describe('WatchWorkerService.reconcileStaleSyncing（D1① 启动对账）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('启动时把上一个进程死在同步中途遗留的 syncing 回收成 ready，并回读受影响行数', async () => {
+    // 无时间条件的对账：worker 重启正是本缺陷的成因（进程在 svn update 与终态之间被换掉），
+    // 启动时本进程不可能有正在跑的同步，回收最贴切；运行期卡死交给守卫的过期接管（D1②）。
+    const { ds, queries } = makeDs({ healedProjects: 2 });
+    const healed = await new WatchWorkerService(ds).reconcileStaleSyncing();
+
+    // 裸 query() 的 UPDATE/DELETE 回的是 [rows, rowCount] 二元组：不读 affected 只会拿到数组或 undefined
+    expect(healed).toBe(2);
+    const sql = queries.map((q) => q.sql).find((s) => s.startsWith('UPDATE projects'));
+    expect(sql).toMatch(/SET\s+status\s*=\s*'ready'/);
+    expect(sql).toMatch(/WHERE\s+status\s*=\s*'syncing'/);
   });
 });
 

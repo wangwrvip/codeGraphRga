@@ -11,6 +11,26 @@ import { writeAudit } from './audit';
 
 type FsProbe = (dir: string) => boolean;
 
+/**
+ * 调用方对**游标归属**的显式声明。
+ *
+ * `last_synced_rev` 同时是两件事：① `svn log -r {last+1}:HEAD` 的起点；② watch 链路发现「新 revision」
+ * 的唯一凭据（watch 读同步前后的游标差量，把 (before, after] 交给影响面→通知→评审）。
+ *
+ * 因此**只有 watch 路径**可以推进它。绕过 watch 直投 `QUEUE_SVN_SYNC` 的路径（管理端
+ * `sync`/`import`/`reindex`、历史页自动回源）由裸 `process` 消费：它们一旦也推进游标，watch 下一轮
+ * 就读到 before==after、直接返回空批次 —— 那些 revision **永远不会**被算影响面、不会通知、不会建评审，
+ * 且不留任何审计（静默）；崩溃恢复时「手动同步到 watch 恢复之间到货的提交」也会被一并吞掉。
+ * 手动同步的语义只是「把工作副本追平」，本就不该顺带产出通知/评审。
+ *
+ * 默认 true 仅为保持既有直接调用语义不变；**生产两个调用点都必须显式声明**：
+ * `SyncWorkerService`（队列路径）传 false、`WatchProcessor`（watch 路径）传 true。
+ */
+export interface SyncRunOptions {
+  /** 是否推进 last_synced_rev（= 本次调用是否代表「游标所有者」）。默认 true */
+  advanceCursor?: boolean;
+}
+
 export class SvnSyncProcessor {
   constructor(
     private readonly ds: DataSource,
@@ -21,7 +41,7 @@ export class SvnSyncProcessor {
     private readonly hasWorkingCopy: FsProbe = (dir) => existsSync(join(dir, '.svn')),
   ) {}
 
-  async process(job: Job<SvnSyncJobData>): Promise<void> {
+  async process(job: Job<SvnSyncJobData>, opts: SyncRunOptions = {}): Promise<void> {
     const repo = this.ds.getRepository(ProjectEntity);
     const project = await repo.findOneByOrFail({ id: job.data.projectId });
     const workdir = projectWorkdir(this.productsRoot, await this.productSlug(project.productId), project.slug);
@@ -93,11 +113,13 @@ export class SvnSyncProcessor {
     }
     const head = entries.reduce((m, e) => Math.max(m, e.revision), project.lastSyncedRev ?? 0);
 
-    // ⑤ 终态回写
+    // ⑤ 终态回写。游标是否推进由调用点声明（见 SyncRunOptions）：非 watch 路径**不写** last_synced_rev，
+    //    把「新 revision 的发现」整批留给 watch 下一轮产出，避免绕过 watch 的同步把批次静默吞掉。
+    const advanceCursor = opts.advanceCursor ?? true;
     const patch: Partial<ProjectEntity> = { status: 'ready' };
-    if (head > (project.lastSyncedRev ?? 0)) patch.lastSyncedRev = head;
+    if (advanceCursor && head > (project.lastSyncedRev ?? 0)) patch.lastSyncedRev = head;
     await repo.update(project.id, patch);
-    await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'done', head });
+    await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'done', head, cursorAdvanced: advanceCursor });
   }
 
   /** api 加密的 {username,password} blob → worker 解密组装 SvnAuth；匿名项目返回 undefined */

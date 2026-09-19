@@ -6,7 +6,6 @@ import { DATA_SOURCE, ProjectEntity } from '@kb/db';
 import {
   QUEUE_IMPACT,
   QUEUE_WATCH,
-  SVN_TIMEOUT_MS,
   assertMasterKeyUsable,
   createCredentialCipher,
   loadPlatformConfig,
@@ -18,7 +17,7 @@ import { createCodegraphClient } from '@kb/codegraph-client';
 import { SvnSyncProcessor } from '../sync/svn-sync.processor';
 import { writeAudit } from '../sync/audit';
 import { WatchSchedulerService } from './watch-scheduler.service';
-import { WatchProcessor, dispatchWatchJob, type WatchQueue } from './watch.processor';
+import { WATCH_LOCK_DURATION_MS, WatchProcessor, dispatchWatchJob, type WatchQueue } from './watch.processor';
 
 /**
  * 提交监听的 worker：装配 watch 链路的全部外部依赖，并持有 worker 与调度器。
@@ -44,6 +43,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit(): Promise<void> {
     const cfg = loadPlatformConfig(process.cwd());
     await assertMasterKeyUsable(this.ds, cfg.masterKey); // 拒启语义与 api/SyncWorkerService 一致
+    await this.reconcileStaleSyncing();
     const cipher = cfg.masterKey ? createCredentialCipher(cfg.masterKey) : null;
     const svn = new SvnClient();
     const sync = new SvnSyncProcessor(this.ds, cipher, svn, createCodegraphClient(), cfg.productsRoot);
@@ -69,7 +69,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     this.worker = new Worker(QUEUE_WATCH, (job) => dispatchWatchJob(processor, job), {
       connection: cfg.redis,
       concurrency: 1, // 单项目 watch 串行：一个项目的 svn update 不该和另一个项目抢带宽/索引
-      lockDuration: SVN_TIMEOUT_MS + 60_000,
+      lockDuration: WATCH_LOCK_DURATION_MS, // 与守卫的过期接管同源：超过它就认定持有者已死（见常量注释）
     });
     this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
     this.worker.on('error', (err) => console.error(`[watch] worker 异常：${err.message}`));
@@ -78,6 +78,31 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     this.scheduler = new WatchSchedulerService(this.ds, this.watchQueue as WatchQueue, cfg);
     await this.scheduler.syncSchedules();
     console.log(`[watch] 已连接 ${QUEUE_WATCH}（concurrency=1）并完成调度对账`);
+  }
+
+  /**
+   * 启动对账（D1①）：把上一个进程死在同步中途遗留的 `status='syncing'` 无条件回收成 `ready`。
+   *
+   * `SvnSyncProcessor` 第一行就把 status 置 syncing，只有跑到终态回写才会改回 ready/error；进程在两者
+   * 之间被杀（`nest start --watch` 热重启、容器重调度、OOM）时这个状态就永远留着，而 watch 轮次的
+   * `status==='syncing'` 守卫会把此后每一轮都跳成 `info` 审计 —— 不触发任何终态告警，该项目的 watch
+   * 路径从此永久死亡（BullMQ 的 stalled 重试也会撞上同一守卫）。worker 重启正是本缺陷的成因，
+   * 而启动时本进程不可能有正在跑的同步，所以这里无条件回收最贴切。
+   *
+   * 与守卫里的租约过期接管（`WatchProcessor` 的 D1②）互补：这里治「重启遗留」的即时回收，
+   * 那里治「worker 没重启但同步线程卡死」。
+   *
+   * 裸 `query()` 的 UPDATE 回的是 `[rows, rowCount]` 二元组：行数只能从第二个元素读（读 `.length` 会恒假）。
+   * 返回回收行数，便于观测与用例断言。
+   */
+  async reconcileStaleSyncing(): Promise<number> {
+    const [, affected] = (await this.ds.query(`UPDATE projects SET status='ready' WHERE status='syncing'`)) as [
+      unknown,
+      number,
+    ];
+    const healed = Number(affected) || 0;
+    if (healed > 0) console.warn(`[watch] 启动对账：回收 ${healed} 个卡在 syncing 的项目（上一个进程死在同步中途）`);
+    return healed;
   }
 
   /**

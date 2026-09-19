@@ -30,7 +30,10 @@ export class SyncWorkerService implements OnModuleInit, OnModuleDestroy {
 
     this.worker = new Worker<SvnSyncJobData>(
       QUEUE_SVN_SYNC,
-      (job) => processor.process(job),
+      // 队列路径（管理端 sync/import/reindex、历史页自动回源）**不推进 last_synced_rev**：
+      // 游标是 watch 的发现凭据，由 watch 下一轮把 (before, after] 交给影响面→通知→评审。
+      // 这里推进游标会让那些 revision 变成 watch 眼里的「空转」而永久丢失（详见 SvnSyncProcessor.SyncRunOptions）。
+      (job) => processor.process(job, { advanceCursor: false }),
       { connection: { host: cfg.redis.host, port: cfg.redis.port }, concurrency: 1, lockDuration: SVN_TIMEOUT_MS + 60_000 },
     );
     this.worker.on('failed', async (job, err) => {

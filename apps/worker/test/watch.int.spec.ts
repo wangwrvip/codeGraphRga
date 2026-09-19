@@ -15,6 +15,7 @@ import {
   impactJobId,
   loadPlatformConfig,
   projectWorkdir,
+  syncJobId,
   watchNowJobId,
 } from '@kb/shared';
 import { SvnClient } from '@kb/svn-client';
@@ -48,6 +49,7 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
   let tmpRepo: string;
   let trunkUrl: string;
   let productsRoot: string;
+  let syncProc: SvnSyncProcessor;
   let productRow: { id: number };
   let projectRow: { id: number };
   let badRow: { id: number };
@@ -134,6 +136,7 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
     watchQueue = new Queue(QUEUE_WATCH, { connection: conn });
     impactQueue = new Queue(QUEUE_IMPACT, { connection: conn });
     const sync = new SvnSyncProcessor(ds, null, new SvnClient({ timeoutMs: 60_000 }), new CliCodegraphClient(), productsRoot);
+    syncProc = sync;
     processor = new WatchProcessor({ ds, svn: new SvnClient(), sync, queue: impactQueue, watchQueue, redis, cfg });
     worker = new Worker(QUEUE_WATCH, (job) => dispatchWatchJob(processor, job), { connection: conn, concurrency: 1 });
     await worker.waitUntilReady();
@@ -314,5 +317,114 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
     );
     const notes3 = await ds.query(`SELECT user_id FROM notifications WHERE project_id=$1`, [badRow.id]);
     expect(notes3.filter((n: { user_id: number }) => n.user_id === adminRow.id)).toHaveLength(2); // 新事故 → 必须再告警
+  }, 300_000);
+
+  it('N1：绕过 watch 的同步不推进游标 → 到货的 revision 由 watch 下一轮产出批次，而不是被静默吞掉', async () => {
+    // 直投 QUEUE_SVN_SYNC 的路径（管理端 sync/import/reindex、历史页自动回源）由裸进程消费，
+    // 它一旦推进 last_synced_rev，watch 下一轮就读到 before==after → 整批静默丢弃：
+    // 不建影响面、不通知、不建评审，且不留任何审计。这里用**与 SyncWorkerService 逐字相同的调用形状**
+    // （process(job, {advanceCursor:false})）复现那条路径。
+    const cursorBefore = (await project(projectRow.id)).last_synced_rev as number;
+    await commitFile('fifth.c', 'int fifth(void){return 5;}');
+    const head = cursorBefore + 1;
+    // 审计行号水位：把「队列路径那次同步」自己写的 done 行与随后 watch 轮写的区分开
+    const marker = (
+      await ds.query(`SELECT COALESCE(max(id),0)::int AS m FROM sync_events WHERE project_id=$1`, [projectRow.id])
+    )[0].m as number;
+
+    await syncProc.process(
+      { id: syncJobId(projectRow.id), data: { projectId: projectRow.id, mode: 'auto' }, attemptsMade: 1 } as never,
+      { advanceCursor: false },
+    );
+    // 工作副本与 commits 都追平了……
+    expect(await commitRevs(projectRow.id)).toContain(head);
+    expect((await project(projectRow.id)).status).toBe('ready');
+    // ……但游标必须原地不动，否则这一批就没有任何链路会处理它
+    expect((await project(projectRow.id)).last_synced_rev).toBe(cursorBefore);
+    // 队列路径自己的收尾审计要如实标注「本次没有推进游标」，运维据此能看懂游标为何没动
+    const queueDone = await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND id>$2 AND kind='svn' AND status='info'
+         AND detail->>'phase'='done' ORDER BY id DESC LIMIT 1`,
+      [projectRow.id, marker],
+    );
+    expect(queueDone).toHaveLength(1);
+    expect(queueDone[0].detail.cursorAdvanced).toBe(false);
+
+    // watch 下一轮才把 (cursorBefore, head] 交给影响面
+    const round = await processor.runProjectWatch(projectRow.id);
+    expect(round).toEqual({ revisions: [head], batchId: `${projectRow.id}-${head}` });
+    expect(await impactJobs()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: impactJobId(projectRow.id, `${projectRow.id}-${head}`) })]),
+    );
+    const batch = await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='watch' AND status='ok'
+         AND detail->>'phase'='batch' AND detail->>'batchId'=$2`,
+      [projectRow.id, `${projectRow.id}-${head}`],
+    );
+    expect(batch).toHaveLength(1);
+    // 同一条收尾审计在 watch 轮里必须是 true：游标确实由 watch 推进了
+    const watchDone = await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND id>$2 AND kind='svn' AND status='info'
+         AND detail->>'phase'='done' ORDER BY id DESC LIMIT 1`,
+      [projectRow.id, marker],
+    );
+    expect(watchDone[0].detail.cursorAdvanced).toBe(true);
+  }, 300_000);
+
+  it('D1②：卡在 syncing 的项目在租约过期后被接管重跑（否则 watch 路径永久死亡且完全静默）', async () => {
+    await ds.query(`UPDATE projects SET status='syncing', updated_at=now() - interval '30 minutes' WHERE id=$1`, [projectRow.id]);
+
+    const round = await processor.runProjectWatch(projectRow.id);
+
+    expect(round).toEqual({ revisions: [], batchId: null }); // 无新提交，但同步管道确实跑过了
+    expect((await project(projectRow.id)).status).toBe('ready'); // 被接管 → 终态回写把 status 带回 ready
+    const events = await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='watch' AND detail->>'phase' IN ('takeover','skip')
+        ORDER BY id DESC LIMIT 1`,
+      [projectRow.id],
+    );
+    expect(events[0].detail).toEqual({ phase: 'takeover', skip: 'stale-syncing' });
+  }, 300_000);
+
+  it('D1①：启动对账把上一个进程死在同步中途遗留的 syncing 回收成 ready（真实 PG + affected 二元组）', async () => {
+    await ds.query(`UPDATE projects SET status='syncing' WHERE id=$1`, [projectRow.id]);
+
+    const healed = await new WatchWorkerService(ds).reconcileStaleSyncing();
+
+    // 裸 query() 的 UPDATE 回 [rows, rowCount]：读错元素会拿到数组/undefined，故先钉住类型
+    expect(typeof healed).toBe('number');
+    expect(healed).toBeGreaterThanOrEqual(1);
+    expect((await project(projectRow.id)).status).toBe('ready');
+  }, 60_000);
+
+  it('D2：同 jobId 的 impact job 已 completed 时重放 → 先移除再重投（不然 queue.add 静默 no-op，批次永远不再执行）', async () => {
+    // batchId = `${projectId}-${after}` 与内容无关：游标回拨重放会产出同一个 jobId，而 bullmq 对仍在
+    // completed 集合里的 jobId 让 add 变成**静默 no-op**（无异常、返回旧 job）—— 现场证据见 T21（dev Redis
+    // 的 bull:commit-impact:impact:3:3-4156）。用真 Redis（db15）+ 真 completed job 复现这条链路。
+    // ARRANGE：本用例只考「重放」这一件事，先把状态摆正，避免被上一个用例的遗留状态干扰
+    await ds.query(`UPDATE projects SET status='ready' WHERE id=$1`, [projectRow.id]);
+    const after = (await project(projectRow.id)).last_synced_rev as number;
+    const batchId = `${projectRow.id}-${after}`;
+    const jobId = impactJobId(projectRow.id, batchId);
+
+    const probe = new Worker(QUEUE_IMPACT, async () => undefined, { connection: conn });
+    await probe.waitUntilReady();
+    await impactQueue.add('impact', { projectId: projectRow.id, revisions: [after], batchId }, { jobId });
+    expect(await until(async () => (await (await impactQueue.getJob(jobId))?.getState()) === 'completed')).toBe(true);
+    await probe.close();
+
+    // 重放：游标回拨一格，watch 轮会重新产出**同一个 after**（= 同一个 batchId/jobId）
+    await ds.query(`UPDATE projects SET last_synced_rev=$2 WHERE id=$1`, [projectRow.id, after - 1]);
+    const round = await processor.runProjectWatch(projectRow.id);
+
+    expect(round).toEqual({ revisions: [after], batchId });
+    const replay = await impactQueue.getJob(jobId);
+    expect(await replay?.getState()).toBe('waiting'); // 真的重新排队了，而不是被静默吞掉
+    const rerun = await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='watch' AND detail->>'phase'='impact-rerun'`,
+      [projectRow.id],
+    );
+    expect(rerun).toHaveLength(1);
+    expect(rerun[0].detail).toMatchObject({ batchId, state: 'completed' });
   }, 300_000);
 });
