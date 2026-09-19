@@ -182,4 +182,8 @@
 
 > 原计划《全局约束》白名单第 11 项声明可改 `apps/api/src/projects/{dto,view,service}`，但原 22 个任务无一认领；而 `commit-watch-notify` 的「间隔项目级可配」「静默时段」、`code-review-workflow` 的「时限与提醒渠道项目级可配」「自动评审开关」等 SHALL 要求依赖该配置面，T4 亦查出 hook token 无配置入口。
 
-- [ ] 7.1 项目级配置读写：扩展 `PATCH /admin/projects/:id`（watch 间隔钳位 [10,86400] / 静默时段 / 自动评审 / 默认评审人 / 评审时限与升级 / AI 引擎与开关 / hook token 由管理员提供且长度 ≥16、只回掩码）；同步 `toViewRow`、`toProjectView` 与 DTO 三处投影；`/api/hooks/` 增加限速
+- [x] 7.1 项目级配置读写：扩展 `PATCH /admin/projects/:id`（watch 间隔钳位 [10,86400] / 静默时段 / 自动评审 / 默认评审人 / 评审时限与升级 / AI 引擎与开关 / hook token 由管理员提供且长度 ≥16、只回掩码）；同步 `toViewRow`、`toProjectView` 与 DTO 三处投影；`/api/hooks/` 增加限速
+  - **⭐ T22 交付（`b55d2a6`）**：`PATCH /admin/projects/:id` 扩 10 字段（watch 间隔钳位 [10,86400] / 静默时段 / 自动评审 / 默认评审人 / 评审时限与升级 / AI 引擎与开关 / LLM 摘要 / hookToken ≥16 且 `null` 清除）+ 三处投影（DTO/toViewRow/toProjectView）+ `ops/nginx.conf` 对 `/api/hooks/` 限速（10r/s + burst 20）。
+  - **⭐ T22 关闭了 T19 遗留的「未知名引擎」陷阱**：`@IsIn([...AI_ENGINES])` 约束取值；全仓 grep 确认 `projects.ai_engine` 的**生产写路径只有两条**（PATCH 已守住；`create()` 的 INSERT 列清单无该字段、走 DB DEFAULT），worker 侧所有项目行写入均不碰 `ai_engine`；两处 `reviews.ai_engine` 值源于同一 `SELECT`，一并收口。**残留**：无 DB CHECK ⇒ 运维直接改库仍可写非法值（需新迁移，`packages/db/**` 不在白名单）。
+  - **⭐ T22 抓到并修掉一类「假通过」**：3 条「非法值 → 400」用例**通过的原因不对**——`whitelist` 剥掉未声明字段后 service 的「无可更新字段」也回 400 ⇒ **一条 DTO 约束都没有它们照样绿**；改强为断言 `message` 是**数组**（校验层形状）+ 报错点名该字段。**审查者 3 组独立注入确认改强后真能咬住**（含 `expected 200 to be 400` 证明非法 token 真会落库）。
+  - **记账转最终审查**：① **`QuietHoursDto.tz` 只校验「非空字符串 ≤64」、不校验 IANA 时区** ⇒ `quiet-hours.ts` 捕获 RangeError 后**按 UTC 判定** ⇒ 管理员打错时区会让通知在错误时段被**静默**（**与 T9 记账 ③ 同一个洞**；class-validator 自带 `@IsTimeZone()`，一个装饰器可关）；② `POST /admin/projects`（create）**无 `hookToken` 入口** ⇒ 新建项目配 token 需两步（补它要改 `CreateProjectDto` 与既有 INSERT，**属新增分支而非追加**，超出白名单）；③ nginx 限速**只在 web 前置层**，`ops/docker-compose.yml` 直暴 api 端口 ⇒ 绕过 nginx 直连无限速（部署面知情项）；④ `defaultReviewerIds` 无 `@ArrayMaxSize`；⑤ `int spec` 一条「空 body → 400」用例标题点名消息但只断言状态码。

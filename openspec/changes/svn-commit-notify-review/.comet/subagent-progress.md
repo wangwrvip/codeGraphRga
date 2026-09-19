@@ -1456,3 +1456,22 @@ diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐�
 - **交接 2**：`projects.service.ts` 的**既有缺陷 B**（`!r[0]` 死代码守卫）——**协调者倾向只评估、不改**，因该文件是白名单第 11 项、约束是「**追加**…既有分支不动」⇒ 修它属改既有分支；**已告知若认为应修须先问**。
 - **交接 3**：hook token 由管理员提供、**≥16**、`null` 清除（hook 端点恢复 404）、**只回掩码**；AES-256-GCM 三元组 api 加密/worker 解密、**绝不下发 `*_enc/_iv/_tag` 或明文**、审计不落明文；`ops/nginx.conf` 限速不可行则改应用层守卫并说明取舍。
 - **注入的测试质量硬要求**：含「**注入后请确认红的正是你想验的那条**——若没红说明断言不够狠，**先修强断言**」（本 change 刚有「用例第一次注入没红因为断言太宽」的先例）；注入实验纪律（仓外或还原 + `md5sum -c`；`/tmp` 基线 → 净增 → 清理）。
+
+#### T22 记录（提交 `b55d2a6`，审查在飞）—— **最后一个实现任务**
+
+- **⭐ 中断处置**：第一次派发**停在注入实验中途**（最后一句「Not red — and that's informative: my injection was incomplete（`toViewRow` didn't map the column）。Completing it.」）。**协调者独立核验现场**：全部产物未提交、无报告；**但代码无注入残留**（单测 25/25、集成 11/11、全量 716）⇒ **「实现完整但未提交」**情形 ⇒ 恢复它收口（**并明确要求「别接受一个没红的注入」**）。
+- 交付：7 文件（5 产品 + 2 spec）；单测 **25/25**、集成 **11/11**、全量 **716 passed**、集成 **271 passed / 2 skipped**、`pnpm -r build` 全绿、控制字节全 0（协调者实跑确认前三项）。
+- **⭐⭐ 它抓到本 change 一直在追的那类问题，两个**：
+  1. **假通过**：3 条「非法值 → 400」用例**通过的原因不对**——`whitelist` 剥掉未声明字段后，service 的「无可更新字段」也回 400 ⇒ **一条 DTO 约束都没有它们照样绿**。改强为 `expectRejected()`（断言 `message` 是**数组**＝校验层形状 + 报错点名该字段）⇒ 重注入立刻红。
+  2. **注入没红**：注入只改 view、没改 `toViewRow` ⇒ 没红。**它判定「注入不完整」而非「用例太弱」**，补完整后红在 `expected [ 'hookTokenMasked', 'hookTokenEnc' ] to deeply equal [ 'hookTokenMasked' ]`。**它跑了不完整（11/11 全绿）与完整（1 failed）两轮并都写进报告。**
+- **三问回答**：① 补完整后真红（且未据「没红」下过「用例咬不住」的结论）；② **交接 2 的 `!r[0]` 一行未动**——核验结论：确是死代码，但 `return this.get(id)` 里 `get()` 的 404 守卫才是生效守卫 ⇒ **行为后果为零**；改它属改既有函数体、越出白名单第 11 项 ⇒ 只评估、记账（**建议若要清理优先「删掉该行、语义全交给 `get()`」**）；③ **交接 1 选 (a) 已在所有 API/worker 写路径上关掉陷阱**——`projects.ai_engine` 的**唯一**写路径是 `projects.service.ts:137`（现由 `@IsIn([...AI_ENGINES])` 守住）；`create()` 的 INSERT **列清单无 `ai_engine`**（走 DB DEFAULT）且 `CreateProjectDto` 无该字段；另两处写的是 **`reviews` 表**、值源于 `SELECT p.ai_engine`（**源头同一个、一并收口**）。**T19 的 `ai-review.processor.ts`/`engine-registry.ts` 一字未改。**
+- **它如实报的 3 条顾虑（协调者裁决：全部记账/转 T23）**：① **`POST /admin/projects`（create）无 `hookToken` 入口**（简报只要求 PATCH）⇒ 新建项目配 token 需两步；补它要改 `CreateProjectDto` 与既有 INSERT，**属新增分支而非追加** ⇒ 它没做，**转最终审查裁决**；② **`ai_engine` 只有 API 边界约束、没有 DB CHECK** ⇒ 运维**直接改库**仍可写非法值（需新迁移，超出文件白名单）——**残留项描述准确**；③ **nginx 限速按来源 IP 建桶** ⇒ svn 与 api 同 NAT 时共用一个桶，且 **svn post-commit 脚本需容忍 429** ⇒ **转 T23 文档**。
+- 协调者给审查者的五项重点：① 凭据安全（只回掩码/绝不下发 `*_enc`/审计不落明文/hookToken=null 后 hook 端点恢复 404/`@Roles('admin')` 不变）＋**改强后的 400 用例是否真能咬住**；② `ProjectViewDto` 加字段是否破坏既有构造方（**须跑 build 核验**）；③ **nginx 语法与上下文**（`limit_req_zone` 必须在 http；核实「Dockerfile.web 装到 http 上下文」的声称；`limit_req` 是否真覆盖 `/api/hooks/`；**429 是否会破坏 svn post-commit**）；④ `!r[0]` 是否真未动；⑤ **交接 1 的写路径枚举是否完整**（全仓 grep `ai_engine` 的**写**路径，含裸 SQL——**若找到第三条能写入非法值的路径即为 Important**）。
+
+#### T22 审查结果（opus）—— **通过，无 Important**
+
+- **审查者的独立验证（不引用报告）**：① **3 组独立注入**验证改强后的 400 用例真能咬住（`@IsIn`→`@IsString()` ⇒ 1 红；去掉 `@IsBoolean()` ⇒ 2 红，证明 `present` 形态是真装饰器；去掉 `@MinLength(16)` ⇒ unit+int 各 1 红，**`expected 200 to be 400` 证明非法 token 真会落库**）；② **自己跑 `pnpm -r build`=exit 0** 确认 `ProjectViewDto` 加必填字段零破坏（全仓 `ProjectViewDto` 构造方只有 `toProjectView` 一处，web 侧纯只读）；③ **真跑 `nginx -t`**（docker `nginx:alpine`）→ `syntax is ok`；并用**桩上游独立复现**限速：30 连打 `/api/hooks/svn/1` ⇒ **前 22 个 501、后 8 个 429**（10r/s + burst 20 正好）；对照 `GET /api/projects` ⇒ **0 个 429**；④ 全仓 grep 复核 `projects.ai_engine` 写路径枚举**完整**（**未找到第三条生产路径**；唯二「第三条」在测试夹具里）；⑤ `!r[0]` 在 diff 中是**上下文行**，全 diff 仅 4 行删除**且全是 import 行**。
+- **安全面逐条核实**：`toViewRow` 根本不映射 `hook_token_enc/iv/tag`（**视图层结构上无从泄露**）；明文与密文三元组分列（明文只活在调用栈内、**不入库不入审计**）；`cipherOrThrow` 复用既有 `createCredentialCipher`（与 credentials 同一 AES-256-GCM 口径），int spec 用平台主密钥**解回原值**证明不是存了坨垃圾；`hookToken: null` 后 hook 端点**真的恢复 404**（先断言清前 token 可用 202 + redis 键 `'1'` 作非空基准）；`@Roles('admin')` 不变。
+- **nginx 两条顾虑经审查者判定「不破坏既有功能」**：限速 10r/s 对 post-commit 事件级流量有 3 个数量级余量；**post-commit 在事务提交之后执行、其 HTTP 结果不影响提交本身**，429 最坏只是「这次唤醒没生效」、下一轮询 tick 兜底（该语义已被 `full-loop.int.spec.ts:823` 的「hook + 轮询两路并存不重复不漏」钉住）。
+- **记账（转最终审查）**：① **`QuietHoursDto.tz` 不校验 IANA 时区** ⇒ 管理员打错时区会让通知在**错误时段被静默**（与 **T9 记账 ③ 同一个洞**；class-validator 自带 `@IsTimeZone()`，**一个装饰器可关**）；② `POST /admin/projects`（create）无 `hookToken` 入口（补它属新增分支、超白名单）；③ nginx 限速只在 web 前置层，`docker-compose.yml` 直暴 api 端口 ⇒ 绕过 nginx 无限速（部署面知情项）；④ `defaultReviewerIds` 无 `@ArrayMaxSize`；⑤ 一条「空 body → 400」用例标题点名消息但只断言状态码。
+- **已勾选**：计划 Task 22 + `tasks.md` 7.1。

@@ -2332,7 +2332,7 @@ EOF
 - [ ] **Step 4: 跑测试确认通过**
 - [ ] **Step 5: 实现 `/api/hooks/` 限速**（nginx 或应用层；若无法自动化验证，在报告写明取舍与手工验证方式）
 - [ ] **Step 6: 跑全量单测 + 集成 + `pnpm -r build` 确认无回归**
-- [ ] **Step 7: 勾选并提交**（Task 22：由协调者验收后勾选并提交）
+- [x] **Step 7: 勾选并提交**（Task 22：由协调者验收后勾选并提交）
 
 **Consumes**：T2 的 `projects` 新列与 `ProjectEntity`；T4 的 `maskHookToken` 与 hook 端点语义。
 **Produces**：项目级配置的读写入口，使 `commit-watch-notify` / `code-review-workflow` 的「项目级可配」SHALL 要求可被验收。
