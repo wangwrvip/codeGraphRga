@@ -49,6 +49,7 @@ vi.mock('bullmq', () => ({
 }));
 
 import { Queue } from 'bullmq';
+import { WatchProcessor } from './watch.processor';
 import { WatchSchedulerService } from './watch-scheduler.service';
 
 type WatchQueue = Queue<WatchJobData | WatchScanJobData>;
@@ -194,6 +195,27 @@ describe('WatchSchedulerService 对账', () => {
 
     expect(upsertEvery('watch:1')).toBe(10000);
     expect(upsertEvery('watch:2')).toBe(60000);
+  });
+
+  it('项目未配（NULL）时回落的是 cfg.watch.defaultIntervalSec（= KB_WATCH_INTERVAL_SEC），不是写死的常量 60', async () => {
+    // N-2：原先 projectSchedule 用的是 `effectiveIntervalSec(watchIntervalSec)` 的**默认参数**
+    // （常量 WATCH_DEFAULT_INTERVAL_SEC = 60），于是 cfg.watch.defaultIntervalSec 在生产代码里
+    // **零读取方**——env 设 300，所有 watch_interval_sec IS NULL 的项目仍按 60s 轮询，
+    // 而 deploy.md / DTO 注释 / design 配置表都写着「未配回落 KB_WATCH_INTERVAL_SEC」。
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }], makeCfg({ defaultIntervalSec: 300 }));
+    await svc.syncSchedules();
+
+    expect(upsertEvery('watch:1')).toBe(300000);
+  });
+
+  it('env 默认值同样受钳位与归一保护：0 / NaN（空串渲染）回落常量 60，不会产出 every=0 的非法调度', async () => {
+    for (const bad of [0, Number(''), Number.NaN]) {
+      const { svc } = makeService([{ id: 1, watchIntervalSec: null }], makeCfg({ defaultIntervalSec: bad }));
+      await svc.syncSchedules();
+      expect(upsertEvery('watch:1'), `defaultIntervalSec=${String(bad)}`).toBe(60000);
+      state.upserts.length = 0;
+      state.schedulers.clear();
+    }
   });
 
   it('同 id 同 every 但 job 名/载荷已变（滚动重启后契约升级）→ 覆盖修复，不得判为已最新', async () => {
@@ -368,5 +390,91 @@ describe('WatchSchedulerService 生命周期与单项目重建', () => {
 
     expect(state.removed).toEqual(['watch:9']);
     expect(state.upserts).toHaveLength(0);
+  });
+});
+
+/**
+ * N-1 回归防线：`syncProjectSchedule` 曾号称「管理端改间隔后调用」，而**全仓唯一调用点是
+ * `WatchWorkerService.onModuleInit`** —— 既没有周期对账，api 侧也没有 `QUEUE_WATCH` 通道。
+ * 后果是两件都不报错的静默失效：
+ *   ① `PATCH /admin/projects/:id { watchIntervalSec }` 写库并回显新值，但 BullMQ 的 `every` 不变
+ *      ⇒ 改间隔在 worker 重启前完全无效（delta spec「间隔项目级可配」的 SHALL 实际未达成）；
+ *   ② 新建项目在 worker 重启前既无轮询也无 hook（create 无 hookToken 入口）⇒ 对监听完全隐形。
+ *
+ * 修法是让既有的 wake-scan tick 顺手做一次全量对账（worker 内自愈，不需要 api→队列新通道）。
+ * 因此本组用例**必须**从 `runWakeScan()` 这个入口出发、但对账结果断言在**假队列的真实状态**上
+ * （`state.schedulers`）——断言「某个 mock 被调用过」证明不了「调度真的被重建」。
+ */
+describe('wake-scan tick 的调度自愈（N-1：改间隔 / 新建项目无需重启 worker）', () => {
+  beforeEach(() => {
+    state.schedulers.clear();
+    state.upserts.length = 0;
+    state.removed.length = 0;
+    state.closed = 0;
+    state.created.length = 0;
+  });
+
+  /** 无唤醒键的最小 Redis 假实现：本组用例只关心 tick 末的调度对账 */
+  const idleRedis = {
+    scan: async () => ['0', []] as [string, string[]],
+    del: async () => 0,
+  };
+
+  /** 装配「真实调度器 + 真实处理器」，两者共用同一个（被 mock 成有状态的）队列 */
+  function makeTick(rows: Row[]) {
+    const { ds } = makeDs(rows);
+    const queue = new Queue(QUEUE_WATCH) as unknown as WatchQueue;
+    const cfg = makeCfg();
+    const scheduler = new WatchSchedulerService(ds, queue, cfg);
+    const processor = new WatchProcessor({
+      ds,
+      svn: {} as never,
+      sync: { process: async () => undefined },
+      queue: queue as never,
+      watchQueue: queue,
+      redis: idleRedis,
+      cfg,
+      scheduler,
+    });
+    return { processor, scheduler };
+  }
+
+  it('管理端改了间隔 → 下一轮 wake-scan tick 就按 DB 重建 every（此前只有重启 worker 才生效）', async () => {
+    seed('watch:1', 60000);
+    const { processor } = makeTick([{ id: 1, watchIntervalSec: 30 }]);
+
+    await processor.runWakeScan();
+
+    expect(state.schedulers.get('watch:1')!.every).toBe(30000);
+    expect(upsertEvery('watch:1')).toBe(30000);
+  });
+
+  it('新建项目 → 下一轮 wake-scan tick 就出现它的调度（此前该项目对监听完全隐形）', async () => {
+    const rows: Row[] = [{ id: 1, watchIntervalSec: null }];
+    const first = makeTick(rows);
+    await first.scheduler.syncSchedules();               // 建项目 1 的调度（此刻项目 2 还不存在）
+    expect(state.schedulers.has('watch:2')).toBe(false);
+
+    rows.push({ id: 2, watchIntervalSec: null });        // 管理端新建项目 2
+    await first.processor.runWakeScan();                 // 下一个 tick
+
+    expect(state.schedulers.has('watch:2')).toBe(true);
+    expect(state.schedulers.get('watch:2')!.every).toBe(60000);
+  });
+
+  it('未注入调度器（单测/自定义装配）→ tick 照常跑完，不得因此抛错', async () => {
+    const { ds } = makeDs([]);
+    const queue = new Queue(QUEUE_WATCH) as unknown as WatchQueue;
+    const processor = new WatchProcessor({
+      ds,
+      svn: {} as never,
+      sync: { process: async () => undefined },
+      queue: queue as never,
+      watchQueue: queue,
+      redis: idleRedis,
+      cfg: makeCfg(),
+    });
+
+    await expect(processor.runWakeScan()).resolves.toBe(0);
   });
 });

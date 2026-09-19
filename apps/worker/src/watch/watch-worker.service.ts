@@ -56,6 +56,11 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     this.watchQueue = new Queue(QUEUE_WATCH, { connection: cfg.redis });
     this.impactQueue = new Queue(QUEUE_IMPACT, { connection: cfg.redis });
 
+    // 调度器复用本服务持有的 watch 队列：队列生命周期归本服务（onModuleDestroy 统一关闭）。
+    // **必须在 processor 之前建**：processor 的每轮 wake-scan tick 末尾要调它做调度对账（N-1），
+    // 否则 PATCH 改间隔与新建项目都要等 worker 重启才生效，而且没有任何报错。
+    this.scheduler = new WatchSchedulerService(this.ds, this.watchQueue as WatchQueue, cfg);
+
     const processor = new WatchProcessor({
       ds: this.ds,
       svn,
@@ -64,6 +69,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
       watchQueue: this.watchQueue as WatchQueue,
       redis: this.redis,
       cfg,
+      scheduler: this.scheduler,
     });
 
     this.worker = new Worker(QUEUE_WATCH, (job) => dispatchWatchJob(processor, job), {
@@ -74,8 +80,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
     this.worker.on('error', (err) => console.error(`[watch] worker 异常：${err.message}`));
 
-    // 调度器复用本服务持有的 watch 队列：队列生命周期归本服务（onModuleDestroy 统一关闭）
-    this.scheduler = new WatchSchedulerService(this.ds, this.watchQueue as WatchQueue, cfg);
+    // 启动对账：进程重起后按 DB 全量重建调度（此后每轮 wake-scan tick 还会再对账一次，见 processor）
     await this.scheduler.syncSchedules();
     console.log(`[watch] 已连接 ${QUEUE_WATCH}（concurrency=1）并完成调度对账`);
   }

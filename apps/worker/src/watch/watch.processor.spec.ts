@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataSource } from 'typeorm';
 import {
@@ -730,5 +732,31 @@ describe('WatchWorkerService.handleJobFailed（终态告警）', () => {
     const svc = new WatchWorkerService(ds);
 
     await expect(svc.handleJobFailed(failedJob(), new Error('boom'))).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * 生产装配的接线纪律（N-1）。
+ *
+ * 本条用**源码断言**而不是行为断言，理由与 `apps/web/src/views/review-detail-wiring.spec.ts` 同款：
+ * 本仓反复出现的失败模式是「交付物本身有测试、但**生产路径零调用者**」（T7 的 ImpactPanel、T12 的
+ * no-op 超时 hook、T13 的 aiQueue，以及 N-1 的 `syncProjectSchedule`）。`WatchWorkerService.onModuleInit`
+ * 需要真 Redis 才能起，单测里构造不出来，所以用「装配处真的把对账器传进去了」把守这道缝：
+ * 一旦有人把 `scheduler:` 从 processor 的 deps 里摘掉，调度会静默退回「只有重启才生效」，
+ * 而**所有行为用例仍然全绿**——正是需要这条断言的原因。
+ */
+describe('WatchWorkerService 装配纪律：wake-scan 对账器必须真的传给 processor', () => {
+  const src = readFileSync(join(__dirname, 'watch-worker.service.ts'), 'utf8');
+
+  it('onModuleInit 里把 WatchSchedulerService 实例作为 processor 的 scheduler 依赖传入', () => {
+    expect(src).toMatch(/new WatchSchedulerService\s*\(/);
+    expect(src).toMatch(/scheduler:\s*this\.scheduler/);
+    // 顺序也有语义：对账器必须在 processor 之前建好，否则传进去的是 undefined
+    expect(src.indexOf('new WatchSchedulerService')).toBeLessThan(src.indexOf('new WatchProcessor'));
+  });
+
+  it('WatchProcessor 真的调用了 syncSchedules（否则注入了也白注）', () => {
+    const proc = readFileSync(join(__dirname, 'watch.processor.ts'), 'utf8');
+    expect(proc).toMatch(/this\.scheduler\?\.syncSchedules\(\)/);
   });
 });

@@ -294,6 +294,16 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
       expect(await ds.query(`SELECT id FROM review_routes WHERE project_id=$1`, [projectId])).toHaveLength(0);
     });
 
+    it('N-4/M-1：与订阅共用同一个校验器 —— 深回溯与永哑 pattern 在这里同样 400', async () => {
+      // 本端点**不 trim**（不像 /subscriptions 会 trim 后再校验）⇒ 首尾空格的 pattern 会原样落库、
+      // 此后永远不命中（哑），这里正是它唯一的写入面。
+      for (const bad of ['**/'.repeat(10) + 'x.c', 'driver/** ', ' ./x']) {
+        const r = await put({ routes: [{ pattern: bad, reviewerIds: [ra], priority: 10 }] }, cookieAdmin);
+        expect(r.status, `pattern=${JSON.stringify(bad)} 应被拒`).toBe(400);
+      }
+      expect(await ds.query(`SELECT id FROM review_routes WHERE project_id=$1`, [projectId])).toHaveLength(0);
+    });
+
     it('reviewerIds 含不存在的用户 id → 400（中文错误），且不写库', async () => {
       const r = await put({ routes: [{ pattern: 'driver/**', reviewerIds: [999_999_999], priority: 10 }] }, cookieAdmin);
 

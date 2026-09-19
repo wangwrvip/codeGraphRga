@@ -22,6 +22,31 @@ import { normalizeRelPath } from './linkify';
 /** pattern 长度上限：管理端校验与匹配共用同一口径 */
 export const MAX_PATTERN_LENGTH = 512;
 
+/**
+ * `**` 组数上限：**灾难性回溯的可用性防线，不是性能微调**（N-4）。
+ *
+ * `**` 每次编译成 `.*` 或一个「任意字符零或多 + 斜杠」的可选分组，k 组串起来时正则引擎要在
+ * 「路径的 m 段如何分配给 k 个可选前缀」上穷举，**失败**路径上是组合级爆炸。仓内
+ * `packages/shared/dist/glob.js` 实测（30 段路径、长度全在 512 之内）：
+ *
+ * | `**` 组数 | 单次 matchPath |
+ * |---|---|
+ * | 4 | 3.4ms |
+ * | 6 | 121ms |
+ * | 8 | 2,859ms |
+ * | 10 | 50,996ms |
+ *
+ * 而 `POST /subscriptions` 对**任何登录用户**开放，通知与评审两个 worker 又都是 `concurrency: 1`
+ * —— 一个低权用户写出 10 组 `**` 就能让所有人的通知与评审路由各停摆一分钟以上。原实现只卡长度：
+ * 512 字符内可塞 170 组。故在接受集上给出**有界**的上限，超限在写入口 400，根本进不了匹配。
+ *
+ * 取 4 而不是更小：正常写法只用 1–2 组（见 glob.spec.ts 里的既有形态），4 组纯属冗余余量；
+ * 取更大则 6 组已是百毫秒级，两处 worker 每轮都要同步跑匹配，不该在这个量级留余地。
+ *
+ * 裸 `**`（不跟 `/`）**同样计入**：它编译成 `.*`，在失败路径上一样是指数回溯。
+ */
+export const MAX_GLOBSTAR_COUNT = 4;
+
 /** 正则元字符（与 `**`/`*`/`?` 之外的字符一起按字面量转义） */
 const REGEX_META = /[.*+?^${}()|[\]\\]/g;
 
@@ -87,15 +112,44 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
+/** `**` 的出现次数（裸 `**` 与 `**` 后跟 `/` 都算一组，两者都会编译出可回溯的量词） */
+function countGlobstars(pattern: string): number {
+  let count = 0;
+  for (let i = 0; i < pattern.length - 1; i += 1) {
+    if (pattern[i] === '*' && pattern[i + 1] === '*') {
+      count += 1;
+      i += 1; // 三连 `***` 只算一组（与 compile 的消费口径一致：`**` 优先成对吃掉）
+    }
+  }
+  return count;
+}
+
 /**
  * 管理端校验 pattern 合法性：空串合法（= 整项目）。
- * 拒绝：超长、控制字符（NUL/换行等）、以及未支持的 `{` / `[`（不支持就该在写入前暴露，
- * 而不是留到匹配时静默不命中）。
+ *
+ * 拒绝：
+ * - 超长（`MAX_PATTERN_LENGTH`）；
+ * - 控制字符（NUL/换行等）与未支持的 `{` / `[`（不支持就该在写入前暴露，而不是留到匹配时静默不命中）；
+ * - **`**` 组数超限**（`MAX_GLOBSTAR_COUNT`）：见该常量的注释，这是可用性防线；
+ * - 首尾空格：`matchPath` 不做 trim，`'app/** '` 只会永远不命中（哑）；
+ * - `.` / `..` 路径段：按字面量进正则，永远不可能命中真实的项目相对路径（哑）；
+ * - **非空但归一后为空**的 pattern（如 `'/'`）：`normalizeRelPath` 会把它折成空串，而空串的语义是
+ *   「订阅整个项目」——写入口的**语义反转**：用户以为限定了一个路径，实际订阅面扩到最大。
+ *
+ * 保留：以 `/` 结尾（等价于 `<pattern>**`）与段内空格（合法文件名）——两类都是既有语义。
  */
 export function isValidPattern(pattern: string): boolean {
   if (typeof pattern !== 'string') return false;
   if (pattern.length > MAX_PATTERN_LENGTH) return false;
   if (hasControlChar(pattern)) return false;
   if (/[{\[]/.test(pattern)) return false;
+  if (countGlobstars(pattern) > MAX_GLOBSTAR_COUNT) return false;
+  if (pattern !== pattern.trim()) return false;
+  // 归一后为空 = 整项目订阅：只有**原样就是空串**才允许（订阅整个项目），
+  // 其它能折成空串的写法（'/'、'//'）都是语义反转
+  const normalized = normalizePattern(pattern);
+  if (pattern !== '' && normalized === '') return false;
+  // `.` / `..` 段：匹配层把它按字面量转义，永不命中真实相对路径
+  if (normalized.split('/').some((seg) => seg === '.' || seg === '..')) return false;
   return true;
 }

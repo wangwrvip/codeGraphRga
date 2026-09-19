@@ -122,7 +122,17 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
     return this.serialize(() => this.reconcileAll());
   }
 
-  /** 单项目重建：管理端改间隔后调用；项目已删时清理其残留调度 */
+  /**
+   * 单项目重建：项目已删时清理其残留调度，否则按 DB 重建这一条。
+   *
+   * ⚠ 生产路径**不经过这里**（N-1 更正）：管理端改间隔与新建项目都由 worker 自己收敛——
+   * `WatchWorkerService.onModuleInit` 一次 + 每轮 wake-scan tick 末的 `syncSchedules()` 一次
+   * （见 watch.processor.ts 的 `WatchScheduleReconciler`）。原因是不需要 api→队列通道：
+   * 队列现状的唯一事实来源是 DB，全量对账本就幂等，让既有 tick 搭车即可自愈。
+   *
+   * 本方法保留给「调用方已经知道是哪一个项目、不想付全量对账成本」的场景；
+   * 它**不得**被当成生产链路的必经点——写成那样就又回到「没有调用者 ⇒ 静默不生效」的老路。
+   */
   async syncProjectSchedule(projectId: number): Promise<void> {
     return this.serialize(() => this.reconcileProject(projectId));
   }
@@ -193,7 +203,11 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
     return {
       name: PROJECT_WATCH_JOB_NAME,
       data: { projectId },
-      everyMs: effectiveIntervalSec(watchIntervalSec) * 1000,
+      // 回落值必须显式传 cfg 的全局默认（N-2）：省略第二个参数会落到 `effectiveIntervalSec` 的
+      // **默认参数**——常量 60，于是 `KB_WATCH_INTERVAL_SEC` 在生产代码里零读取方，
+      // env 设 300 而所有 watch_interval_sec IS NULL 的项目仍按 60s 轮询，且没有任何报错。
+      // `effectiveIntervalSec` 自己会归一非法回落值（0 / NaN / 非正数 → 常量），故不必在这里再判一次。
+      everyMs: effectiveIntervalSec(watchIntervalSec, this.cfg.watch.defaultIntervalSec) * 1000,
     };
   }
 

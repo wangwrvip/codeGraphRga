@@ -52,3 +52,43 @@ describe('评审详情页接线', () => {
     expect(call).not.toMatch(/authorId|source\s*:|engine\s*:/);
   });
 });
+
+/**
+ * N-6：行级评论的入口接线。
+ *
+ * 原实现里 `anchorTargets()` 只从**已存在的人工行级评论**派生锚点 ⇒ 页面在首次使用前恒为空、
+ * **没有任何 UI 路径能产生 `{path, line}`**（只能裸 REST 写），「文件+行号清单 + 锚点按钮」
+ * 这条替代路径上根本没有可点的东西。本组把「表单真的存在、真的接进详情页」钉成断言：
+ * 拆掉任何一半都会变红（组件不做渲染单测，理由见 review-detail-wiring.spec.ts 文件头）。
+ */
+describe('行级评论输入表单的接线（N-6）', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const listSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewCommentList.vue'), 'utf8');
+
+  it('详情页把变更文件列表传给了评论组件（下拉的候选项来自它）', () => {
+    expect(detailSrc).toMatch(/<ReviewCommentList\b[^>]*:files=/s);
+    expect(detailSrc).toMatch(/:files="detail\.changedFiles"/);
+  });
+
+  it('评论组件有「文件 + 行号」两个输入，且文件可自由输入（变更文件为空时不能又变成死路）', () => {
+    expect(listSrc).toMatch(/<el-select\b[^>]*allow-create/s);
+    expect(listSrc).toMatch(/<el-input-number\b/);
+    expect(listSrc).toMatch(/parseAnchorInput\s*\(/); // {path,line} 的成形规则只有一处
+  });
+
+  it('表单提交把 {path, line, body} 交给详情页，且详情页真的处理了这个事件', () => {
+    expect(listSrc).toMatch(/emit\(\s*'comment'/);
+    expect(listSrc).toMatch(/defineEmits<[^>]*comment/);
+    expect(detailSrc).toMatch(/@comment=/);
+  });
+
+  it('表单的提交口与锚点按钮共用同一个 addReviewComment（两处各写一份必然漂移）', () => {
+    const calls = detailSrc.match(/addReviewComment\s*\(/g) ?? [];
+    expect(calls).toHaveLength(1);
+  });
+
+  it('文案不再声称「点 diff 行打开评论框」这条不存在的路径（口径与实现一致）', () => {
+    expect(listSrc).not.toMatch(/本实现没有做/);
+    expect(listSrc).not.toMatch(/退为这份/);
+  });
+});

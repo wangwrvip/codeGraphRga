@@ -57,6 +57,35 @@ export function commentsAt(comments: readonly ReviewComment[], path: string, lin
 }
 
 /**
+ * 「文件 + 行号」表单输入 → 锚点（N-6）。
+ *
+ * 为什么需要它：`anchorTargets()` 只从**已存在的人工行级评论**派生锚点，因此在本函数出现之前，
+ * 行级评论面板在首次使用前恒为空、页面上**没有任何入口**能产生 `{path, line}` ——
+ * tasks.md 4.3 的「文件 + 行号清单 + 锚点按钮」这条替代路径上根本没有可点的东西，
+ * 只有裸 REST 能写进行级评论。
+ *
+ * 返回 `null` = 表单还没填完（按钮据此置灰），**不**在缺文件/行号时补一个默认值：
+ * 服务端只按「path 与 line 是否给齐」区分行级评论与整体评论（`path`/`line` 均为 NULL），
+ * 半截锚点会变成一条谁都点不开的评论。行号必须是**正整数**（`#L0` 不是合法行号）。
+ *
+ * 入参按「原始表单值」声明而不是先转好：`el-input-number` 未填时给 `null`、清空后可能回空串。
+ */
+export function parseAnchorInput(input: {
+  path: string | null | undefined;
+  line: string | number | null | undefined;
+}): { path: string; line: number } | null {
+  const path = typeof input.path === 'string' ? input.path.trim() : '';
+  if (!path) return null;
+
+  const raw = typeof input.line === 'string' ? input.line.trim() : input.line;
+  if (raw === null || raw === undefined || raw === ('' as unknown)) return null;
+  const line = Number(raw);
+  if (!Number.isInteger(line) || line < 1) return null;
+
+  return { path, line };
+}
+
+/**
  * 列表查询串。
  *
  * `mine` 只在**为真**时才发（不发 `mine=false`）：服务端的过滤条件是 `mine=true`，

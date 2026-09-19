@@ -87,12 +87,20 @@ export class SubscriptionsService {
     }));
   }
 
-  /** pathPattern 省略/空串 = 订阅整个项目；非法 pattern（`{` `[` 等）→ 400 */
+  /**
+   * pathPattern 省略/空串 = 订阅整个项目；非法 pattern → 400。
+   *
+   * 拒绝面与匹配器（`@kb/shared` 的 `isValidPattern`）**同源**，其中 `**` 组数上限是 N-4 的
+   * 可用性防线：本端点对任何登录用户开放，而通知与评审 worker 都是 `concurrency: 1`，
+   * 一条深回溯 pattern 就能让所有人的通知与评审路由停摆。
+   */
   async add(userId: number, projectId: number, pathPattern?: string): Promise<{ id: number }> {
     if (!Number.isInteger(projectId) || projectId <= 0) throw new BadRequestException('缺少或非法的 projectId');
     const pattern = typeof pathPattern === 'string' ? pathPattern.trim() : '';
     if (!isValidPattern(pattern)) {
-      throw new BadRequestException('路径 pattern 非法：不支持 { } [ ] 控制字符，且长度上限 512');
+      throw new BadRequestException(
+        '路径 pattern 非法：不支持 { } [ ] 与首尾空格，不得含 . / .. 段，** 最多 4 组，长度上限 512',
+      );
     }
     await this.assertProject(projectId);
 

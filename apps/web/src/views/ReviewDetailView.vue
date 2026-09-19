@@ -50,7 +50,8 @@
           <el-button size="small" @click="anchor = null">取消</el-button>
         </div>
       </div>
-      <ReviewCommentList :comments="comments" :ai-empty-text="aiEmptyText" @anchor="openComposer" />
+      <ReviewCommentList :comments="comments" :files="detail.changedFiles" :ai-empty-text="aiEmptyText"
+        @anchor="openComposer" @comment="submitAtTarget" />
     </template>
 
     <el-skeleton v-else-if="loading" :rows="6" animated />
@@ -171,18 +172,33 @@ function openComposer(target: { path: string; line: number }): void {
   commentBody.value = '';
 }
 
-async function submitComment(): Promise<void> {
-  if (!anchor.value || !commentBody.value.trim()) return;
+/**
+ * 评论提交的**唯一出口**：锚点输入框（点「在这一行写评论」）与逐行评论表单（N-6 的
+ * 「文件 + 行号 + 正文」小表单）都走这里，两处各写一份 addReviewComment 必然漂移。
+ * 只发 path/line/body：作者与 source/engine 由服务端决定（whitelist 也会剥掉多余字段）。
+ */
+async function postComment(target: { path?: string; line?: number }, body: string): Promise<boolean> {
   opError.value = '';
   try {
-    // 只发 path/line/body：作者与 source/engine 由服务端决定（whitelist 也会剥掉多余字段）
-    await addReviewComment(reviewId, { path: anchor.value.path, line: anchor.value.line, body: commentBody.value });
-    anchor.value = null;
-    commentBody.value = '';
+    await addReviewComment(reviewId, { path: target.path, line: target.line, body });
     await loadComments();
+    return true;
   } catch {
     opError.value = '评论提交失败';
+    return false;
   }
+}
+
+async function submitComment(): Promise<void> {
+  if (!anchor.value || !commentBody.value.trim()) return;
+  if (!(await postComment(anchor.value, commentBody.value))) return;
+  anchor.value = null;
+  commentBody.value = '';
+}
+
+/** 逐行评论表单的提交（N-6）：表单自己带正文，直接落库，不经过上面的锚点输入框 */
+async function submitAtTarget(target: { path: string; line: number; body: string }): Promise<void> {
+  await postComment(target, target.body);
 }
 
 async function doTransition(to: 'reviewing' | 'approved' | 'rejected'): Promise<void> {

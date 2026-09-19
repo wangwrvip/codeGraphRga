@@ -8,6 +8,7 @@ import {
   diffSectionState,
   impactSectionState,
   pageCount,
+  parseAnchorInput,
   splitComments,
   statusLabel,
 } from './review-view-model';
@@ -85,6 +86,38 @@ describe('评审页派生逻辑', () => {
       expect(commentsAt(list, 'a.c', 3)).toBe(2);
       expect(commentsAt(list, 'a.c', 4)).toBe(1);
       expect(commentsAt(list, 'z.c', 1)).toBe(0);
+    });
+  });
+
+  /**
+   * N-6：行级评论的「降级方案」原本是**死路**。
+   *
+   * `anchorTargets()` 只从**已存在的人工行级评论**派生锚点，而全仓没有任何 UI 路径能产生
+   * `{path, line}`（只能裸 REST 写）⇒ 面板在首次使用前恒为空、没有「可点的东西」，
+   * 「文件 + 行号清单 + 锚点按钮」这条替代路径上**根本没有入口**。
+   * 新表单要把「文件 + 行号」两个输入变成 `{path, line}`，这一步是纯逻辑，放在这里可测。
+   */
+  describe('行级锚点的表单输入（N-6）', () => {
+    it('文件路径去掉首尾空格 + 行号为正整数 → 得到锚点', () => {
+      expect(parseAnchorInput({ path: 'app/video/a.c', line: 12 })).toEqual({ path: 'app/video/a.c', line: 12 });
+      expect(parseAnchorInput({ path: '  app/a.c  ', line: 1 })).toEqual({ path: 'app/a.c', line: 1 });
+      // el-input-number 未填时给 null；清空后也可能回空串，两者都必须按「没填」处理
+      expect(parseAnchorInput({ path: 'app/a.c', line: '7' })).toEqual({ path: 'app/a.c', line: 7 });
+      expect(parseAnchorInput({ path: 'app/a.c', line: ' 7 ' })).toEqual({ path: 'app/a.c', line: 7 });
+    });
+
+    it('缺文件或缺行号 → null（绝不能提交一个半截锚点：服务端只按是否给齐来区分「行级」与「整体」）', () => {
+      expect(parseAnchorInput({ path: '', line: 3 })).toBeNull();
+      expect(parseAnchorInput({ path: '   ', line: 3 })).toBeNull();
+      expect(parseAnchorInput({ path: 'app/a.c', line: null })).toBeNull();
+      expect(parseAnchorInput({ path: 'app/a.c', line: undefined })).toBeNull();
+      expect(parseAnchorInput({ path: 'app/a.c', line: '' })).toBeNull();
+    });
+
+    it('行号必须是正整数：0 / 负数 / 小数 / 非数字一律 null（#L0 是不存在的行，落库等于给出一条点不开的评论）', () => {
+      for (const line of [0, -1, 1.5, 'abc', Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(parseAnchorInput({ path: 'app/a.c', line }), `line=${String(line)} 应被拒`).toBeNull();
+      }
     });
   });
 

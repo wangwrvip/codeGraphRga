@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength,
+  IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsTimeZone, Matches, MaxLength, Min, MinLength,
   ValidateIf, ValidateNested,
 } from 'class-validator';
 import { AI_ENGINES, SLUG_PATTERN, WATCH_MIN_INTERVAL_SEC } from '@kb/shared';
@@ -38,15 +38,22 @@ export const HOOK_TOKEN_MIN_LENGTH = 16;
 const QUIET_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
- * 静默时段。这里只校验**形状**（HH:mm + 非空时区）：跨零点、边界开闭这些语义由 worker 的
+ * 静默时段。这里只校验**形状**（HH:mm + 合法 IANA 时区）：跨零点、边界开闭这些语义由 worker 的
  * `isQuietAt` 决定，在写入口再复刻一份必然与它漂移。
+ *
+ * `tz` 必须过 `@IsTimeZone()`（N-5）：它内部就是 `Intl.DateTimeFormat(undefined, { timeZone })`，
+ * 与 worker 的 `minutesOfDay` **同一套 ICU 判据**——所以「这里收下的」= 「worker 一定认得」。
+ * 原先只校验「非空字符串 ≤64」，'Asia/Shangai'（少一个 h）会被 200 接受，而 worker 侧会**静默**
+ * 退化成按 UTC 判定 ⇒ 22:00–07:00 变成北京时间 06:00–15:00 静默，正好吞掉整个工作日。
  */
 export class QuietHoursDto {
   @Matches(QUIET_HHMM, { message: 'quietHours.from 必须是 HH:mm（24 小时制，例 22:00）' })
   from!: string;
   @Matches(QUIET_HHMM, { message: 'quietHours.to 必须是 HH:mm（24 小时制，例 07:30）' })
   to!: string;
-  @IsString() @MinLength(1) @MaxLength(64) tz!: string;
+  @IsString() @MinLength(1) @MaxLength(64)
+  @IsTimeZone({ message: 'quietHours.tz 必须是合法的 IANA 时区名（例 Asia/Shanghai、UTC）' })
+  tz!: string;
 }
 
 /**
@@ -74,7 +81,14 @@ export class UpdateProjectDto {
 
   // —— svn-commit-notify-review：项目级配置（T22 追加；上面三行一字未动） ——
 
-  /** 轮询间隔（秒）。传 null 表示回落全局默认（`KB_WATCH_INTERVAL_SEC`） */
+  /**
+   * 轮询间隔（秒）。传 null 表示回落全局默认 `KB_WATCH_INTERVAL_SEC`。
+   *
+   * 回落值由 **worker** 在调度对账时解析：api 只负责把 NULL 落库、把 NULL 回显（不回显 env 算出的
+   * 具体秒数），所以「null 到底是多少秒」在 api 进程里是**答不出来**的——别在前端或 DTO 里替它算。
+   * 写入与 `KB_WATCH_INTERVAL_SEC` 的改动都在一个唤醒 tick（`KB_WATCH_WAKE_TICK_SEC`，默认 10s）
+   * 内被 worker 对账生效，**不需要重启 worker**（见 worker 的 WatchScheduleReconciler）。
+   */
   @IsOptional() @IsInt() watchIntervalSec?: number | null;
 
   /** 静默时段；传 null 表示清除（不再静默） */

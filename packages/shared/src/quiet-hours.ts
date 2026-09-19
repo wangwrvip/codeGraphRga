@@ -29,7 +29,8 @@ function toMinutes(value: string): number | null {
  * 取 `now` 在 `tz` 下的当日分钟数。
  * 用 formatToParts 而非整串 'HH:mm'：某些 ICU 版本在 `hour12:false` 下把午夜写成 '24:00'，
  * 这里对 hour 取 `% 24` 一次性消掉该坑。
- * 非法 tz（Intl 抛 RangeError）→ 退化为按 UTC 判定，**绝不因此抛错**（配置写错不该让通知任务挂掉）。
+ * 非法 tz（Intl 抛 RangeError）→ 退化为按 UTC 判定并**留一条 warn**，但绝不因此抛错
+ * （配置写错不该让通知任务挂掉）。
  */
 function minutesOfDay(now: Date, tz: string): number {
   const read = (zone: string): number => {
@@ -46,8 +47,26 @@ function minutesOfDay(now: Date, tz: string): number {
   try {
     return read(tz);
   } catch {
+    warnInvalidTz(tz);
     return read('UTC');
   }
+}
+
+/** 已经告警过的非法 tz：每个值只喊一次，避免每个通知批次都刷一条把日志淹掉 */
+const warnedTz = new Set<string>();
+
+/**
+ * 非法 tz 的退化**必须留信号**（N-5）。
+ *
+ * 静默退化成 UTC 不是「少推一条」而是「推错时间」：`tz` 拼成 'Asia/Shangai' 时，
+ * 北京团队配的 22:00–07:00 会变成「北京时间 06:00–15:00 静默」——正好吞掉整个工作日，
+ * 而平台上没有任何地方能看到这件事（站内信照写、审计照记、不报错）。
+ * 写入口已用 `@IsTimeZone()` 拦住新配置，但跳过 API 直接改库的存量行仍会走到这里。
+ */
+function warnInvalidTz(tz: string): void {
+  if (warnedTz.has(tz)) return;
+  warnedTz.add(tz);
+  console.warn(`[quiet-hours] 项目静默时段的时区非法（Intl 不认）：${tz}；本轮退化为按 UTC 判定，请修正项目配置`);
 }
 
 /**

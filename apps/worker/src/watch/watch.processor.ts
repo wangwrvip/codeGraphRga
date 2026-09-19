@@ -75,6 +75,19 @@ export interface WatchSyncRunner {
   process(job: Job<SvnSyncJobData>, opts?: { advanceCursor?: boolean }): Promise<void>;
 }
 
+/**
+ * 调度对账的最小契约：生产传 `WatchSchedulerService` 实例（N-1）。
+ *
+ * 为什么由 wake-scan tick 顺手做，而不是 api 在 PATCH/create 之后发信号：
+ * 队列现状的唯一事实来源是 DB，而**对账本身已经是幂等的全量比对**（`syncSchedules()`）。
+ * 让既有的、每 `KB_WATCH_WAKE_TICK_SEC`（默认 10s）就跑一次的 tick 带上它，一次覆盖
+ * 「管理端改了间隔」与「新建了项目」两种情形，且**不需要 api→worker 的新通道**、
+ * 不需要 api 持有队列连接；worker 崩溃重启、漏掉某轮 tick 也都能自愈。
+ */
+export interface WatchScheduleReconciler {
+  syncSchedules(): Promise<void>;
+}
+
 export interface WatchDeps {
   ds: DataSource;
   svn: SvnClient;
@@ -92,6 +105,11 @@ export interface WatchDeps {
   redis?: WakeRedis;
   /** 平台配置；缺失时按部署环境读一次 */
   cfg?: PlatformConfig;
+  /**
+   * 调度对账器（N-1）：注入后每轮 wake-scan tick 末做一次全量调度对账。
+   * 缺失时跳过（单测/自定义装配），不因此报错——对账只在生产装配里由 WatchWorkerService 提供。
+   */
+  scheduler?: WatchScheduleReconciler;
 }
 
 const emptyRound = (): WatchRoundResult => ({ revisions: [], batchId: null });
@@ -110,6 +128,7 @@ export class WatchProcessor {
   private readonly lockKey: number;
   private readonly cfg: PlatformConfig;
   private readonly redis: WakeRedis | null;
+  private readonly scheduler: WatchScheduleReconciler | null;
 
   constructor(deps: WatchDeps) {
     this.ds = deps.ds;
@@ -120,6 +139,7 @@ export class WatchProcessor {
     this.lockKey = deps.lockKey ?? DEFAULT_WATCH_LOCK_KEY;
     this.cfg = deps.cfg ?? loadPlatformConfig(process.cwd());
     this.redis = deps.redis ?? null;
+    this.scheduler = deps.scheduler ?? null;
   }
 
   /**
@@ -193,7 +213,7 @@ export class WatchProcessor {
   }
 
   /**
-   * 唤醒扫描一轮：读 kb:hook:wake:* → 逐个项目入队 watch-now。
+   * 唤醒扫描一轮：读 kb:hook:wake:* → 逐个项目入队 watch-now；末了（若注入了对账器）做一次调度对账。
    * 返回本轮入队的项目数（= 本轮消耗掉的唤醒键数）。
    */
   async runWakeScan(): Promise<number> {
@@ -239,6 +259,15 @@ export class WatchProcessor {
       await redis.del(wakeKeyOf(projectId));
     }
     if (picked.length > 0) console.log(`[watch] 唤醒扫描：入队 ${picked.length} 个项目（发现 ${ids.length} 个唤醒键）`);
+
+    // ⑨ 调度自愈（N-1）：wake-scan 是本进程里唯一「每 KB_WATCH_WAKE_TICK_SEC 必跑一次」的 tick，
+    //    调度对账搭它的车，`PATCH ... {watchIntervalSec}` 与「新建项目」都在下一个 tick 内生效。
+    //    放在**唤醒键提升之后**：hook 唤醒是本 tick 的关键路径，先做完它，对账再怎么出问题都不影响本轮唤醒；
+    //    对账失败**不吞**（原样上抛 → 本 job 失败 → worker.on('failed') 打印 + BullMQ 按调度重试），
+    //    因为「调度静默不生效」正是本用例要防的事故模式，失败了却没人知道等于没修。
+    //    未注入（单测/自定义装配）时整段跳过。
+    await this.scheduler?.syncSchedules();
+
     return picked.length;
   }
 

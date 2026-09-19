@@ -249,6 +249,10 @@ d('管理端：项目级配置读写（PATCH /admin/projects/:id，集成）', (
       ['quietHours', { quietHours: { from: '25:00', to: '07:30', tz: 'Asia/Shanghai' } }],
       ['quietHours', { quietHours: { from: '22:00', to: '07:30' } }],
       ['quietHours', { quietHours: '22:00-07:30' }],
+      // N-5：拼错的 IANA 时区必须 400。放行的话 worker 会**静默**退化成按 UTC 判定，
+      // 22:00–07:00 变成北京时间 06:00–15:00 静默，正好吞掉整个工作日且无人知晓。
+      ['quietHours', { quietHours: { from: '22:00', to: '07:30', tz: 'Asia/Shangai' } }],
+      ['quietHours', { quietHours: { from: '22:00', to: '07:30', tz: '北京' } }],
       ['autoReview', { autoReview: null }],
       ['aiReviewEnabled', { aiReviewEnabled: 'true' }],
       ['reviewTimeoutHours', { reviewTimeoutHours: 0 }],

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isQuietAt, type QuietHours } from './quiet-hours';
 
 const SH = 'Asia/Shanghai';
@@ -40,10 +40,43 @@ describe('isQuietAt：静默时段判定（纯函数，跨零点正确）', () =
   });
 
   it('非法 tz → 不抛错，退化为按 UTC 判定', () => {
+    // 本用例断言的是**退化行为**；退化现在会额外 warn（见下一条），故这里静音以免污染测试输出
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const w = win('14:00', '18:00', 'Not/AZone');
     expect(() => isQuietAt(at('2026-09-18T15:30:00Z'), w)).not.toThrow();
     expect(isQuietAt(at('2026-09-18T15:30:00Z'), w)).toBe(true); // UTC 15:30 落在区间内
     expect(isQuietAt(at('2026-09-18T19:30:00Z'), w)).toBe(false);
+    warn.mockRestore();
+  });
+
+  it('非法 tz 的退化**必须留信号**：同一 tz 只告警一次（不刷日志，但绝不静默）', async () => {
+    // N-5：原实现 `catch → 按 UTC 判定`，**一个字都不说**。后果不是「少推一条」而是「推错时间」：
+    // 管理员把 tz 拼成 'Asia/Shangai'（少一个 h），22:00–07:00 会被当成 UTC 区间 ⇒ 北京时间
+    // 06:00–15:00 静默，正好吞掉整个工作日，而平台上没有任何地方能看到这件事。
+    // 写入口已加 @IsTimeZone 拦住新配置，但**存量行**（以及直接改库的运维操作）仍会走到这里。
+    vi.resetModules();
+    const mod = await import('./quiet-hours');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const bad = win('14:00', '18:00', 'Asia/Shangai');
+    mod.isQuietAt(at('2026-09-18T15:30:00Z'), bad);
+    mod.isQuietAt(at('2026-09-18T16:30:00Z'), bad);
+    mod.isQuietAt(at('2026-09-18T17:30:00Z'), bad);
+
+    expect(warn).toHaveBeenCalledTimes(1); // 每个通知批次都刷一条会把日志淹掉
+    expect(warn.mock.calls[0].join(' ')).toMatch(/Asia\/Shangai/); // 必须点名是哪个 tz
+    // 退化行为本身不变：仍按 UTC 判定、仍不抛错（配置写错不该让通知任务挂掉）
+    expect(mod.isQuietAt(at('2026-09-18T15:30:00Z'), bad)).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('合法 tz（含 UTC）不产生任何告警', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    isQuietAt(at('2026-09-18T15:30:00Z'), win('14:00', '18:00', SH));
+    isQuietAt(at('2026-09-18T15:30:00Z'), win('14:00', '18:00', 'UTC'));
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('非法或相等的 HH:mm → 恒 false（配置写错不得把通知静默吞掉）', () => {

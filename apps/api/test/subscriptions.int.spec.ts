@@ -141,6 +141,30 @@ d('订阅与通知偏好 API（集成）', () => {
     expect((await get('/subscriptions', u1Cookie)).body.length).toBe(before);
   });
 
+  it('N-4：深回溯 pattern（10 组双星斜杠）→ 400 且不落库 —— 长度限制拦不住它，是可用性防线', async () => {
+    // 实测（packages/shared/dist/glob.js）：10 组时单次 matchPath 50s+；而通知/评审 worker 都是
+    // concurrency: 1，本端点又对任何登录用户开放 ⇒ 低权用户一个人就能冻结所有人的通知与评审路由。
+    const before = (await get('/subscriptions', u1Cookie)).body.length;
+    const attack = '**/'.repeat(10) + 'x.c';
+    expect(attack.length).toBeLessThanOrEqual(512); // 512 长度上限对它无效，故必须单独卡组数
+
+    const r = await post('/subscriptions', { projectId: pid, pathPattern: attack }, u1Cookie);
+
+    expect(r.status).toBe(400);
+    expect(String(r.body.message)).toMatch(/pattern/);
+    expect((await get('/subscriptions', u1Cookie)).body.length).toBe(before);
+  });
+
+  it('M-1：语义反转/永哑的 pattern（/ 、./app/** 、../app）→ 400 且不落库', async () => {
+    const before = (await get('/subscriptions', u1Cookie)).body.length;
+    for (const bad of ['/', './app/**', '../app']) {
+      const r = await post('/subscriptions', { projectId: pid, pathPattern: bad }, u1Cookie);
+      // '/' 归一成空串 = 整项目订阅（订阅面反转成最大）；'.'/'..' 段按字面量进正则，永不命中
+      expect(r.status, `pathPattern=${bad} 应被拒`).toBe(400);
+    }
+    expect((await get('/subscriptions', u1Cookie)).body.length).toBe(before);
+  });
+
   it('用例 4：同一用户同项目同 pattern 重复 POST → 409（唯一约束）', async () => {
     await addSub(u1Cookie, { projectId: pid, pathPattern: 'dup/**' });
     const again = await post('/subscriptions', { projectId: pid, pathPattern: 'dup/**' }, u1Cookie);

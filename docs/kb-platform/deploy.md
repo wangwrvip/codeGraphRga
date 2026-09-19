@@ -45,7 +45,7 @@
 
 | 变量 | 默认值 | 读取方 | 作用 |
 |---|---|---|---|
-| `KB_WATCH_INTERVAL_SEC` | `60` | **worker** | 提交轮询默认间隔（秒），项目级可覆盖（钳位 `[10, 86400]`） |
+| `KB_WATCH_INTERVAL_SEC` | `60` | **worker** | 提交轮询默认间隔（秒），**只对 `watch_interval_sec IS NULL` 的项目生效**；项目级可覆盖（钳位 `[10, 86400]`）。改它（或改项目级间隔）都在一个唤醒 tick（`KB_WATCH_WAKE_TICK_SEC`，默认 10s）内被 worker 的调度对账生效，**不需要重启 worker** |
 | `KB_WATCH_MAX_PROJECTS_PER_TICK` | `50` | **worker** | 单轮扫描的项目数上限 |
 | `KB_WATCH_WAKE_TICK_SEC` | `10` | **worker** | hook 唤醒扫描的 tick 间隔（秒） |
 | `KB_NOTIFY_MAX_REVS_PER_MESSAGE` | `20` | **worker** | 一条聚合通知最多列几个 revision（超出折叠为「另有 N 个提交」） |

@@ -39,14 +39,29 @@
     </div>
 
     <!-- 逐行锚点面板。
-         ⚠ **本实现没有做「点击 diff 行 → 打开输入框」**（简报字面要求的那一条）。原因：约束明令不得
-         修改 DiffViewer.vue，而它渲染的行号是 `<span class="ln">`、**既无行级 DOM 锚点也无点击事件**，
-         上层覆盖组件拿不到行号 DOM；且其文件头 @click(toggle) 在冒泡路径上，外层再挂行点击代理会与
-         折叠开关抢事件。在「不改 DiffViewer」前提下无法干净实现，故退为这份「文件+行号 → 该行评论
-         + 写评论输入框」的清单 + 锚点按钮。**已知限制，须写入 T21/T22 文档。** -->
+         ⚠ **点击 diff 行本身仍然打不开评论框**（约束不得修改 DiffViewer.vue：它的行号是既无 DOM
+         锚点、也无点击事件的 `<span class="ln">`，而文件头的 @click(toggle) 正好在冒泡路径上）。
+         但「行级评论」这条路是**通的**：下面的小表单直接给出「文件 + 行号 + 正文」，提交即落成
+         {path, line} 锚点，并出现在同一个列表里。
+         N-6 之前这里只有一份**从已有人工行级评论派生**的清单 —— 首次使用前恒为空、页面上没有任何
+         可点的东西，等于行级评论只能靠裸 REST 写入（tasks.md 4.3 的「前端」一半是死路）。
+         要真正做到「点 diff 行打开评论框」，需另开任务允许改 DiffViewer（加行级 DOM 锚点）。 -->
     <div class="group">
       <div class="group-head"><b>逐行评论</b></div>
-      <div class="hint">在下面按「文件 + 行号」写行级评论（与 diff 的行号列对应）</div>
+      <div class="form">
+        <div class="hint">按「文件 + 行号」写行级评论（行号与 diff 的行号列对应）</div>
+        <!-- allow-create：评审没有变更文件记录时（4.4 的存量账）仍能手输路径，否则这里又变成死路 -->
+        <el-select v-model="draftPath" filterable allow-create default-first-option clearable size="small"
+          placeholder="选择或输入项目相对路径" style="width: 100%">
+          <el-option v-for="f in files" :key="f" :label="f" :value="f" />
+        </el-select>
+        <div class="form-row">
+          <el-input-number v-model="draftLine" :min="1" :step="1" :controls="false" size="small"
+            placeholder="行号" style="width: 110px" />
+          <el-input v-model="draftBody" size="small" placeholder="对这一行的意见…" />
+          <el-button type="primary" size="small" :disabled="!draftReady" @click="submitDraft">写评论</el-button>
+        </div>
+      </div>
       <div v-if="targets.length === 0" class="none">还没有行级评论</div>
       <div v-for="t in targets" :key="`${t.path}#${t.line}`" class="anchor-row">
         <div class="meta">
@@ -68,22 +83,46 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type { ReviewComment } from '../api';
-import { anchorTargets, commentsAt, splitComments } from '../views/review-view-model';
+import { anchorTargets, commentsAt, parseAnchorInput, splitComments } from '../views/review-view-model';
 
 const props = defineProps<{
   comments: ReviewComment[];
   /** AI 意见区空态的文案：`ai_state='pending'|'unavailable'` 时是**正常业务状态**，不是接口错误 */
   aiEmptyText?: string;
+  /** 变更文件（下拉候选项）。允许为空数组：表单仍可手输路径，见模板里的 allow-create */
+  files?: string[];
 }>();
 
-const emit = defineEmits<{ anchor: [{ path: string; line: number }] }>();
+const emit = defineEmits<{
+  anchor: [{ path: string; line: number }];
+  comment: [{ path: string; line: number; body: string }];
+}>();
 
+const files = computed(() => props.files ?? []);
 const groups = computed(() => splitComments(props.comments));
 const ai = computed(() => groups.value.ai);
 const human = computed(() => groups.value.human);
 const targets = computed(() => anchorTargets(props.comments));
+
+/** 表单草稿：`{path, line}` 的成形规则只有 `parseAnchorInput` 一处（与既有锚点同一套口径） */
+const draftPath = ref<string | null>(null);
+const draftLine = ref<number | null>(null);
+const draftBody = ref('');
+const draftTarget = computed(() => parseAnchorInput({ path: draftPath.value, line: draftLine.value }));
+const draftReady = computed(() => draftTarget.value !== null && draftBody.value.trim().length > 0);
+
+/** 提交草稿：只发 path/line/body，作者与 source/engine 由服务端决定（与锚点按钮同一个出口） */
+function submitDraft(): void {
+  const target = draftTarget.value;
+  const body = draftBody.value.trim();
+  if (!target || !body) return;
+  emit('comment', { path: target.path, line: target.line, body });
+  draftPath.value = null;
+  draftLine.value = null;
+  draftBody.value = '';
+}
 
 /** 出现过的引擎名（多个引擎时用「、」连接，不假装只有一个） */
 const engines = computed(() => {
@@ -105,6 +144,8 @@ function localTime(iso: string): string {
 .group { border: 1px solid #eee; border-radius: 4px; padding: 10px; }
 .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .hint { color: #999; font-size: 12px; margin-bottom: 6px; }
+.form { border-top: 1px dashed #eee; padding: 6px 0 8px; }
+.form-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .none { color: #aaa; font-size: 12px; }
 .item { border-top: 1px dashed #eee; padding: 6px 0; }
 .item.nested { margin-left: 16px; }

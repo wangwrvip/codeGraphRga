@@ -72,8 +72,11 @@ export class ReviewRoutesService {
       const r = raw as Record<string, unknown>;
 
       if (typeof r.pattern !== 'string' || !isValidPattern(r.pattern)) {
-        // 与 matchPath 同源的合法性：不支持 `{` `[` 与控制字符，超长也拒
-        throw new BadRequestException(`${at} 的 pattern 非法（不支持 { } [ ] 与控制字符，长度上限 512）`);
+        // 与 matchPath 同源的合法性：不支持 `{` `[`、首尾空格、`.`/`..` 段，`**` 最多 4 组，超长也拒。
+        // 本端点**不做 trim**（不像 /subscriptions），带空格的 pattern 会原样落库并永远不命中（哑）。
+        throw new BadRequestException(
+          `${at} 的 pattern 非法（不支持 { } [ ] 与首尾空格，不得含 . / .. 段，** 最多 4 组，长度上限 512）`,
+        );
       }
       if (!Array.isArray(r.reviewerIds) || r.reviewerIds.some((id) => !Number.isInteger(id) || (id as number) <= 0)) {
         throw new BadRequestException(`${at} 的 reviewerIds 必须是正整数数组`);

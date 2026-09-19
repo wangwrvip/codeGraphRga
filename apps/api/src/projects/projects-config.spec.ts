@@ -85,6 +85,20 @@ describe('UpdateProjectDto：quietHours', () => {
     expect(await failing({ quietHours: { from: '22:00', to: '07:30', tz: '' } })).toContain('quietHours');
   });
 
+  it('tz 必须是 Intl 认得的 IANA 时区名（拼错被拒，而不是静默按 UTC 判定）', async () => {
+    // N-5：原先只校验「非空字符串 ≤64」，于是 'Asia/Shangai'（少一个 h）被 200 接受，
+    // 而 worker 侧 quiet-hours.ts 遇到非法 tz 会**静默**退化成按 UTC 判定 ⇒
+    // 北京团队配的 22:00–07:00 实际变成「北京时间 06:00–15:00 静默」，正好吞掉整个工作日，
+    // 且平台上没有任何地方能看到这件事。
+    expect(await failing({ quietHours: { from: '22:00', to: '07:30', tz: 'Asia/Shanghai' } })).toEqual([]);
+    expect(await failing({ quietHours: { from: '22:00', to: '07:30', tz: 'UTC' } })).toEqual([]); // 显式 UTC 仍合法
+
+    for (const tz of ['Asia/Shangai', 'GMT+8', '北京', 'Asia/Shanghai ', 'Not/AZone']) {
+      expect(await failing({ quietHours: { from: '22:00', to: '07:30', tz } }), `tz=${tz} 应被拒`)
+        .toContain('quietHours');
+    }
+  });
+
   it('非对象（字符串/数组）被拒', async () => {
     expect(await failing({ quietHours: '22:00-07:30' })).toContain('quietHours');
     expect(await failing({ quietHours: ['22:00', '07:30'] })).toContain('quietHours');
