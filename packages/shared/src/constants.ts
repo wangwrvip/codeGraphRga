@@ -39,8 +39,17 @@ export const REVIEW_DEFAULT_TIMEOUT_HOURS = 24;
 export const REVIEW_JOB_ATTEMPTS = 3;
 export const AI_CONTEXT_DEFAULT_BUDGET = 8192;
 export const AI_DIFF_DEFAULT_BUDGET = 4096;
-/** 影响面段落（`formatImpact`）的默认预算：callers 是文件级平铺列表，逐符号输出会 Σ 膨胀 */
-export const AI_IMPACT_DEFAULT_BUDGET = 4096;
+/**
+ * 影响面段落（`formatImpact`）的默认预算：callers 是文件级平铺列表，逐符号输出会 Σ 膨胀
+ * （r4155 实测：617 条 caller 被印成 5,118 次、单段 296,680 字符）。
+ *
+ * **为什么是 8192 而不是与 `AI_DIFF_DEFAULT_BUDGET` 对称的 4096**（T21 复查实测，真实 r4155 数据）：
+ * 4096 下这一段只剩 56 行符号、**调用方 0 条**（每行 `← …（已截断）`）⇒ 「变更符号 → 调用方」
+ * 的右半列整列丢失；8192 则给全 **64 个符号 + 122 条调用方**，段落 8,162 字符——仍只有
+ * `MAX_ARG_STRLEN`(131,072) 的 6%，离 `claude-headless` 的单条 argv 上限很远。
+ * 即：8192 是「影响面还给得出调用方信息」的最小量级，而 4096 不是。
+ */
+export const AI_IMPACT_DEFAULT_BUDGET = 8192;
 export const LLM_DEFAULT_MAX_TOKENS = 1024;
 export const LLM_BUDGET_MULTIPLIER = 4;
 export const LLM_REQUEST_TIMEOUT_MS = 120_000;

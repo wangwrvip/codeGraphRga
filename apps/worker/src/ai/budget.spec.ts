@@ -217,13 +217,37 @@ describe('formatImpact：预算（N2 的 Σ 膨胀必须有闸）', () => {
     expect(unbounded(n2Impact) / unbounded(few)).toBeGreaterThan(7);
   });
 
-  it('预算不足时每个变更符号都还看得见：不因首行太长而整段归零', () => {
+  it('预算不足时符号行优先保住：不因首行太长而整段归零（本夹具短名，64 行全在）', () => {
     const text = formatImpact(n2Impact, 4096);
 
     const rows = text.split('\n').filter((l) => n2SymbolRow.test(l));
-    // 逐符号重印整份 caller 列表 ⇒ 首行就有 4,000+ 字符；「装不下就整段丢弃」的实现这里会是 0 行
+    // 逐符号重印整份 caller 列表 ⇒ 首行就有 4,000+ 字符；「装不下就整段丢弃」的实现这里会是 0 行。
+    // 注意本夹具用的是短名字/短路径 ⇒ 64 行都进得来；真实 r4155 的长路径下是 56/64（见下一条）。
     expect(rows).toHaveLength(64);
     expect(text).toContain(TRUNCATION_MARK);
+  });
+
+  it('真实 r4155 的长路径形态：4096 下只剩符号行（调用方整列丢失），8192 才给得出调用方', () => {
+    // 夹具用 r4155 的真实路径量级（产品内路径 50-60 字符），名字与条目长度也照实做
+    const SELF_DIR = 'sip_shareMeory/code/Datatransferforsip';
+    const realImpact = impactOf([
+      impactFile(
+        `${SELF_DIR}/dataInterface.cpp`,
+        Array.from({ length: 64 }, (_, i) => sym(`liveDataTransferThread${i}`, `${SELF_DIR}/dataInterface.cpp`, 108 + i)),
+        Array.from({ length: 85 }, (_, i) => sym(`handleSipDataTransfer${i}`, 'NVR_UI/nvr100/qt_init/common/diskManager.c', 12 + i)),
+      ),
+    ]);
+    const rowsOf = (b: number): string[] => formatImpact(realImpact, b).split('\n');
+    const symbolRows = (b: number): number => rowsOf(b).filter((l) => l.startsWith('liveDataTransferThread')).length;
+    const callerEntries = (b: number): number => (formatImpact(realImpact, b).match(/handleSipDataTransfer\d+\(/g) ?? []).length;
+
+    // 4096：符号行仍在（绝不是 0），但**调用方一条都印不出来** —— 这正是默认值取 8192 的理由
+    expect(symbolRows(4096)).toBeGreaterThan(40);
+    expect(callerEntries(4096)).toBe(0);
+    // 8192：64 个符号一个不少，且调用方列有内容
+    expect(symbolRows(8192)).toBe(64);
+    expect(callerEntries(8192)).toBeGreaterThan(0);
+    for (const b of [4096, 8192]) expect(formatImpact(realImpact, b).length).toBeLessThanOrEqual(b);
   });
 
   it('多个预算档位扫描：输出严格不超预算', () => {

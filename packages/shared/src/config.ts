@@ -54,6 +54,25 @@ function emptyToUndefined(v: string | undefined): string | undefined {
   return v === '' ? undefined : v;
 }
 
+/**
+ * 数值型 env 的兜底：**非数值（NaN/Infinity）与负数一律回退默认值**。
+ *
+ * 为什么必须有（T21 复查实测，真实 r4155 数据）：`KB_AI_IMPACT_BUDGET=abc` ⇒ `NaN` ⇒
+ * `formatImpact` 里每个比较都是 false ⇒ **永不截断** ⇒ 提示词 313,486 字符 > `MAX_ARG_STRLEN`
+ * 131,072 ⇒ `claude-headless` 的 `spawn E2BIG` **原样回归**。`flattenDiff`/`diffBudget` 同型
+ * （同一类「非法配置静默关掉守卫」），故三个 AI 预算一起走本函数——**不是**某一段的特例。
+ *
+ * 空串同样回退默认（`Number('') === 0`，而「没配」渲染成空串是容器里的常见形态，见 `emptyToUndefined`）；
+ * `0` 是**合法值**（明确表示不要这一段），只有负值按非法处理。
+ * 其余数值 env（端口/间隔/超时）不走这里：那些值非法时应当在连接或调度处**响亮失败**，
+ * 静默回退到默认端口反而更危险（已记账，不在本次范围）。
+ */
+function budgetFromEnv(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
 export function loadPlatformConfig(cwd: string): PlatformConfig {
   loadRepoEnv(cwd);
   return {
@@ -86,9 +105,9 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
       defaultTimeoutHours: Number(process.env.KB_REVIEW_TIMEOUT_HOURS ?? REVIEW_DEFAULT_TIMEOUT_HOURS),
     },
     ai: {
-      contextBudget: Number(process.env.KB_AI_CONTEXT_BUDGET ?? AI_CONTEXT_DEFAULT_BUDGET),
-      diffBudget: Number(process.env.KB_AI_DIFF_BUDGET ?? AI_DIFF_DEFAULT_BUDGET),
-      impactBudget: Number(process.env.KB_AI_IMPACT_BUDGET ?? AI_IMPACT_DEFAULT_BUDGET),
+      contextBudget: budgetFromEnv(process.env.KB_AI_CONTEXT_BUDGET, AI_CONTEXT_DEFAULT_BUDGET),
+      diffBudget: budgetFromEnv(process.env.KB_AI_DIFF_BUDGET, AI_DIFF_DEFAULT_BUDGET),
+      impactBudget: budgetFromEnv(process.env.KB_AI_IMPACT_BUDGET, AI_IMPACT_DEFAULT_BUDGET),
     },
     llm: {
       // 存 OpenAI 兼容的原始根（如 https://opencode.ai/zen/go），不带 /v1——/v1 由 LLM 适配层拼接

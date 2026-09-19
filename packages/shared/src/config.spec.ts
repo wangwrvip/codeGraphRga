@@ -6,6 +6,7 @@ import { loadPlatformConfig } from './config';
 import {
   AI_CONTEXT_DEFAULT_BUDGET,
   AI_DIFF_DEFAULT_BUDGET,
+  AI_IMPACT_DEFAULT_BUDGET,
   AI_ENGINES,
   AI_STATES,
   CHANNEL_KINDS,
@@ -83,7 +84,7 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     expect(cfg.review.defaultTimeoutHours).toBe(24);
     expect(cfg.ai.contextBudget).toBe(8192);
     expect(cfg.ai.diffBudget).toBe(4096);
-    expect(cfg.ai.impactBudget).toBe(4096);
+    expect(cfg.ai.impactBudget).toBe(8192);
     expect(cfg.llm.maxTokens).toBe(1024);
   });
 
@@ -111,6 +112,27 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     expect(cfg.ai.diffBudget).toBe(1024);
     expect(cfg.ai.impactBudget).toBe(512);
     expect(cfg.llm.maxTokens).toBe(512);
+  });
+
+  it('预算 env 非数值 → 回退默认：NaN 会让 formatImpact/flattenDiff 的预算比较恒为 false ⇒ 截断守卫整体失效（E2BIG 回归）', () => {
+    process.env.KB_AI_CONTEXT_BUDGET = 'abc';
+    process.env.KB_AI_DIFF_BUDGET = '4k';
+    process.env.KB_AI_IMPACT_BUDGET = '  ';
+
+    const cfg = loadPlatformConfig(emptyCwd);
+
+    // 不能是 NaN，也不能是 0（空串被 Number() 读成 0，同样会让整段消失）
+    expect(cfg.ai.contextBudget).toBe(AI_CONTEXT_DEFAULT_BUDGET);
+    expect(cfg.ai.diffBudget).toBe(AI_DIFF_DEFAULT_BUDGET);
+    expect(cfg.ai.impactBudget).toBe(AI_IMPACT_DEFAULT_BUDGET);
+  });
+
+  it('预算 env 为负数 → 同样回退默认（负预算不是「更省」，是让守卫失效）；0 是合法值（明确表示不要这一段）', () => {
+    process.env.KB_AI_IMPACT_BUDGET = '-1';
+    expect(loadPlatformConfig(emptyCwd).ai.impactBudget).toBe(AI_IMPACT_DEFAULT_BUDGET);
+
+    process.env.KB_AI_IMPACT_BUDGET = '0';
+    expect(loadPlatformConfig(emptyCwd).ai.impactBudget).toBe(0);
   });
 
   it('claude：KB_CLAUDE_BINARY 默认 claude，KB_CLAUDE_HEADLESS_PROXY 未配时 proxy 为 undefined', () => {
@@ -211,6 +233,7 @@ describe('constants：队列名、阈值与枚举元组', () => {
     expect(REVIEW_JOB_ATTEMPTS).toBe(3);
     expect(AI_CONTEXT_DEFAULT_BUDGET).toBe(8192);
     expect(AI_DIFF_DEFAULT_BUDGET).toBe(4096);
+    expect(AI_IMPACT_DEFAULT_BUDGET).toBe(8192);
     expect(LLM_DEFAULT_MAX_TOKENS).toBe(1024);
     expect(LLM_BUDGET_MULTIPLIER).toBe(4);
     expect(LLM_REQUEST_TIMEOUT_MS).toBe(120_000);
