@@ -181,7 +181,8 @@ function makeQueue(existing?: { state: string }) {
   const impact = add();
   const watch = add();
   const remove = vi.fn(async () => undefined);
-  const getJob = vi.fn(async (_jobId: string) =>
+  // 入参不声明：这个假队列只用「被查过哪个 jobId」做断言（getJob.mock.calls），不消费 id 本身
+  const getJob = vi.fn(async () =>
     existing ? { getState: async () => existing.state, remove } : undefined,
   );
   return {

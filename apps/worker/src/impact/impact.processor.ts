@@ -36,6 +36,16 @@ export interface ImpactDeps2 {
   queue: Queue<NotifyJobData | ReviewJobData>;
 }
 
+/**
+ * 一批次的执行上下文。
+ *
+ * `attempt` = 这个 impact job 是第几次执行（BullMQ 的 `job.attemptsMade`，**首投为 0**）。
+ * 下游投递要靠它区分两种「同一个 jobId 再来一次」，语义见 `enqueueDownstream`。
+ */
+export interface ImpactRunOptions {
+  attempt?: number;
+}
+
 /** 一批次只准备一次的外部面（见 prepare） */
 interface Prepared {
   svnUrl: string;
@@ -76,7 +86,7 @@ export class ImpactProcessor {
   }
 
   /** 处理一批 revision：返回本批里 level !== 'unavailable' 的 revision 数（回执/告警口径） */
-  async runBatch(projectId: number, revisions: number[], batchId: string): Promise<number> {
+  async runBatch(projectId: number, revisions: number[], batchId: string, opts: ImpactRunOptions = {}): Promise<number> {
     let ok = 0;
     try {
       let prepared: Prepared;
@@ -107,7 +117,7 @@ export class ImpactProcessor {
       }
       return ok;
     } finally {
-      await this.enqueueDownstream(projectId, revisions, batchId);
+      await this.enqueueDownstream(projectId, revisions, batchId, opts.attempt ?? 0);
     }
   }
 
@@ -201,13 +211,19 @@ export class ImpactProcessor {
    * 内容无关，所以「重放同一批次」（游标回拨是运维唯一的重放手段）会撞上同一个 jobId，而该 job 还在
    * bullmq 的 completed/failed 集合里时 `queue.add` 会**静默 no-op**（不抛错、返回旧 job）—— 上游
    * （watch→impact）修好之后，影响的只是「影响面会重算」，用户依旧收不到通知、建不出评审。
-   * completed/failed 必须先 remove 再重投（failed 时重投还能救回「重试耗尽」的批次）；
-   * 只有在途（waiting/active/delayed）才是真幂等，跳过且**不写成功审计**。
+   *
+   * **`attempt`（= job.attemptsMade）必须参与判定**，因为「同一个 jobId 再来一次」有两种来源：
+   * - **运维重放**：人删掉旧 job 后**新投**一个 ⇒ 新 job 的 `attemptsMade === 0` ⇒ 下游已 completed 时
+   *   要 `remove()` 后重投，否则重放永远不生效；
+   * - **BullMQ 自动重试**：**同一个 job** 再次执行 ⇒ `attemptsMade > 0`。此时 `completed` 意味着用户
+   *   **已经收到过**这批通知，再投一次就是用户可见的重复通知 —— 正是本 change 反复防的聚合轰炸失败模式。
+   *   （触发链：`UPDATE commits.impact` 抛错 → 本 finally 已把下游投出去且已被消费 → 5s backoff 后重试。）
+   *   而 `failed` 只说明从没投成功过，重投是**补救而不是重复**，故不受 attempt 影响。
    *
    * 两跳各自独立判定：一条走重放、另一条走在途去重，互不影响（生产上「notify 已投、review 还没投就死了」
    * 是常态，历史状态本来就可能不一样）。与 apps/api/src/queue/sync-queue.service.ts 的 enqueueSync 同一模式。
    */
-  private async enqueueDownstream(projectId: number, revisions: number[], batchId: string): Promise<void> {
+  private async enqueueDownstream(projectId: number, revisions: number[], batchId: string, attempt: number): Promise<void> {
     const data = { projectId, revisions, batchId };
     const jobs: Array<{ name: string; jobId: string; kind: 'notify' | 'review' }> = [
       { name: NOTIFY_JOB_NAME, jobId: notifyJobId(projectId, batchId), kind: 'notify' },
@@ -218,7 +234,9 @@ export class ImpactProcessor {
         const existing = await this.queue.getJob(j.jobId);
         if (existing) {
           const state = await existing.getState();
-          if (state === 'completed' || state === 'failed') {
+          // 只有 failed 与「重放时已 completed」才重投；自动重试遇到 completed 视为已送达 → 跳过
+          const rerun = state === 'failed' || (state === 'completed' && attempt === 0);
+          if (rerun) {
             await existing.remove();
             await writeAudit(this.ds, projectId, 'impact', 'info', {
               phase: 'downstream-rerun',
@@ -226,6 +244,7 @@ export class ImpactProcessor {
               batchId,
               jobId: j.jobId,
               state,
+              attempt,
             });
           } else {
             await writeAudit(this.ds, projectId, 'impact', 'info', {
@@ -234,8 +253,9 @@ export class ImpactProcessor {
               batchId,
               jobId: j.jobId,
               state,
+              attempt,
             });
-            continue; // 在途 = 真幂等：本次不投，也不写任何成功审计
+            continue; // 在途 / 已送达 = 真幂等：本次不投，也不写任何成功审计
           }
         }
         await this.queue.add(j.name, data, {

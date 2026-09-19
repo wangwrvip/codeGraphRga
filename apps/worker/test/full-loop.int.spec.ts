@@ -54,6 +54,7 @@ import { SvnSyncProcessor } from '../src/sync/svn-sync.processor';
 import { WatchProcessor, dispatchWatchJob } from '../src/watch/watch.processor';
 import { WatchWorkerService } from '../src/watch/watch-worker.service';
 import { ImpactProcessor } from '../src/impact/impact.processor';
+import { dispatchImpactBatch } from '../src/impact/impact-worker.service';
 import { SqliteNodeLookup } from '../src/impact/node-lookup';
 import { NotifyProcessor, dispatchNotifyJob } from '../src/notify/notify.processor';
 import { ReviewProcessor } from '../src/review/review.processor';
@@ -690,7 +691,8 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
       }),
       new Worker(
         QUEUE_IMPACT,
-        (job: Job<ImpactJobData>) => impactProcessor.runBatch(job.data.projectId, job.data.revisions, job.data.batchId),
+        // 与生产同款入口：attemptsMade 要传进下游投递决策（自动重试遇到已 completed 的下游不得重投）
+        (job: Job<ImpactJobData>) => dispatchImpactBatch(impactProcessor, job),
         { connection: conn, concurrency: 1, lockDuration: SVN_TIMEOUT_MS * 2 },
       ),
       new Worker(QUEUE_NOTIFY, (job) => dispatchNotifyJob(notifyProcessor, job), { connection: conn, concurrency: 1 }),

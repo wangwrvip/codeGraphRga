@@ -72,7 +72,7 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
       queue: downstreamRouter(this.notifyQueue, this.reviewQueue),
     });
 
-    this.worker = new Worker(QUEUE_IMPACT, (job) => this.dispatch(job), {
+    this.worker = new Worker(QUEUE_IMPACT, (job) => dispatchImpactBatch(this.processor!, job), {
       connection: cfg.redis,
       concurrency: 1, // 一个批次会串行 spawn 大量 codegraph 进程：并发只会互相抢索引库与 CPU
       lockDuration: IMPACT_LOCK_MS,
@@ -82,19 +82,11 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
     console.log(`[impact] 已连接 ${QUEUE_IMPACT}（concurrency=1），下游投递 ${QUEUE_NOTIFY} / ${QUEUE_REVIEW}`);
   }
 
-  /** 影响面 job 的载荷校验：坏载荷直接抛错（由 BullMQ 重试/终态化），不静默算空 */
-  private async dispatch(job: Job<ImpactJobData>): Promise<number> {
-    const { projectId, revisions, batchId } = (job.data ?? {}) as Partial<ImpactJobData>;
-    if (typeof projectId !== 'number' || !Array.isArray(revisions) || typeof batchId !== 'string') {
-      throw new Error(`impact job 载荷非法：${JSON.stringify(job.data)}`);
-    }
-    return this.processor!.runBatch(projectId, revisions, batchId);
-  }
-
   /**
    * 终态失败处理：重试未耗尽只告警；耗尽后写审计（kind 用 'watch'——影响面是本 change 的 watch 管道
-   * 下游的一环，sync_events 的 kind 词汇表里没有独立的 'impact'，加一档要动 audit.ts 的契约，
-   * 不在本任务的文件范围内；detail.phase='impact-final' 足以区分）。
+   * 下游的一环；**刻意不用 'impact'**：watch-worker 的告警幂等闸按 `kind='watch' AND phase IN (NULL,'final')`
+   * 划事故边界，这条终态行必须留在那个 kind 里，否则同文案的重复失败会被误判成新事故、给全体 admin 重复告警
+   * （见 impact.int.spec 的「跨任务：impact 的终态审计不得顶掉 watch 的告警幂等闸」）。
    */
   async handleJobFailed(job: Job<unknown> | undefined, err: Error): Promise<void> {
     if (!job) return;
@@ -125,6 +117,27 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
     await this.notifyQueue?.close();
     await this.reviewQueue?.close();
   }
+}
+
+/**
+ * 影响面 job 的入口（导出以便单测直接钉住载荷校验与**重试语义**，无需起 Worker/Redis；
+ * 与 dispatchNotifyJob/dispatchReviewJob/dispatchWatchJob 同一口径）。
+ *
+ * 载荷校验：坏载荷直接抛错（由 BullMQ 重试/终态化），不静默算空。
+ *
+ * `job.attemptsMade` **必须原样传下去**：下游投递要用它区分「运维重放（首投，0）」与
+ * 「BullMQ 自动重试（同一个 job 再执行，>0）」—— 自动重试时下游若已 completed，说明用户已经收到过，
+ * 再投一次就是用户可见的重复通知（详见 ImpactProcessor.enqueueDownstream）。
+ */
+export async function dispatchImpactBatch(
+  processor: Pick<ImpactProcessor, 'runBatch'>,
+  job: { data?: unknown; attemptsMade?: number },
+): Promise<number> {
+  const { projectId, revisions, batchId } = (job?.data ?? {}) as Partial<ImpactJobData>;
+  if (typeof projectId !== 'number' || !Array.isArray(revisions) || typeof batchId !== 'string') {
+    throw new Error(`impact job 载荷非法：${JSON.stringify(job?.data)}`);
+  }
+  return processor.runBatch(projectId, revisions, batchId, { attempt: job.attemptsMade ?? 0 });
 }
 
 /**

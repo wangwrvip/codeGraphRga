@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import type { Queue } from 'bullmq';
 import type { NotifyJobData, ReviewJobData } from '@kb/shared';
-import { downstreamRouter } from './impact-worker.service';
+import { downstreamRouter, dispatchImpactBatch } from './impact-worker.service';
 
 /**
  * 下游路由（生产装配件）：ImpactDeps2.queue 是单条 Queue，而 notify/review 分属两条队列。
@@ -108,5 +110,51 @@ describe('downstreamRouter：按 job 名分流到 notify / review 队列', () =>
     const { router } = build();
 
     await expect(router.getJob('aily:7:b1')).rejects.toThrow(/未知 jobId/);
+  });
+});
+
+/**
+ * `dispatchImpactBatch`：把 `job.attemptsMade` 传进下游投递决策。
+ *
+ * 下游那一跳必须能区分两种「同一个 jobId 再投一次」：
+ * - **运维重放**（人删掉旧 job 后新投一个）⇒ 新 job 的 `attemptsMade === 0` ⇒ 下游已 completed 时要
+ *   `remove()` 后重投，否则重放永远不生效；
+ * - **BullMQ 自动重试**（同一个 job 再执行）⇒ `attemptsMade > 0` ⇒ 下游已 completed 说明用户**已经收到**，
+ *   再投一次就是用户可见的重复通知 —— 这正是本 change 反复防的聚合轰炸失败模式。
+ *
+ * 这一层没法用集成用例覆盖「Worker 有没有把 attemptsMade 传进来」：集成用例直接调
+ * `dispatchImpactBatch`。所以入口函数做行为断言、「谁调用它」做源码断言（同 worker.service.spec.ts 口径）。
+ */
+describe('dispatchImpactBatch：attemptsMade 必须传进下游投递决策', () => {
+  const src = readFileSync(join(__dirname, 'impact-worker.service.ts'), 'utf8');
+  const job = (attemptsMade: number) => ({ data: { projectId: 7, revisions: [4], batchId: 'b1' }, attemptsMade });
+
+  it('首投（attemptsMade=0）→ attempt:0（重放语义：下游 completed 要重投）', async () => {
+    const runBatch = vi.fn(async () => 1);
+
+    await dispatchImpactBatch({ runBatch }, job(0));
+
+    expect(runBatch).toHaveBeenCalledWith(7, [4], 'b1', { attempt: 0 });
+  });
+
+  it('自动重试（attemptsMade=2）→ attempt:2（下游已 completed 不得重投，否则用户收到重复通知）', async () => {
+    const runBatch = vi.fn(async () => 1);
+
+    await dispatchImpactBatch({ runBatch }, job(2));
+
+    expect(runBatch).toHaveBeenCalledWith(7, [4], 'b1', { attempt: 2 });
+  });
+
+  it('载荷非法 → 抛错且不调 runBatch（沿用原校验，不静默算空）', async () => {
+    const runBatch = vi.fn(async () => 1);
+
+    await expect(dispatchImpactBatch({ runBatch }, { data: { projectId: 7 }, attemptsMade: 0 })).rejects.toThrow(/载荷非法/);
+    expect(runBatch).not.toHaveBeenCalled();
+  });
+
+  it('Worker 的回调真的走 dispatchImpactBatch（否则 attemptsMade 永远进不来，重试重复通知会回归）', () => {
+    expect(src).toMatch(/\(job\)\s*=>\s*dispatchImpactBatch\(/);
+    // 回调不得绕开入口直接调 runBatch（那样 attemptsMade 就丢了）；dispatchImpactBatch 自己那次调用不受影响
+    expect(src).not.toMatch(/=>\s*(this\.processor!?|impactProcessor)\.runBatch\(/);
   });
 });

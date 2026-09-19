@@ -22,7 +22,7 @@ import {
 import type { SvnAuth, SvnClient } from '@kb/svn-client';
 import type { ImpactRef } from '@kb/codegraph-client';
 import { ImpactProcessor, NOTIFY_JOB_NAME, type ImpactDeps2 } from '../src/impact/impact.processor';
-import { ImpactWorkerService } from '../src/impact/impact-worker.service';
+import { ImpactWorkerService, dispatchImpactBatch } from '../src/impact/impact-worker.service';
 import { SqliteNodeLookup } from '../src/impact/node-lookup';
 import { WatchWorkerService } from '../src/watch/watch-worker.service';
 
@@ -367,6 +367,55 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
     expect(await stateOf(notifyId)).toBe('waiting');
     expect(await stateOf(reviewJobId(projectId, batchId))).toBe('waiting');
     expect((await auditsOf('downstream-duplicate', batchId))).toEqual([]);
+  }, 60_000);
+
+  it('D2 下游：BullMQ 自动重试（attemptsMade>0）时下游已 completed → 不重投，用户不会收到第二条通知', async () => {
+    // 触发链：`UPDATE commits.impact` 抛错 → finally 里已把 notify/review 投出去且已被消费成 completed
+    // → 5s backoff 后 BullMQ 自动重试 → 若按「completed 就 remove 后重投」，用户会收到**第二条同批通知**。
+    // completed 是唯一代表「用户已经收到了」的状态，自动重试时重投它就是这个 change 反复防的轰炸失败模式。
+    const batchId = 'b12';
+    const notifyId = notifyJobId(projectId, batchId);
+    const delivered: string[] = [];
+    // 常驻探针 = 下游消费者：它每消费一次，等价于「用户收到一次通知」
+    const probe = new Worker(QUEUE_NOTIFY, async (job) => {
+      delivered.push(String(job.id));
+    }, { connection: conn });
+    await probe.waitUntilReady();
+    try {
+      await dispatchImpactBatch(build(), { data: { projectId, revisions: [4], batchId }, attemptsMade: 0 });
+      expect(await until(async () => (await stateOf(notifyId)) === 'completed')).toBe(true);
+      expect(delivered.filter((id) => id === notifyId)).toHaveLength(1);
+
+      // 同一个 job 的第二次执行（BullMQ 自动重试）
+      await dispatchImpactBatch(build(), { data: { projectId, revisions: [4], batchId }, attemptsMade: 1 });
+      await new Promise((r) => setTimeout(r, 1_000)); // 若被重投，探针会在这段时间内消费掉
+
+      expect(delivered.filter((id) => id === notifyId)).toHaveLength(1); // 用户只收到一次
+      expect(await stateOf(notifyId)).toBe('completed'); // 没有被 remove + 重投
+      const dup = await auditsOf('downstream-duplicate', batchId);
+      expect(dup.map((r) => r.detail.kind).sort()).toEqual(['notify', 'review']);
+      expect(dup.every((r) => r.detail.state === 'completed' && r.detail.attempt === 1)).toBe(true);
+    } finally {
+      await probe.close();
+    }
+  }, 60_000);
+
+  it('D2 下游：自动重试时下游是 failed（从没投成功过）→ 仍然重投，不把「没送达」当「已送达」', async () => {
+    const batchId = 'b13';
+    const notifyId = notifyJobId(projectId, batchId);
+    await queue.add(NOTIFY_JOB_NAME, { projectId, revisions: [4], batchId }, { jobId: notifyId, attempts: 1 });
+    const probe = new Worker(QUEUE_NOTIFY, async () => {
+      throw new Error('渠道不可达');
+    }, { connection: conn });
+    await probe.waitUntilReady();
+    expect(await until(async () => (await stateOf(notifyId)) === 'failed')).toBe(true);
+    await probe.close();
+
+    await dispatchImpactBatch(build(), { data: { projectId, revisions: [4], batchId }, attemptsMade: 1 });
+
+    expect(await stateOf(notifyId)).toBe('waiting'); // failed ≠ 已送达 → 重投救回
+    const rerun = await auditsOf('downstream-rerun', batchId);
+    expect(rerun.map((r) => r.detail.kind)).toEqual(['notify']);
   }, 60_000);
 
   it('带凭据项目：svn diff 必须带上解密后的 auth（匿名调用在带凭据项目上会被 svn 直接拒掉）', async () => {
