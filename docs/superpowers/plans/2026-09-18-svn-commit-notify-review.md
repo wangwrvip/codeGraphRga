@@ -2225,7 +2225,7 @@ KB_IT=1 pnpm test:int
 ```
 Expected: 全部通过。把三行输出（通过数/文件数）**原样**记入 T22 的文档。
 
-- [ ] **Step 4: 勾选并提交**（Task 20：由协调者验收后勾选并提交）
+- [x] **Step 4: 勾选并提交**（Task 20：由协调者验收后勾选并提交）
 
 勾选 tasks.md `6.1`。
 
@@ -2286,7 +2286,7 @@ API_URL=http://127.0.0.1:3100 pnpm smoke
 
 `docs/kb-platform/e2e-commit-notify-review.md`，结构照抄 `docs/kb-platform/e2e-search-browse.md`：环境、执行方式（含用户的同意原话，若有）、逐步证据、**已知限制**（至少包含：claude-headless 冒烟结论、浏览器 UI 未机器验证、影响面可能的宏/生成代码误报、真实提交不可撤销（若走了方式 B））、结论。
 
-- [ ] **Step 5: 勾选并提交**（Task 21：由协调者验收后勾选并提交）
+- [x] **Step 5: 勾选并提交**（Task 21：由协调者验收后勾选并提交）
 
 勾选 tasks.md `6.2`（若走方式 B 未获用户同意，则**不勾选**并在文档里写明阻塞原因）。
 

@@ -1190,3 +1190,269 @@ diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐�
   3. **⭐⭐ 「条件性升级」陷阱（已单列为 T22 必办）**：判据 `reviewer.engine === requested` 在 `requested` 为**未知名**时恒为假（`resolve` 与 `probe` 都对非 claude-headless 一切值走默认引擎）⇒ **初审照跑，哪怕默认引擎不健康**（实测 `state:'done'`、`reviewCalls:1`、无降级审计）。**今天只可经直连 SQL 触发**（`ai_engine` 无 CHECK、无 API 写入口），但 **T22 加项目级配置写入口时会激活** ⇒ 已作为 T22 必办写入 `tasks.md`，并附修法与**「不要简单 probe 两次」的警告**（`probe` 带连续失败计数副作用）。
 - **另记**：`reviews.ai_engine` 的语义被本轮修复**改写**（快照 → 「最后一次请求的引擎」），而**实际干活的引擎只记在 `review_comments.engine`**；用户可见面已核（web 无任何渲染点）⇒ 无用户可见错误。
 - 复查者纪律自查：三次注入共用一份备份、`md5sum -c` 三次全 OK；`git status`/`HEAD` 未变；**`/tmp` 基线 81 → 收工 81（净增 0）**、实验目录已删；另补跑了 `pnpm -r build`（本仓历史上抓过错的类型门）。
+
+#### T20 派发记录（进行中）
+
+- **BASE（派发时 `git rev-parse HEAD`）= `4c9f3cb`**
+- **T20 的性质**：**全 change 的机器可验证验收基线**（12 条用例串起 T3–T19 全部产物），也是 **T21 之前的机器证据**。
+- 协调者核实的既有能力（已注入，避免重造）：`CliCodegraphClient.init(dir)` 存在（`cli-client.ts:11`）；**本仓已有 4 个集成用例用过 codegraph**（`watch`/`impact`/`sync-pipeline`/`ai-review` 的 `.int.spec.ts`）⇒ **已要求照 `impact.int.spec.ts` 的既有模式**（`svnadmin` 临时仓库 + 临时 workdir `codegraph init` + 索引 2–3 个源文件），不要另发明。`test:int` 的 glob 是 `int.spec` ⇒ 文件名 `full-loop.int.spec.ts` 匹配。
+- **注入的已知陷阱**：`products/` 只读（**codegraph init 也必须落临时 workdir**）；**真实 codegraph `init` 会 spawn daemon 且慢**（协调者实测单次调用可达数十秒）⇒ 给足超时且**只 init 一次**（`beforeAll` 共享，不每用例各 init）；**用例 11 的真实 llm-rag 段是网络依赖** ⇒ 无 `KB_LLM_BASE_URL` 时**优雅跳过不得失败**（设计 §10 把 LLM 质量列为非验收），**但同用例的「失败降级」半段（fake 引擎抛错 ⇒ `ai_state='unavailable'` 且 `status` 仍 `pending`）必须无条件跑**；裸 `query()` 二元组陷阱；控制字节；不得引入新依赖；**`/tmp` 残留须说明并清理**（本 change 刚发生过「把残留误判为泄漏」）。
+- **⭐ 注入的「测试任务」特殊要求**：T20 是**第一个把 T3–T19 全部产物串起来跑的任务**——前 15 个任务的集成用例都是**局部的**，**跨任务接缝处的缺陷只可能在这里暴露**。⇒ 明确要求：**如实上报每一个缺陷（含非本任务引入的）**；**不得为了让用例变绿而放宽断言**；若断言与实现不符，**先判断是谁错了（设计/简报 vs 实现）并说明依据，需要裁决就停下来问，不得自行选一边**。
+- **注入的测试质量硬要求**：12 条每一条都应当能用**真值断言**；**若声称某用例能咬住某缺陷，必须真的把产品代码改错、跑一次、看到变红、再还原**，两次输出写进报告（**不得由推理代替实跑**）；注入实验纪律（仓外或还原 + `md5sum -c`；`git status`/`HEAD` 自查）。
+- **T20 → T22 的交接**：简报 Step 3 要求把 `pnpm -r build` / `pnpm test:unit` / `KB_IT=1 pnpm test:int` **三行输出原样记入 T22 的文档**。
+
+#### T20 记录（已实现，审查在飞）—— **抓到本 change 最重要的跨任务缺陷**
+
+- 提交：**`3e864d0`**（3 文件 **+1284/−8**：`full-loop.int.spec.ts` +1247、`notify.processor.ts` +22、`review.processor.ts` +23）。状态 `DONE_WITH_CONCERNS`。**未勾任何 checkbox**、`tasks.md` 一字未动。
+- GREEN：`full-loop.int.spec.ts` **13/13**（24s，含真实 llm-rag 一次 8.1s）。**Step 3 三行原样输出**：`pnpm -r build` EXIT=0／`pnpm test:unit` **69 files / 647 tests**／`KB_IT=1 pnpm test:unit`（int）**26 files passed | 1 skipped、251 tests passed | 2 skipped**。
+- **⭐ 额外命中（简报未预警，实现者自己发现）**：本机 dev worker（`apps/worker/dist/main`）在 Redis **db0** 上消费同名队列且连的是 **`kb`** 库 ⇒ 测试表现为「job 被消费、`kb_test` 一行没写」。**队列改落 db13**，api 侧生产者队列用 `TestingModule` 覆盖成同一批实例。⇒ **这是环境隔离缺陷，会让任何 worker 集成测试假绿/假红**，值得后续任务知悉。
+- `/tmp` 残留：任务起点 81 → 收尾 81，**本任务相关残留 0**（含中途被 kill 那轮留下的 2 个夹具目录）。
+
+##### ⭐⭐ 缺陷 1（真实、跨任务、**已由 T20 修**）：`changed_files` 的路径坐标系不一致
+
+- **机制**：`commits.changed_files` 落的是 svn log 的**仓库根相对**路径，而**订阅匹配（`glob.ts` 契约）与评审路由都用项目相对**。
+- **协调者独立实测确认（dev 库真数据）**：
+  ```
+  svn_url       = https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple
+  changed_files = ["/trunk/NVR_APP/branches/projectMixmultiple/app_config"]
+  ```
+  ⇒ 项目相对应是 `app_config`，**存的是仓库根相对** ⇒ 管理端按 UI 提示写 `app_config/**` 或 `app/*` **永不命中**。
+- **后果（两条静默失效）**：**路径订阅静默漏通知**；**评审路由静默回落默认评审人**。
+- **归属**：写侧 `svn-sync.processor.ts`（T3）/ 读侧 `glob`（T9）与路由（T13）。**协调者修正自己的一处初读误判**：我最初以为 T13 已归一（被 dist 的 `.d.ts` 误导——那是 T20 构建后的产物）；**实读 diff 确认 `svn_url` 字段与归一注释都是 T20 新加的** ⇒ **T13 当时也没归一，两个消费者都受影响**。
+- **修法（T20 在两个读侧文件用 `toProjectRelativePath(project.svn_url, …)`）与协调者裁决**：
+  - **写侧在 `svn-sync.processor.ts`**，该文件是**白名单例外 13，但例外范围仅限游标守卫**（「不改其它任何逻辑」）；
+  - **决定性论据**：库里**已有历史数据**是仓库根相对路径（协调者实测的真数据即证）⇒ **写侧修复只能救新提交、历史行仍错** ⇒ **读侧归一无论如何都必须做**，且读侧是白名单内唯一合法位置；
+  - **⇒ 裁决：接受 T20 的读侧修法**（合法 + 覆盖历史 + 有配对 RED/GREEN：用例 3 修前 **RED 180s 超时** / 修后 GREEN）。
+  - **但要求补防再犯标记**：**该缺陷的成因正是「某个消费者忘了归一」** ⇒ 建议在写侧加**注释**说明该列是仓库根相对（注释级改动，不触白名单的行为约束）。**已记为最终审查项。**
+- **未修的遗留**：`GET /reviews/:id` 的 `changedFiles` 仍回仓库根相对路径（评审页只当纯文本标签渲染，无功能影响）。
+
+##### 缺陷 2（真实、非本任务引入、**未修，转最终审查**）
+
+**影响面把 `import` 节点当「改动符号」**：`SqliteNodeLookup` 只过滤 `kind <> 'file'`，而真实索引里 `#include <stdio.h>` 是 `kind='import'` 节点 ⇒ **噪声进入通知与评审页**。归属 T2/T7。
+
+##### 缺陷 3（观察，未确证 ⇒ 交 T21 顺带观察）
+
+`stepIndex` 索引健康即 `skip-healthy` ⇒ **新提交里的新增文件可能永远不进索引**（影响面只剩文件级降级）。
+
+##### 其余顾虑（记账）
+
+- 简报「同步失败产生的 alert 仍推送」与 T5 实现口径不一致：watch 终态告警走 `writeInboxToAdmins`（**只落站内信、不经渠道**）；T20 按实现断言「静默没吞掉它」，渠道推送侧改用 notify 管线的 alert（超时升级/AI 降级）覆盖。
+- 用例 11a 是网络依赖（本机 `.env` 配了端点故真跑绿；离线环境整条 skip）。
+
+#### ⭐ T21 执行方式：**用户已裁定「方式 A（只读闭环）」**（2026-09-19）
+
+- **背景**：设计 §10 把 T21 标为**未决**——「任务 6.2 若走真实 FGV100 提交，会**永久写入共享分支历史且无法真正撤销**；需用户明确覆写 `CLAUDE.md` 的 products/ 只读规则与执行方式（未决）」。
+- **协调者处置**：按「不可逆操作必须先经授权」的准则，**在 T20 完成后、T21 开始前**用 `AskUserQuestion` 提交用户裁决，**未自行执行任何写入**。
+- **用户裁定：方式 A（只读闭环，推荐项）**——用 FGV100 真实工作副本的真实 rev（`id=3`，`last_synced_rev=4156`）触发「手动同步 → impact → 通知 → 建评审 → AI 初审」全链路，**不向共享仓库提交任何东西**；闭环里的「新提交」用 `svnadmin` 临时仓库（T20 已覆盖）或人工构造 `commits` 记录来构造。
+- **⇒ 对 T21 的约束（派发时必须注入）**：
+  1. **严禁向 FGV100 或任何共享仓库写入**（不 `svn commit`、不 `svn add`、不 `svn delete`）；`products/` 只读铁律**不适用任何例外**；
+  2. **`tasks.md` 6.2 的勾选依据是「方式 A 的只读闭环证据」**，不是真实提交；
+  3. E2E 文档须**显式写明本次采用方式 A 且未获（也不需要）真实提交授权**，与设计 §10 的未决项对齐（该未决项**按方式 A 消解**，不再是阻塞）；
+  4. 简报 Step 5 原本写「若走方式 B 未获用户同意则不勾选」——**按方式 A 执行时应当勾选**（因为闭环证据已具备）。
+- **Ruling 代价若有误**：方式 A 的闭环里「新提交」是构造的而非真实的 ⇒ **真实 svn 服务端行为（hook 触发、认证、网络）未被 E2E 覆盖**；该缺口已由设计 §10 记录为已知限制，且 T20 的 `svnadmin` 临时仓库用例覆盖了同构的 hook+轮询两路。若用户后续需要真实服务端证据，可另起 change 走方式 B。
+
+#### T20 审查结果（opus，`review-4c9f3cb..3e864d0.diff`）
+
+结论：**通过**。**13 条用例经独立复跑确认为 13/13 全绿**；两处读侧归一被证实**正确 + 幂等 + 覆盖两个消费者**；**写入侧未被触碰**、既有过滤/路由语义零改动。
+
+- **⭐ 审查者独立实证的关键事实（比协调者更细）**：真正干活的是 `toProjectRelativePath` 的**第②步**（`svn-path.ts:42-44`，按项目段子串首次出现位置剥离）；**第①步「剥仓库根」对 FGV100 这种 `.../branches/<项目>` 形态永不生效**（路径以 `/` 开头，永不 `startsWith`）⇒ **能剥掉 FGV100 的只有②**。
+- **✅ 幂等/安全已实测**：已项目相对的输入（含 `file://` 形态）原样返回；越界路径（同仓库别的项目）原样返回（不猜着裁剪）；`changed_files` 为 NULL ⇒ `[]`，与修前 `?? []` 语义一致。
+- **✅ 用例 3 的咬合能力独立取证成立**：审查者用真 svn 探针（`svnadmin create` + import + commit + `svn log --xml -v`）确认 `svn log` 的 `<path>` **恒为仓库根锚定**，而 `svn-sync.processor.ts:91` 是 `JSON.stringify(e.changedFiles)` 原样落库；再用编译产物实证 **`matchAny('src/util.c', ['/trunk/src/util.c']) === false`、归一后 `true`** ⇒ **修前数学上不可能命中**，失败原因不可能是「超时夹具本身」。
+- **✅ 无既有 pattern 被打破**：审查者查 dev 库 `kb`，`subscriptions` 与 `review_routes` **各 0 行** ⇒ 本环境无既有 pattern 被归一打破（其它已上线部署若有需复核——已记账）。
+- **✅ db13 处置恰当**：`ps aux` 实见 dev worker 进程且 `.env:6 KB_PG_DB=kb`、队列取 `cfg.redis`（无 `db`）= **db0**，与实现者描述一致；db13 未被其它用例占用（既有纪律是 14/15）；生产者覆盖必要且完整（api 侧仅 `reviews.module.ts:42-43` 建这两条队列）；**测试与生产配置语义不背离**（生产两侧同用 db0，db13 只是测试隔离值）。
+- **🔴 I-1（必修，已派修复轮）：两条新注释与事实相反**。`notify.processor.ts:102` 与 `review.processor.ts:319` 都写「svn_url 已是项目目录（FGV100 即如此）时该函数是空操作」——**错**（FGV100 的 svn_url 就是项目目录，**恰是必须走②的场景**），且与同段上文自相矛盾；该句系从 `svn-path.ts` 文件头搬来（那里描述的是 **`svn diff` 的 Index 路径**，前提不同）。**审查者警告原文：「维护者若信它，下一步就是把这个修复删掉。」**
+  - **⚠ 恶性**：**T20 本任务刚刚改掉过一条「与事实相反的注释」**（正是该路径坐标系的成因），转头又新引入一条同类的。
+- **🔴 I-2（必修，已派修复轮）：归一没有单测覆盖，且单测夹具的形状恰好掩盖了它**。`notify.processor.spec.ts:99` 的 `projectRow` **不含 `svn_url`** ⇒ `changedFilesOf` 在单测里**恒为空操作** ⇒ 删掉归一**只有 `full-loop`（24s 集成）会红**。**这正是该缺陷当初能潜伏的原因**：夹具形状不真实（缺 `svn_url`、`changed_files` 用项目相对）⇒ 单测永远看不见坐标系问题。
+- **记账（转最终审查/后续任务）**：
+  1. **api 侧 `changedFiles` 未归一**（`review-comments.service.ts:208` 仍回仓库根相对；评审页只当文本标签渲染）⇒ **既无实现修复、也无断言锁**（`full-loop.int.spec.ts:951` 用 `endsWith` **刻意放过**）⇒ **需显式登记为独立后续任务**（写侧归一 + 历史回填 + api 展示），否则 T21/归档后会以「评审页标签是 `/trunk/...`」的形态活着。
+  2. `toProjectRelativePath` 是**子串匹配而非边界匹配** ⇒ 外来路径恰好含项目段同名目录时会过度剥离（属该既有函数的既有语义），**且本轮把它应用到整批 `changed_files`（含越界文件）使面变宽**。
+  3. `full-loop` 自身两条脆点：`:1158` 的 `ai_state='pending'`（端点已配但快速失败时会假红）、`:831/:834` 的唤醒键窗口（dev 栈扫描器在 check 与 `runWakeScan()` 之间抢走键 ⇒ 硬失败）。
+  4. `test:int` 在本机**真的打外部 LLM 端点**（`.env:18`）⇒ 非 hermetic、有花费，且 CI/无网机器上会因端点不可达而假红（`LLM_READY` 只看变量存在）。
+- **报告措辞问题（记账）**：报告 §3.1 与 commit message 说「在**两个读取侧新文件**里归一」，实际改的是**本 change 内 T10/T13 已存在的文件** ⇒ 易被读成「T20 新建」，建议后续表述统一为「读取侧的两个既有处理器」。
+- 审查者纪律自查：仓内零写入（`git status` 与开始时一致、`HEAD` 未变）；未做注入实验；**`/tmp` 基线 241 → 结束 241（净增 0）**。
+
+#### T20 修复轮（已完成，定向复查在飞）
+
+- 提交：**`d32e1a3`**（4 文件 **+236/−7**，BASE `3e864d0`）。状态 `DONE`。**产品代码仅注释**（协调者逐行核验删除行全为 `- *` 注释形态）；控制字节全 0；未勾 checkbox。
+- GREEN：`apps/worker/src` **306/306**；`pnpm test:unit` **654/654**；`pnpm -r build` EXIT=0；`KB_IT=1 full-loop.int.spec` **13/13**（协调者实跑确认）。
+- **I-1 落实**：两处注释按事实改写——FGV100 的 `svn_url` **就是**项目目录、log 路径是仓库根锚定的 `/trunk/...`，能剥掉它的**只有** `toProjectRelativePath` 第②步、第①步对以 `/` 开头的路径**永不生效**；并注明「`svn-path.ts` 那句『空操作』说的是 `svn diff` 的 Index 路径，**不可搬用**」+「删掉归一则静默漏通知/静默回落整段复发」。
+- **I-2 落实**：`notify.processor.spec.ts` 的 `projectRow` 补真实 `svn_url`（项目目录形态）、新增用例改用**仓库根锚定**的 `changed_files`（+2 条：咬合 + 越界不误剥）；**新建 `review.processor.spec.ts`（5 条）**——**该文件此前根本没有 spec**，这正是那里归一完全无覆盖的原因；沿用「未脚本化 SQL 直接抛错」的夹具纪律。
+- **⭐ 协调者独立复现 F2（notify 侧）**：把 `return (files ?? []).map((p) => toProjectRelativePath(project.svn_url, p));` 改成 `return (files ?? []);` ⇒ **`1 failed | 39 passed`**，红例名 **`路径订阅吃的是**项目相对**路径：changed_files 是 svn log 的仓库根锚定形态时必须先归一，否则 pattern 永不命中`**；还原 ⇒ **40 passed**。
+- 修复者另报 review 侧注入红 2 条（`expected [ 9 ] to deeply equal [ 7 ]`）。
+- **协调者给复查者的三项必答**：① 独立复现两处注入；② **用更可靠的方式核验「产品代码仅注释」**（逐行分类增删，含注释块边界/空行/`*/`）；③ 核验新单测是否真判据 + **夹具形状是否真实**（本 change 有前科），并**逐句核验那两处新注释自身是否引入了新的不准确**（**这是本 change 反复栽的坑**）。
+
+#### T20 复查 + 收口
+
+- **T20 定向复查（opus）：全部 ADDRESSED，无新增 Critical/Important。**
+  - **⭐ 复查者用比我强得多的方法核验「产品代码仅注释」**：把两版各以 TypeScript `transpileModule({removeComments:true})` 编译再比对 ⇒ **输出逐字节相同**（`notify.processor.ts` 9385B、`review.processor.ts` 7314B）⇒ **可执行代码零变更**。另逐行分类 31 条增删行：**0 条**非注释/非空行、**0 条**注释块边界 ⇒ 注释块结构未变。
+  - **⭐ 它独立查 dev 库验证夹具形状真实**（非引用报告）：spec 的 `SVN_URL` 与 `projects.svn_url` **字面量完全相同**；`changed_files` 形态与库内一致；spec 用的 `libStore/StorePicMgr.c` 在 `products/surveillance/fgv100/` **真实存在**；`review.processor.spec.ts` 的 `projectRow` 列与 `review.processor.ts` 的 SELECT **逐列对齐**。
+  - **⭐ 它另做「夹具承重性」实验**：删掉夹具里的 `svn_url` ⇒ **红的正是同样那 3 条** ⇒ 证明 I-2 的根因（**夹具缺 `svn_url` ⇒ 归一恒空操作**）已被真正修掉，而非搬动断言。
+  - **两处注入-还原它都独立做了**：notify 侧红 1（`expected [] to deeply equal [ 1 ]`）、review 侧红 2（`expected [ 9 ] to deeply equal [ 7 ]`）⇒ 与修复者自报**逐字一致**；还原后 45 passed。
+  - **它发现 `toProjectRelativePath` 并非普遍幂等**：实测 `/trunk/…/<项目>/a/<项目>/b.c` ⇒ **一次** `a/<项目>/b.c`、**两次** `b.c`（项目段名在路径中重复出现时）。⇒ 复查者据此指出某用例标题「（归一是幂等的…）」**强于断言**。
+  - **3 条 Minor**：① `notify.processor.ts:112` **误引用例名**（写「仓库根相对形态」，真名是「仓库根锚定形态」，且与同块第 97 行刚落定的术语自相矛盾）⇒ 维护者按引用名 grep 不到；② 两条「越界文件不被误剥」用例的路径**都不含项目段** ⇒ 咬不住真正的越界风险，用例名**高估覆盖**；③ `review.processor.spec.ts:135` 的「幂等」措辞（见上）。
+- **协调者处置**：**Minor 1 我自己当场修掉**（注释单点，比开轮便宜），提交 **`5773f02`**；并**用复查者那个更强的判据自证**——`transpileModule` 比对**逐字节相同**、引用现可在两文件 grep 到、控制字节 0、spec 40 passed。Minor 2/3 记账转最终审查。
+- **T20 交付链（已收口）**：`3e864d0`（实现 13 条集成 + 2 处读侧归一）→ 首审 opus **通过**（但指出 2 项必修）→ **修复轮 `d32e1a3`**（更正错注释 + 补单测覆盖，新建 `review.processor.spec.ts`）→ 定向复查 **全部 ADDRESSED** → 协调者 `5773f02`。**勾选：计划 Task 20 + `tasks.md` 6.1，双向 PASS。**
+
+#### T21 记录（`DONE_WITH_CONCERNS`，提交 `a3b811b`）—— **查出 6 条缺陷，但报告的机制描述需核实**
+
+- 交付：`docs/kb-platform/e2e-commit-notify-review.md`（方式 A 只读闭环在真实 FGV100 上跑通）。
+- **✅ 未写入共享仓库（它的确认 + 协调者可复核的旁证）**：`svn info products/surveillance/fgv100` → `Last Changed Rev: 4156`、`Last Changed Date: 2026-08-31`（**未变**）。对工作副本的写操作只有平台 `SvnClient.update`；另**手工执行过一次只读的 `svn diff -r 4154:4155 <URL>`**（已在文档显式披露）。
+- **`status='syncing'` 调查结论：是卡住的状态**（非正在同步），成因定位到 `nest start --watch` 在 watch 轮次中途替换进程；已用平台自身端点 `POST /admin/projects/3/sync` 恢复（**非手工 SQL**）。`projects(id=4)` **未动、仍卡在 syncing** 作为缺陷现场。
+- **`stepIndex` 缺口结论**：**机制成立**（539/539 条索引事件全是 `skip-healthy`、重建 0 次），**但真实后果无法判定**（索引建立于 2026-09-17，而分支末次提交 r4156 的作者日期是 2026-08-31 ⇒ 窗口内无新提交可触发）。
+- **它自报的 6 条缺陷与归属**：D1 `status='syncing'` 无过期接管（worker 中途死亡 ⇒ **永久不再同步**；归属 T5 `watch.processor.ts:131`）／D2 `batchId=${projectId}-${after}` 致三处 jobId 撞车 ⇒ BullMQ 静默 no-op（归属 T5+D5）／D3 `CodegraphQueryClient.impact` 只按 **name** 剔除自身 ⇒ 误丢首项、真自身留成「调用方」（r4155 有 35 条自指；归属 T6）／D4 `claude-headless` 把整段 prompt 作**单条 argv** 且无上界 ⇒ 大提交必 `spawn E2BIG`（r4155 提示词 300,870 字符 > `MAX_ARG_STRLEN` 131,072；归属 T18+T17）／D5 `llm-rag` 800×4=**3200 max_tokens** 对真实提交偏小 ⇒ reasoning 吃满、`finish_reason='length'`、content 空 ⇒ `unavailable`（归属 T17）／D6 `claude-headless` **无锚点校验**（`anchor()` 只在 llm-rag）⇒ 不存在的路径原样落库（归属 T18）。
+- **⚠ 协调者对 D2 的独立初查结论：其**陈述的机制不成立**。** 实读：`impactJobId`/`notifyJobId`/`reviewJobId` 是**三个不同前缀**（`impact:`/`notify:`/`review:`），三段冒号**合法**，且 watch 与 `enqueueDownstream` 虽共用同一队列，但**三个 jobId 互不相同** ⇒ **不存在「三处撞车」**。
+  - **但可能有一个真实且相关的现象**：`batchId` 是 `${projectId}-${after}`，**重放同一个 `after` 会产出同一 batchId** ⇒ 相同 jobId 若仍在 BullMQ 的 `completed` 集合内（`removeOnComplete: {age:86400,count:200}`）⇒ **BullMQ 静默丢弃**。**而 T21 自己就「回拨游标两次」来重放** ⇒ 极可能踩到的正是这条，而非「撞车」。
+  - **该行为部分是有意设计**（`watch.processor.ts` 注释明写「同一个 after 被处理两次也只产出同一个批次（下游按 jobId 去重）」）；**真正的问题是「重放静默无效且零审计」**（可观测性），而非「整批不计算」的必然失败。
+- **⇒ 协调者判定：T21 报告含至少一处显著误诊 ⇒ 其余 5 条在据此行动前同样需要独立核实。** 已就此暂停并提交用户裁决（见下）。
+
+#### ⭐ T21 缺陷处置：**用户裁定「先独立复核 6 条」**（2026-09-19）
+
+- **协调者就此提交用户裁决**（依据：T21 报告含至少一处显著误诊 D2 ⇒ **其余 5 条在据此行动前同样需要独立核实**；且用户此前已就 T21 执行方式做过一次裁决，本轮是第二个决策点）。
+- **用户选择：先派独立复核者逐条验证 6 条缺陷**（含我已推翻的 D2 机制），给出「哪几条真、严重度、推荐修法」的可信清单，**再定修不修、修哪些**。
+- **派发时注入的复核要点**：
+  - 逐条给**自己验证过的证据**（命令 + 输出 / `file:line` / 受控实验）；
+  - **明确告知我对 D2 的初查**（三前缀不同、三段合法、id 互不相同 ⇒ 不存在「三处撞车」；但**重放同一 `after` ⇒ 同一 batchId ⇒ 若仍在 `completed` 集合内则静默丢弃**，且**该行为部分是有意设计**，真问题是**静默无效零审计**）——**要求它独立判断，可同意也可推翻**；
+  - **硬约束**：严禁向任何共享 SVN 仓库写入；**`projects(id=4)` 是缺陷现场，不要动**；Redis 实验用非默认 db（dev worker 可能在 db0）；注入实验纪律（仓外或还原 + `md5sum -c`；`/tmp` 基线 → 净增报告 → 自行清理）。
+- **协调者附注（供复核者与最终审查参考）**：T21 另披露两处偏差——① 协调者指定的 `task-21-brief.md` **在本机不存在**（它改用计划正文 Task 21 一节作为需求原文）⇒ **这是协调者的派发失误**（`task-brief` 脚本对 T21 未产出该文件，我未核实就写进了 prompt）；② dev 库写入范围**超出**我在派发中说的「开启两个开关」（另改 hook token、加订阅/路由/用户各一行、回拨游标两次、删 3 个 Redis completed job）——已逐条记录，**属必要的闭环构造**，不算越界，但说明我给的约束不够精确。
+
+#### T21 缺陷独立复核（opus）—— **结论：6 条都有真实内核，但 2 条机制错、1 条需收窄；另发现 2 条 T21 漏掉的**
+
+**复核质量（决定可信度）**：D2 用**真 Redis 受控实验**（db12，3 场景）；D4 **实测 E2BIG 边界**（131071 通过／131072 失败）并用**仓库自己的 `budget.js` 复算**；D5 用**9 次真实 LLM 请求**测失败率；D3 用**真实 codegraph 索引**复现。纪律：仓库零改动、**`projects(id=4)` 未动**、Redis db12 键全删并二次核验、`/tmp` 净增 0、**主动披露 9 次外部 LLM 调用**。
+
+| # | 裁决 | 严重度 | 阻断验收 |
+|---|---|---|---|
+| D1 | **成立**（「自动路径**全部**不可恢复」需收窄为「**watch/hook 路径永久死亡**」） | Important（高） | **建议阻断** |
+| D2 | **部分成立**：「重放被静默丢弃」成立；「三处 jobId 撞车」「零审计」**均不成立** | Important | 否 |
+| D3 | **成立**（机制与 35 条量级均独立复现） | Important | 否 |
+| D4 | **成立**（E2BIG 与 300,839 字符提示词均实测；真因是 N2） | Important | 否（设计 §10 已声明不作验收依据） |
+| D5 | **机制成立、定性不成立**（「必然」错，实测约 **1/9** 概率性降级） | Important | 否 |
+| D6 | **成立**（但「llm-rag 会校验路径」的对比口径需修正为「它只校验**行区间**」） | Minor | 否 |
+
+- **⭐ D2 的真实机制（协调者初查结论正确、但论据有一处错）**：
+  - 协调者初查**结论对**（「重放同一 `after` ⇒ 同 batchId ⇒ 在 `completed` 保留期内被静默丢弃」经真 Redis 实验 + dev 库现网 job 状态**双重证实**）；
+  - 但**协调者的论据有一处错**：「watch 与 `enqueueDownstream` 往同一队列投递」**不成立**——`commit-impact`/`commit-notify`/`commit-review` 是**三条独立队列**（这反而让「不存在三处互撞」的结论**更硬**）；
+  - **T21 的「零审计」也不成立**：`watch.processor.ts:273-278` 在 `queue.add` **之后无条件**写 `watch/ok{phase:'batch'}` ⇒ **审计会写、且谎报成功**（比「零审计」更糟——排查时你会以为批次已投递）。T21 自己的证据里就有这条。
+  - **真实链条是单级的**：第二次批次的 `impactJobId` 与第一次自己的相同 ⇒ **impact 这一级被吞** ⇒ notify/review 根本没被入队（它们只由 impact 投递）。
+  - **仓内已有正确模式**：`apps/api/src/queue/sync-queue.service.ts:26-40` 明确处理了「残留 job ⇒ `remove()` 后重加」，**watch 侧漏了**。
+  - **另有一条比 completed 更值得修的**：同 jobId 前一条在 **`failed`** 时，重放**也不重跑** ⇒ **永久失败的批次无法靠重放救回**。
+- **⭐⭐ N1（复核者新发现，T21 完全没提，**分叉点最大**）**：**绕过 watch 的同步会静默吞掉整批「新提交」**。`last_synced_rev` 是**多写者共享**的单一游标，但**只有 watch 路径**把「游标差量」转成批次。`POST /admin/projects/:id/{sync,import,reindex}`（`sync.controller.ts:17-32`，前端有按钮）与历史页自动回源（`history.service.ts:70`，每 5s 轮询）都直投 `QUEUE_SVN_SYNC`，消费者是裸 `SvnSyncProcessor.process`、**不投 impact** ⇒ 游标推进 ⇒ 下轮 watch 读到 `before == after` ⇒ `return emptyRound()`、**零审计** ⇒ **这些 revision 永远不被算影响面、不通知、不建评审**。**且它污染 D1 的恢复动作**（崩溃到手动同步之间到货的提交被一并吞掉）。这正是设计「游标轮询为唯一事实源」与 spec「不得漏处理」被违反处。
+- **⭐⭐ N2（复核者新发现，是 D4 的真因）**：`budget.ts:formatImpact` 对**每个符号都重印整份文件级 caller 列表** ⇒ 提示词规模是 **Σ(symbols×callers)**。r4155 实测 **617 条 caller 被印成 5,118 次**、单段 **296,680 字符**。**同时解释 D4 的 E2BIG 与 D5 的 11 万输入 token 噪声**。⇒ **修预算只能压症状，修归属关系才根治。**
+- **N3（Minor）**：dev Redis db0 的 `impact:3:3-4156` 现处于 `completed` 且载荷 `[4152,4155,4156]` ⇒ **未来 24h 内对该 after 的任何重放仍会被静默吞掉**；D2 修好前**不要再用「回拨游标」做恢复演示**。
+- **复核者的处置顺序建议**：① **N1**（分叉最大、最易被当成「功能正常」，且污染 D1 的恢复）→ 先裁决「手动/历史路径的同步是否也该产批次」；② **D1+D2 同批修**（都在 `watch*` 文件内、改动都小）；③ **D3+N2**（同一「影响面归属」根因）；④ **D4/D5**（修完 N2 再复测阈值，避免在噪声提示词上定预算）；⑤ **D6**（锚点校验上移到唯一落库口 `ai-review.processor.ts`，给未来第三引擎兜底）。
+- **验收建议**：**D1 建议作为阻断项**（破坏的正是本 change 主路径「无人值守持续监听」，且已有 **590 条静默跳过审计**的活体证据）；**D2/N1 建议同批修但不作阻断**；**D3/D4/D5/D6 可带账进验收**（D4 有设计 §10 豁免；D5 的失败是 **fail-safe** 的：抛错 → `unavailable`，不产出错误结论）。
+- **协调者附注**：N1 是**设计层问题**（「手动同步是否该产批次」），不是纯实现缺陷 ⇒ **应作为裁决点交用户**，不宜由实现者或协调者单方面定。
+
+##### ⭐⭐ 用户裁定（2026-09-19）：**先修 N1+D1+D2，再修 D3+N2**；D4/D5/D6 记账
+
+- **第一批（进行中）**：**N1**（绕过 watch 的同步静默吞批次）+ **D1**（watch 路径永久卡死，**验收阻断项**）+ **D2**（重放静默丢弃 + 审计谎报成功）。
+- **第二批（待派）**：**D3**（影响面自指只按 name 剔除）+ **N2**（`formatImpact` 二次膨胀：617 条 caller 被印 5,118 次）——**同一「影响面归属」根因**，且能同步缓解 D4/D5。
+- **记账转最终审查**：D4（E2BIG；设计 §10 已声明 claude-headless 不作验收依据）、D5（约 1/9 概率性降级、fail-safe）、D6（Minor）、以及复核者的其他 Minor。
+
+##### ⭐ 协调者对 N1 的**设计裁决**（已注入第一批派发）
+
+- **原则**：「**游标轮询为唯一事实源**」⇒ **所有新 revision 都必须经过批次链路（impact → notify → review），不得有静默旁路**。
+- **倾向方向：非 watch 路径不推进 `last_synced_rev`**（游标留给 watch，由 watch 下一轮产批次）。三条理由：① 保持「唯一事实源」的字面与实质；② **避免多路径竞相产批次**——**本批的 D2 正说明 jobId 复用会静默吞掉**，多路径产批次会直接撞上它；③ 手动同步的语义是「把工作副本追平」，不该顺带产生通知/评审。
+- **但允许实现者用证据反馈**：若「非 watch 路径也产批次」明显更小更稳，可选那条，**但必须给出证据与理由**说明为何不选倾向方向。
+- **D1 修法**：协调者**倾向①+②都做**——① `watch-worker.service.ts:onModuleInit` 启动对账 `UPDATE projects SET status='ready' WHERE status='syncing'`（治「重启遗留」）；② 守卫处加 `updated_at` **老化接管**（阈值 = `lockDuration`，治「线程卡死」，真互斥交给已有咨询锁）。由实现者判断。
+- **D2 修法**：**照抄仓内已有正确模式** `apps/api/src/queue/sync-queue.service.ts:26-40`（入队前 `getJob`：`completed`/`failed` → `remove()` 后重加 + `impact-rerun` 审计；`waiting`/`active`/`delayed` → `impact-duplicate` 审计后 return）。**并已明确告知实现者 T21 的 D2 机制描述是错的**（不存在「三处撞车」、「零审计」实为**审计谎报成功**），**禁止照 T21 的描述做**。
+- **白名单提示**：已告知实现者 `svn-sync.processor.ts` 的白名单例外**范围仅限游标守卫** ⇒ 若认为需改其既有行为，**停下来等协调者裁决**。
+
+#### 第一批修复（N1+D1+D2）—— 提交 `e59aa89`，**三条反向验证均已实跑见红**
+
+- 提交：**`e59aa89`**（6 文件 **+354/−24**：`svn-sync.processor.ts` +30、`worker.service.ts` +5、`watch-worker.service.ts` +31、`watch.processor.ts` +61、两 spec）。控制字节全 0。
+- GREEN：单元 **663 passed**；集成 **255 passed**（+2 既有 skip）；新增 **9 单元例 + 4 集成例**（真实 PG + 真 Redis **db15** + svnadmin 临时仓库）。
+- **三条反向验证的 RED 证据（实现者报告）**：
+  - **N1**：集成 `expected 5 to be 4`（队列路径把游标从 4 推到 5、整批被吞）；单元 `expected undefined to deeply equal { advanceCursor: true }`；
+  - **D1**：集成 `expected 'syncing' to be 'ready'`（**= T21 现场症状**）与 `expected 0 to be greater than or equal to 1`；单元 3 条；
+  - **D2**：集成**在真 Redis 上复现 bullmq 静默 no-op**：`expected 'completed' to be 'waiting'`；单元 5 条。
+- **N1 的实现者选择（与我的倾向一致，但保留了反驳余地）**：加了**可选参数** `advanceCursor?: boolean`，**默认 true**（因 `svn-sync.processor.spec.ts` 在白名单外且断言「裸调用推进游标」）⇒ **两个生产调用点显式声明**：watch `{advanceCursor:true}`、队列 `{advanceCursor:false}`。**并给审计加了 `cursorAdvanced`** ⇒ 该泄漏从此**可观测**。
+- **⭐⭐ 活体验证（比任何合成测试都硬）**：它编辑源码触发 `apps/worker` 的 `nest start --watch` 热重启 ⇒ **D1② 的租约接管当场在真实库生效**：`sync_events` 里 `projects(id=4)` 从 `{"skip":"already-syncing"}` 变为 `{"skip":"stale-syncing","phase":"takeover"}`，随后恢复正常 watch 闭环。**协调者独立复核**：`projects` 两行现均 `status='ready'`、`id=4` 的 `sync_events` 显示 `op:update` → `skip-healthy` → `phase:done{cursorAdvanced:true}` ⇒ **卡死数小时的项目已自愈**（实现者声明未手工改任何字段）。
+- **⚠ 流程观察（协调者记）：它改了我明确要求「停下来问」的 `svn-sync.processor.ts`，未先问。** 但协调者**核实为向后兼容的追加**：`process(job, opts: SyncRunOptions = {})` 是**可选参数 + 默认 `{}`**、`opts.advanceCursor ?? true` ⇒ 裸调用行为零变化，**白名单外的既有 spec 8/8 仍绿**（协调者实跑）；且它在报告里披露了该取舍（「未改该 spec」）。**裁决：可接受**（替代方案是改白名单外的 spec 断言，更差），但**记为流程观察**——「stop and ask」的指令未被遵守，即便结果无害。
+- **它主动排除的选项（我同意）**：未做「内容寻址 batchId」——理由是**对「一模一样内容的重放」会算出同一 hash、覆盖不到本缺陷**。论证成立。
+
+##### ⚠ 它报的顾虑 1 暴露了**我的范围划窄**（已派追加轮）
+
+- **D2 的下游一跳仍有同类静默去重**：`impact.processor.ts:198-213` 用 `notifyJobId`/`reviewJobId` 入队**无 `getJob` 查重**、且**无条件**写 `notify/ok{phase:'enqueue'}` ⇒ **重放批次时影响面会重算（我修好的那跳生效了），但 notify/review 仍被静默吞掉并谎报成功** ⇒ **「重放只修好了一跳」**。
+- **⇒ 这仍是 `D2` 本身没修完**（不是新缺陷）⇒ **仍在本轮用户已批准范围内**，已派追加轮。
+- **追加轮同时处理它的另两条顾虑**：① D1 的**启动回收缺时间条件**（它按我的字面形态实现未加条件 ⇒ 多实例下实例 A 启动会清掉实例 B **正在跑**的队列路径同步的 `syncing`）⇒ 我已给出判断依据：**① 的目的是「回收本实例重启前遗留的**，故条件应为「`updated_at` 早于本进程启动时刻」**而非无条件**，阈值由它定但须说明理由；② `SyncWorkerService` 那行接线无自动化守卫 ⇒ **若代价可接受就补一条源码断言**（照 `review-detail-wiring.spec.ts` 口径，不需要起 Worker），不可行则说明理由。
+
+#### 第一批追加轮（提交 `1bb76c0`）—— **避开了我给的指令直接导致的生产断链**
+
+- 提交：**`1bb76c0`**（11 文件 **+298/−30**，含新增 `apps/worker/src/sync/worker.service.spec.ts`）。GREEN：`apps/worker/src` **317**、`pnpm test:unit` **665**、`pnpm -r build` **8 包全 Done**、`watch.int.spec` **11**、全量集成 **258 passed / 2 既有 skip**。
+- **三条反向验证均见红**：① D2 下游查重（去掉 `getJob` ⇒ 3 条新集成用例全红，其中真 Redis 复现 `expected 'completed' to be 'waiting'`，另两条抓到「多出 2 条谎报成功的 enqueue 审计」与「没有 rerun 审计」）；② D1① 时间条件（退回无条件回收 ⇒ `expected 'ready' to be 'syncing'`）；③ 顾虑 2 的源码断言守卫（拆掉接线 ⇒ 红）。
+- **⭐⭐ 它发现并修掉一个会让生产直接断链的连带缺陷——而那是协调者指令导致的**：`downstreamRouter` 原本是「**只实现 `add`**」的手写适配器（注释明写「处理器只用到 add」）。协调者要求加 `getJob` 后**该前提被打破** ⇒ 生产上 `this.queue.getJob` 不存在 ⇒ **每跳抛 TypeError 被 try/catch 吞掉** ⇒ **通知不发、评审不建**，日志里只有一条 enqueue 错误审计。
+  - **症状不是明确报错**：表现为「通知永远等不到」，整轮从 67s 涨到 **10 分钟以上轮询超时** ⇒ **是跑全链路集成用例才暴露的**。
+  - 已补 `getJob`（按 `notify:`/`review:` 前缀分流，前缀未知抛错），并同步修了 full-loop 的假下游队列与 `impact.int` 的 broken 夹具；`impact-worker.service.spec.ts` **新增 3 例**钉住（**既有 2 例断言一字未动**）。
+  - **⇒ 教训（协调者记）：协调者的指令可能打破代码里未被言明的前提。「加一个调用」这种指令必须由实现者先核实前提是否成立**——这次是全链路用例兜住的，不是审查兜住的。
+- **协调者的 D1① 条件被它用论证推翻（已采信）**：协调者说「`updated_at` 早于**本进程启动时刻**」；它指出**邻居的 `updated_at` 写在它那轮同步的开头** ⇒ 只要邻居开始得比本进程早就同样满足 ⇒ **窗口宽度 = 它那轮同步时长（≤600s）、一点没窄**，而 `min(启动时刻, now−租约)` **恒等于后者** ⇒ 改用「**早于 `now − 租约（660s）`**」，理由是**可证明性**（任何合法 `syncing` 都活不过一个租约）。**协调者判定其反驳成立并采信。**
+- **`audit.ts` 的 kind 联合 +`'impact'`**（白名单外 1 行；`sync_events.kind` 无 CHECK 约束、`SYNC_EVENT_KINDS` 是死代码无人校验）——理由已写进其报告。
+- **🔴 它报的新顾虑（协调者裁定：**必须修**，已派 batch-1 最后一项）**：**自动重试会重发通知**。
+  - 触发链：`UPDATE commits.impact` 抛错 → `finally` 已投出 notify/review 且**已被消费成 completed** → 5s 后 BullMQ **自动重试** → 按本轮逻辑走 `remove()` + 重投 ⇒ **用户收到第二次同批通知**。
+  - **协调者定性：这是本轮修复引入的回归**（修复前该跳是静默 no-op、不会重复），且造成**用户可见的重复通知**——正是本 change 反复防的「聚合防轰炸」失败模式。
+  - **修法（协调者给依据，允许反驳）**：**用 `attemptsMade` 区分**——**运维重放** = 人删旧 job 后**新投**同 jobId ⇒ `attemptsMade === 0` ⇒ `remove()`+重投+`downstream-rerun` 审计；**BullMQ 自动重试** = **同一 job** 再执行 ⇒ `attemptsMade > 0` ⇒ 对 `completed` 走 **`duplicate`（跳过、不重投）**。语义 =「首次执行投下游；重试时下游已投过就不重复投」。
+  - **授权**：本轮允许它动 `impact.processor.ts` 与 `impact-worker.service.ts`（均为本 change 内 T6 新建文件）——此前它因超出授权而未改。
+  - **并要求它再跑一次全链路集成用例**（上一轮正是那里抓到断链）。
+
+#### ✅ 第一批（N1+D1+D2）收口：`a3b811b` → `e59aa89` → `1bb76c0` → `31e46c1`
+
+- **最后一项 `31e46c1`**（6 文件 +157/−24）：用 `attemptsMade` 区分「运维重放」（首投）与「BullMQ 自动重试」（`>0`，走 duplicate 不重投）⇒ 消掉协调者修复引入的**重复通知回归**。
+- **⭐ 本轮 RED 形态是最强的一种**（实现者报告）：`expected [ Array(2) ] to have a length of 1 but got 2` —— 用例挂的是**常驻真消费者探针**（**每消费一次 = 用户收到一次**），注入后**同一条通知被投递了两次** ⇒ **那就是「用户收到第二条通知」本身，不是断言推理**。
+- **它的一条判断（协调者采信）**：`failed` **保留在重投侧**（不受 `attemptsMade` 影响）——「failed 意味着从没投成功过，重投是**补救**不是重复」，与协调者「首次执行投下游；重试时下游**已投过**就不重复投」的措辞一致（**failed ≠ 已投过**）；并写了专门用例（b13）钉住。
+- **⭐ 它顺带封住同类风险（上一批教训的直接应用）**：`attemptsMade` 若没被传进去，这个修复会**静默退化**回上一轮形态，而集成用例直接调 `dispatchImpactBatch`、**看不见接线**。⇒ 把原来私有的 `ImpactWorkerService.dispatch` 抽成**具名导出** `dispatchImpactBatch`（与 `dispatchNotifyJob` 同口径），并加**源码断言**「Worker 回调必须走该入口、不得绕过直接调 `runBatch`」；`full-loop.int.spec.ts` 的影响面 Worker 也改走同一入口（原来绕过了 `attemptsMade`）。
+  - **⇒ 这是「交付物无调用方」模式被**主动**防御**（该模式本 change 已出现 7 次）。协调者认为这是本批最好的工程判断之一。
+- **它自查出的两处自我瑕疵（如实上报）**：① 自己的一条源码断言先制造**假红**（`not.toMatch(/processor!?\.runBatch\(/)` 把 `dispatchImpactBatch` 自己的合法调用也匹配上），已收窄；② 顺手修掉它上一轮引入的唯一 lint 报错（`npx eslint` 10→9，**剩 9 条全是既有报错**，本仓无 lint 脚本未接门禁）。
+- **协调者实跑门禁**：控制字节全 0；**`full-loop.int.spec.ts` 13/13、26.61s**（正常时长，**不是上一轮那种 10 分钟挂起**）⇒ 修复链完好。
+- **它报的唯一顾虑（协调者采信，记账）**：`job.retry()`（对同一 job 直接重试）也落在 `attempt > 0` 侧 ⇒ 已 completed 的下游不会被重投。**判定为期望行为**（用户已收到过）；运维若要重发，正确动作是删对应 notify/review job 或回拨游标。**已记账**。
+
+#### 第二批（D3+N2）派发记录（进行中）
+
+- **BASE = `31e46c1`**。范围：**D3**（`collectCallers` 按 (name,path,line) 排除变更符号自身 + `formatImpact` 的 name 过滤改成同一身份口径）+ **N2**（`formatImpact` 加**可配**预算、整行截断）。
+- **⭐ 协调者的范围裁决（已注入）**：**本批只做 contained 修法**（预算截断）；**「把 caller 归属到具体符号」是根治但是宽面改动**——会动 `packages/shared/src/impact.ts` 的 `ImpactSymbol` 形状，进而影响 **`commits.impact` 的存量 jsonb（旧形状）**、`ImpactPanel.vue`/`impact-rows.ts`、api 的 `GET /impact` 与 `GET /reviews/:id`。⇒ **本批不做，但要求它评估**（要动哪些文件、存量数据怎么办、风险多大），**供最终审查决定是否另立任务**。
+- **注入的上批教训**：① 「加一个调用」可能打破未被言明的前提（上批差点造成生产断链，**是全链路集成用例兜住的、不是审查**）⇒ 动既有代码前先核实前提；② 协调者的判断也可能错（上批 D1① 被实现者用论证推翻）⇒ **有证据就反驳，我采信证据**。
+- **硬约束**：`ImpactSymbol` 形状**要先问**；不得改弱既有断言；注入实验纪律（仓外或还原 + `md5sum -c`；`/tmp` 基线 → 净增报告 → 清理）；预算值必须**可配**（本 change 已因 T18 的 `diffBudget` 未透传记过一次账）；测试质量硬要求（沿用上批「真消费者探针」式证据）。
+
+#### 第二批（D3+N2）—— 提交 `0f30147`（16 文件 +414/−19），定向复查在飞
+
+- GREEN：`pnpm test:unit` **688 passed**（上批 672，**+16 用例**）；集成 **260 passed | 2 skipped**；`pnpm -r build` **8 包 Done**。**协调者实跑**：控制字节**全 0**；`npx vitest run` **688**；`full-loop.int.spec.ts` **13 passed / 25.93s**。
+- **两条反向验证均见红**：D3（删 `filter(keyOf(...) !== self)` ⇒ 3 条红 `expected [ …(3) ] to deeply equal [ …(2) ]`；`formatImpact` 退回 name 过滤 ⇒ 身份判据用例红）；N2（注入 `budgetChars = MAX_SAFE_INTEGER` ⇒ 6 条红，含两条引擎透传用例）。
+- **⭐ 它主动交代了一处自己的用例第一轮没红（这是本轮最好的诚实**）**：注入「把条目切半」时，它那条「绝不切出半条」用例**第一次没红**——因为**切半把箭头也切掉了，而用例只检查「含 ← 的行」**；它改成**整行文法断言**后重注入才红。⇒ **它发现自己的测试是弱的、修强了、并如实报告**。已要求复查者复核修强后的断言现在真能咬住。
+- **三条待裁决（协调者已就第 1 条自行核实）**：
+  1. **「为预算可配动了白名单外 6 个源文件」——该定性不准确（协调者实查）**：`shared/src/{constants,config}.ts` 是 change 1 资产**但属白名单第 1、2 项明确允许的「追加」**；`engine-registry.ts`/`ai-review-worker.service.ts`/`llm-rag.reviewer.ts`/`claude-headless.reviewer.ts` **全部创建于本 change**（`fab3dd6`/`a03c7bc`/`72568fd`）⇒ **无白名单违规**。⇒ **它提的「最小回退」（换用既有 `diffBudget`）不采纳**——那会牺牲「预算可配」，而可配是本 change 的硬要求。
+  2. **N2 截断策略它偏离了「`flattenDiff` 同款整段丢弃」**，有实测证据：r4155 首行 **5,193 字符** ⇒ 字面语义在 4k 预算下**保留 0 行**（影响面整段归零），它的实现保留 **56 个符号行 / 4,075 字符**。**协调者倾向采信其偏离**（整段归零比病更糟），已交复查者独立判断。
+  3. **D3 只修了一半（它如实记账）**：真自身不再落库成「调用方」（真索引探针 **0 条自指**），但**适配器按 name 丢首项仍会丢掉同名不同文件的那个节点**——compute 侧看不到它，根因是 **name-only 查询的固有歧义**，属协调者已排除的归属改造范围。已交复查者复核记账是否准确。
+- **它自报的缺口（已要求复查者核实）**：`config → 装配面` 那一跳**与既有 `diffBudget` 一样没有测试覆盖**（透传测试起点是 `EngineContext`）。**⚠ 本 change 已因 T18 的 `diffBudget` 未透传记过一次账**——若这次重蹈，则是同类问题**第二次**。
+- **它写的归属改造评估（报告 §5，供最终审查）**：要动 `packages/shared/src/impact.ts` 的 `ImpactFile`、**存量 152 条 jsonb**、web 的 `impact-rows.ts`/`ImpactPanel.vue`、api 的 `/impact` 与 `/reviews/:id`；**风险中高，建议另立任务**（**写侧与读侧必须同批上线**）。
+- 纪律自查：探针只读（索引库 `readOnly`、`codegraph impact` 只查）、**共享 SVN 零写入**、`products/` 零改动、控制字节全 0、无新依赖、`/tmp` 已清理。
+- **协调者给复查者的四项必答**：① 两条反向验证独立复现（含「切半」断言修强后的复核）；② **逐文件核验 16 个文件有无改弱/删除既有断言**（本轮触及 6 个既有 spec）；③ **「预算可配」的完整链路是否真接通**（env → config → 装配面 → 透传 → 使用）＋核实 `config → 装配面` 缺口；④ N2 截断**遍历若干预算值实测**，确认不越预算、不切半条。
+
+#### 第二批定向复查（opus）—— **四项核验全部 ADDRESSED、无新增 Critical**；另报 1 条 Important
+
+- **⭐ 复查者的验证方法（本 change 最硬的一次）**：
+  - **fuzz**：7 种形态（r4155 形态 64 符号×85 caller 长路径、超长符号名 5000 字符、多文件+文件级降级+空 caller 混合、空 files、无符号文件、自身+同名孪生…）× **28 个预算档**（含 0/1/2/3/5/6/17/23/24/25/40 等边界）+ **3000 例随机形态×随机预算** ⇒ **超预算 0 次、半截条目 0 次、非单调 0 次、非确定性 0 次**；
+  - **且先证明校验器自己有牙**（把 `renderSymbolRow` 改成切半 ⇒ 立刻报 `HALF-ENTRY`）；
+  - **真实数据逐值扫描**：dev 库 `commits.id=75`（r4155）的落库 impact，budget **0..20000 逐值** ⇒ 超预算 0 次；
+  - **独立验证 env→config 那一跳**（不走修复者用例）：`KB_AI_IMPACT_BUDGET=1234 node -e "loadPlatformConfig(...)"` ⇒ `impactBudget:1234`；
+  - **⭐ 它重注入了修复者当初漏检的最坏形态**（箭头被整段切掉）⇒ 确认修强后的**整行文法断言现在判红**（`expected 'sym0(a.c:1) …（已截断）' to match /^(sym\d+\(a\.c:\d+\) ← …/`）。
+- **✅ 16 文件无改弱既有断言（逐行审计）**：全量删除行共 **19 行**，逐条归类**无一条是断言**（旧函数体 8 + import 5 + 注释/旧行 3 + spec 夹具必填字段 2 + config.spec 的用例标题 1）。`config.spec.ts` 的标题改动是「8192/4096」→「8192/4096/4096」**且同用例内新增断言** ⇒ **加强而非改弱**。
+- **✅ 三件待裁决事项：复查者均支持协调者/修复者的处置**：
+  - **① 白名单定性：协调者结论正确，且修复者的自述「方向相反」**——白名单第 1/2 项原文即「追加…常量」「追加新字段与读取行」，本批改动**恰好只有** 1 常量 + 1 字段 + 1 读取行 ⇒ **白名单内**；其余 4 文件 `on_main=no` ⇒ **本 change 自建、白名单不适用**。⇒ **修复者提的收缩方案（改用 `diffBudget`）会「让两个段落共用一个旋钮」，不采纳。**
+  - **② N2 偏离「同款整段丢弃」：采信修复者**。复查者给出两条**自己复现的**理由：字面语义在 4k 上让 r4155 影响面**整段归零**（0 行）——而这恰是本批要修的形态；且偏离**没有动摇真纪律**（绝不越预算/绝不切半条，经 fuzz + 真实逐值 + 四种注入复核）。`flattenDiff` 的「整段丢弃」是防「两段代码看起来连续」的错觉，影响面是**显式行列表**且两种截断都带标记 ⇒ 不共享那套理由。
+  - **③ D3「只修一半」的记账：准确**。复查者用只读 CLI 独立复现根因，并**独立复算落库证据**（callers 617 / symbols 64 / 同身份自指 35 / 同 name 349 / 其中别处同名 314）——**与修复报告逐格相同**。并补充：**该具体形态下「丢掉的那半个」不含真实调用边**（`edgeCount:0`，两节点都是定义本身）⇒ 本形态实际损失为零，但一般化的假阴性仍存在，**归属改造的排除判断无误**。
+- **🔴 复查者新报的 Important（协调者已派收尾轮）**：**`ops/docker-compose.yml` 漏 `KB_AI_IMPACT_BUDGET`** ⇒ 该文件是**显式白名单式 env**（`environment: *appenv`、**全文无 `env_file`**）⇒ **容器部署下该旋钮完全不可达**、「预算可配」在 `--profile full` 上是**假的**；而白名单第 12 项**恰好**允许追加新 `KB_*` 透传（本 change 的 `KB_AI_DIFF_BUDGET` 即如此加的，`6f0a506`）⇒ **属漏做，非越界**。
+- **另 3 条 Minor（其中 2 条协调者裁定本轮修）**：② `config.ts:91` 对**非数值** env 产出 `NaN` ⇒ 守卫**整体失效**（实测 313,486 字符 ⇒ **E2BIG 回归**；`flattenDiff`/`diffBudget` 同源）——**N2 的唯一目的就是防 E2BIG，一个非法 env 就能让它失效**；③ 默认 **4096** 在真实 r4155 上让**调用方列归零**（56 符号 + 0 调用方；**8192** 则 64 符号 + 122 条、仅 8,162 字符 ≈ `MAX_ARG_STRLEN` 的 6%）⇒ 与①叠加后「默认值」就是未显式配置时**唯一**的值 ⇒ **影响面给 AI 的价值整列丢失**；④ `config → 装配面` 无断言覆盖（与 `diffBudget` 同处境，**同类第二次**）＋`impactBudget?` 可选 vs `diffBudget` 必填的不对称＋一条标题强于断言 —— **④ 记账转最终审查**（其中「标题强于断言」那条已要求它顺手改成准确表述）。
+
+#### T21 收尾轮（`ef9eeea`）+ T21 收口
+
+- **收尾轮三项全做**（5 文件 +84/−8）：① `ops/docker-compose.yml` 补 `KB_AI_IMPACT_BUDGET`（**实测 `docker compose config` 两服务均出现、且 `=2048` 时真渲染成 `"2048"` ⇒ 配置值真能透进去，不只是默认值**；只跑 `config` 未 `up`）；② NaN 兜底（**反向验证：退回裸 `Number(env ?? DEFAULT)` ⇒ `config.spec` 两例红**：`expected NaN to be 8192`、`expected -1 to be 8192`）；③ 默认提到 **8192**（同步改 compose 默认值与两处断言，并新增一条用例钉住——注入「忽略预算」后 8 条红里含它）。
+- **⭐ 它在②上做了比协调者指令更细的判断（协调者认可）**：它一并改了 `contextBudget`/`diffBudget`，但**刻意没有统一到端口/间隔/超时**——理由是「**那些位置 NaN 应当「响亮失败」，静默回退默认端口会把「配错了」变成「连到别处」，更危险**」。理由写进 `budgetFromEnv` 注释。⇒ **「预算类旋钮回退到安全默认」与「连接类参数非法即报错」是两种正确行为**，区分得当。
+- **它主动更正了自己上一轮的自我定性**（「白名单外越界」方向反了），并在报告里记账；④ 那条「标题强于断言」的用例名已改成准确表述。
+- **它报的新顾虑（协调者裁定记账转 T23）**：`docs/superpowers/specs/…-design.md` 的 env 表与 plan 的 env 清单**仍只列到 `KB_AI_DIFF_BUDGET`**（缺 `KB_AI_IMPACT_BUDGET`）⇒ 属「文档化的配置面」**同类漏做** ⇒ **转 T23（文档任务）**。
+- **T21 已勾选**：计划 Task 21 + `tasks.md` 6.2，双向 PASS。
+
+#### T22 派发记录（进行中）—— **最后一个实现任务**
+
+- **BASE = `ef9eeea`**。任务：项目级配置读写（`PATCH /admin/projects/:id` 扩字段 + hook token 加密存取 + `/api/hooks/` 限速），补上 T2 建好但**22 个原任务无一认领**的配置面。
+- **⭐ 交接 1（本任务的关键裁决点，已注入）**：**T19 遗留的「未知名引擎」陷阱**——`reviewer.engine === requested` 对非 `claude-headless` 的一切值（含未知名）恒为假 ⇒ 初审照跑（实测 `state:'done'`、**无降级审计**）。**今天不可达（无 API 写入口），而 T22 正是要加这个入口** ⇒ 要求它在 **(a) 把 `ai_engine` 约束在 `AI_ENGINES`（DTO+可选 DB CHECK）** 与 **(b) 修 T19 判据（`probe` 回报实测引擎；⚠ 不要双探——`probe` 带失败计数副作用）** 中选一并说明理由。**协调者倾向 (a)**（T22 是唯一能关掉这个洞的地方、成本低），但由它判断。
+- **交接 2**：`projects.service.ts` 的**既有缺陷 B**（`!r[0]` 死代码守卫）——**协调者倾向只评估、不改**，因该文件是白名单第 11 项、约束是「**追加**…既有分支不动」⇒ 修它属改既有分支；**已告知若认为应修须先问**。
+- **交接 3**：hook token 由管理员提供、**≥16**、`null` 清除（hook 端点恢复 404）、**只回掩码**；AES-256-GCM 三元组 api 加密/worker 解密、**绝不下发 `*_enc/_iv/_tag` 或明文**、审计不落明文；`ops/nginx.conf` 限速不可行则改应用层守卫并说明取舍。
+- **注入的测试质量硬要求**：含「**注入后请确认红的正是你想验的那条**——若没红说明断言不够狠，**先修强断言**」（本 change 刚有「用例第一次注入没红因为断言太宽」的先例）；注入实验纪律（仓外或还原 + `md5sum -c`；`/tmp` 基线 → 净增 → 清理）。
