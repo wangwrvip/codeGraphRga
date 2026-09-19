@@ -118,7 +118,8 @@
     - **第二批**（`0f30147`/`ef9eeea`）：**D3**（影响面只按 name 剔除自身 ⇒ 误丢首项）＋**N2**（`formatImpact` 对每符号重印整份 caller 列表 ⇒ 提示词 Σ 膨胀：617 条印成 5,118 次、单段 296,680 字符，**是 D4 的 E2BIG 真因**）＋兜底三项（compose 漏 `KB_AI_IMPACT_BUDGET` / NaN 使守卫整体失效 / 默认 4096 让调用方列归零）。
     - **记账转最终审查**：**D4**（claude-headless 单条 argv 传 prompt ⇒ E2BIG；设计 §10 已声明该引擎不作验收依据）／**D5**（llm-rag 输出预算偏小 ⇒ 约 **1/9** 概率性降级，**fail-safe**：抛错→`unavailable`，不产出错误结论）／**D6**（claude-headless 无锚点校验 ⇒ 不存在的路径落库）。
   - **另记（转最终审查/后续任务）**：① **归属改造**（把 caller 归属到具体符号）是 N2 的根治但是宽面改动（动 `ImpactFile` 形状 + **存量 152 条 jsonb** + web 面板 + 两个 API，**写侧读侧必须同批上线**）⇒ **建议另立任务**；② `config → 装配面` 那一跳无断言覆盖（与 `diffBudget` 同处境，**同类第二次**）；③ `job.retry()` 也落在 `attempt>0` 侧 ⇒ 已 completed 的下游不重投（**判为期望行为**，运维重发应删 job 或回拨游标）。
-- [ ] 6.3 文档：评审流程指南、通知配置手册（企微/钉钉/邮件）、AI 引擎配置与边界说明
+- [x] 6.3 文档：评审流程指南、通知配置手册（企微/钉钉/邮件）、AI 引擎配置与边界说明
+  - **T23 已交付**（`eec1bf1`）：`docs/kb-platform/{review-workflow-guide,notify-channels-setup,ai-engine-setup}.md` + `deploy.md` 变量表/回归基线 + `CLAUDE.md`/`AGENTS.md` 同步。**22 个任务积累的已知限制已全部落点**（含 email 明文 TCP、`**/` 零或多层目录、post-commit 需容忍 429、两引擎在真实提交上的不可靠性、UI 无机器验证、路径坐标系易踩等）。
   - **必写进「已知限制」**：① UI 的**渲染与浏览器交互无机器验证**——本仓 E2E 标准是「REST 驱动 + 构建产物 + 路由断言」，`.vue` 组件不做单测，模板/props 类型由构建期 `vue-tsc` 把守；评审页的接线由源码断言把守（`review-detail-wiring.spec.ts`）。
   - **必写进「已知限制」**：② **评审详情页未实现「点击 diff 行 → 打开评论输入框」**（简报字面要求）。约束不得修改 `DiffViewer.vue`，而它的行号是无 DOM 锚点的 `<span class="ln">`、且文件头 `@click(toggle)` 在冒泡路径上；在「不改 DiffViewer」前提下无法干净实现，故退为「文件+行号清单 + 锚点按钮」。若要满足原要求，需另开任务允许改 `DiffViewer`（加行级锚点）或换渲染方案。
   - **必写进手册（T15 实测证伪，勿再传播）**：③ 路由**顺序**不是正确性前提——vue-router 4.6.4 的 scorer 让**静态段优先于参数段**，把 `/reviews` 放在 `/browse/:productSlug/:projectSlug/:path(.*)?` **之后**仍能正确匹配（换成裸 `*`、`:path(.*)*`、`/:a/:b/:path(.*)?` 等更宽通配结论都不变）。`routes.spec.ts` 里那条顺序断言只是**顺序约定**，不是守卫；真正咬住缺陷的是三条匹配断言（删掉路由整行时会变红）。**此前代码注释里「顺序错会被通配吃掉」的因果是错的，已更正。**

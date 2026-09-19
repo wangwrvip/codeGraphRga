@@ -85,16 +85,7 @@ export function parseAnchorInput(input: {
   return { path, line };
 }
 
-/**
- * 列表查询串。
- *
- * `mine` 只在**为真**时才发（不发 `mine=false`）：服务端的过滤条件是 `mine=true`，
- * 发一个假的布尔值只是噪音，也让「关掉开关」与「不带该参数」在日志里无法区分。
- * 空字符串同理不发（`status=''` 会被服务端当成一个真实的状态值）。
- */
-/** `fetchReviews` 的**查询参数**形状（与 `api.ts` 的签名同形，避免调用点再断言一次）。
- *  注意别与上面的 `ReviewsQuery`（那是**响应**的列表形状）混——两者名字都含 Query，
- *  这里是列表接口的入参、后者是出参。 */
+/** `fetchReviews` 的**查询参数**形状（与 `api.ts` 的签名同形，避免调用点再断言一次） */
 export interface ReviewsListQuery {
   projectId?: number;
   status?: string;
@@ -103,6 +94,13 @@ export interface ReviewsListQuery {
   pageSize: number;
 }
 
+/**
+ * 列表查询串。
+ *
+ * `mine` 只在**为真**时才发（不发 `mine=false`）：服务端的过滤条件是 `mine=true`，
+ * 发一个假的布尔值只是噪音，也让「关掉开关」与「不带该参数」在日志里无法区分。
+ * 空字符串同理不发（`status=''` 会被服务端当成一个真实的状态值）。
+ */
 export function buildReviewsQuery(input: {
   projectId?: number | null;
   status?: string | null;

@@ -2374,7 +2374,7 @@ grep -n '\- \[x\]' openspec/changes/svn-commit-notify-review/tasks.md   # 预期
 
 逐条对照本计划头部的映射表核对：19 项全部有对应交付与验证证据（测试输出 / E2E 文档）。若有因阻塞（如 T21 方式 B 未获同意）而未完成项，**保持未勾选**并在文件里写明原因。
 
-- [ ] **Step 6: 提交**（Task 23：由协调者验收后勾选并提交）
+- [x] **Step 6: 提交**（Task 23：由协调者验收后勾选并提交）
 
 ```bash
 git add docs/kb-platform CLAUDE.md AGENTS.md openspec/changes/svn-commit-notify-review/tasks.md
