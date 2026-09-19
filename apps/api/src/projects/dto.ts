@@ -84,10 +84,13 @@ export class UpdateProjectDto {
   /**
    * 轮询间隔（秒）。传 null 表示回落全局默认 `KB_WATCH_INTERVAL_SEC`。
    *
-   * 回落值由 **worker** 在调度对账时解析：api 只负责把 NULL 落库、把 NULL 回显（不回显 env 算出的
-   * 具体秒数），所以「null 到底是多少秒」在 api 进程里是**答不出来**的——别在前端或 DTO 里替它算。
-   * 写入与 `KB_WATCH_INTERVAL_SEC` 的改动都在一个唤醒 tick（`KB_WATCH_WAKE_TICK_SEC`，默认 10s）
-   * 内被 worker 对账生效，**不需要重启 worker**（见 worker 的 WatchScheduleReconciler）。
+   * api 只负责把 NULL 落库、把 NULL 回显（**不**把 env 算出的具体秒数回显出去）：
+   * NULL 的语义是「交给全局默认」，把默认值烤进响应会让「未配置」与「恰好等于默认值」不可区分。
+   *
+   * **两者生效时机不同，别混**：
+   * - **项目级间隔（本字段写入 DB）**：worker 的调度对账每轮重读全表 ⇒ **一个唤醒 tick
+   *   （`KB_WATCH_WAKE_TICK_SEC`，默认 10s）内生效，不需要重启 worker**；
+   * - **`KB_WATCH_INTERVAL_SEC`（env）**：worker 只在**启动时**读一次配置 ⇒ **改它必须重启 worker**。
    */
   @IsOptional() @IsInt() watchIntervalSec?: number | null;
 
