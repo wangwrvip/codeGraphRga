@@ -26,6 +26,108 @@
 - 备份：`docker compose --env-file .env -f ops/docker-compose.yml exec postgres pg_dump -U kb kb > backup.sql`。
 - 回滚：`git revert` 或删 `apps/ packages/ ops/` + `docker compose -f ops/docker-compose.yml down -v`；`products/` 数据区不受影响（平台只读原则，工作副本由 svn 管理）。
 
+## ⚠ 容器环境变量是**显式白名单**（加变量前必读）
+
+`ops/docker-compose.yml` 的 api 与 worker 共用 `environment: *appenv`，
+**全文没有 `env_file`** ⇒ **任何新 `KB_*` 不追加进那段就收不到**（容器里它不是「空」而是不存在）。
+本 change 曾因此漏掉 `KB_AI_IMPACT_BUDGET`（已补）。数值项**必须加引号**
+（`"${VAR:-60}"`）：不加引号时 compose 会把插值结果当 YAML 数字，非字符串环境变量会被拒绝。
+
+### 环境变量表（`svn-commit-notify-review` 引入/追加）
+
+> **「注入范围」与「读取方」是两件事，别混**：
+> compose 的 `environment: *appenv` 被 api 与 worker **共用**，所以下表每个变量在
+> **两个容器里都有**；但**生产代码里真正读它们的全是 worker**
+> （api 侧只用 `@kb/shared` 的**常量**做钳位与校验，不读这些 env）。
+> 在 api 容器里改这些值不会有任何效果——**要改就改 `.env`（两个容器一起生效）**。
+
+读取方一栏：**worker** = 仅 worker 进程实际读取。
+
+| 变量 | 默认值 | 读取方 | 作用 |
+|---|---|---|---|
+| `KB_WATCH_INTERVAL_SEC` | `60` | **worker** | 提交轮询默认间隔（秒），项目级可覆盖（钳位 `[10, 86400]`） |
+| `KB_WATCH_MAX_PROJECTS_PER_TICK` | `50` | **worker** | 单轮扫描的项目数上限 |
+| `KB_WATCH_WAKE_TICK_SEC` | `10` | **worker** | hook 唤醒扫描的 tick 间隔（秒） |
+| `KB_NOTIFY_MAX_REVS_PER_MESSAGE` | `20` | **worker** | 一条聚合通知最多列几个 revision（超出折叠为「另有 N 个提交」） |
+| `KB_REVIEW_TIMEOUT_HOURS` | `24` | **worker** | 评审超时提醒的默认时限（小时）；项目级可覆盖，`reviewEscalateHours` 未配时升级点 = 再过一个此时限 |
+| `KB_AI_CONTEXT_BUDGET` | `8192` | **worker** | `llm-rag` 检索回的源码片段预算（字符） |
+| `KB_AI_DIFF_BUDGET` | `4096` | **worker** | 两引擎共用的 diff 文本预算（字符） |
+| `KB_AI_IMPACT_BUDGET` | **`8192`** | **worker** | 两引擎共用的影响面段落预算（字符）。**T21 新增并把默认值提到 8192**：实测 r4155 在 4096 下调用方列被清零 |
+| `KB_LLM_MAX_TOKENS` | `1024` | **worker** | LLM 客户端级输出预算兜底（**仅当调用方省略 `maxTokens` 时生效**；现有两条调用路径都显式传值 ⇒ 调它不影响实际下发） |
+| `KB_LLM_BASE_URL` | （无） | **worker** | OpenAI 兼容端点的**原始根**，**不带 `/v1`**（`/v1` 由适配层拼） |
+| `KB_LLM_API_KEY` | （无） | **worker** | LLM 密钥 |
+| `KB_LLM_MODEL` | （无） | **worker** | 模型名 |
+| `KB_CLAUDE_HEADLESS_PROXY` | （无） | **worker** | `claude-headless` 的出网代理。**未配时平台显式删掉继承来的 `HTTP_PROXY`/`HTTPS_PROXY`** |
+| `KB_CLAUDE_BINARY` | `claude` | **worker** | `claude` CLI 可执行文件名 |
+| `KB_WEB_BASE_URL` | （无） | **worker** | 通知里绝对链接的前缀（尾部 `/` 会被剥掉）。**未配 → 通知生成相对链接** |
+
+变量语义、预算取值的实测依据、以及 `x-opencode-session` / `/v1` / 4× 放大等适配层约束，
+见 [`ai-engine-setup.md`](./ai-engine-setup.md) 第二、三节。
+
+### 三个新文档
+
+| 文档 | 给谁看 |
+|---|---|
+| [`notify-channels-setup.md`](./notify-channels-setup.md) | 管理员：企微/钉钉/邮件配置、测试发送、凭据加密与轮换、静默时段、站内信兜底 |
+| [`review-workflow-guide.md`](./review-workflow-guide.md) | 管理员 + 评审人：自动建评审、路由 pattern 语义、状态机与权限、行级评论、超时提醒、结果回流 |
+| [`ai-engine-setup.md`](./ai-engine-setup.md) | 管理员 + 运维：两引擎选择、`KB_LLM_*` 实测约束、预算、claude CLI 前置、健康探测与自动回退、出网与隐私边界 |
+
+### 回归基线（本 change 收尾实测）
+
+本 change 的验证档位固定为三条命令，改动后请重跑并与下表比对：
+
+```bash
+pnpm -r build                    # 期望 exit 0
+pnpm test:unit                   # 期望全绿
+KB_IT=1 pnpm test:int            # 需要真实 PG + Redis（见下）
+```
+
+- `KB_IT=1 pnpm test:int` 需要**真实 PG 与真实 Redis**（dev 库即可），
+  且**部分用例会真打外部 LLM 端点**（`llm-smoke.int.spec.ts` 只在配了 `KB_LLM_BASE_URL` 时执行，
+  否则整组跳过）⇒ 该档位**非 hermetic、有花费**，无网机器上会假红。
+- 这三条命令的**当次实测输出**记录在下面（时间与命令原样保留）。
+
+### ⚠ 跑 `test:int` 前必须先确保**没有 worker 消费者在跑**
+
+`test:int` 里的 `review-routes.int.spec.ts`（评审结果回流）会**断言队列内容**
+（「api 只投 direct job，自己不写站内信」）。若同机还有一个连到**同一个 Redis** 的
+worker（`pnpm dev:worker`、或任何 `apps/worker/dist/main` 进程），它会在**毫秒级**把
+job 消费掉并按 `removeOnComplete` 移除 ⇒ 该用例**确定性失败**
+（实测：job `added → active → completed` 间隔 2ms，两条事件流均可见）。
+这是**环境耦合**，不是代码缺陷——**先停 worker 再跑集成档位**。
+
+### 实测记录（2026-09-19 14:10–14:13 CST，本机 dev 环境：PG 5433 + Redis 6379）
+
+命令与输出原样保留：
+
+```console
+$ pnpm -r build
+apps/web build: ✓ built in 6.38s
+apps/api build: Done
+apps/worker build: Done
+# EXIT=0
+
+$ pnpm test:unit
+ Test Files  72 passed (72)
+      Tests  716 passed (716)
+   Duration  9.77s
+
+$ KB_IT=1 pnpm test:int
+ Test Files  1 failed | 26 passed | 1 skipped (28)
+      Tests  1 failed | 270 passed | 2 skipped (273)
+   Duration  69.47s
+```
+
+- **唯一的失败是环境耦合**：`apps/api/test/review-routes.int.spec.ts` 的
+  「author 可映射 → 投出含 direct.userIds=[提交人] 的 notify job」——
+  失败原因是**本机有一个常驻 worker 消费者把 job 消费掉了**（见上一节，已复核 Redis 事件流）。
+  停掉 worker 后该档位即为全绿。
+- 跳过：`llm-smoke.int.spec.ts` 整组跳过（它是既有用例；只有 `KB_IT=1` 且测试进程
+  真读到 `KB_LLM_BASE_URL` 时才执行）。
+- 同一 change 的**早期基线**（T20，2026-09-19 03:42）：`pnpm test:unit` = 69 文件 / 647 用例全绿，
+  `KB_IT=1 pnpm test:int` = 26 passed | 1 skipped（27 文件）/ 251 passed | 2 skipped（253 用例）。
+  之后的 T21、T22 又追加了用例，故当前数字更大——**以上面的当次实测为准**。
+
 ## 运维语义速查
 
 - 同步任务：BullMQ 队列 `svn-sync`，jobId=`project:{id}:sync`（同项目单飞行幂等），attempts 3、指数退避 5s 起；重试耗尽 → `projects.status='error'` + `error_msg` + `sync_events(phase=final)`。
