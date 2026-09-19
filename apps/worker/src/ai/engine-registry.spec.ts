@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CommitImpact } from '@kb/shared';
 import type { LlmClient } from '@kb/llm-client';
 import { ClaudeHeadlessReviewer } from './claude-headless.reviewer';
+import { TRUNCATION_MARK } from './budget';
 import { EngineRegistry, type EngineContext } from './engine-registry';
 import { LlmRagReviewer } from './llm-rag.reviewer';
 
@@ -92,6 +93,7 @@ const make = (
     contextProvider: async () => [],
     contextBudget: 8192,
     diffBudget: 4096,
+    impactBudget: 4096,
     projectId: 7,
     ds,
     notify,
@@ -385,6 +387,29 @@ describe('EngineRegistry.probe：降级的副作用（审计 + admin 告警）',
   });
 });
 
+/**
+ * N2 形态的影响面（T21 实测）：一个文件里有多个变更符号，而 `callers` 是**文件级**平铺列表
+ * ⇒ 每个符号都把自己那份整列表重印一遍。夹具保持短名字，便于手算预算。
+ */
+const bigImpact = (): CommitImpact => ({
+  level: 'symbol',
+  computed_at: '2026-09-19T00:00:00.000Z',
+  files: [
+    {
+      path: 'a.c',
+      level: 'symbol',
+      symbols: Array.from({ length: 6 }, (_, i) => ({ name: `s${i}`, path: 'a.c', line: i + 1, kind: 'function', url: 'u' })),
+      callers: Array.from({ length: 10 }, (_, i) => ({
+        name: `caller0${i}`,
+        path: 'b.c',
+        line: i + 1,
+        kind: 'function',
+        url: 'u',
+      })),
+    },
+  ],
+});
+
 describe('EngineRegistry：上下文与配置透传', () => {
   it('workdir 透传到 claude-headless 的 cwd（探测与初审必须指向同一个项目索引目录）', async () => {
     const seen: Array<string | undefined> = [];
@@ -452,5 +477,45 @@ describe('EngineRegistry：上下文与配置透传', () => {
     await reg.get('claude-headless').review({ diff: [], impact, context: [], projectId: 7 });
 
     expect(envs[0]).not.toHaveProperty('HTTP_PROXY');
+  });
+
+  it('impactBudget 透传到 claude-headless：提示词的影响面段落按它截断（T21 N2）', async () => {
+    const prompts: string[] = [];
+    const reg = new EngineRegistry({
+      ...make().ctx,
+      impactBudget: 200,
+      run: async (args: string[]) => {
+        prompts.push(args.join(' '));
+        return JSON.stringify({ result: '[]' });
+      },
+    });
+
+    await reg.get('claude-headless').review({ diff: [], impact: bigImpact(), context: [], projectId: 7 });
+
+    // 不透传（引擎内回退默认预算）时整份列表都会印出来 ⇒ `caller09` 也在
+    expect(prompts[0]).toContain('caller00');
+    expect(prompts[0]).toContain(TRUNCATION_MARK);
+    expect(prompts[0]).not.toContain('caller09');
+  });
+
+  it('同一个 impactBudget 也透传给 llm-rag：只给一个引擎等于「预算可配」是假的（T18 的教训）', async () => {
+    const users: string[] = [];
+    const llm: LlmClient = {
+      chat: async (req: { user: string }) => {
+        users.push(req.user);
+        return '[]';
+      },
+      chatStream: async function* () {
+        yield '';
+      },
+      health: async () => true,
+    };
+    const reg = new EngineRegistry({ ...make().ctx, llm, impactBudget: 200 });
+
+    await reg.get('llm-rag').review({ diff: [], impact: bigImpact(), context: [], projectId: 7 });
+
+    expect(users[0]).toContain('caller00');
+    expect(users[0]).toContain(TRUNCATION_MARK);
+    expect(users[0]).not.toContain('caller09');
   });
 });

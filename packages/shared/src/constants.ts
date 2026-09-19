@@ -39,6 +39,8 @@ export const REVIEW_DEFAULT_TIMEOUT_HOURS = 24;
 export const REVIEW_JOB_ATTEMPTS = 3;
 export const AI_CONTEXT_DEFAULT_BUDGET = 8192;
 export const AI_DIFF_DEFAULT_BUDGET = 4096;
+/** 影响面段落（`formatImpact`）的默认预算：callers 是文件级平铺列表，逐符号输出会 Σ 膨胀 */
+export const AI_IMPACT_DEFAULT_BUDGET = 4096;
 export const LLM_DEFAULT_MAX_TOKENS = 1024;
 export const LLM_BUDGET_MULTIPLIER = 4;
 export const LLM_REQUEST_TIMEOUT_MS = 120_000;

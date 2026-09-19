@@ -9,6 +9,7 @@ import { createDataSource } from '@kb/db';
 import type { LlmClient } from '@kb/llm-client';
 import {
   AI_DIFF_DEFAULT_BUDGET,
+  AI_IMPACT_DEFAULT_BUDGET,
   QUEUE_AI_REVIEW,
   QUEUE_REVIEW_TIMEOUT,
   loadPlatformConfig,
@@ -427,6 +428,7 @@ d('AI 初审编排：意见落库、降级、上下文取回（集成：真实 P
       contextProvider: async () => [],
       contextBudget: 8192,
       diffBudget: AI_DIFF_DEFAULT_BUDGET,
+      impactBudget: AI_IMPACT_DEFAULT_BUDGET,
       projectId,
       ds,
       notify: notify as unknown as EngineNotifier,
@@ -750,6 +752,7 @@ d('AI 初审编排：意见落库、降级、上下文取回（集成：真实 P
           contextProvider: async () => [],
           contextBudget: 8192,
           diffBudget,
+          impactBudget: AI_IMPACT_DEFAULT_BUDGET,
           projectId,
           ds,
           notify: notify as unknown as EngineNotifier,

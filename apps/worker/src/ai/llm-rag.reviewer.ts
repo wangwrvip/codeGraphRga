@@ -1,4 +1,11 @@
-import { changedRanges, type AIReviewer, type ContextSnippet, type Finding, type ReviewInput } from '@kb/shared';
+import {
+  AI_IMPACT_DEFAULT_BUDGET,
+  changedRanges,
+  type AIReviewer,
+  type ContextSnippet,
+  type Finding,
+  type ReviewInput,
+} from '@kb/shared';
 import { newSessionId, type LlmClient } from '@kb/llm-client';
 import { flattenDiff, formatImpact, pickContext } from './budget';
 import { parseFindings } from './parse-findings';
@@ -31,6 +38,8 @@ export class LlmRagReviewer implements AIReviewer {
       llm: LlmClient | null;
       contextBudget: number;
       diffBudget: number;
+      /** 影响面段落的预算（`KB_AI_IMPACT_BUDGET`），缺省回退默认预算（既有单测的构造形态不变） */
+      impactBudget?: number;
       contextProvider: (input: ReviewInput) => Promise<ContextSnippet[]>;
     },
   ) {}
@@ -91,7 +100,7 @@ export class LlmRagReviewer implements AIReviewer {
       flattenDiff(input.diff, this.deps.diffBudget) || '（无 diff）',
       '',
       '## 影响面（变更符号 → 调用方）',
-      formatImpact(input.impact) || '（无影响面信息）',
+      formatImpact(input.impact, this.deps.impactBudget ?? AI_IMPACT_DEFAULT_BUDGET) || '（无影响面信息）',
       '',
       '## 相关源码',
       picked.length > 0

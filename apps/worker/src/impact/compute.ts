@@ -92,18 +92,30 @@ const toSymbols = (rows: NodeRow[], deps: ImpactDeps): ImpactSymbol[] =>
     url: deps.url({ path: r.file_path, line: r.start_line }),
   }));
 
-/** 逐符号取调用方：单符号失败只跳过它（局部降级），不把整份 impact 打成 unavailable */
+/**
+ * 逐符号取调用方：单符号失败只跳过它（局部降级），不把整份 impact 打成 unavailable。
+ *
+ * **自指剔除按 (name,path,line) 身份，而不是按 name**（T21 D3）：索引里同名不同文件是**两个真实节点**
+ * （FGV100 实测：`liveDataTransferThread` 同时存在于 `sip_new/` 与 `sip_shareMeory/`），只比 name 会
+ * 把「别处同名的那个节点」一起剔掉、又把自己留成「调用方」（r4155 落库共 35 条自指）。
+ * 适配器（`query-client.impact`）按 name 丢首项解决不了这件事——它拿不到被查符号的 (path,line)，
+ * 只做了「丢掉 CLI 解析出的同名根节点」这一件事；真正的身份判据只有这里知道。
+ */
 async function collectCallers(symbols: ImpactSymbol[], deps: ImpactDeps): Promise<ImpactSymbol[]> {
   const out: ImpactSymbol[] = [];
   const seen = new Set<string>();
   for (const s of symbols) {
+    const self = keyOf(s.name, s.path, s.line);
     let refs: ImpactRef[];
     try {
       refs = await deps.callers(s.name);
     } catch {
       continue;
     }
-    const capped = dedupe(refs, (r) => r.path, (r) => r.line).slice(0, MAX_CALLERS_PER_SYMBOL);
+    // 顺序要紧：**先剔自身再截断**，否则一条自指会白占 20 个名额（真调用方被挤掉一条）
+    const capped = dedupe(refs, (r) => r.path, (r) => r.line)
+      .filter((r) => keyOf(r.name, r.path, r.line) !== self)
+      .slice(0, MAX_CALLERS_PER_SYMBOL);
     for (const r of capped) {
       const k = keyOf(r.name, r.path, r.line);
       if (seen.has(k)) continue;

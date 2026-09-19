@@ -74,7 +74,7 @@ afterAll(() => {
 });
 
 describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追加字段', () => {
-  it('默认值：未设任何 KB_* 时 watch 间隔 60s、单轮上限 50、唤醒 tick 10s、聚合上限 20、评审超时 24h、AI 预算 8192/4096、LLM maxTokens 1024', () => {
+  it('默认值：未设任何 KB_* 时 watch 间隔 60s、单轮上限 50、唤醒 tick 10s、聚合上限 20、评审超时 24h、AI 预算 8192/4096/4096（上下文/diff/影响面）、LLM maxTokens 1024', () => {
     const cfg = loadPlatformConfig(emptyCwd);
     expect(cfg.watch.defaultIntervalSec).toBe(60);
     expect(cfg.watch.maxProjectsPerTick).toBe(50);
@@ -83,6 +83,7 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     expect(cfg.review.defaultTimeoutHours).toBe(24);
     expect(cfg.ai.contextBudget).toBe(8192);
     expect(cfg.ai.diffBudget).toBe(4096);
+    expect(cfg.ai.impactBudget).toBe(4096);
     expect(cfg.llm.maxTokens).toBe(1024);
   });
 
@@ -99,6 +100,7 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     process.env.KB_REVIEW_TIMEOUT_HOURS = '48';
     process.env.KB_AI_CONTEXT_BUDGET = '2048';
     process.env.KB_AI_DIFF_BUDGET = '1024';
+    process.env.KB_AI_IMPACT_BUDGET = '512';
     process.env.KB_LLM_MAX_TOKENS = '512';
     const cfg = loadPlatformConfig(emptyCwd);
     expect(cfg.watch.maxProjectsPerTick).toBe(7);
@@ -107,6 +109,7 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     expect(cfg.review.defaultTimeoutHours).toBe(48);
     expect(cfg.ai.contextBudget).toBe(2048);
     expect(cfg.ai.diffBudget).toBe(1024);
+    expect(cfg.ai.impactBudget).toBe(512);
     expect(cfg.llm.maxTokens).toBe(512);
   });
 

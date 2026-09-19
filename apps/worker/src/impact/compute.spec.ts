@@ -235,3 +235,69 @@ describe('computeImpact：整体 level 口径', () => {
     expect(impact.files[0].callers.map((c) => c.name)).toEqual(many.slice(0, 20).map((c) => c.name));
   });
 });
+
+describe('computeImpact：自指剔除按 (name,path,line) 身份，而不是只比 name（T21 D3）', () => {
+  /**
+   * T21 实测形态（真实 FGV100 索引，`codegraph impact --json -p products/surveillance/fgv100 -d 2 -- liveDataTransferThread`）：
+   *
+   *   affected[0] = liveDataTransferThread @ sip_new/code/Datatransferforsip/dataInterface.cpp:113
+   *   affected[1] = liveDataTransferThread @ sip_shareMeory/code/Datatransferforsip/dataInterface.cpp:108  ← 被查符号自身
+   *
+   * 适配器只按 **name** 丢首项（`query-client.impact`），于是丢掉的是**别处同名**的那个节点，
+   * 而真正的自身留在了调用方列表里（r4155 落库共 35 条 (name,path,line) 完全相同的自指）。
+   * 本组用例钉住 compute 侧的判据：**身份 = (name,path,line) 三元组**。
+   */
+  const SELF = 'sip_shareMeory/code/Datatransferforsip/dataInterface.cpp';
+  const TWIN = 'sip_new/code/Datatransferforsip/dataInterface.cpp';
+
+  it('同名不同文件的节点必须留下（它是别处的另一个节点），真正的自身必须剔除', async () => {
+    const deps: ImpactDeps = {
+      lookup: lookupOf({ range: [row('liveDataTransferThread', 108, 130, SELF)] }),
+      callers: async () => [
+        { name: 'liveDataTransferThread', kind: 'function', path: TWIN, line: 113 }, // 同名不同文件
+        { name: 'liveDataTransferThread', kind: 'function', path: SELF, line: 108 }, // 真自身（自指）
+        { name: 'sipTransferStart', kind: 'function', path: 'sip_shareMeory/code/main.c', line: 20 },
+      ],
+      url,
+    };
+
+    const impact = await computeImpact([diffFile(SELF, [[110, 115]])], deps);
+
+    // 只比 name 的实现会同时剔掉 TWIN（误伤），又把 SELF 留下来（误留）——两个方向都错
+    expect(impact.files[0].callers.map((c) => `${c.name}@${c.path}:${c.line}`)).toEqual([
+      `liveDataTransferThread@${TWIN}:113`,
+      'sipTransferStart@sip_shareMeory/code/main.c:20',
+    ]);
+  });
+
+  it('自身出现在列表中间（不只是首项）同样剔除', async () => {
+    const deps: ImpactDeps = {
+      lookup: lookupOf({ range: [row('f', 10, 20, 'a.c')] }),
+      callers: async () => [
+        { name: 'x', kind: 'function', path: 'a.c', line: 100 },
+        { name: 'f', kind: 'function', path: 'a.c', line: 10 }, // 自身在中间
+        { name: 'y', kind: 'function', path: 'a.c', line: 200 },
+      ],
+      url,
+    };
+
+    const impact = await computeImpact([diffFile('a.c', [[10, 12]])], deps);
+
+    expect(impact.files[0].callers.map((c) => c.name)).toEqual(['x', 'y']);
+  });
+
+  it('自指不占 20 条名额：先剔自身再截断，真调用方不被挤掉', async () => {
+    // 25 条真调用方 + 排在最前的自身：只比 name 或「先截断再剔」都会只剩 19 条真调用方
+    const many = Array.from({ length: 25 }, (_, i) => ({ name: `c${i}`, kind: 'function', path: 'p.c', line: i + 1 }));
+    const deps: ImpactDeps = {
+      lookup: lookupOf({ range: [row('s', 1, 10, 'a.c')] }),
+      callers: async () => [{ name: 's', kind: 'function', path: 'a.c', line: 1 }, ...many],
+      url,
+    };
+
+    const impact = await computeImpact([diffFile('a.c', [[1, 2]])], deps);
+
+    expect(impact.files[0].callers).toHaveLength(20);
+    expect(impact.files[0].callers.map((c) => c.name)).toEqual(many.slice(0, 20).map((c) => c.name));
+  });
+});

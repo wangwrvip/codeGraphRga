@@ -117,6 +117,8 @@ export class AiReviewWorkerService implements OnModuleInit, OnModuleDestroy {
       contextBudget: cfg.ai.contextBudget,
       // diffBudget 与 llm-rag 同源：两个引擎对同一份 diff 必须给出一致的截断
       diffBudget: cfg.ai.diffBudget,
+      // 影响面预算同理：两个引擎对同一份 commits.impact 也必须给出一致的截断
+      impactBudget: cfg.ai.impactBudget,
       projectId,
       ds: this.ds,
       notify,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DiffFile } from '@kb/shared';
 import type { ContextSnippet } from '@kb/shared';
-import { flattenDiff, pickContext } from './budget';
+import type { CommitImpact, ImpactFile, ImpactSymbol } from '@kb/shared';
+import { TRUNCATION_MARK, flattenDiff, formatImpact, pickContext } from './budget';
 
 /**
  * 两个纯函数各有真值断言：
@@ -133,5 +134,127 @@ describe('flattenDiff', () => {
     const text = flattenDiff(files, 13);
 
     expect(text).toBe('Index: a.c');
+  });
+});
+
+/**
+ * `formatImpact` 的两组用例，对应 T21 实测的两个缺陷（同一「影响面归属」根因）：
+ *
+ * - **D3**：自指剔除只比 `name` ⇒ 同名不同文件的节点被误剔、真正的自身留成「调用方」；
+ * - **N2**：每个变更符号都重印整份**文件级** caller 列表 ⇒ 提示词规模是 Σ(symbols×callers)
+ *   （r4155 实测：617 条 caller 被印成 5,118 次、单段 296,680 字符）。
+ *
+ * 预算断言一律用**可数**的定长条目，避免「碰巧过/不过预算」的脆断言。
+ */
+const sym = (name: string, path: string, line: number): ImpactSymbol => ({ name, path, line, kind: 'function', url: `u/${name}` });
+const impactFile = (path: string, symbols: ImpactSymbol[], callers: ImpactSymbol[]): ImpactFile => ({
+  path,
+  level: 'symbol',
+  symbols,
+  callers,
+});
+const impactOf = (files: ImpactFile[]): CommitImpact => ({ level: 'symbol', computed_at: '2026-09-19T00:00:00.000Z', files });
+
+/** 定长条目：`c00(p.c:1)` 这类，便于手算预算 */
+const callers = (n: number, path = 'b.c'): ImpactSymbol[] =>
+  Array.from({ length: n }, (_, i) => sym(`c${String(i).padStart(2, '0')}`, path, i + 1));
+
+describe('formatImpact：行内容（变更符号 ← 调用方）', () => {
+  it('预算充裕 → 逐行原样，不带截断标记', () => {
+    const impact = impactOf([impactFile('a.c', [sym('s1', 'a.c', 10)], [sym('c1', 'b.c', 1), sym('c2', 'b.c', 2)])]);
+
+    const text = formatImpact(impact, 100_000);
+
+    expect(text).toBe('s1(a.c:10) ← c1(b.c:1), c2(b.c:2)');
+    expect(text).not.toContain(TRUNCATION_MARK);
+  });
+
+  it('符号没有任何调用方 → 「（未取到调用方）」，与「被预算截断」区分开', () => {
+    const impact = impactOf([impactFile('a.c', [sym('s1', 'a.c', 10)], [])]);
+
+    expect(formatImpact(impact, 100_000)).toBe('s1(a.c:10) ← （未取到调用方）');
+  });
+
+  it('文件级降级（symbols 为空）仍逐文件留痕，且不带调用方列', () => {
+    const impact = impactOf([{ path: 'gen/x.c', level: 'file', symbols: [], callers: [], reason: '文件级降级' }]);
+
+    expect(formatImpact(impact, 100_000)).toBe('gen/x.c（未命中符号：文件级降级）');
+  });
+
+  it('unavailable / 空 files → 空串（调用方据此显示「（无影响面信息）」）', () => {
+    expect(formatImpact(impactOf([]), 100_000)).toBe('');
+  });
+
+  it('自指按 (name,path,line) 剔除；同名不同文件的节点必须保留（与 compute 同一套身份判据）', () => {
+    // T21 实测形态：CLI 把 name 解析到 sip_new 那个节点（affected[0]），被查符号其实在 sip_shareMeory
+    const SELF = 'sip_shareMeory/code/Datatransferforsip/dataInterface.cpp';
+    const TWIN = 'sip_new/code/Datatransferforsip/dataInterface.cpp';
+    const impact = impactOf([
+      impactFile(SELF, [sym('liveDataTransferThread', SELF, 108)], [
+        sym('liveDataTransferThread', TWIN, 113), // 别处同名（不同文件）——只比 name 会把它一起误滤掉
+        sym('liveDataTransferThread', SELF, 108), // 真自身
+      ]),
+    ]);
+
+    expect(formatImpact(impact, 100_000)).toBe(
+      `liveDataTransferThread(${SELF}:108) ← liveDataTransferThread(${TWIN}:113)`,
+    );
+  });
+});
+
+describe('formatImpact：预算（N2 的 Σ 膨胀必须有闸）', () => {
+  /** r4155 的真实形态：一个文件的 64 个变更符号，每个都重印同一份 85 条 caller */
+  const n2Impact = impactOf([impactFile('a.c', Array.from({ length: 64 }, (_, i) => sym(`sym${i}`, 'a.c', i + 1)), callers(85))]);
+  const n2SymbolRow = /^sym\d+\(a\.c:\d+\)/;
+
+  it('无预算时输出规模 ∝ 符号数 × 每符号重印的 caller 数（N2 的 Σ 膨胀本身）', () => {
+    // r4155 实测：617 条 caller 被印成 5,118 次、单段 296,680 字符。这里用可数夹具钉住同一性质：
+    // 符号数 ×8 ⇒ 输出也 ≈ ×8，因为**每个符号都把同一份文件级 caller 列表整份重印一遍**。
+    const few = impactOf([impactFile('a.c', Array.from({ length: 8 }, (_, i) => sym(`sym${i}`, 'a.c', i + 1)), callers(85))]);
+
+    const unbounded = (i: CommitImpact): number => formatImpact(i, 1_000_000).length;
+
+    expect(unbounded(n2Impact) / unbounded(few)).toBeGreaterThan(7);
+  });
+
+  it('预算不足时每个变更符号都还看得见：不因首行太长而整段归零', () => {
+    const text = formatImpact(n2Impact, 4096);
+
+    const rows = text.split('\n').filter((l) => n2SymbolRow.test(l));
+    // 逐符号重印整份 caller 列表 ⇒ 首行就有 4,000+ 字符；「装不下就整段丢弃」的实现这里会是 0 行
+    expect(rows).toHaveLength(64);
+    expect(text).toContain(TRUNCATION_MARK);
+  });
+
+  it('多个预算档位扫描：输出严格不超预算', () => {
+    for (const budget of [0, 1, 6, 20, 23, 64, 200, 1000, 4096, 100_000]) {
+      expect(formatImpact(n2Impact, budget).length).toBeLessThanOrEqual(budget);
+    }
+  });
+
+  it('预算只够一行 → 至少留下一个变更符号（绝不整段归零）；连标记都装不下 → 空串', () => {
+    expect(formatImpact(n2Impact, 30)).toContain('sym0(a.c:1)');
+    expect(formatImpact(n2Impact, 6)).toBe(TRUNCATION_MARK);
+    expect(formatImpact(n2Impact, 5)).toBe('');
+  });
+
+  it('绝不切出半条调用方条目（整条/整行粒度，与 flattenDiff 同一条纪律）', () => {
+    // 逐行断言**整行文法**，而不是只挑「含 ← 的行」看：切在半截时连箭头都可能被切掉，
+    // 只挑箭头会漏掉最坏的那种形态（`sym0(a.c:1) , …（已截断）`）。
+    const legal =
+      /^(sym\d+\(a\.c:\d+\) ← (（未取到调用方）|c\d\d\(b\.c:\d+\)(, c\d\d\(b\.c:\d+\))*(, …（已截断）)?|…（已截断）)|…（已截断）)$/;
+    const text = formatImpact(n2Impact, 300);
+
+    for (const line of text.split('\n')) expect(line).toMatch(legal);
+    expect(text).toContain('…（已截断）'); // 这一档预算下确实是截断形态，否则上面是全真
+  });
+
+  it('预算越大，印出的调用方条目单调不减（预算是「给多少信息」的旋钮，不是开关）', () => {
+    const entries = (b: number): number => (formatImpact(n2Impact, b).match(/c\d\d\(b\.c:\d+\)/g) ?? []).length;
+    const counts = [64, 256, 1024, 4096, 16_384].map(entries);
+
+    for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1]);
+    expect(counts[counts.length - 1]).toBeGreaterThan(counts[0]); // 不是开关：预算翻上去确实多印了
+    expect(entries(1_000_000)).toBe(64 * 85); // 预算足够大 → 一条不少
   });
 });

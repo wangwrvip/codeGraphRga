@@ -28,6 +28,8 @@ export interface EngineContext {
   contextProvider: (input: ReviewInput) => Promise<ContextSnippet[]>;
   contextBudget: number;
   diffBudget: number;
+  /** `KB_AI_IMPACT_BUDGET`：影响面段落的预算（与 diffBudget 一样必须透传，见 `cached`） */
+  impactBudget: number;
   /** 告警与审计要挂到哪个项目上（初审是按项目跑的） */
   projectId: number;
   ds: DataSource;
@@ -98,6 +100,8 @@ export class EngineRegistry {
             // 于是部署调大 `KB_AI_DIFF_BUDGET` 时两个引擎对同一份 diff 的截断不同——
             // 「预算可配置」在 claude-headless 这条路上是假的（T19 装配时补上）
             diffBudget: this.ctx.diffBudget,
+            // 同一个理由适用于影响面预算：给了一个引擎、漏了另一个，等于「预算可配」是假的
+            impactBudget: this.ctx.impactBudget,
             proxy: this.ctx.proxy,
             binary: this.ctx.binary,
             run: this.ctx.run,
@@ -106,6 +110,7 @@ export class EngineRegistry {
             llm: this.ctx.llm,
             contextBudget: this.ctx.contextBudget,
             diffBudget: this.ctx.diffBudget,
+            impactBudget: this.ctx.impactBudget,
             contextProvider: this.ctx.contextProvider,
           });
     this.cache.set(engine, reviewer);

@@ -487,6 +487,7 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
       contextProvider: createContextProvider({ ds }),
       contextBudget: cfg.ai.contextBudget,
       diffBudget: cfg.ai.diffBudget,
+      impactBudget: cfg.ai.impactBudget,
       projectId,
       ds,
       notify: notifyProcessor as unknown as EngineNotifier,

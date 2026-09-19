@@ -4,6 +4,7 @@ import { loadRepoEnv } from './env-file';
 import {
   AI_CONTEXT_DEFAULT_BUDGET,
   AI_DIFF_DEFAULT_BUDGET,
+  AI_IMPACT_DEFAULT_BUDGET,
   LLM_DEFAULT_MAX_TOKENS,
   NOTIFY_MAX_REVS_PER_MESSAGE,
   REVIEW_DEFAULT_TIMEOUT_HOURS,
@@ -35,7 +36,7 @@ export interface PlatformConfig {
   watch: { defaultIntervalSec: number; maxProjectsPerTick: number; wakeTickSec: number };
   notify: { maxRevsPerMessage: number };
   review: { defaultTimeoutHours: number };
-  ai: { contextBudget: number; diffBudget: number };
+  ai: { contextBudget: number; diffBudget: number; impactBudget: number };
   /** baseUrl 存 OpenAI 兼容的原始根，不带 /v1；/v1 由 LLM 适配层拼接 */
   llm: { baseUrl?: string; apiKey?: string; model?: string; maxTokens: number };
   claude: { proxy?: string; binary: string };
@@ -87,6 +88,7 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
     ai: {
       contextBudget: Number(process.env.KB_AI_CONTEXT_BUDGET ?? AI_CONTEXT_DEFAULT_BUDGET),
       diffBudget: Number(process.env.KB_AI_DIFF_BUDGET ?? AI_DIFF_DEFAULT_BUDGET),
+      impactBudget: Number(process.env.KB_AI_IMPACT_BUDGET ?? AI_IMPACT_DEFAULT_BUDGET),
     },
     llm: {
       // 存 OpenAI 兼容的原始根（如 https://opencode.ai/zen/go），不带 /v1——/v1 由 LLM 适配层拼接

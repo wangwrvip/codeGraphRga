@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AIReviewer, Finding, ReviewInput } from '@kb/shared';
+import { AI_IMPACT_DEFAULT_BUDGET, type AIReviewer, type Finding, type ReviewInput } from '@kb/shared';
 import { flattenDiff, formatImpact } from './budget';
 import { parseFindings } from './parse-findings';
 
@@ -57,6 +57,11 @@ export class ClaudeHeadlessReviewer implements AIReviewer {
    * 未注入时才回退 `DEFAULT_DIFF_BUDGET`（既有单测的构造形态不变）。
    */
   private readonly diffBudget: number;
+  /**
+   * 影响面段落（`formatImpact`）的预算，由装配方注入 `KB_AI_IMPACT_BUDGET`。
+   * 与 `diffBudget` 同一条纪律：**注入优先，模块常量只是直接构造引擎时的回退**（见上）。
+   */
+  private readonly impactBudget: number;
   private readonly run: (args: string[], env: NodeJS.ProcessEnv, cwd?: string) => Promise<string>;
 
   constructor(deps: {
@@ -64,6 +69,8 @@ export class ClaudeHeadlessReviewer implements AIReviewer {
     workdir: string;
     /** `KB_AI_DIFF_BUDGET`；省略时用默认预算 */
     diffBudget?: number;
+    /** `KB_AI_IMPACT_BUDGET`；省略时用默认预算 */
+    impactBudget?: number;
     /** `KB_CLAUDE_HEADLESS_PROXY` */
     proxy?: string;
     /** `KB_CLAUDE_BINARY`，默认 'claude' */
@@ -79,6 +86,7 @@ export class ClaudeHeadlessReviewer implements AIReviewer {
   }) {
     this.workdir = deps.workdir;
     this.diffBudget = deps.diffBudget ?? DEFAULT_DIFF_BUDGET;
+    this.impactBudget = deps.impactBudget ?? AI_IMPACT_DEFAULT_BUDGET;
     this.proxy = deps.proxy;
     this.binary = deps.binary ?? 'claude';
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -174,7 +182,7 @@ export class ClaudeHeadlessReviewer implements AIReviewer {
       flattenDiff(input.diff, this.diffBudget) || '（无 diff）',
       '',
       '## 影响面（变更符号 → 调用方）',
-      formatImpact(input.impact) || '（无影响面信息）',
+      formatImpact(input.impact, this.impactBudget) || '（无影响面信息）',
       '',
       '需要更多上下文时用项目索引查询（codegraph MCP 工具）。',
       '',
