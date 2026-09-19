@@ -1475,3 +1475,95 @@ diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐�
 - **nginx 两条顾虑经审查者判定「不破坏既有功能」**：限速 10r/s 对 post-commit 事件级流量有 3 个数量级余量；**post-commit 在事务提交之后执行、其 HTTP 结果不影响提交本身**，429 最坏只是「这次唤醒没生效」、下一轮询 tick 兜底（该语义已被 `full-loop.int.spec.ts:823` 的「hook + 轮询两路并存不重复不漏」钉住）。
 - **记账（转最终审查）**：① **`QuietHoursDto.tz` 不校验 IANA 时区** ⇒ 管理员打错时区会让通知在**错误时段被静默**（与 **T9 记账 ③ 同一个洞**；class-validator 自带 `@IsTimeZone()`，**一个装饰器可关**）；② `POST /admin/projects`（create）无 `hookToken` 入口（补它属新增分支、超白名单）；③ nginx 限速只在 web 前置层，`docker-compose.yml` 直暴 api 端口 ⇒ 绕过 nginx 无限速（部署面知情项）；④ `defaultReviewerIds` 无 `@ArrayMaxSize`；⑤ 一条「空 body → 400」用例标题点名消息但只断言状态码。
 - **已勾选**：计划 Task 22 + `tasks.md` 7.1。
+
+#### T23 记录（`eec1bf1`，纯文档）+ 补漏轮
+
+- 交付：三份新文档（`notify-channels-setup`/`review-workflow-guide`/`ai-engine-setup`）+ `deploy.md` 变量表与回归基线 + `CLAUDE.md`/`AGENTS.md` 同步；**6 文件纯文档**（`openspec/**` 与源码 0 改动、`tasks.md` checkbox 未碰）、控制字节全 0。
+- **实跑三行（原样）**：`pnpm -r build` EXIT=0；`pnpm test:unit` **72 files / 716 passed**；`KB_IT=1 pnpm test:int` **1 failed | 26 passed | 1 skipped、1 failed | 270 passed | 2 skipped**。
+- **它对我派发稿的 5 处现场修正（均已核实落点）**：① `KB_WATCH_*`/`KB_REVIEW_*`/`KB_AI_*`/`KB_LLM_*`/`KB_CLAUDE_*`/`KB_WEB_BASE_URL` **compose 注入 api+worker，但生产读取方全在 worker**（api 只用 shared 常量做钳位）；② `KB_LLM_MAX_TOKENS` 在现有两条调用路径（初审显式 800、摘要显式 128）下**不影响实际下发**，只是「调用方省略时」的兜底；③ 「api 只加密 / worker 只解密」是**通知投递链路**的纪律，**「测试发送」在 api 进程内解密**（不写成全局禁令）；④ 「测试发送」`address` **必填**；⑤ **`3.1` 记账的「渠道 test 端点限速归 7.1」未落地**（`nginx.conf` 只有 `kb_hooks` 一个 zone）。
+
+##### ⭐ 补漏轮（协调者裁定，两项都修）
+
+- **① 渠道 test 端点缺限速 —— 核实成立，且是「本 change 自己记账承诺却没落地」**：`ops/nginx.conf` 只有 `kb_hooks` 一个 zone、只作用于 `/api/hooks/`；而 `tasks.md` **两处**（3.1 与 6.3）明写该端点限速归 7.1、**须显式含** `POST /admin/projects/:id/channels/:kind/test`。**由来 = T8 审查发现的 stored SSRF**（该端点对 admin 配置的**任意 host 真实外发**）的**约定缓解措施之一**；当时**否决了私网 CIDR 拦截**（渠道本就是内网的），裁定「**限速 + admin 可信边界写进手册**」⇒ **只做了手册那一半**。要求：加 zone + 精确/正则 location，**须给 `nginx -t` 与桩上游两次运行输出**（超阈值 429 + **对照端点 0 个 429**）。
+- **② `review-routes.int.spec.ts` 非 hermetic**：T23 已定因（**常驻 dev worker 在 2ms 内抢消费 job** 并按 `removeOnComplete` 移除 ⇒ 队列断言必空；停 worker 即全绿）。**而 T20 已为它自己的用例建立了正确做法**（队列挪 **db13**、生产者用 `TestingModule` 覆盖）⇒ **本仓现有两套约定，T13 该文件仍是旧的那套**。要求照 T20 做法改成不依赖默认 db。**硬约束：不得改弱或删除任何既有断言**（这是隔离问题、不是「断言太严」）；若隔离后仍失败须停下报告。
+- **明确排除**：不改产品源码（② 是测试隔离问题）；不动 `tasks.md` checkbox。
+
+#### 补漏轮（`b143060`）+ 协调者文档更正（`8953948`）—— 全部 23 个任务完成
+
+- **① 渠道 test 端点限速落地**：独立 zone `kb_channel_test`（**1r/s + burst=5 nodelay**）+ **正则 location** `^/api/admin/projects/[^/]+/channels/[^/]+/test$`。
+  - **为什么必须用正则**：该路径中间夹 `:id`/`:kind` 两个变量段，唯一可覆盖的前缀 `/api/admin/projects/` 会把**所有管理端端点**一起限速。**全锚定 + 字面量 `channels` 与结尾 `test` 段** ⇒ 只命中该端点。
+  - **实测（`nginx -t` 通过 + 桩上游）**：被测端点连打 12 次 ⇒ **6×200 后 429**；**对照端点 `GET /api/projects` 12 次 0 个 429**；**兄弟端点**（`/channels`、`/review-routes`、`/hooks/svn/1`）**各 0 个 429**；**近似路径**（`/test/`、`/testx`、`/wecom`）**0 个 429**；**带 query string 不构成绕过**。
+- **② `review-routes.int.spec.ts` 改为 hermetic**：队列落 **db12**（非 db13——db13 已被 `full-loop` 占用，且该 spec 对**同名队列做整队列 drain**，各占一库才互不干扰）+ `overrideProvider(ReviewQueues)` 覆盖 api 侧两个生产者。
+  - **改前**（常驻 worker 在跑）：`1 failed | 11 passed`（3 次里 2 次失败）；**改后**（worker 仍在跑）：**连跑 4 次 12/12**。**断言一字未改。**
+  - **定因证据**：探针直读 db0 的 `commit-notify` ⇒ `added(+5ms) → active(+5ms) → completed(+12ms)`，job 在 `removeOnComplete` 下消失。
+  - 仅 `afterAll` 增加整队列 drain（`review-timeout` 载荷无 projectId，原先靠 db0 的 worker 消费兜底，现无人消费）。
+- **协调者文档更正 `8953948`**：T23 的手册里那条「**测试发送端点目前没有限速**」**已失实**（写于限速落地前）⇒ 协调者据 `ops/nginx.conf` 实读更正为准确表述（含「为什么必须用正则」与实测数字）。该文件不在补漏轮允许清单内，故由协调者改。
+- **补漏轮报的 3 条顾虑（协调者裁决）**：① 手册失实——**已修**；② `deploy.md` 保留改前的 `1 failed | 26 passed` 为历史值并标注「重跑预期 27 passed」——**但它未重跑完整 `test:int`（会真打外部 LLM 端点、有花费），故那个新数字是预期而非实测** ⇒ **记账，转最终审查**（预期值须标注清楚，不能让读者当实测）；③ 新 zone 与 `kb_hooks` 一样**只作用于 nginx 前置层**，`docker-compose.yml` 直暴 api 端口时绕过即无限速（T22 记账 ③ 的既有知情项）。
+
+#### ⭐⭐ 整分支最终审查（opus，`review-632b932..8953948.diff`，98 提交 / 203 文件 / +32,150）
+
+**（第一次派发因平台 API 流错误中断、结论全丢 ⇒ 重派，并在 prompt 里加「边做边落盘」防再丢。）**
+
+**结论：修掉 N-1 / N-4 / N-5 后可以合并；N-2 / N-3 / N-6 建议同批修（均 1–2 行）。其余约 60 条 Minor 可带账；三项宽面改造另立任务。**
+
+##### 它找到的 6 条（**台账里没有，都是它自己发现的**）
+
+- **⭐ N-1（最高优先，核心承诺未达成）**：`syncProjectSchedule()`（`watch-scheduler.service.ts:126`，注释即「管理端改间隔后调用」）**全仓唯一调用点是 worker 的 `onModuleInit`**，**无 `setInterval`、无周期对账、api 侧无 `QUEUE_WATCH`**。⇒ ① **`PATCH … {watchIntervalSec}` 写库且回显，但 BullMQ 调度 `every` 不变** ⇒ **改间隔在 worker 重启前完全无效**（delta spec「间隔项目级可配」的 SHALL **实际未达成、无任何报错**）；② **新建项目没有 `watch:<id>` 调度**，而 create 又无 `hookToken` 入口 ⇒ **新项目在重启前既不轮询也无 hook，对监听完全隐形**。
+  - **⚠ 台账曾把它标为「验收阻断项」（`:587`），但任务改号后既没进 `tasks.md`、也没进 T22 范围 ⇒ 它在两次任务重排之间掉队。** 审查者据此指出：**「跨任务交接在重排中蒸发」是本分支最系统性的风险形态**（「交付物无调用方」模式本 change 共 8 例、7 例已闭合，唯一未闭合的就是它——而它不是「交付物缺失」而是「为它准备好的调用点从未被接上」）。
+- **⭐ N-4（安全/可用性，应从 Minor 升级）**：glob 灾难性回溯。**审查者用仓内 `dist/glob.js` 实测**：`**/`×8+30 段 = **3330ms**；`**/`×10 = **61417ms**（单次调用）；`isValidPattern` 在 512 字符内**放行约 170 组**。写入面 `POST /subscriptions` **对任何登录用户开放**，受害面 notify/review worker 均 **`concurrency: 1`** ⇒ **低权用户即可让所有人的通知与评审路由停摆**。**⇒ 判定为可用性攻击面，非性能注释；T9 复查者当初的 MINOR 质疑成立。**
+- **⭐ N-5（静默吞通知）**：`QuietHoursDto.tz` 只校验「非空 ≤64」不校验 IANA；退化实现 `quiet-hours.ts:47-50` **`catch → UTC` 无信号**。T22 刚打开写入口 ⇒ `tz:'Asia/Shangai'`（拼错）**被 200 接受** → 按 UTC 判定 ⇒ 北京团队 22:00–07:00 变成**北京时间 06:00–15:00 静默**，**正好吞掉整个工作日**。审查者核实 `class-validator@0.14.4` 有 `IsTimeZone`。
+- **N-2（假配置，同类第三次）**：`KB_WATCH_INTERVAL_SEC` **生产读取方 = 0**（消费点用默认参数常量 60）⇒ env 设 300，`watch_interval_sec IS NULL` 的项目仍按 60s 轮询。失实表述散在 `dto.ts:77`/`deploy.md:48`/design 配置表。
+- **N-3（T7 记账从未处理）**：`ops/Dockerfile.web` **从不构建 `@kb/shared`** ⇒ **审查者实测复现**（隔离副本、shared 不含 dist）：`TS2307: Cannot find module '@kb/shared'`、**exit 2**。**无 `.dockerignore`** ⇒ 本机有 dist 时侥幸通过、**CI/新克隆必失败**；更隐蔽的是 **dist 陈旧时把过期 shared 打进镜像且无报错**。
+- **N-6（比台账登记的缺口更大）**：行级评论的**降级方案本身不可用**——`targets` 只从**已有人工行级评论**派生 ⇒ **没有任何 UI 路径能产生 `{path,line}`**（只能裸 REST 写）⇒ tasks.md 4.3 的「前端」一半是**死路**。台账原写「未实现点击 diff 行」，**实际缺口更大，口径须更正**。
+
+##### 它的跨任务一致性发现（接缝）
+
+- **B-1 `changed_files` 四个读侧逐个实读**：订阅 ✅ / 评审路由 ✅ / 影响面 ✅ / **api 详情 ❌（仅展示面）** ⇒ 与台账一致；**但同屏两种坐标系**（impact 面板项目相对 vs `/trunk/...`）用户可见不一致。
+- **B-4 队列与 jobId：本项无发现**（2 段 id 均未作 jobId；`reviewTimeoutJobId` 恰好 3 段且 add/getJob/remove 三处同源；三前缀互异且 `getJob` 按前缀分流未知抛错；`attemptsMade` 区分重放与重试——**全部有真消费者探针式 RED 证据**）。**唯一可议（Minor）**：`review.processor.ts:244-260` 用**标题字符串**反查「谁已收到指派通知」⇒ **项目改名后**（PATCH 有该能力）历史行匹配不上 ⇒ 补偿分支**重复发一次指派通知**。
+- **B-5 配置面端到端**：其余 `KB_*` **全部接通**（含 T18 的 `diffBudget` 缺口已闭合、T21 的 `KB_AI_IMPACT_BUDGET` 已补）；**唯 `KB_WATCH_INTERVAL_SEC` 无读取方（N-2）**；`config → 装配面` 那一跳仍无断言覆盖——**N-2 恰落在该盲区（同类第三次）**。
+- **B-6 T22 的 10 字段四处投影齐备一致** ✅。
+- **B-7 系统性观察**：「交付物无调用方」共 8 例、**7 例已闭合**，唯一未闭合的正是 N-1。
+
+##### 它明确认可为「本 change 最扎实的一面」
+
+- **凭据全链路无明文外泄（四个面复核）**：视图层**结构上**不含 `*_enc/_iv/_tag`；审计只写 `usernameMasked`/`hasCert`（三处逐字核对）；渠道异常只带固定中文 + `safeRemoteCode`（数字白名单），远端文本仅进 `console.debug` 且先 `redactSecrets`（原文 + base64 双形态抹除）；**全仓 `console.*` 无任何 password/secret/token 插值**。
+- **越权面逐端点核对「收口干净」**：登录可读端点用户 id **只取自 `req.session.userId`**（请求体/查询串的 `userId` 无读取处）；`/admin/**` 全 `@Roles('admin')`；`/hooks/svn/:id` 唯一 `@Public()` 写入口、项目级 token + `timingSafeEqual`、失败一律 404。
+- **`products/` 只读**：全仓 svn 调用面只有 `info/checkout/update/log/diff`，**无 commit/add/delete/revert**。
+- **唯一 Minor（安全）**：`hookTokenMasked`（前 2 后 2，非明文不可反推）出现在**登录可读**的 `GET /projects` ⇒ 建议摘掉非管理员投影的管理面配置。
+
+##### 它不同意台账结论的 3 处（**协调者采纳**）
+
+1. R-1（glob 回溯）的 **MINOR 定级应升级为 Important** —— 复查者当初的怀疑成立；
+2. T15 的「已知限制」口径**低估了缺口**（N-6 的替代方案本身不可用）⇒ 文档须按事实改写，否则会以「已如实降级」的形态被归档；
+3. 台账「`contextProvider` 只到有信号、未到有人看」**应更新为已闭合**（T19 已落审计）。
+
+- **处置**：派修复轮（6 条：N-1/N-4/N-5 为必修，N-2/N-3/N-6 同批），**要求每条给注入-还原的实跑证据**，并明确「**别接受一个没红的注入**」。
+
+#### 最终审查修复轮（`d57bd69`，6 条全修，定向复查在飞）
+
+- 提交：**`d57bd69`**（BASE `8953948`）。单测 **72 files / 742 tests**（基线 716，**+26、无删除/无改弱**）；集成 **274 passed**；`vue-tsc --noEmit && vite build` 通过；**`ops/Dockerfile.web` 用真实 docker 干净上下文构建通过（DOCKER_EXIT=0）**。
+- **6/6 反向验证均见红**（9 个被注入文件 md5 与备份全一致、全仓 `INJECT` 残留 0）。
+- **⭐ 它发现两处「照审查者建议做会无效」**：
+  1. **N-3 差一步就无效**：`packages/shared/tsconfig.json` 是 `extends: "../../tsconfig.base.json"`，而旧 Dockerfile **没有 copy 它** ⇒ **只加 `pnpm -r build` 仍会失败**；已一并补 copy。
+  2. **`isValidPattern` 有第二个写入面** `apps/api/src/notifications/review-routes.service.ts`（审查清单只列了 subscriptions）。**M-1 的「首尾空格」缺口只在它那里可达**（`/subscriptions` 先 `trim()` 再校验）⇒ 不在那里补，M-1 只做了半条。
+- **N-1 选 (a)（协调者倾向一致）**：`syncSchedules()` 本就幂等全量对账，让既有 10s tick 搭车一次即覆盖「改间隔 + 新建项目 + 崩溃自愈」；(b) 需新通道且会让 api 持有队列连接、**破坏「DB 是调度唯一事实源」这条已写进类注释的不变量**。对账失败**不吞**（上抛 → job 失败 → 可见告警）。
+- **⭐ 它诚实交代一处「没做反向验证」**：N-6 的「`addReviewComment` 只有一处调用」——**要让那条红必须真在详情页加第二处调用，而那不是任何合理实现路径，注入只是制造刻意错误**。**协调者判定该拒绝正确**（比机械凑一个红更有判断力）；等价的「表单是不是死路」由 N-6 的注入 A/B 覆盖。
+- **它自报的 5 条顾虑（协调者裁决）**：① **N-4 防线只在写入面**（`matchPath` 对 >4 组仍深回溯；**`a*/a*/…` 这类等价通道未封**）⇒ 平台未上线、无历史脏行，不构成现实风险，**记账转最终审查**（并要求复查者核实该残留的严重度）；② **4 处超「允许修改」清单的改动**（`review-routes.service.ts` 只改错误消息/注释、行为未变；3 个 int spec 各补 1~2 条断言）⇒ 要求复查者核验；③ N-6 的表单自带正文、不走页面原有 composer（共用同一 `postComment`，有断言把守）；④ 2 条 eslint error 是 **BASE 既有**；⑤ **N-3 镜像未做运行时冒烟**（只验构建层）⇒ 记账。
+- **⏳ 协调者待办（自己造成的）**：`apps/web/src/views/review-view-model.ts` 里 `buildReviewsQuery` 的**文档注释（`:89-94`）与函数之间被插进了 `ReviewsListQuery` 接口**（我 T15 改那名时插的）⇒ 注释**悬空在接口上方**，纯排版瑕疵、无行为影响。**因该文件正被本轮复查审，故暂不改、待复查回来后一并修。**
+
+#### 最终修复轮定向复查（opus）—— **5/6 ADDRESSED，N-4 部分 ADDRESSED，无新增 Critical**
+
+- **⭐ 它的复查比修复者更准（多处独立实测）**：
+  - **N-4：修复者举的等价通道是错的。** 它实测 `a*/a*/…`×170 = **1ms**（**根本不是通道**——`[^/]*` 被 `/` 切断）；**真实未封通道是单星 `*`/`?` 的重复**：`'?*'×10+'z'`（**21 字符、合法、不超任何上限**）在长单段名上 **>30s**；`'*a'×10+'z'` 在 35 个 `a` 的段上 3.6s；且**上限内的 4 组 `**` 在 200 段路径上仍 ~18s**，两者还相乘。
+  - **⇒ 严重度判定：Important，非 Critical**。触发条件从「常见 30 段路径」收窄到「**需配合的异常路径**」（超深目录/长且多 `a` 的单段名），通常要**有 SVN 提交权**才能造出 ⇒ 从「任何登录用户可单方面冻结」降为「需配合条件」。**是实质收紧，但不是它自称的「接受集有界」。**
+  - **N-1 覆盖两种情形已独立注入验证**（3 条红：改间隔/新建项目/接线本身），断言落在**假队列真实状态**而非「mock 被调过」。
+  - **N-3 三次真实 docker 构建独立复现**：新 Dockerfile **exit 0**／**旧 Dockerfile exit 2**（`TS2307: Cannot find module '@kb/shared'`）／**新 RUN 但不 copy `tsconfig.base.json` 也 exit 2**（`TS5083: Cannot read file '/app/tsconfig.base.json'`）⇒ **修复者说的第二半修改「必要」经独立证实**。
+  - **4 处超清单改动核实**：`review-routes.service.ts` diff = 2 行注释 + 1 个文案字符串、控制流/状态码未动；3 个 int spec `--numstat` = `4/0`、`10/0`、`24/0` **纯新增零删除**。
+  - **+26/无改弱核实**：全部 10 个 spec 合计**只删 1 行**（`quiet-hours.spec.ts` 的 vitest import）；实测 `742 passed`；lint 3 条 error **逐条在 BASE 复现**⇒ 全既有、新增 0（**修复者自报「2 条」少算一条**）。
+- **🔴 它新报的 Important-1（**本轮新引入的文档失实，与 N-2 同种病**）**：`deploy.md:48` 与 `dto.ts:85-90` 新写「改 `KB_WATCH_INTERVAL_SEC`…**不需要重启 worker**」。**事实：worker 只在启动时读一次配置 ⇒ 改 env 必须重启**；只有项目级 `watch_interval_sec`（DB）才下一 tick 生效。同段「api 进程里答不出来」也不实（`projects.service.ts:45/58` 同样在调 `loadPlatformConfig`）。
+- **🔴 Important-2**：`glob.ts` 注释与 spec 宣称「接受集有界/超限根本进不了匹配」**实测不成立**（见上）；且修复**只在写入面**，库中已存的毒 pattern 不清理、worker 每轮照旧匹配。
+- **3 条 Minor**：表单提交失败丢草稿（emit 后立即清空、父侧失败不回填，与锚点输入框不一致）／`review-routes` PUT 整体替换且不 trim ⇒ 收紧后历史带空格的行「改不动」只能手改库／N-6 接线是源码文本断言（弱守卫）。
+- **处置（协调者）**：**两条 Important 的措辞更正由协调者当场做**（提交 **`30fced8`**）——① `deploy.md`/`dto.ts` 改为「项目级间隔下一 tick 生效、**env 改动必须重启**」；② `glob.ts` 的措辞**降级为准确表述**并写明**未封的通道**（单星 `?*` 重复 >30s、上限内 4 组 `**` 在 200 段仍 ~18s）与严重度依据。
+  - **⚠ 过程中协调者自己犯了本 change 反复在防的错误**：注释文本里写了**字面 `**/`**，其中 `*/` **提前闭合块注释** ⇒ `glob.spec.ts` 语法错误（`Expected ';', '}' or <eof>`）。**已改写避开、扫描确认无残留、46 用例通过**。⇒ **教训：往注释里写 glob/正则字面量时必须检查是否含 `*/`**。
+- **N-4 残留（协调者裁定：记账转 verify 与用户）**：**单星 `*`/`?` 的组数上限未加、匹配层无回溯预算**。判定：严重度 Important（需配合路径、通常需提交权），**不得记成「已闭合」**；若要彻底封，需另加单星/`?` 上限或回溯预算。
+- **复查者结论：分支可进入 verify**，但要求把上述两件事列为显式待办、**不要把 N-4 记成已闭合** —— **两条已由 `30fced8` 落实**。
