@@ -142,11 +142,11 @@
 >
 > **T10 已按此修掉自己那处**（越权删除，改用 `getRepository().delete()` 读 `affected`；api 集成用例 3 抓到）。以下两处为**既有代码**，本 change 不修但要记账：
 
-- [ ] **既有缺陷 A（正确性，中危）**：`apps/api/src/products/products.service.ts:36-38` —— `update()` 的
+- **记账**：**既有缺陷 A（正确性，中危）**：`apps/api/src/products/products.service.ts:36-38` —— `update()` 的
   `if (!r[0]) throw 404` 在 `r[0] = []` 下**永不触发**（产品不存在时静默失败，不报 404）；
   且匹配成功时 `return r[0]` 返回的是**数组** `[{id,slug,name,status}]`，与 `SELECT` 分支返回的**对象**形状不一致
   ⇒ `PATCH /products/:id` 的响应体形状不稳定。**注**：该文件不在本 change 白名单，属既有资产。
-- [ ] **既有缺陷 B（同型，低危）**：`apps/api/src/projects/projects.service.ts:126` 同写法
+- **记账**：**既有缺陷 B（同型，低危）**：`apps/api/src/projects/projects.service.ts:126` 同写法
   （`!r[0]` 守卫同样永不成立）；但该函数随后 `return this.get(id)` 走重新查询，
   故**仅在读己写（read-your-writes）语义上有理论影响，实际返回形状正确**。T22 会改本文件，届时顺带评估。
 - **另记**：`apps/api/src/auth/pg-session.store.ts` 的 DELETE/UPDATE 与

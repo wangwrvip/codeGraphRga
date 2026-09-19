@@ -1144,7 +1144,7 @@ EOF
   export function selectSubscribers(subs: SubscriptionRow[], changedFilesByRev: string[][]): number[]
   ```
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测**
 
 `glob.spec.ts`：
 1. `** 跨目录`：`matchPath('app/**','app/a/b/c.c') === true`
@@ -1179,12 +1179,12 @@ EOF
 4. `同一用户多条订阅命中同一批次 → 只出现一次（按 userId 去重）`
 5. `跨 revision：任一 revision 的任一文件命中即入选`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/shared/src/glob.spec.ts packages/shared/src/quiet-hours.spec.ts packages/shared/src/render-batch.spec.ts apps/worker/src/notify/filter.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 - `glob.ts`：把 glob 编译成正则（`**` → `.*`、`*` → `[^/]*`、`?` → `[^/]`，其余字符转义；`$` 锚定）。`matchPath` 先直接匹配，再尝试"把 relPath 逐级父目录当作路径"匹配（实现目录前缀命中）。**只支持这三种元字符**，不实现 `{}`/`[]`（管理端 `isValidPattern` 对 `{`/`[` 直接判非法，给中文错误）。
 - `quiet-hours.ts`：用 `Intl.DateTimeFormat('en-GB', { timeZone: tz, hour:'2-digit', minute:'2-digit', hour12:false })` 取目标时区的 `HH:mm`，再按分钟数比较；跨零点用 `from > to` 分支。
@@ -1192,7 +1192,7 @@ Expected: FAIL。
 - `filter.ts`：`selectSubscribers` 纯函数。
 - `index.ts` 追加三行 export。
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run packages/shared apps/worker/src/notify && pnpm test:unit`
 Expected: 全绿。
@@ -1264,7 +1264,7 @@ EOF
   6. 写审计 `notify/ok`：`{ batchId, revs: n, subscribers, pushed, fallbackInbox, quiet }`。**全程不抛错**（除 DB 不可达这种致命错误），确保"渠道失败不阻塞"。
   7. **`notifyUsers` 用于定向通知**：`level==='alert'` 时无视静默；`level==='info'` 时静默期内只写站内信。
 
-- [ ] **Step 1: 写失败单测 `notify.processor.spec.ts`**
+- [x] **Step 1: 写失败单测 `notify.processor.spec.ts`**
 
 用 fake `ds`（脚本化查询结果）+ fake channel（记录 `send(target, msg)` 调用）+ fake `channelsOf`。用例：
 1. `3 个订阅者、项目配了企微且 3 人都配了企微地址 → 每人 1 次 send，共 3 次；每人 1 条站内信；消息 markdown 是同一份聚合内容`
@@ -1278,12 +1278,12 @@ EOF
 9. `impact 缺失/为 unavailable → 消息里省略影响面段落，其余字段正常`
 10. `notifyUsers：只对传入 userIds 生效，不扩散到订阅者`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/worker/src/notify/notify.processor.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 写失败集成测试**
+- [x] **Step 3: 写失败集成测试**
 
 `apps/worker/test/notify.int.spec.ts`（骨架同 T5，但无需 svn）：
 1. `端到端：插 5 条 commits + 2 个订阅者（一个整项目、一个路径不命中）→ runBatch → fake channel 只对"整项目订阅者"调用 1 次、两人站内信按订阅规则写入、notifications 表行数正确`
@@ -1300,16 +1300,16 @@ Expected: FAIL。
 7. `未登录 → 401`；`普通 user 可读写自己的订阅与偏好`
 8. `不能通过 body 里的 userId 越权：传 `{ userId: <别人的 id> }` 不生效（写入的仍是 session 用户）`
 
-- [ ] **Step 4: 跑测试确认失败**
+- [x] **Step 4: 跑测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/notify.int.spec.ts apps/api/test/subscriptions.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 5: 实现**
+- [x] **Step 5: 实现**
 
 按 `Produces` 实现。`notify-worker.service.ts` 装配 `Worker(QUEUE_NOTIFY, job => processor.runBatch(job.data.projectId, job.data.revisions, job.data.batchId), { connection, concurrency: 1 })` + `failed` 终态审计/告警（`level='alert'` 站内信给 admin）。api 侧 `subscriptions.module.ts` + `app.module.ts` 追加。
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/notify.int.spec.ts apps/api/test/subscriptions.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src/notify && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
@@ -1381,7 +1381,7 @@ EOF
   - `health()`：`GET {baseUrl}/v1/models`（带 `Authorization` 与 session 头），2xx → true，其余 false，**不抛错**。
   - 超时：`AbortController` + `timeoutMs ?? LLM_REQUEST_TIMEOUT_MS`。
 
-- [ ] **Step 1: 建包骨架 + 跑通构建**
+- [x] **Step 1: 建包骨架 + 跑通构建**
 
 `packages/llm-client/package.json`：`{ "name": "@kb/llm-client", "version": "0.1.0", "main": "dist/index.js", "types": "dist/index.d.ts", "scripts": { "build": "tsc -p tsconfig.json" }, "devDependencies": { "@kb/shared": "workspace:*", "typescript": "^5.7.2" } }`（照抄 `packages/codegraph-client/package.json`）；`tsconfig.json` 照抄同款。
 
@@ -1390,7 +1390,7 @@ EOF
 Run: `pnpm install && pnpm --filter @kb/llm-client build`
 Expected: 通过（此时 `src/index.ts` 可先只 `export {}`）。
 
-- [ ] **Step 2: 写失败单测**
+- [x] **Step 2: 写失败单测**
 
 `packages/llm-client/src/sse.spec.ts`：
 1. `data: {"choices":[{"delta":{"reasoning_content":"想"}}]} → { reasoning:'想' }`
@@ -1419,22 +1419,22 @@ Expected: 通过（此时 `src/index.ts` 可先只 `export {}`）。
 4. `某个 revision 抛错 → 该条用原 message，其余不受影响，整体不抛错`
 5. `成功摘要截断到 200 字`
 
-- [ ] **Step 3: 跑单测确认失败**
+- [x] **Step 3: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/llm-client apps/worker/src/notify/summary.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 按 `Produces` 实现 `src/sse.ts`、`src/client.ts`、`src/index.ts`；`summary.ts` 调 `llm.chat({ system:'你是提交摘要助手，只输出一句话中文摘要', user: <message>, maxTokens: 128 })`（128×4=512 下发）。`notify.processor.ts` 在 `renderBatch` 之前：读项目 `llm_summary_enabled`，为真则 `revs = await summarizeCommits(revs, { llm, enabled: true })`，并把摘要放进 markdown 的摘要行（原 message 仍保留在"原始信息"里，标注"AI 摘要仅供参考"——设计 §10 的"摘要仅作参考展示"）。
 `apps/worker/package.json` 追加 `"@kb/llm-client": "workspace:*"`（白名单 12）。
 
-- [ ] **Step 5: 跑测试确认通过**
+- [x] **Step 5: 跑测试确认通过**
 
 Run: `pnpm vitest run packages/llm-client apps/worker/src/notify && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 6: 真实端点冒烟（一次，验证实测事实）**
+- [x] **Step 6: 真实端点冒烟（一次，验证实测事实）**
 
 ```bash
 # 用仓库根 .env 里的 KB_LLM_* 真调一次；记录到 T22 文档
@@ -1491,7 +1491,7 @@ EOF
   权限矩阵（**集成用例逐格覆盖**，对应设计 §4.2）：指派人 ✓ / 非指派人 ✗(403) / admin ✓（即使不在 assignee 内）/ 未登录 401 / 评审不存在 404 / 终态再流转 409。
   REST：`POST /reviews/:id/transition` body `{ to, comment? }` → `ReviewEntity`（登录可读路由，权限在服务层判）。
 
-- [ ] **Step 1: 写失败单测 `state-machine.spec.ts`**
+- [x] **Step 1: 写失败单测 `state-machine.spec.ts`**
 
 1. `canTransition('pending','reviewing'|'approved'|'rejected') 全为 true`
 2. `canTransition('reviewing','approved'|'rejected') 为 true；('reviewing','reviewing') 为 false`
@@ -1499,12 +1499,12 @@ EOF
 4. `transitionPatch('pending','approved',7,new Date('2026-09-18T00:00:00Z'))` → `{ status:'approved', decidedAt:…, decidedBy:7 }`
 5. `transitionPatch('pending','reviewing',7,…)` → `{ status:'reviewing' }`，**不含 decidedAt/decidedBy**（未终审不记决策人）
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/api/src/reviews/state-machine.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 写失败集成测试 `apps/api/test/reviews-state.int.spec.ts`**
+- [x] **Step 3: 写失败集成测试 `apps/api/test/reviews-state.int.spec.ts`**
 
 骨架同 T4。beforeAll：3 个用户（`ra` 指派人 / `rb` 非指派人 / 用既有 `admin`）+ 1 项目 + 3 条 reviews（`pending`/`reviewing`/`approved`）。用例（权限矩阵逐格）：
 1. `指派人 pending → reviewing：200，DB status=reviewing`
@@ -1518,19 +1518,19 @@ Expected: FAIL。
 9. `带 comment 流转：同事务多出一条 review_comments（source='human', author_id=actor, path/line 均 NULL）`
 10. `流转后 status 与 ai_state 相互独立：approved 的评审 ai_state 仍可为 'pending'`
 
-- [ ] **Step 4: 跑集成测试确认失败**
+- [x] **Step 4: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/reviews-state.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 5: 实现**
+- [x] **Step 5: 实现**
 
 - `state-machine.ts` 纯函数。
 - `reviews.service.ts`：`transition()` 用 `ds.transaction()` 包裹（读行 → 权限 → `canTransition` → `UPDATE reviews` → 可选 `INSERT review_comments`）。actor 角色由控制器从 `req.session.userId` 查 `users.role` 传入（**不接受来自 body 的 role**）。
 - `reviews.controller.ts`：`@Post(':id/transition')`，body 用 `class-transformer` + `class-validator` 的 DTO（`to` 限定三值，`comment` 可选 `@MaxLength(4000)`）。
 - `reviews.module.ts` + `app.module.ts` 追加 `ReviewsModule`。
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/reviews-state.int.spec.ts --no-file-parallelism && pnpm vitest run apps/api/src/reviews && pnpm test:unit`
 Expected: 全绿。
@@ -1609,7 +1609,7 @@ EOF
 
   > **口径澄清（执行者按此做）**：为避免 api 侧持有渠道凭据解密能力（设计 §3.2 明确"解密只在 worker"），`transition()` 到达终态后**只做两件事**：① 取消两个 review-timeout job（经注入的 `Queue`）；② 向 `QUEUE_NOTIFY` 投一个 `NotifyJobData` 变体 `{ projectId, revisions: [revision], batchId: 'review-done:<id>' }` 并在 notify 任务的 data 里加 `direct: { userIds: [authorId], title, body, link, level }` 字段。为此 T1 的 `NotifyJobData` 在本任务**追加可选字段** `direct?: { userIds: number[]; title: string; body: string; link: string | null; level: NotifyLevel }`；worker 的 notify 处理器若 `data.direct` 存在 → 走 `notifyUsers` 分支而非订阅广播。**这是本任务对 T1/T10 的接口扩展，两处都要改并补单测。**
 
-- [ ] **Step 1: 写失败单测 `routing.spec.ts`**
+- [x] **Step 1: 写失败单测 `routing.spec.ts`**
 
 1. `单条规则命中：[{pattern:'driver/**',reviewerIds:[1,2],priority:10}] + ['driver/a.c'] → [1,2]`
 2. `首命中优先：规则 A(priority 1, 不命中) / B(priority 2, 命中) / C(priority 3, 也命中) → 取 B`（测 spec `code-review-workflow` 场景 3）
@@ -1619,12 +1619,12 @@ EOF
 6. `空 routes 或空 files → null`
 7. `reviewerIds 为空数组的规则视为命中但指派为空 → 返回 []（区别于 null）`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/worker/src/review/routing.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 写失败集成测试**
+- [x] **Step 3: 写失败集成测试**
 
 `apps/worker/test/review.int.spec.ts`（骨架同 T5）：
 1. `auto_review=true + 路由命中 → 建 pending 评审、assignee_ids 为规则指定人、评审人收到站内信`
@@ -1643,16 +1643,16 @@ Expected: FAIL。
 4. `非 admin → 403`；`GET 普通 user → 403`
 5. `GET /admin/users?q=ra → 返回匹配用户，字段仅 id/username/role（无 password_hash）`
 
-- [ ] **Step 4: 跑测试确认失败**
+- [x] **Step 4: 跑测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/review.int.spec.ts apps/api/test/review-routes.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 5: 实现**
+- [x] **Step 5: 实现**
 
 按 `Produces` 实现；同时改 `apps/api/src/reviews/reviews.service.ts`（追加终态后的 `cancelTimeouts` + 投递 notify 的 `direct` job，并在 `reviews.module.ts` 里自有 `Queue`/`SyncQueueService` 同款自持实例——**BullMQ 同名 Queue 多实例安全**，沿用 change 3 的 `HistoryModule` 做法）；改 `packages/shared/src/dto.ts` 的 `NotifyJobData` 追加 `direct?`；改 `apps/worker/src/notify/notify.processor.ts` 识别 `direct` 分支并补一条单测（`direct 存在时不走订阅广播`）。
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/review.int.spec.ts apps/api/test/review-routes.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src apps/api/src && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
@@ -1709,7 +1709,7 @@ EOF
   - `POST /reviews/:id/comments` body `{ path?, line?, body }` → `ReviewCommentView`（201）
   - `GET /reviews/:id/diff` → `DiffFile[]`（复用 change 3 的 `parseUnifiedDiff` + `SvnClient.diff`；实现方式：**复用 `HistoryService.commitDiff(projectId, revision)`**——它是 `apps/api/src/history` 的既有公开方法，直接注入 `HistoryService` 即可，不改它）
 
-- [ ] **Step 1: 写失败集成测试 `apps/api/test/review-comments.int.spec.ts`**
+- [x] **Step 1: 写失败集成测试 `apps/api/test/review-comments.int.spec.ts`**
 
 骨架同 T4；`SvnClient.diff` 通过给项目配 `svn_url` 指向 `svnadmin` 临时仓库来提供真实 diff（照抄 `history-diff.int.spec.ts`）。用例：
 1. `GET /reviews/:id 返回 review + changedFiles（来自 commits.changed_files）+ impact（来自 commits.impact，未计算为 null）`
@@ -1723,16 +1723,16 @@ EOF
 9. `review 不存在 → 404`；`未登录 → 401`
 10. `addAi 写入：author_id 为 NULL、source='ai'、engine='llm-rag'；且 review.status 不变、ai_state 不变`（T19 的断言在此先建好 API 侧证据）
 
-- [ ] **Step 2: 跑集成测试确认失败**
+- [x] **Step 2: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/review-comments.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 按 `Produces` 实现。`reviews.module.ts` 的 `providers` 追加 `ReviewCommentsService` 与 `HistoryService`+`SyncQueueService`（HistoryModule 未 export → 自持实例，沿用既有做法）。**不改 `apps/api/src/history/*`**。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/review-comments.int.spec.ts --no-file-parallelism && pnpm test:unit`
 Expected: 全绿。
@@ -1781,7 +1781,7 @@ EOF
   - 列表：按项目/状态过滤；「待我评审」开关（`mine=true`）置顶；表格列 = 项目/修订/状态 tag/AI 状态 tag/提交人/创建时间；点击进详情。
   - 详情：`DiffViewer` 展示 diff（**不改 DiffViewer 组件**）；`ImpactPanel` 展示影响面；评论列表分两组（AI 意见区在前、显著标注 `AI 生成（engine）` + `el-alert type="warning"`；人工意见区在后）；点击 diff 行 → 打开评论输入框并带上 `{path, line}`（用 `DiffViewer` 的行号列做锚点：在详情页用一层覆盖组件 `ReviewCommentList` 的"逐行锚点"面板实现，**不修改 DiffViewer**）；状态操作按钮（通过 / 驳回 / 开始评审）按 `assigneeIds.includes(me) || me.role==='admin'` 显隐，**且服务端仍强制**（客户端显隐只是体验，403 由 T12 保证）。
 
-- [ ] **Step 1: 写失败测试（web 路由断言）**
+- [x] **Step 1: 写失败测试（web 路由断言）**
 
 `apps/web/src/routes.spec.ts` 是 change 3 的既有文件——本任务**追加**两条断言（白名单外的最小追加，需在 commit message 里说明）：
 1. `'/reviews' 匹配 ReviewListView`
@@ -1789,16 +1789,16 @@ EOF
 3. `'/browse/surveillance/fgv100/app/a.c' 仍匹配 BrowseView（不被 /reviews 抢）`
 4. `'/reviews' 在路由表中排在 '/browse/...' 之前`（顺序断言）
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm vitest run apps/web/src/routes.spec.ts`
 Expected: FAIL（无 `/reviews` 记录）。
 
-- [ ] **Step 3: 实现 api.ts 追加、routes.ts 追加、两个页面与评论组件**
+- [x] **Step 3: 实现 api.ts 追加、routes.ts 追加、两个页面与评论组件**
 
 按 `Produces` 实现。列表 API 的服务端追加写在 `apps/api/src/reviews/reviews.service.ts` 与 `reviews.controller.ts`（同任务新增文件）。
 
-- [ ] **Step 4: 构建与测试验收**
+- [x] **Step 4: 构建与测试验收**
 
 ```bash
 pnpm vitest run apps/web && pnpm test:unit
@@ -1851,7 +1851,7 @@ EOF
   ```
   web：`/settings/subscriptions`（项目下拉 + 路径 pattern 输入 + 企微/钉钉/邮箱地址三项 + 我的订阅列表可删）、`/notifications`（列表 + 未读高亮 + 「全部已读」+ 点击跳 `link`）。导航追加「通知」（带未读数角标，`el-badge`）。
 
-- [ ] **Step 1: 写失败集成测试 `apps/api/test/notifications-center.int.spec.ts`**
+- [x] **Step 1: 写失败集成测试 `apps/api/test/notifications-center.int.spec.ts`**
 
 骨架同 T4。用例：
 1. `GET 分页：插 25 条 → 第 1 页 20 条、total=25、unread=25`
@@ -1862,20 +1862,20 @@ EOF
 6. `pageSize 超 100 → 钳位到 100`
 7. `未登录 → 401`；`普通 user 只看到自己的通知（插两个用户各 3 条 → 各自只读到 3 条）`
 
-- [ ] **Step 2: 跑集成测试确认失败**
+- [x] **Step 2: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/notifications-center.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现 API**
+- [x] **Step 3: 实现 API**
 
 按 `Produces` 实现；`notifications.module.ts` 追加 `NotificationsCenterController`。
 
-- [ ] **Step 4: 实现 web 两页**
+- [x] **Step 4: 实现 web 两页**
 
 `apps/web/src/api.ts` 追加 `NotificationView`/`NotificationPage` 与 `fetchNotifications`/`markNotificationRead`/`markAllNotificationsRead`/订阅与偏好相关函数（T10 的端点在 T10 已实现，本任务补前端调用）。`routes.ts` 追加两条路由（`/settings/subscriptions`、`/notifications`）；`App.vue` 追加导航与未读角标（`watchEffect` 拉一次 `unreadOnly` 的 `unread` 数即可，不做轮询）。
 
-- [ ] **Step 5: 构建与测试验收**
+- [x] **Step 5: 构建与测试验收**
 
 ```bash
 KB_IT=1 pnpm vitest run apps/api/test/notifications-center.int.spec.ts apps/api/test/subscriptions.int.spec.ts --no-file-parallelism
@@ -1945,7 +1945,7 @@ EOF
   6. `health()` = `llm?.health() ?? false`；`llm === null` → `review()` 直接抛 `'未配置 LLM 端点'`。
   `contextProvider`（生产实现放在 T19 的 ai-review 处理器里）：用与 T6 相同的 `SqliteNodeLookup` 思路，按 impact 里的 `ImpactSymbol` 取符号源码——**简化实现**：T6 的 `NodeRow` 已有 `name/file_path/start_line/end_line`，但没有源码文本。因此新增一个只读查询：`SELECT * FROM nodes` 不够（无源码列）；**改用 `codegraph node <symbol> -p <dir>` 取带行号的源码**（该命令存在，输出可视化文本，见 `codegraph node --help`）。为控制风险：`contextProvider` 的 CLI 调用失败一律返回 `[]`（上下文可空，不阻塞初审）。
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测**
 
 `packages/shared/src/ai.spec.ts`：类型用例（一个 fake `AIReviewer` 满足接口即可，断言 `engine` 与返回 `Finding[]`）。
 
@@ -1974,16 +1974,16 @@ EOF
 7. `diff 超预算 → user prompt 里含"已截断"`
 8. `llm=null → review() 抛 '未配置 LLM 端点'；health() === false`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/shared/src/ai.spec.ts apps/worker/src/ai`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 按 `Produces` 实现；`packages/shared/src/index.ts` 追加 `export * from './ai';`。
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run packages/shared apps/worker/src/ai && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
@@ -2048,7 +2048,7 @@ EOF
   ```
   **配置面（设计 §5.2 要求"出网代理与认证为配置项，认证前置说明写进管理端"）**：`KB_CLAUDE_HEADLESS_PROXY` 与 `KB_CLAUDE_BINARY` 已由 T1 读入 `PlatformConfig.claude`；管理端文案由 T22 的文档承载（本任务只保证配置可读、可注入、可探测）。
 
-- [ ] **Step 1: 写失败单测 `claude-headless.reviewer.spec.ts`**
+- [x] **Step 1: 写失败单测 `claude-headless.reviewer.spec.ts`**
 
 用注入的 `run`（记录 `args`/`env`）。用例：
 1. `命令形态：args 含 '-p'、prompt、'--output-format'、'json'`
@@ -2066,12 +2066,12 @@ EOF
 4. `probe：成功一次 → 计数清零，不降级`
 5. `降级只告警一次（admin 站内信只写 1 条）`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/worker/src/ai/claude-headless.reviewer.spec.ts apps/worker/src/ai/engine-registry.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 实测确认 claude CLI 与 codegraph MCP 子命令的可用性（一次，据实记录）**
+- [x] **Step 3: 实测确认 claude CLI 与 codegraph MCP 子命令的可用性（一次，据实记录）**
 
 ```bash
 which claude && claude --version
@@ -2081,11 +2081,11 @@ codegraph mcp --help 2>&1 | head -20 ; echo "exit=$?"
 - 若 `codegraph mcp` 不存在：`mcp-config` 改为不传，写审计并在 T22 文档记录。
 把两条实测输出贴进 T22 文档的"已知限制"。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 按 `Produces` 实现（`run` 默认实现用 `node:child_process.spawn` + 300s `SIGKILL` 超时，`LC_ALL: 'C.UTF-8'`，与既有 CLI 客户端同构）。
 
-- [ ] **Step 5: 跑单测确认通过**
+- [x] **Step 5: 跑单测确认通过**
 
 Run: `pnpm vitest run apps/worker/src/ai && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
@@ -2139,7 +2139,7 @@ EOF
   7. 任一步抛错 → `UPDATE reviews SET ai_state='unavailable', ai_error=<前 500 字>` + admin 告警 + 审计 `ai/error`。**绝不 `UPDATE reviews SET status=…`**。
   8. **注释里显式写出**：`// 本处理器不调用 transition()：AI 无状态变更权（设计 §5.3）。`
 
-- [ ] **Step 1: 写失败集成测试 `apps/worker/test/ai-review.int.spec.ts`**
+- [x] **Step 1: 写失败集成测试 `apps/worker/test/ai-review.int.spec.ts`**
 
 骨架同 T5。用 fake 引擎（`engine='fake'`，返回固定 Findings）注入 `EngineRegistry`（测试里直接构造带 fake 的 registry，或注入 `engines` 的替身）。用例：
 1. `成功：ai_state='done'、review_comments 有 N 条 source='ai'、author_id 全为 NULL、engine='fake'`
@@ -2153,16 +2153,16 @@ EOF
 9. `engine.probe 返回 ok=false → 走降级分支，不调用 review()`
 10. `与 T13 的接线：review 处理器建完评审且 ai_review_enabled → 入队 ai-review job，jobId='ai-review:<id>'`
 
-- [ ] **Step 2: 跑集成测试确认失败**
+- [x] **Step 2: 跑集成测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/ai-review.int.spec.ts --no-file-parallelism`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 按 `Produces` 实现；`review.processor.ts` 的 `aiQueue` 接上真实队列；`app.module.ts` 追加 `AiReviewProcessor`/`AiReviewWorkerService`。`context-provider.ts` 用 `codegraph node <symbol> -p <workdir>` 取源码（失败返回 `[]`，写审计 `ai/info{reason:'context-unavailable'}`）。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/ai-review.int.spec.ts --no-file-parallelism && pnpm vitest run apps/worker/src && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
@@ -2193,7 +2193,7 @@ EOF
 - Consumes: T3–T19 的全部产物
 - Produces: 一条能独立复现的"提交 → 影响面 → 一条聚合通知 → 自动建评审 → 权限矩阵 → 行级评论 → 超时提醒 → AI 初审（真实 llm-rag 一次 + 失败降级）"集成用例；作为 T21 之前的机器可验证证据
 
-- [ ] **Step 1: 写集成用例（**两路触发 + 一条通知 + 全闭环**）**
+- [x] **Step 1: 写集成用例（**两路触发 + 一条通知 + 全闭环**）**
 
 骨架：`svnadmin create` 临时仓库 + 真 PG(kb_test) + 真 Redis + 真 codegraph 项目（用 `CliCodegraphClient` 在临时 workdir 上 `init`，把小仓库的 2–3 个源文件索引进去，使 impact 有符号可命中）。fake 渠道（记录 `send` 调用次数）+ 真 llm-rag（仅在 `KB_LLM_BASE_URL` 存在时跑真实调用，否则跳过 AI 段并记录）。
 
@@ -2211,12 +2211,12 @@ EOF
 11. **`llm-rag 真实调用一次 + 失败降级`**：真实调用段（`KB_IT=1` 且 `KB_LLM_BASE_URL` 存在）断言 `ai_state='done'` 且存在 `source='ai'` 的评论；失败降级段用 fake 引擎抛错断言 `ai_state='unavailable'` 且 `status` 仍 `pending`（对应 ai-reviewer 两场景）
 12. **`静默时段：把项目 quiet_hours 设成覆盖"现在"的区间 → info 批次只写站内信不推送；同步失败产生的 alert 仍推送`**
 
-- [ ] **Step 2: 跑全闭环确认失败**
+- [x] **Step 2: 跑全闭环确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/worker/test/full-loop.int.spec.ts --no-file-parallelism`
 Expected: 首轮 FAIL（缺少接线或夹具问题）。逐条修到全绿——**若暴露实现缺陷，回到对应计划任务修并在 commit message 里写明"T20 暴露的 <任务> 缺陷"**。
 
-- [ ] **Step 3: 全量回归（本 change 的机器可验证验收基线）**
+- [x] **Step 3: 全量回归（本 change 的机器可验证验收基线）**
 
 ```bash
 pnpm -r build
@@ -2253,13 +2253,13 @@ EOF
 
 > **⚠️ 前置：本任务与用户的未决事项。** 设计 §10 明确记录："任务 6.2 若走真实 FGV100 提交，会永久写入共享分支历史且无法真正撤销；需用户明确覆写 `CLAUDE.md` 的 products/ 只读规则与执行方式（未决）"。**执行前必须先与用户确认执行方式**，并按用户选择走下面 A 或 B 之一。**严禁在执行者单方面判断下向共享仓库提交。**
 
-- [ ] **Step 1: 与用户确认执行方式（阻塞点，不得跳过）**
+- [x] **Step 1: 与用户确认执行方式（阻塞点，不得跳过）**
 
 向用户提出二选一并等待答复：
 - **方式 A（推荐，默认只读）**：平台侧只做**真实只读**闭环——用 FGV100 工作副本的真实 rev（`id=3`，`last_synced_rev=4156`）触发"手动同步 + impact + 通知 + 建评审 + AI 初审"，**不向共享仓库提交任何东西**；闭环里的"新提交"用 `svnadmin` 临时仓库（T20 已覆盖）或人工模拟一条 commits 记录来构造。
 - **方式 B（真实提交）**：在**用户明确书面同意**并在计划/文档里记录该同意之后，向 FGV100 分支真提交一次（内容限定为无害的注释改动，提交信息标注为知识库验证）。**执行者必须保留用户同意的原话到 E2E 文档里**，并明确记录"此提交不可撤销"。
 
-- [ ] **Step 2: 起服务并确认健康**
+- [x] **Step 2: 起服务并确认健康**
 
 ```bash
 pnpm dev:pg && pnpm migrate
@@ -2269,7 +2269,7 @@ pnpm dev:web          # 另一终端
 API_URL=http://127.0.0.1:3100 pnpm smoke
 ```
 
-- [ ] **Step 3: 按上一步选定的方式跑闭环并逐步记录**
+- [x] **Step 3: 按上一步选定的方式跑闭环并逐步记录**
 
 记录模板（每条都要有**可复核的证据**：命令 + 输出片段 + DB 查询结果）：
 1. watch 调度器已建 repeatable job（BullMQ keys：`bull:svn-watch:*`）
@@ -2282,7 +2282,7 @@ API_URL=http://127.0.0.1:3100 pnpm smoke
 8. 两种引擎各一次：`llm-rag` 真实一轮；`claude-headless` 若 `claude` CLI 可用则真实一轮，不可用则记录"CLI 不可用 + 已按设计回退默认引擎"（设计 §10 已把 headless 列为不作为验收依据的已知限制）
 9. 影响面质量抽查：挑一个真实函数（例如 `libStore/StorePicMgr.c` 的 `picStore_DISK`）核对通知里的"改动符号/调用方"是否与 `codegraph impact` 的实测输出一致
 
-- [ ] **Step 4: 写入 E2E 文档**
+- [x] **Step 4: 写入 E2E 文档**
 
 `docs/kb-platform/e2e-commit-notify-review.md`，结构照抄 `docs/kb-platform/e2e-search-browse.md`：环境、执行方式（含用户的同意原话，若有）、逐步证据、**已知限制**（至少包含：claude-headless 冒烟结论、浏览器 UI 未机器验证、影响面可能的宏/生成代码误报、真实提交不可撤销（若走了方式 B））、结论。
 
@@ -2326,12 +2326,12 @@ EOF
 
 **全局约束提醒**：对既有文件**只做追加**，既有分支/字段不动；`hookToken` 用 AES-256-GCM 三元组，api 加密 / worker 解密；审计不落明文；全中文。
 
-- [ ] **Step 1: 写失败测试**（`projects-config.spec.ts` 校验收紧 + `projects-config.int.spec.ts` 集成：PATCH 各字段落库与回显、钳位、非法值 400、`hookToken` 加密落库且响应只回掩码、清除 token 后 hook 端点恢复 404）
-- [ ] **Step 2: 跑测试确认失败**
-- [ ] **Step 3: 实现** dto + `update()` SET 分支 + `toViewRow`/`toProjectView` 投影
-- [ ] **Step 4: 跑测试确认通过**
-- [ ] **Step 5: 实现 `/api/hooks/` 限速**（nginx 或应用层；若无法自动化验证，在报告写明取舍与手工验证方式）
-- [ ] **Step 6: 跑全量单测 + 集成 + `pnpm -r build` 确认无回归**
+- [x] **Step 1: 写失败测试**（`projects-config.spec.ts` 校验收紧 + `projects-config.int.spec.ts` 集成：PATCH 各字段落库与回显、钳位、非法值 400、`hookToken` 加密落库且响应只回掩码、清除 token 后 hook 端点恢复 404）
+- [x] **Step 2: 跑测试确认失败**
+- [x] **Step 3: 实现** dto + `update()` SET 分支 + `toViewRow`/`toProjectView` 投影
+- [x] **Step 4: 跑测试确认通过**
+- [x] **Step 5: 实现 `/api/hooks/` 限速**（nginx 或应用层；若无法自动化验证，在报告写明取舍与手工验证方式）
+- [x] **Step 6: 跑全量单测 + 集成 + `pnpm -r build` 确认无回归**
 - [x] **Step 7: 勾选并提交**（Task 22：由协调者验收后勾选并提交）
 
 **Consumes**：T2 的 `projects` 新列与 `ProjectEntity`；T4 的 `maskHookToken` 与 hook 端点语义。
@@ -2349,23 +2349,23 @@ EOF
 - Consumes: T1–T22 全部产物与实测输出（T22 的项目级配置 API 为其文档化的对象之一）
 - Produces: 三份用户/管理员文档 + 环境变量表 + 全量勾选的 tasks.md
 
-- [ ] **Step 1: 写 `notify-channels-setup.md`**
+- [x] **Step 1: 写 `notify-channels-setup.md`**
 
 内容：企微自建应用的 corpid/corpsecret/agentid 获取步骤与可见范围配置、钉钉自定义机器人的 webhook 与加签、SMTP 参数与常见端口（465/587）、管理端「测试发送」用法、掩码与加密说明（api 加密 / worker 解密、`KB_MASTER_KEY` 缺失时的行为）、静默时段配置、站内信兜底规则、渠道凭据轮换步骤。
 
-- [ ] **Step 2: 写 `review-workflow-guide.md`**
+- [x] **Step 2: 写 `review-workflow-guide.md`**
 
 内容：自动建评审开关与 `review_routes` 的 pattern 语义（**照抄 T9 的四种元字符与目录前缀规则**）、默认评审人回落的优先级、状态机与权限矩阵（谁能流转）、行级评论用法、超时提醒与升级配置、结果回流与作者未映射时的行为、**AI 意见的阅读方式与"AI 无状态变更权"的边界**。
 
-- [ ] **Step 3: 写 `ai-engine-setup.md`**
+- [x] **Step 3: 写 `ai-engine-setup.md`**
 
 内容：两引擎对比与选择建议、`KB_LLM_*` 配置（含**实测约束**：`/v1` 根、`x-opencode-session` 必需、推理模型预算 ~4× 放大）、`KB_AI_CONTEXT_BUDGET`/`KB_AI_DIFF_BUDGET` 预算说明、claude-headless 的前置（安装 `claude` CLI、认证、出网代理 `KB_CLAUDE_HEADLESS_PROXY`、codegraph MCP）、健康检查与自动回退行为、**出网与隐私边界**（发送内容仅限 diff 片段与符号源码，不含完整文件与凭据；当前端点为公网服务且用户已知情同意，生产可切内网）、已知限制（headless 未充分验证）。
 
-- [ ] **Step 4: 更新 `deploy.md` 的环境变量表**
+- [x] **Step 4: 更新 `deploy.md` 的环境变量表**
 
 追加本 change 引入的全部 `KB_*`（T1 Step 6 的清单）与默认值、作用域（api/worker/两者）。同步 `CLAUDE.md` / `AGENTS.md`：在"产品知识库速览"之后追加一段"提交-通知-评审-AI"的架构要点（含 products/ 只读原则不变的复述）。
 
-- [ ] **Step 5: 全量勾选 tasks.md 并核对**
+- [x] **Step 5: 全量勾选 tasks.md 并核对**
 
 ```bash
 grep -c '\- \[ \]' openspec/changes/svn-commit-notify-review/tasks.md   # 预期 0
