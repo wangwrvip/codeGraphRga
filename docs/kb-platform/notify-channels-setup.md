@@ -311,9 +311,13 @@ worker 装配时按行处理，任一行出问题**只跳过该行**，绝不抛
 2. **`/api/hooks/` 的限速只在 web 前置层（nginx）生效**：`ops/docker-compose.yml` 把 api 端口
    直接映射到宿主机（`${KB_API_PORT:-3000}:3000`）⇒ **绕过 nginx 直连 api 时没有限速**。
    生产部署应只暴露 web 端口，或自行在 api 前加一层限速。
-3. **「测试发送」端点目前没有限速**（`POST /admin/projects/:id/channels/:kind/test`）。
-   tasks.md 3.1 曾把「渠道 test 端点限速」记为归 7.1，而 T22 落地的限速**只有** `/api/hooks/`
-   那一块（`ops/nginx.conf` 全文只有 `kb_hooks` 一个 zone）。**残留缺口**：该端点每次调用都会
-   真发一条外部消息，重复调用等于对外刷消息。缓解：它整类 `@Roles('admin')`，
-   只有已认证管理员能触发。若要补限速，可仿 `location /api/hooks/` 加一个 zone
-   （或直接复用 `kb_hooks`）。
+3. **「测试发送」端点已限速**（`POST /admin/projects/:id/channels/:kind/test`）：`ops/nginx.conf`
+   里独立 zone **`kb_channel_test`（`1r/s` + `burst=5 nodelay`）**，用**正则 location**
+   `^/api/admin/projects/[^/]+/channels/[^/]+/test$` 覆盖。
+   - **为什么用正则而不是前缀**：该路径中间夹着 `:id`/`:kind` 两个变量段，唯一能覆盖它的前缀
+     `/api/admin/projects/` 会把所有管理端端点一起限速。全锚定 + 字面量 `channels` 与结尾 `test`
+     段 ⇒ **只命中这一个端点**（实测：`/channels`、`/review-routes`、`/api/hooks/svn/1`、
+     `/test/`、`/testx`、`/wecom` 均 0 个 429；带 query string 也不构成绕过）。
+   - 该端点每次调用都会真发一条外部消息，重复调用等于对外刷消息，故限速比 hook 端点更紧
+     （hook 是 10r/s，只写一个 Redis 唤醒键）。
+   - **仍只在 web 前置层生效**：见本节第 2 条——绕过 nginx 直连 api 时无限速。
