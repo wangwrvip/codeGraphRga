@@ -23,10 +23,28 @@ import {
 import { AppModule } from '../src/app.module';
 import { DATA_SOURCE } from '../src/bootstrap/data-source.provider';
 import { PgSessionStore } from '../src/auth/pg-session.store';
+import { ReviewQueues } from '../src/reviews/reviews.module';
 import { NOOP_TIMEOUT_REMOVER, REVIEW_TIMEOUT_REMOVER } from '../src/reviews/types';
 
 const RUN = process.env.KB_IT === '1';
 const d = describe.skipIf(!RUN);
+
+/**
+ * 本用例的队列落 **db12**，不落默认 db0。
+ *
+ * 理由（与 T20 的 `full-loop.int.spec.ts` 同款纪律，见那里的 ④ 段）：db0 上住着本机
+ * dev 栈（`pnpm dev:worker` → `apps/worker/dist/main`）的常驻消费者，它会在**毫秒级**
+ * 把这里的 job 抢走，并按生产者设的 `removeOnComplete: true` 抹掉 ⇒ 下面
+ * 「队列里有且只有一条 direct job」这类断言**必然拿到空数组**（实测事件流：
+ * `added → active → completed` 间隔 7ms）。这是**环境耦合**，不是断言太严——
+ * 断言一字未改，只是把队列挪到常驻 worker 够不着的 db。
+ *
+ * 取 db12 而不是 db13：db13 已被 `apps/worker/test/full-loop.int.spec.ts` 占用，
+ * 它对**同名队列**（`commit-notify` / `review-timeout`）做整队列 drain；两个文件
+ * 各占一个非默认 db，才能在「万一并行执行」时也互不删对方的 job。
+ * 队列名与 db 一一对应是本仓既有约定（db13 full-loop / db14 impact / db15 notify 等）。
+ */
+const QUEUE_DB = 12;
 
 /**
  * 评审路由规则（管理端 CRUD）+ 结果回流（终态副作用）。
@@ -75,6 +93,23 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
     for (const q of [notifyQueue, timeoutQueue]) {
       for (const j of await q.getJobs(['waiting', 'delayed', 'active', 'completed', 'failed', 'paused'])) {
         if ((j.data as { projectId?: number })?.projectId === projectId) await j.remove().catch(() => undefined);
+      }
+    }
+  };
+
+  /**
+   * 收尾用：清空 db12 上这两条队列的**全部** job。
+   *
+   * `cleanQueues` 按 projectId 认领（本用例自己投的 job 才删），但 review-timeout 的载荷是
+   * `{reviewId, escalate}`——**没有 projectId**，那两条 delayed job 谁也认领不了。挪到 db12
+   * 之前无所谓（db0 上的常驻 worker 会把它们消费掉），现在没人消费了，不显式清就会在测试库里
+   * 越积越多。db12 是本文件独占的（见 QUEUE_DB），所以这里可以整队列清。
+   */
+  const drainQueues = async (): Promise<void> => {
+    for (const q of [notifyQueue, timeoutQueue]) {
+      if (!q) continue;
+      for (const j of await q.getJobs(['waiting', 'delayed', 'active', 'completed', 'failed', 'paused'])) {
+        await j.remove().catch(() => undefined);
       }
     }
   };
@@ -138,7 +173,22 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
       [projectId],
     );
 
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    // —— 队列必须先于 app 建好，并覆盖进 ReviewsModule ——
+    //
+    // ReviewsModule 的那两条生产者队列（结果回流 → `QUEUE_NOTIFY`、终态取消 →
+    // `QUEUE_REVIEW_TIMEOUT`）是模块内部按 `cfg.redis`（无 db 段 ⇒ db0）自建的。不覆盖的话
+    // api 会把 job 投进 db0（被常驻 worker 抢走），而本用例在 db12 上读 —— 见 QUEUE_DB。
+    // 覆盖成同一批 Queue 实例后，生产者的落点与断言的读点才是同一个 db
+    // （装配手法与 T20 `full-loop.int.spec.ts` 覆写 ReviewQueues 完全一致）。
+    const conn = { host: cfg.redis.host, port: cfg.redis.port, db: QUEUE_DB };
+    timeoutQueue = new Queue(QUEUE_REVIEW_TIMEOUT, { connection: conn });
+    notifyQueue = new Queue(QUEUE_NOTIFY, { connection: conn });
+    await Promise.all([timeoutQueue.waitUntilReady(), notifyQueue.waitUntilReady()]);
+
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ReviewQueues)
+      .useValue({ timeout: timeoutQueue, notify: notifyQueue, onModuleDestroy: async () => undefined })
+      .compile();
     app = moduleRef.createNestApplication({ logger: false });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.use(session({
@@ -155,14 +205,10 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
     cookieRa = await login('it-t13x-ra');
     cookiePlain = await login('it-t13x-plain');
     cookieAdmin = await login('it-t13x-admin');
-
-    // 与 app 内 ReviewsModule 自持的队列同一条 Redis（cfg.redis 无 db 段 ⇒ db0）
-    timeoutQueue = new Queue(QUEUE_REVIEW_TIMEOUT, { connection: { host: cfg.redis.host, port: cfg.redis.port } });
-    notifyQueue = new Queue(QUEUE_NOTIFY, { connection: { host: cfg.redis.host, port: cfg.redis.port } });
   }, 180_000);
 
   afterAll(async () => {
-    await cleanQueues().catch(() => undefined);
+    await drainQueues().catch(() => undefined);
     await timeoutQueue?.close().catch(() => undefined);
     await notifyQueue?.close().catch(() => undefined);
     if (ds) {

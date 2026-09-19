@@ -87,14 +87,46 @@ KB_IT=1 pnpm test:int            # 需要真实 PG + Redis（见下）
   否则整组跳过）⇒ 该档位**非 hermetic、有花费**，无网机器上会假红。
 - 这三条命令的**当次实测输出**记录在下面（时间与命令原样保留）。
 
-### ⚠ 跑 `test:int` 前必须先确保**没有 worker 消费者在跑**
+### `test:int` 与常驻 dev worker 并存（队列隔离）
 
-`test:int` 里的 `review-routes.int.spec.ts`（评审结果回流）会**断言队列内容**
-（「api 只投 direct job，自己不写站内信」）。若同机还有一个连到**同一个 Redis** 的
-worker（`pnpm dev:worker`、或任何 `apps/worker/dist/main` 进程），它会在**毫秒级**把
-job 消费掉并按 `removeOnComplete` 移除 ⇒ 该用例**确定性失败**
-（实测：job `added → active → completed` 间隔 2ms，两条事件流均可见）。
-这是**环境耦合**，不是代码缺陷——**先停 worker 再跑集成档位**。
+**无需先停 worker**——原「跑 `test:int` 前必须先确保没有 worker 消费者在跑」的前提
+**已作废**（2026-09-19 修复，见本节末）。
+
+- 问题：`apps/api/test/review-routes.int.spec.ts`（评审结果回流）会**断言队列内容**
+  （「api 只投 direct job，自己不写站内信」）。同机常驻的 worker（`pnpm dev:worker`、
+  任何 `apps/worker/dist/main`）连的是**同一个 Redis 的 db0**，它会在**毫秒级**把 job
+  消费掉，并按生产者的 `removeOnComplete: true` 抹掉 ⇒ 该用例**确定性失败**
+  （实测事件流：job `added → active → completed` 间隔 7ms）。
+- 修法（照 `apps/worker/test/full-loop.int.spec.ts` 的既有纪律）：把该用例的队列挪到
+  **非默认 db（db12）**，并用 `Test.createTestingModule(...).overrideProvider(ReviewQueues)`
+  把 api 侧那两个生产者（结果回流 → `QUEUE_NOTIFY`、终态取消 → `QUEUE_REVIEW_TIMEOUT`）
+  覆盖成同一批 Queue 实例 —— 这样**生产者的落点与断言的读点才是同一个 db**。
+  dev worker 只监听 db0，够不着 db12。**断言一字未改**：这是隔离问题，不是断言太严。
+- 由此得出的纪律：**集成用例的队列一律落非默认 db**（本仓既有约定：db13 full-loop /
+  db14 impact / db15 notify 等）。新增用例若仍用 db0，就又会退化成「必须在没有 worker
+  的机器上才跑得过」。
+
+修复前后实测（**常驻 dev worker 全程在跑**，`KB_IT=1 pnpm vitest run
+apps/api/test/review-routes.int.spec.ts --no-file-parallelism`）：
+
+```console
+# 改前（3 次里 2 次确定性失败）
+ ❯ apps/api/test/review-routes.int.spec.ts (12 tests | 1 failed) 400ms
+   × 评审路由规则与结果回流（集成：真实 PG + Redis） > 评审结果回流 > author 可映射 →
+     投出含 direct.userIds=[提交人] 的 notify job，api 自己不写站内信 32ms
+     → expected [] to have a length of 1 but got +0
+   ❯ apps/api/test/review-routes.int.spec.ts:302:20
+ File 1 failed (1) | Tests 1 failed | 11 passed (12)
+
+# 改后（连跑 3 次）
+ ✓ apps/api/test/review-routes.int.spec.ts (12 tests) 418ms
+ Test Files  1 passed (1) | Tests  12 passed (12)
+ # 3 次均为 12 passed
+```
+
+dev worker 确实在消费 db0 的证据（同机探针，`bullmq` 直接读 db0 的 `commit-notify`）：
+`workers on db0/commit-notify: ["commit-notify"]`；投一条 job → 事件流
+`added(+5ms) → active(+5ms) → completed(+12ms)`，job 在 `removeOnComplete` 下消失。
 
 ### 实测记录（2026-09-19 14:10–14:13 CST，本机 dev 环境：PG 5433 + Redis 6379）
 
@@ -118,10 +150,12 @@ $ KB_IT=1 pnpm test:int
    Duration  69.47s
 ```
 
-- **唯一的失败是环境耦合**：`apps/api/test/review-routes.int.spec.ts` 的
+- **唯一的失败是环境耦合**（**已修复**，见上一节）：`apps/api/test/review-routes.int.spec.ts` 的
   「author 可映射 → 投出含 direct.userIds=[提交人] 的 notify job」——
-  失败原因是**本机有一个常驻 worker 消费者把 job 消费掉了**（见上一节，已复核 Redis 事件流）。
-  停掉 worker 后该档位即为全绿。
+  失败原因是**本机有一个常驻 worker 消费者把 job 消费掉了**（已复核 Redis 事件流）。
+  该文件现已在 db12 上隔离，**常驻 worker 在跑也全绿** ⇒ 上面这段输出是**修复前**的记录，
+  重跑基线时预期从 `1 failed | 26 passed` 变为 `27 passed`（下面这条 `1 failed` 的计数
+  是历史值，不要照抄）。
 - 跳过：`llm-smoke.int.spec.ts` 整组跳过（它是既有用例；只有 `KB_IT=1` 且测试进程
   真读到 `KB_LLM_BASE_URL` 时才执行）。
 - 同一 change 的**早期基线**（T20，2026-09-19 03:42）：`pnpm test:unit` = 69 文件 / 647 用例全绿，
