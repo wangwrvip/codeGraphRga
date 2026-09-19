@@ -194,7 +194,19 @@ export class ImpactProcessor {
     }
   }
 
-  /** 末尾投递：notify 与 review 各自 try/catch + 审计，互不阻塞（一个队列挂了不该拖住另一个） */
+  /**
+   * 末尾投递：notify 与 review 各自 try/catch + 审计，互不阻塞（一个队列挂了不该拖住另一个）。
+   *
+   * 每一跳入队前**先查同 jobId 的既有 job**：`notifyJobId/reviewJobId(projectId, batchId)` 与 batchId 一样
+   * 内容无关，所以「重放同一批次」（游标回拨是运维唯一的重放手段）会撞上同一个 jobId，而该 job 还在
+   * bullmq 的 completed/failed 集合里时 `queue.add` 会**静默 no-op**（不抛错、返回旧 job）—— 上游
+   * （watch→impact）修好之后，影响的只是「影响面会重算」，用户依旧收不到通知、建不出评审。
+   * completed/failed 必须先 remove 再重投（failed 时重投还能救回「重试耗尽」的批次）；
+   * 只有在途（waiting/active/delayed）才是真幂等，跳过且**不写成功审计**。
+   *
+   * 两跳各自独立判定：一条走重放、另一条走在途去重，互不影响（生产上「notify 已投、review 还没投就死了」
+   * 是常态，历史状态本来就可能不一样）。与 apps/api/src/queue/sync-queue.service.ts 的 enqueueSync 同一模式。
+   */
   private async enqueueDownstream(projectId: number, revisions: number[], batchId: string): Promise<void> {
     const data = { projectId, revisions, batchId };
     const jobs: Array<{ name: string; jobId: string; kind: 'notify' | 'review' }> = [
@@ -203,6 +215,29 @@ export class ImpactProcessor {
     ];
     for (const j of jobs) {
       try {
+        const existing = await this.queue.getJob(j.jobId);
+        if (existing) {
+          const state = await existing.getState();
+          if (state === 'completed' || state === 'failed') {
+            await existing.remove();
+            await writeAudit(this.ds, projectId, 'impact', 'info', {
+              phase: 'downstream-rerun',
+              kind: j.kind,
+              batchId,
+              jobId: j.jobId,
+              state,
+            });
+          } else {
+            await writeAudit(this.ds, projectId, 'impact', 'info', {
+              phase: 'downstream-duplicate',
+              kind: j.kind,
+              batchId,
+              jobId: j.jobId,
+              state,
+            });
+            continue; // 在途 = 真幂等：本次不投，也不写任何成功审计
+          }
+        }
         await this.queue.add(j.name, data, {
           jobId: j.jobId,
           attempts: 3,
@@ -210,6 +245,7 @@ export class ImpactProcessor {
           removeOnComplete: { age: 86_400, count: 200 },
           removeOnFail: { age: 86_400 },
         });
+        // 成功审计只在实际投出去之后写（旧实现在 add 之后无条件写：去重被静默吞掉时它就成了谎报）
         await writeAudit(this.ds, projectId, j.kind, 'ok', { phase: 'enqueue', batchId, jobId: j.jobId, revisions: revisions.length });
       } catch (e) {
         const message = String((e as Error).message).slice(0, REASON_MAX);

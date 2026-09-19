@@ -4,7 +4,10 @@ import type { DataSource } from 'typeorm';
 export async function writeAudit(
   ds: DataSource,
   projectId: number,
-  kind: 'svn' | 'index' | 'cred' | 'watch' | 'notify' | 'review' | 'ai',
+  // 'impact'：影响面编排自己的事件（如下游 notify/review 的投递重放/去重）。
+  // 为什么不用 'watch'/'notify'/'review'：那条审计描述的既不是代码同步也不是某一条链路的产物，
+  // 而是「impact 对下游做了什么决策」；用别的 kind 会让时间线归因错位。
+  kind: 'svn' | 'index' | 'cred' | 'watch' | 'notify' | 'review' | 'ai' | 'impact',
   status: 'ok' | 'error' | 'info',
   detail: Record<string, unknown>,
 ): Promise<void> {

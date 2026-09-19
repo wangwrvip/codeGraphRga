@@ -81,25 +81,33 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 启动对账（D1①）：把上一个进程死在同步中途遗留的 `status='syncing'` 无条件回收成 `ready`。
+   * 启动对账（D1①）：回收上一个进程死在同步中途遗留的 `status='syncing'`。
    *
    * `SvnSyncProcessor` 第一行就把 status 置 syncing，只有跑到终态回写才会改回 ready/error；进程在两者
    * 之间被杀（`nest start --watch` 热重启、容器重调度、OOM）时这个状态就永远留着，而 watch 轮次的
    * `status==='syncing'` 守卫会把此后每一轮都跳成 `info` 审计 —— 不触发任何终态告警，该项目的 watch
-   * 路径从此永久死亡（BullMQ 的 stalled 重试也会撞上同一守卫）。worker 重启正是本缺陷的成因，
-   * 而启动时本进程不可能有正在跑的同步，所以这里无条件回收最贴切。
+   * 路径从此永久死亡（BullMQ 的 stalled 重试也会撞上同一守卫）。
    *
-   * 与守卫里的租约过期接管（`WatchProcessor` 的 D1②）互补：这里治「重启遗留」的即时回收，
-   * 那里治「worker 没重启但同步线程卡死」。
+   * **时间界取「租约」而不是「本进程启动时刻」**：任何合法的 syncing 都活不过一个租约——同步管道自己的
+   * `lockDuration`（见 `WATCH_LOCK_DURATION_MS`）与 svn 客户端超时都 ≤ 它，而每次重试都会重新刷新
+   * `updated_at`。所以「早于 now-租约」是**可证明**的死亡判据。
+   * 「早于本进程启动时刻」则不是：邻居实例的 `updated_at` 写在**它自己那一轮同步的开头**，只要它开始得比
+   * 本进程早（常态：先起 A、后重启 B），它同样满足「早于本进程启动时刻」—— 本进程照旧会清掉一个**正在跑**
+   * 的同步，窄窗口一点没关上；而 `updated_at < min(本进程启动时刻, now-租约)` 里的 min 恒等于后者
+   * （本进程启动时刻 ≈ now > now-租约），所以那个条件是被本条件**蕴含**的，加上去只是死重量。
+   *
+   * 与守卫里的租约过期接管（`WatchProcessor` 的 D1②）互补：这里在启动时**立即**回收已经过期的遗留，
+   * 那里负责「worker 没重启但同步线程卡死」以及启动时还没过期的遗留（等到过期那一刻接管）。
    *
    * 裸 `query()` 的 UPDATE 回的是 `[rows, rowCount]` 二元组：行数只能从第二个元素读（读 `.length` 会恒假）。
    * 返回回收行数，便于观测与用例断言。
    */
   async reconcileStaleSyncing(): Promise<number> {
-    const [, affected] = (await this.ds.query(`UPDATE projects SET status='ready' WHERE status='syncing'`)) as [
-      unknown,
-      number,
-    ];
+    const staleBefore = new Date(Date.now() - WATCH_LOCK_DURATION_MS);
+    const [, affected] = (await this.ds.query(
+      `UPDATE projects SET status='ready' WHERE status='syncing' AND updated_at < $1`,
+      [staleBefore],
+    )) as [unknown, number];
     const healed = Number(affected) || 0;
     if (healed > 0) console.warn(`[watch] 启动对账：回收 ${healed} 个卡在 syncing 的项目（上一个进程死在同步中途）`);
     return healed;

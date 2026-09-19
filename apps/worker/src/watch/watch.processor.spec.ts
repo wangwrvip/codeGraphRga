@@ -37,6 +37,7 @@ import { WatchSchedulerService } from './watch-scheduler.service';
 import {
   PROJECT_WATCH_JOB_NAME,
   WAKE_SCAN_JOB_NAME,
+  WATCH_LOCK_DURATION_MS,
   WatchProcessor,
   type WatchDeps,
 } from './watch.processor';
@@ -584,16 +585,20 @@ describe('WatchWorkerService.reconcileStaleSyncing（D1① 启动对账）', () 
   });
 
   it('启动时把上一个进程死在同步中途遗留的 syncing 回收成 ready，并回读受影响行数', async () => {
-    // 无时间条件的对账：worker 重启正是本缺陷的成因（进程在 svn update 与终态之间被换掉），
-    // 启动时本进程不可能有正在跑的同步，回收最贴切；运行期卡死交给守卫的过期接管（D1②）。
+    // 时间界 = 租约（而非「本进程启动时刻」）：任何合法的 syncing 都活不过一个租约
+    // （管道自己的 lockDuration 与 svn 超时都 ≤ 它），所以「早于 now-租约」是可证明的死亡判据。
     const { ds, queries } = makeDs({ healedProjects: 2 });
     const healed = await new WatchWorkerService(ds).reconcileStaleSyncing();
 
     // 裸 query() 的 UPDATE/DELETE 回的是 [rows, rowCount] 二元组：不读 affected 只会拿到数组或 undefined
     expect(healed).toBe(2);
-    const sql = queries.map((q) => q.sql).find((s) => s.startsWith('UPDATE projects'));
-    expect(sql).toMatch(/SET\s+status\s*=\s*'ready'/);
-    expect(sql).toMatch(/WHERE\s+status\s*=\s*'syncing'/);
+    const stmt = queries.find((q) => q.sql.startsWith('UPDATE projects'));
+    expect(stmt?.sql).toMatch(/SET\s+status\s*=\s*'ready'/);
+    expect(stmt?.sql).toMatch(/WHERE\s+status\s*=\s*'syncing'\s+AND\s+updated_at\s*<\s*\$1/);
+    // 阈值必须是「现在 - 租约」：邻居正在跑的同步（updated_at 刚刚写过）因此被保住
+    const threshold = (stmt?.params as unknown[])[0] as Date;
+    expect(threshold).toBeInstanceOf(Date);
+    expect(Math.abs(Date.now() - WATCH_LOCK_DURATION_MS - threshold.getTime())).toBeLessThan(5_000);
   });
 });
 

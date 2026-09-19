@@ -1,5 +1,5 @@
 import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Worker } from 'bullmq';
+import { Worker, type Job } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
 import {
@@ -16,6 +16,23 @@ import { DATA_SOURCE } from '@kb/db';
 import { SvnSyncProcessor } from './svn-sync.processor';
 import { writeAudit } from './audit';
 
+/**
+ * 队列路径的 job 入口（`QUEUE_SVN_SYNC` 的唯一消费面）。
+ *
+ * 抽成具名导出是为了让「游标声明」这一行可测：`onModuleInit` 起真 Worker 会连默认 db（dev worker 就住在
+ * 那里），测试里起不得，所以接线由 `worker.service.spec.ts` 做源码断言 + 本函数做行为断言。
+ * 与 ImpactWorkerService/NotifyWorkerService/ReviewWorkerService 的 `dispatchXxxJob` 同一口径。
+ */
+export function runQueueSyncJob(
+  processor: Pick<SvnSyncProcessor, 'process'>,
+  job: Job<SvnSyncJobData>,
+): Promise<void> {
+  // 队列路径（管理端 sync/import/reindex、历史页自动回源）**不推进 last_synced_rev**：
+  // 游标是 watch 的发现凭据，由 watch 下一轮把 (before, after] 交给影响面→通知→评审。
+  // 这里推进游标会让那些 revision 变成 watch 眼里的「空转」而永久丢失（详见 SvnSyncProcessor.SyncRunOptions）。
+  return processor.process(job, { advanceCursor: false });
+}
+
 @Injectable()
 export class SyncWorkerService implements OnModuleInit, OnModuleDestroy {
   private worker?: Worker;
@@ -30,10 +47,7 @@ export class SyncWorkerService implements OnModuleInit, OnModuleDestroy {
 
     this.worker = new Worker<SvnSyncJobData>(
       QUEUE_SVN_SYNC,
-      // 队列路径（管理端 sync/import/reindex、历史页自动回源）**不推进 last_synced_rev**：
-      // 游标是 watch 的发现凭据，由 watch 下一轮把 (before, after] 交给影响面→通知→评审。
-      // 这里推进游标会让那些 revision 变成 watch 眼里的「空转」而永久丢失（详见 SvnSyncProcessor.SyncRunOptions）。
-      (job) => processor.process(job, { advanceCursor: false }),
+      (job) => runQueueSyncJob(processor, job),
       { connection: { host: cfg.redis.host, port: cfg.redis.port }, concurrency: 1, lockDuration: SVN_TIMEOUT_MS + 60_000 },
     );
     this.worker.on('failed', async (job, err) => {

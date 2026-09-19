@@ -129,11 +129,16 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
 
 /**
  * ImpactDeps2.queue 声明为**单条** Queue，但 notify 与 review 分属两条队列（QUEUE_NOTIFY / QUEUE_REVIEW，
- * 各自有独立消费者；两者通过 jobId 前缀共用「按批去重」的语义）。这里给一个只实现 add 的路由适配器按
- * job 名分流——处理器只用到 add，其余 Queue 成员不会被触及；分成两个字段会改掉 T5 简报定下的接口契约。
+ * 各自有独立消费者；两者通过 jobId 前缀共用「按批去重」的语义）。这里给一个按 job 名 / jobId 前缀分流
+ * 的适配器——分成两个字段会改掉 T5 简报定下的接口契约。
  *
  * 未知 job 名直接抛错：静默落到 notify 会把「job 名错配」变成无信号故障（评审不建、通知重复），
  * 抛错至少让处理器那侧的 try/catch + 审计把这件事记下来。
+ *
+ * `getJob` 是 D2 补下游时新增的一面：处理器入队前要先查同 jobId 的既有 job（completed/failed 必须
+ * remove 后重投，在途才是真幂等）。`add` 按 job 名分流，而 `getJob` 只拿得到 jobId，故按
+ * `notify:` / `review:` 前缀分流（notifyJobId/reviewJobId 的 3 段式格式由 @kb/shared 定死）。
+ * 前缀未知同样抛错：返回 undefined 会把「查重放」静默退化成「永远当新 job 投」。
  */
 export function downstreamRouter(
   notify: Queue<NotifyJobData>,
@@ -143,12 +148,23 @@ export function downstreamRouter(
     [NOTIFY_JOB_NAME]: notify,
     [REVIEW_JOB_NAME]: review,
   };
+  const byJobIdPrefix = (jobId: string): Queue<NotifyJobData> | Queue<ReviewJobData> | undefined =>
+    jobId.startsWith(`${NOTIFY_JOB_NAME}:`)
+      ? notify
+      : jobId.startsWith(`${REVIEW_JOB_NAME}:`)
+        ? review
+        : undefined;
   const router = {
     // 保持真 Queue.add 的 promise 契约：未知 job 名以 rejected promise 形式失败，而不是同步抛
     async add(name: string, data: unknown, opts?: unknown) {
       const target = byName[name];
       if (!target) throw new Error(`未知 job 名「${name}」：下游只有 ${NOTIFY_JOB_NAME}/${REVIEW_JOB_NAME} 两条队列`);
       return target.add(name, data as never, opts as never);
+    },
+    async getJob(jobId: string) {
+      const target = byJobIdPrefix(jobId);
+      if (!target) throw new Error(`未知 jobId「${jobId}」：下游只有 ${NOTIFY_JOB_NAME}/${REVIEW_JOB_NAME} 两条队列`);
+      return target.getJob(jobId);
     },
   };
   return router as unknown as Queue<NotifyJobData | ReviewJobData>;

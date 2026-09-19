@@ -654,6 +654,11 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
           const target = name === 'notify' ? notifyQueue : reviewQueue;
           return target.add(name, data as never, opts as never);
         },
+        // D2：处理器入队前要查同 jobId 的既有 job —— 与生产的下游路由器同款按 jobId 前缀分流
+        getJob: async (jobId: string) => {
+          const target = jobId.startsWith('notify:') ? notifyQueue : reviewQueue;
+          return target.getJob(jobId);
+        },
       } as unknown as Queue<NotifyJobData | ReviewJobData>,
     });
 

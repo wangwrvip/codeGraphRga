@@ -386,15 +386,21 @@ d('watch 链路（集成：真实 PG + Redis + svnadmin 临时仓库）', () => 
     expect(events[0].detail).toEqual({ phase: 'takeover', skip: 'stale-syncing' });
   }, 300_000);
 
-  it('D1①：启动对账把上一个进程死在同步中途遗留的 syncing 回收成 ready（真实 PG + affected 二元组）', async () => {
-    await ds.query(`UPDATE projects SET status='syncing' WHERE id=$1`, [projectRow.id]);
+  it('D1①：启动对账只回收已过租约的 syncing，不动别的实例刚写下的同步标记（多实例安全）', async () => {
+    // 用 projectRow 扮演「另一个实例正在同步」（updated_at 刚刚写过），badRow 扮演「上一个进程死在同步中途」（早已过期）。
+    // 依据：任何合法的 syncing 都活不过一个租约（管道自己的 lockDuration 与 svn 超时都 ≤ 它），
+    // 所以「早于 now-租约」是可证明的死亡判据；而「早于本进程启动时刻」不是 —— 邻居的 updated_at 写在它
+    // 自己那轮同步的**开头**，只要它开始得比本进程早，就同样满足「早于本进程启动时刻」，窄窗口一点没关上。
+    await ds.query(`UPDATE projects SET status='syncing', updated_at=now() WHERE id=$1`, [projectRow.id]);
+    await ds.query(`UPDATE projects SET status='syncing', updated_at=now() - interval '30 minutes' WHERE id=$1`, [badRow.id]);
 
     const healed = await new WatchWorkerService(ds).reconcileStaleSyncing();
 
     // 裸 query() 的 UPDATE 回 [rows, rowCount]：读错元素会拿到数组/undefined，故先钉住类型
     expect(typeof healed).toBe('number');
     expect(healed).toBeGreaterThanOrEqual(1);
-    expect((await project(projectRow.id)).status).toBe('ready');
+    expect((await project(projectRow.id)).status).toBe('syncing'); // 邻居的同步标记必须留着
+    expect((await project(badRow.id)).status).toBe('ready'); // 遗留者被回收
   }, 60_000);
 
   it('D2：同 jobId 的 impact job 已 completed 时重放 → 先移除再重投（不然 queue.add 静默 no-op，批次永远不再执行）', async () => {

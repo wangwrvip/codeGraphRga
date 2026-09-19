@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DataSource } from 'typeorm';
-import { Queue } from 'bullmq';
+import { Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { createDataSource } from '@kb/db';
 import {
@@ -21,7 +21,7 @@ import {
 } from '@kb/shared';
 import type { SvnAuth, SvnClient } from '@kb/svn-client';
 import type { ImpactRef } from '@kb/codegraph-client';
-import { ImpactProcessor, type ImpactDeps2 } from '../src/impact/impact.processor';
+import { ImpactProcessor, NOTIFY_JOB_NAME, type ImpactDeps2 } from '../src/impact/impact.processor';
 import { ImpactWorkerService } from '../src/impact/impact-worker.service';
 import { SqliteNodeLookup } from '../src/impact/node-lookup';
 import { WatchWorkerService } from '../src/watch/watch-worker.service';
@@ -126,6 +126,33 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
   /** 只数本项目下发给我这个 admin 的站内信（notifications 会广播给全体 admin，必须按 user_id 过滤） */
   const notesFor = async (userId: number): Promise<Array<{ level: string; title: string }>> =>
     ds.query(`SELECT level, title FROM notifications WHERE project_id=$1 AND user_id=$2`, [projectId, userId]);
+
+  /** 轮询等待条件成立（真实 job 在别的事件循环里跑，不等就断言会随机失败） */
+  const until = async (cond: () => Promise<boolean>, ms = 20_000): Promise<boolean> => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (await cond()) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+  const stateOf = async (jobId: string): Promise<string | undefined> => (await queue.getJob(jobId))?.getState();
+  /** 把指定的下游 job 真的跑完（completed）——这才是「重放会被静默吞掉」的生产形态 */
+  const completeJobs = async (...jobIds: string[]): Promise<void> => {
+    const probe = new Worker(QUEUE_NOTIFY, async () => undefined, { connection: conn });
+    await probe.waitUntilReady();
+    try {
+      expect(await until(async () => (await Promise.all(jobIds.map(stateOf))).every((s) => s === 'completed'))).toBe(true);
+    } finally {
+      await probe.close();
+    }
+  };
+  /** 某批次下某 phase 的审计行（kind 列 + detail.kind 一起看） */
+  const auditsOf = async (phase: string, batchId: string): Promise<Array<{ kind: string; detail: Record<string, unknown> }>> =>
+    ds.query(
+      `SELECT kind, detail FROM sync_events WHERE project_id=$1 AND detail->>'phase'=$2 AND detail->>'batchId'=$3 ORDER BY id`,
+      [projectId, phase, batchId],
+    );
 
   const impactOf = async (revision: number): Promise<{ level: string; reason?: string; files: Array<{ path: string; level: string; symbols: Array<{ name: string; url: string }>; callers: Array<{ name: string }> }> }> =>
     (await ds.query(`SELECT impact FROM commits WHERE project_id=$1 AND revision=$2`, [projectId, revision]))[0].impact;
@@ -270,7 +297,13 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
 
   it('queue.add 抛错时：impact 落库已完成、异常被吞、写审计（不阻塞）', async () => {
     const batchId = 'b6';
-    const broken = { add: async () => { throw new Error('Redis 抖动：命令超时'); } } as unknown as Queue<NotifyJobData | ReviewJobData>;
+    // 入队前会先 getJob 查重放：这里返回 undefined = 没有既有 job，于是走到 add 并在 add 上抛错
+    const broken = {
+      getJob: async () => undefined,
+      add: async () => {
+        throw new Error('Redis 抖动：命令超时');
+      },
+    } as unknown as Queue<NotifyJobData | ReviewJobData>;
 
     await expect(build({ queue: broken }).runBatch(projectId, [4], batchId)).resolves.toBe(1);
 
@@ -282,6 +315,58 @@ d('impact 任务（集成：真实 PG + Redis + 假 workdir 的 codegraph 索引
     );
     expect(events.map((e: { kind: string }) => e.kind).sort()).toEqual(['notify', 'review']);
     expect(events[0].detail.message).toContain('Redis 抖动');
+  }, 60_000);
+
+  it('D2 下游：同 jobId 的 notify/review 已 completed 时重放 → 两跳各自移除后重投（不然 queue.add 静默 no-op）', async () => {
+    // 下游跳到 notify/review 用的 jobId 是 notifyJobId/reviewJobId(projectId, batchId) —— 与 batchId 一样内容无关。
+    // 上游（watch→impact）修好之后，影响的只是「impact 会重算」；若下游这一跳不查重放，用户重放后依然收不到
+    // 通知、建不出评审，而且原来的实现照样写 notify/ok{phase:'enqueue'} 谎报成功。
+    const batchId = 'b9';
+    await build().runBatch(projectId, [4], batchId);
+    expect(await stateOf(notifyJobId(projectId, batchId))).toBe('waiting');
+    await completeJobs(notifyJobId(projectId, batchId), reviewJobId(projectId, batchId));
+
+    await build().runBatch(projectId, [4], batchId); // 重放同一批次
+
+    expect(await stateOf(notifyJobId(projectId, batchId))).toBe('waiting');
+    expect(await stateOf(reviewJobId(projectId, batchId))).toBe('waiting');
+    const rerun = await auditsOf('downstream-rerun', batchId);
+    expect(rerun.map((r) => r.kind)).toEqual(['impact', 'impact']); // 审计行 kind='impact'，不是 notify/review
+    expect(rerun.map((r) => r.detail.kind).sort()).toEqual(['notify', 'review']);
+    expect(rerun.every((r) => r.detail.state === 'completed')).toBe(true);
+  }, 60_000);
+
+  it('D2 下游：job 仍在途（waiting）→ 真幂等去重，不重复投递也不写成功审计', async () => {
+    const batchId = 'b10';
+    await build().runBatch(projectId, [4], batchId); // 第一次：两跳都真的投出去了
+    expect((await auditsOf('enqueue', batchId)).map((r) => r.kind).sort()).toEqual(['notify', 'review']);
+
+    await build().runBatch(projectId, [4], batchId); // 在途时再跑同一批次
+
+    expect(await stateOf(notifyJobId(projectId, batchId))).toBe('waiting');
+    expect(await stateOf(reviewJobId(projectId, batchId))).toBe('waiting');
+    // 关键：没有第二条 enqueue 成功审计（旧实现无条件写，去重时就是谎报）
+    expect((await auditsOf('enqueue', batchId)).map((r) => r.kind).sort()).toEqual(['notify', 'review']);
+    const dup = await auditsOf('downstream-duplicate', batchId);
+    expect(dup.map((r) => r.detail.kind).sort()).toEqual(['notify', 'review']);
+    expect(dup.every((r) => r.detail.state === 'waiting')).toBe(true);
+  }, 60_000);
+
+  it('D2 下游：两跳各自独立判定——notify 已 completed 走重放，review 从未建过走首次投递，互不影响', async () => {
+    // 现实形态：上一轮跑到「notify 已投、review 还没投」之间就死了，重放时两条 job 的历史状态并不一样
+    const batchId = 'b11';
+    const notifyId = notifyJobId(projectId, batchId);
+    await queue.add(NOTIFY_JOB_NAME, { projectId, revisions: [4], batchId }, { jobId: notifyId });
+    await completeJobs(notifyId); // review 此时根本不存在，故只等 notify
+
+    await build().runBatch(projectId, [4], batchId);
+
+    const rerun = await auditsOf('downstream-rerun', batchId);
+    expect(rerun).toHaveLength(1);
+    expect(rerun[0].detail.kind).toBe('notify'); // 只有 notify 走了重放分支，review 不受牵连
+    expect(await stateOf(notifyId)).toBe('waiting');
+    expect(await stateOf(reviewJobId(projectId, batchId))).toBe('waiting');
+    expect((await auditsOf('downstream-duplicate', batchId))).toEqual([]);
   }, 60_000);
 
   it('带凭据项目：svn diff 必须带上解密后的 auth（匿名调用在带凭据项目上会被 svn 直接拒掉）', async () => {
