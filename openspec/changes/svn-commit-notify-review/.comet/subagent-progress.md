@@ -1567,3 +1567,20 @@ diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐�
   - **⚠ 过程中协调者自己犯了本 change 反复在防的错误**：注释文本里写了**字面 `**/`**，其中 `*/` **提前闭合块注释** ⇒ `glob.spec.ts` 语法错误（`Expected ';', '}' or <eof>`）。**已改写避开、扫描确认无残留、46 用例通过**。⇒ **教训：往注释里写 glob/正则字面量时必须检查是否含 `*/`**。
 - **N-4 残留（协调者裁定：记账转 verify 与用户）**：**单星 `*`/`?` 的组数上限未加、匹配层无回溯预算**。判定：严重度 Important（需配合路径、通常需提交权），**不得记成「已闭合」**；若要彻底封，需另加单星/`?` 上限或回溯预算。
 - **复查者结论：分支可进入 verify**，但要求把上述两件事列为显式待办、**不要把 N-4 记成已闭合** —— **两条已由 `30fced8` 落实**。
+
+## ✅ BUILD 阶段收口（2026-09-19）
+
+- **23/23 任务全部完成并勾选**；`tasks.md` 仅剩 6.5 的**两条记录条目**（既有缺陷 A/B，已由 checkbox 改为「记账」条目——它们是「非本 change 引入、交最终审查与用户裁决」的记录，不是本 change 的任务）。
+- **`comet guard build --apply`：ALL CHECKS PASSED** ⇒ `phase=verify`、`verify_result=pending`。
+- **状态机硬约束全绿**：`isolation=branch`（`bound_branch` 与当前分支一致）／`build_mode=subagent-driven-development` + `subagent_dispatch=confirmed`／`tdd_mode=tdd`／`review_mode=standard`。
+- **最终门禁（协调者实跑）**：`npx vitest run` **72 files / 742 tests passed**（276 skipped，均为 `describe.skipIf(!KB_IT)` 的集成档）；`pnpm -r build` 8 包 Done；控制字节全 0。
+- **分支规模**：**98+ 提交 / 203 文件 / +32,150 行**（`632b932..17cb111`），工作树干净（仅未跟踪的 `.comet/current-change.json`）。
+- **收口时的两处协调者疏漏（已修，`17cb111`）**：① 计划里只勾了各任务的「Step N: 勾选并提交」，**Step 1..N 子步骤从未勾选**（任务 8–23 全漏，共 72 条）——那些步骤都已执行，故补齐；② `tasks.md` 6.5 的两条既有缺陷原为 checkbox ⇒ 「all tasks checked」永远不成立，已改为记录条目。
+
+### 交给 verify 阶段的显式待办（**不得当成已闭合**）
+
+1. **N-4 残留**：glob 只卡了 `**` 组数，**单星 `*`/`?` 的重复仍是回溯通道**（`'?*'×10+'z'` 21 字符、在长单段名上 **>30s**），且**上限内的 4 组 `**` 在 200 段路径上仍 ~18s**。严重度 Important（触发需**配合的异常路径**，通常需 SVN 提交权，故非「任何登录用户可单方面冻结」）。**要彻底封需另加单星/`?` 上限或匹配层回溯预算。**
+2. **既有缺陷 A/B**（`products.service.ts:36-38` 的 `!r[0]` 死代码 + 响应形状不稳定；`projects.service.ts:126` 同型但后果为零）⇒ **非本 change 引入**，交用户裁决。
+3. **另立任务的宽面改造**：① 写侧 `changed_files` 归一 + **历史数据回填** + api 展示（根治路径坐标系）；② **影响面归属改造**（`ImpactFile` 形状 + 存量 jsonb + web + api，必须同批上线）；③ 组件测试基建（`jsdom`/`@vue/test-utils`，含依赖与 CI 成本评估）；④ `.superpowers/**` 未被 git 跟踪 ⇒ 审查证据不在版本历史里（仓库卫生）。
+4. **`deploy.md` 的回归基线**里那个 `27 passed` 是**预期值而非实测**（未重跑完整 `test:int`，会真打外部 LLM 端点、有花费）⇒ 归档前若要有实测数字需真跑一次。
+5. **T21 的 E2E 采用方式 A（只读闭环）** ⇒ **真实 svn 服务端行为（hook 触发/认证/网络）未被 E2E 覆盖**，该缺口由设计 §10 记为已知限制、由 T20 的 `svnadmin` 临时仓库覆盖同构链路。
