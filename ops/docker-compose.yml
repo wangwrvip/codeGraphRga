@@ -67,6 +67,10 @@ services:
       KB_LLM_BASE_URL: ${KB_LLM_BASE_URL:-}
       KB_LLM_API_KEY: ${KB_LLM_API_KEY:-}
       KB_LLM_MODEL: ${KB_LLM_MODEL:-}
+      # —— ai-qa-and-mcp：问答与 MCP ——
+      KB_QA_CONTEXT_BUDGET: "${KB_QA_CONTEXT_BUDGET:-8192}"
+      KB_QA_MAX_CONCURRENT: "${KB_QA_MAX_CONCURRENT:-4}"
+      KB_QA_CACHE_TTL_DAYS: "${KB_QA_CACHE_TTL_DAYS:-30}"
     ports:
       - "${KB_API_PORT:-3000}:3000"
     volumes:
@@ -90,6 +94,33 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+
+  mcp:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile.node
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+    command: ["node", "apps/mcp/dist/main.js"]
+    environment:
+      <<: *appenv
+      KB_MCP_PORT: "3100"                                   # 容器内恒 3100（§6.1）
+      KB_MCP_RATE_LIMIT_PER_MIN: "${KB_MCP_RATE_LIMIT_PER_MIN:-30}"
+      KB_MCP_DIFF_MAX_CHARS: "${KB_MCP_DIFF_MAX_CHARS:-20000}"
+    ports:
+      - "${KB_MCP_PORT:-3100}:3100"
+    volumes:
+      - ../products:/data/products:ro                        # 只读挂载（§6.4 MCP 零写副作用）
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
 
   web:
     profiles: ["full"]

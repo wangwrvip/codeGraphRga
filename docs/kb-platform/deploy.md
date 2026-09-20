@@ -28,20 +28,25 @@
 
 ## ⚠ 容器环境变量是**显式白名单**（加变量前必读）
 
-`ops/docker-compose.yml` 的 api 与 worker 共用 `environment: *appenv`，
+`ops/docker-compose.yml` 的 api 与 worker 共用 `environment: *appenv`（mcp 服务经 `<<: *appenv`
+并入同一白名单），
 **全文没有 `env_file`** ⇒ **任何新 `KB_*` 不追加进那段就收不到**（容器里它不是「空」而是不存在）。
 本 change 曾因此漏掉 `KB_AI_IMPACT_BUDGET`（已补）。数值项**必须加引号**
 （`"${VAR:-60}"`）：不加引号时 compose 会把插值结果当 YAML 数字，非字符串环境变量会被拒绝。
+`ai-qa-and-mcp` 新增的 6 个变量**已入白名单**：QA 三变量（`KB_QA_*`）追加在 appenv 锚内，
+MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"3100"`，宿主映射走插值）。
 
 ### 环境变量表（`svn-commit-notify-review` 引入/追加）
 
 > **「注入范围」与「读取方」是两件事，别混**：
-> compose 的 `environment: *appenv` 被 api 与 worker **共用**，所以下表每个变量在
-> **两个容器里都有**；但**生产代码里真正读它们的全是 worker**
+> compose 的 `environment: *appenv` 被 api 与 worker **共用**（mcp 经 `<<: *appenv` 合并注入），
+> 所以下表 `svn-commit-notify-review` 各行在
+> **三个容器里都有**；但**生产代码里真正读它们的全是 worker**
 > （api 侧只用 `@kb/shared` 的**常量**做钳位与校验，不读这些 env）。
-> 在 api 容器里改这些值不会有任何效果——**要改就改 `.env`（两个容器一起生效）**。
+> 在 api 容器里改这些值不会有任何效果——**要改就改 `.env`（一起生效）**。
+> 表末 `ai-qa-and-mcp` 追加的 6 行不同：`KB_QA_*` 由 **api** 进程读取，`KB_MCP_*` 仅 **mcp** 进程读取。
 
-读取方一栏：**worker** = 仅 worker 进程实际读取。
+读取方一栏：**worker** = 仅 worker 进程实际读取；**api**/**mcp** 同理。
 
 | 变量 | 默认值 | 读取方 | 作用 |
 |---|---|---|---|
@@ -60,6 +65,12 @@
 | `KB_CLAUDE_HEADLESS_PROXY` | （无） | **worker** | `claude-headless` 的出网代理。**未配时平台显式删掉继承来的 `HTTP_PROXY`/`HTTPS_PROXY`** |
 | `KB_CLAUDE_BINARY` | `claude` | **worker** | `claude` CLI 可执行文件名 |
 | `KB_WEB_BASE_URL` | （无） | **worker** | 通知里绝对链接的前缀（尾部 `/` 会被剥掉）。**未配 → 通知生成相对链接** |
+| `KB_QA_CONTEXT_BUDGET` | `8192` | **api** | QA 引用召回拼进提示词的上下文预算（字符）——`ai-qa-and-mcp` 新增 |
+| `KB_QA_MAX_CONCURRENT` | `4` | **api** | QA 全局并发上限（**单用户并发恒 1**，超限排队）——`ai-qa-and-mcp` 新增 |
+| `KB_QA_CACHE_TTL_DAYS` | `30` | **api** | QA 缓存（`qa_cache`）保留天数，过期行由进程内周期清理删除——`ai-qa-and-mcp` 新增 |
+| `KB_MCP_PORT` | `3100` | **mcp** | MCP 监听端口。**容器内恒 `3100`**（compose 写死），宿主映射走本变量插值（`${KB_MCP_PORT:-3100}:3100`）；本地 dev 建议 `3110` 避开宿主 api 的 `KB_API_PORT=3100`——`ai-qa-and-mcp` 新增 |
+| `KB_MCP_RATE_LIMIT_PER_MIN` | `30` | **mcp** | MCP 用户级令牌桶限流（次/分钟，突发 10；超限 `429`，进程重启清零）——`ai-qa-and-mcp` 新增 |
+| `KB_MCP_DIFF_MAX_CHARS` | `20000` | **mcp** | `kb_svn_history` diff 输出截断阈值（字符，超限截断并附标注）——`ai-qa-and-mcp` 新增 |
 
 变量语义、预算取值的实测依据、以及 `x-opencode-session` / `/v1` / 4× 放大等适配层约束，
 见 [`ai-engine-setup.md`](./ai-engine-setup.md) 第二、三节。
