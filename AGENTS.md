@@ -20,6 +20,7 @@
 - `products/<产品>/<项目>/` 是代码数据区，**只读**：只允许 `svn update`/`svn cleanup` 等工作副本维护操作，禁止手工修改其中代码（查询/分析/重构建议一律以只读方式给出）。
 - 根索引排除整个 `products/`：在仓库根查询**查不到**产品代码符号，属预期。查产品代码必须显式指定项目目录——CLI 加 `-p <项目目录>`（例：`codegraph explore -p products/surveillance/fgv100 "<符号>"`），MCP `codegraph_explore` 传 `projectPath`。
 - 现有项目：`products/surveillance/fgv100`。目录/命名规范、导入与索引维护方式见根 `README.md` 与 `docs/knowledge-base/`。
+
 ### 平台基座速览（apps/ packages/ ops/）
 
 - pnpm monorepo：`apps/api`（NestJS，dev 端口见 .env `KB_API_PORT`，容器内恒 3000；鉴权/管理 REST）、`apps/worker`（BullMQ 消费者，队列 svn-sync）、`apps/web`（Vue3 管理端 :5173，dev 代理 /api）；`packages/{shared,db,svn-client,codegraph-client}`。
@@ -35,3 +36,12 @@
 - **文档落点**：`docs/kb-platform/{notify-channels-setup,review-workflow-guide,ai-engine-setup}.md`。
 - **products/ 只读原则不变**（本 change 复述）：对工作副本只做 `svn update`/`svn cleanup`；`claude-headless` 的 MCP 临时配置写在 `mkdtemp` 目录、调用结束即删，**绝不留进工作副本**。
 
+### 问答与 MCP 速览（ai-qa-and-mcp 追加）
+
+- **kb-core 共享层**：`packages/kb-core` 收编 api/mcp 共用的检索（Retrieval 合并去重/项目信号量池）、history-core、PAT、`writeAudit`（kind 联合含 'qa'/'mcp'）与凭据解密；纯搬移+shim、零 import 改动，api↔mcp 无互相依赖。
+- **QA 面**：`POST /projects/:id/qa` 是 SSE（事件族 meta/delta/citation/notice/degraded/done/error），编排全在 qa.service；防幻觉三闸=上下文封闭+prompt 约束+**引用锚点句级校验**（未命中整句剥离并发 `notice{kind:'stripped-sentence'}`；**漏写标记不判失败**）；降级三级=重试一次→纯检索 `degraded{hits}`→检索空答「未找到」（正常终态，不调 LLM）；缓存键 `sha256(归一问题+project+maxRev+historyFingerprint)`，同会话逐字重复问短路回放，**降级答案不进缓存**；护栏全局并发 4 / 单用户并发 1（超限一律 429，`qa-concurrency.ts`）。会话 CRUD 走 `/qa/sessions*`。
+- **MCP 面（apps/mcp 独立进程，SDK 锁 1.30.0）**：HTTP streamable **stateless**（唯一入口 `POST /mcp`，GET/DELETE 405；`/healthz` 免鉴权；每请求新建 transport 用后即关）；三只读工具 `kb_explore`（symbol/full/refs/impact，命中带 `/browse/...` url 与 KB_WEB_BASE_URL 拼的 absoluteUrl）/`kb_svn_history`（log **直读 commits 缓存不补队**、输出附 asOf 提示；diff 走 svn URL，超 `KB_MCP_DIFF_MAX_CHARS` 截断）/`kb_projects`（**不写审计**——`sync_events.project_id NOT NULL` 所限）；前两者每调用写审计 `kind='mcp'`（detail 白名单 `{tool,user_id,ms}`，不含 token）；「权限等同」以不注册写类/admin 工具达成。
+- **PAT**：`kbp_`+43 位 base64url；库内只存 sha256+前 8 位 prefix，明文仅生成响应回显一次（web `/settings` 弹窗一次性展示）；缺失/无效/已吊销一律 `401 {"error":"invalid_token"}` 不泄露存在性；`last_used_at` 节流 60s；进程内令牌桶限流 30/min burst 10（超限 429，重启清零）；`/me/tokens` 自服务生成/列表/吊销，无 @Roles。
+- **6 个新变量**：`KB_QA_CONTEXT_BUDGET=8192`（字符）/`KB_QA_MAX_CONCURRENT=4`/`KB_QA_CACHE_TTL_DAYS=30`（api 读）；`KB_MCP_PORT=3100`（容器内恒 3100，宿主映射走插值）/`KB_MCP_RATE_LIMIT_PER_MIN=30`/`KB_MCP_DIFF_MAX_CHARS=20000`（mcp 读）；均已入 compose 白名单，变量表见 `docs/kb-platform/deploy.md`。
+- **文档落点**：`docs/kb-platform/{qa-guide,mcp-access-setup,pat-management}.md`；Claude Code 实测/E2E 记录（三问 + 401/吊销 + SSE 直打 + 客户端只转发 structuredContent 的已知观察）见 `docs/kb-platform/e2e-ai-qa-and-mcp.md`。
+- **products/ 只读原则不变**（本 change 复述）：MCP 容器挂载 `:ro`；QA/MCP 对工作副本只做 codegraph 只读查询，svn log/diff 全走 URL；MCP 面零写副作用（唯一写=审计行）。

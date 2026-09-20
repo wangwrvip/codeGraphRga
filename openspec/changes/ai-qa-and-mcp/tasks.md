@@ -17,6 +17,6 @@
 
 ## 4. 验证与收尾
 
-- [ ] 4.1 Claude Code 实测接入：本会话/新会话配置 MCP 后完成 FGV100 代码问答与历史查询
-- [ ] 4.2 E2E：问答缓存命中、LLM 故障降级、MCP 无效 token 拒绝、user 权限边界
-- [ ] 4.3 文档：问答指南、MCP 配置说明（Claude Code 接入示例）、token 管理说明
+- [x] 4.1 Claude Code 实测接入：本会话/新会话配置 MCP 后完成 FGV100 代码问答与历史查询（claude mcp add/list/remove + headless 三问实测：kb_explore/kb_svn_history/kb_projects 均触发；证据=docs/kb-platform/e2e-ai-qa-and-mcp.md §4）
+- [x] 4.2 E2E：问答缓存命中、LLM 故障降级、MCP 无效 token 拒绝、user 权限边界（缓存命中/401 吊销即时 401/refs+impact 补证=同文档 §4.3/§5/§6 运行期；LLM 故障降级未自然触发（LLM 全程健康），证据沿用 T9 int-5/6；user 权限边界=tools/list 仅三只读工具 + T12 int-1；冒烟基线仍绿=§2）
+- [x] 4.3 文档：问答指南、MCP 配置说明（Claude Code 接入示例）、token 管理说明（docs/kb-platform/{qa-guide,mcp-access-setup,pat-management}.md，数字与实现逐字核对）
