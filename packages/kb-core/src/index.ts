@@ -16,3 +16,7 @@ export { IndexNotReadyError, toHitDto, assertIndexReady, Retrieval } from './ret
 export type { HitDtoLike } from './retrieval';
 export { SvnUnreachableError, queryCommitsPage, queryMaxRevision, queryAsOf, svnDiffParsed } from './history-core';
 export type { CommitFilterCore, CommitRowCore } from './history-core';
+export { generatePat, hashPat, verifyPat, createPatRow, listPatRows, revokePatRow } from './pat';
+export type { PatGenerated, PatIdentity, PatRowView } from './pat';
+export { listProjectMetas, resolveProject } from './projects-meta';
+export type { ProjectMeta } from './projects-meta';
