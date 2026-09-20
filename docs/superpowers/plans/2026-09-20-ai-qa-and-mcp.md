@@ -611,7 +611,7 @@ EOF
   ```
   `SettingsView.vue` 要点（§8）：PAT 列表（名称/prefix/最近使用/创建时间/已吊销标记）；「生成令牌」→ `el-dialog` 一次性展示明文 + 复制按钮（`navigator.clipboard`）+ 显著警示「关闭后不可再见」；「吊销」需确认框；吊销后的行灰显。**不做组件测试（仓规）**——逻辑全部是直连 api 函数的薄交互，可测逻辑为零；接线由 qa-wiring.spec 钉住。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `apps/web/src/routes.spec.ts` 追加：
 1. `'/settings' 匹配 SettingsView`
@@ -622,21 +622,21 @@ EOF
 2. `SettingsView.vue 含「关闭后不可再见」警示文案（一次性明文语义被钉住）`
 3. `api.ts 导出了 listTokens/createToken/revokeToken 与 TokenInfo`
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm vitest run apps/web`
 Expected: FAIL——`/settings` 无路由记录、SettingsView 不存在。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 按 Produces 实现 api.ts 追加、路由（静态段，追加在 `/settings/subscriptions` 附近）、导航、SettingsView.vue。样式沿用 NotificationsView 的 head/item 类风格。
 
-- [ ] **Step 4: 构建与测试验收**
+- [x] **Step 4: 构建与测试验收**
 
 Run: `pnpm vitest run apps/web && pnpm --filter @kb/web build`
 Expected: 全绿（`vue-tsc --noEmit` 通过 = 组件类型防线）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/web/src
