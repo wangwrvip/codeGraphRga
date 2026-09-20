@@ -977,7 +977,7 @@ EOF
   ```
   `QaView.vue` 要点（§8）：左栏项目下拉 + 会话列表（新建/删除/切换）；右栏对话流——用户气泡 / 助手回合（streaming 光标、纯文本 + 引用链接 `router-link :to="c.url"`、cached 徽标、degraded 横幅（hits 列表可点）、stripped 提示）；输入框（Enter 发送、流式期间禁用）。**纯文本渲染，不引入 markdown 渲染器**（§13.5）。
 
-- [ ] **Step 1: 写失败单测 `qa-view-model.spec.ts`**
+- [x] **Step 1: 写失败单测 `qa-view-model.spec.ts`**
 
 1. `拆包：'event: delta\ndata: {"text":"a"}\n\n' 一帧 → 1 个 delta 事件`
 2. `跨 chunk：'event: del' + 'ta\ndata: {...}\n\n' 拼帧正确`
@@ -987,28 +987,28 @@ EOF
 6. `状态机：notice stripped-sentence → notices 增、stripped 计数；done 带 stripped`
 7. `displayTitle：超长截断加省略号`
 
-- [ ] **Step 2: 写失败接线断言（qa-wiring.spec.ts 追加 + routes.spec.ts 追加）**
+- [x] **Step 2: 写失败接线断言（qa-wiring.spec.ts 追加 + routes.spec.ts 追加）**
 
 1. `QaView.vue 源码 import { createSseParser, createTurn, applyEvent, displayTitle }（view-model 被消费）`
 2. `QaView.vue 源码调用 askQuestion（api 函数被消费）`
 3. `QaView.vue 不出现 markdown 渲染器 import（marked/markdown-it 等关键词零命中——§13.5 钉住）`
 4. `'/qa' 匹配 QaView`
 
-- [ ] **Step 3: 跑测试确认失败**
+- [x] **Step 3: 跑测试确认失败**
 
 Run: `pnpm vitest run apps/web`
 Expected: FAIL。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 按 Produces；SSE 读取用 `fetch('/api/projects/' + id + '/qa', { method:'POST', credentials:'include', headers:{'Content-Type':'application/json'}, body, signal })` + `res.body.getReader()` + TextDecoder 逐块 `parser.push`。
 
-- [ ] **Step 5: 构建与测试验收**
+- [x] **Step 5: 构建与测试验收**
 
 Run: `pnpm vitest run apps/web && pnpm --filter @kb/web build`
 Expected: 全绿（vue-tsc 组件类型防线）。
 
-- [ ] **Step 6: 勾选并提交**
+- [x] **Step 6: 勾选并提交**
 
 勾选 tasks.md `2.4`。
 
