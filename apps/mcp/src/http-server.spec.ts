@@ -86,10 +86,10 @@ describe('createMcpApp：路由 / 鉴权 / 限流（HTTP 全链路）', () => {
     expect(await res.text()).toBe('{"ok":true}');
   });
 
-  it('限流：limiter burst=1 → 第 1 个合法请求通过，第 2 个合法请求 429（按 userId 计数）', async () => {
+  it('限流：limiter burst=1 → 第 1 个合法请求 200（成功路径防 500 回归），第 2 个合法请求 429（按 userId 计数）', async () => {
     const url = await startApp({ limiter: new TokenBucket(60, 1), ds: makeDs('valid') });
     const first = await postMcp(url, { token: 'kbp_ok', body: initializeBody });
-    expect(first.status).not.toBe(429);
+    expect(first.status).toBe(200);   // T11 审查 M-1 顺带收紧：成功路径钉死 200（minimal McpServer 可完整应答 initialize）
     const second = await postMcp(url, { token: 'kbp_ok', body: initializeBody });
     expect(second.status).toBe(429);
   });
