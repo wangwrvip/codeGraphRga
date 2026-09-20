@@ -313,7 +313,8 @@ describe('loadPlatformConfig：qa/mcp 追加段（ai-qa-and-mcp）', () => {
 
   it('qa-events：SSE 事件契约模块存在，meta 事件对象可构造且字段与契约一致', async () => {
     // 静态 import type 会被 swc 擦除、测不出「模块还没建」；动态 import 让缺失在本用例内响亮失败。
-    // 下面的类型标注即编译期契约（字段名/字面量类型偏离时 tsc 报错），运行期断言字段存在。
+    // 注意：本工具链 spec 不经任何 tsc（shared 构建排除 spec、vitest swc 只转译不查型），
+    // 下面的类型标注不构成编译期校验、仅作文档性用法示例；字段/变体契约由源码断言用例钉住。
     await import('./qa-events');
     const meta: QaSseEvent = {
       event: 'meta',
@@ -321,6 +322,33 @@ describe('loadPlatformConfig：qa/mcp 追加段（ai-qa-and-mcp）', () => {
     };
     expect(meta.event).toBe('meta');
     expect(meta.data).toEqual({ sessionId: 11, userMessageId: 12, assistantMessageId: 13, cached: false, maxRev: null });
+  });
+
+  it('qa-events 源码断言：四个类型导出与七个事件变体名被钉住（spec 不经 tsc，契约只能钉源文本）', async () => {
+    // 类型改名/删减不会让任何运行期用例失败（swc 不查型），按仓规源码断言手法钉住契约面：
+    // 四个类型导出 + QaSseEvent 判别字段的七个变体字面量。
+    const { readFileSync } = await import('node:fs');
+    const { fileURLToPath } = await import('node:url');
+    const src = readFileSync(fileURLToPath(new URL('./qa-events.ts', import.meta.url)), 'utf8');
+    for (const decl of [
+      'export interface QaCitation',
+      'export type QaNoticeKind',
+      'export interface QaDegradedHit',
+      'export type QaSseEvent',
+    ]) {
+      expect(src, `缺少契约导出：${decl}`).toContain(decl);
+    }
+    for (const variant of [
+      "event: 'meta'",
+      "event: 'delta'",
+      "event: 'citation'",
+      "event: 'notice'",
+      "event: 'degraded'",
+      "event: 'done'",
+      "event: 'error'",
+    ]) {
+      expect(src, `缺少事件变体：${variant}`).toContain(variant);
+    }
   });
 
   it('index.ts 桶文件 re-export qa-events（源码断言钉接线：type-only 模块无运行期导出可断言）', async () => {
