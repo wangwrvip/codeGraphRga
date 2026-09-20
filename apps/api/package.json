@@ -21,6 +21,7 @@
     "rxjs": "^7.8.1",
     "typeorm": "^0.3.20",
     "@kb/codegraph-client": "workspace:*",
+    "@kb/kb-core": "workspace:*",
     "@kb/svn-client": "workspace:*"
   },
   "devDependencies": {

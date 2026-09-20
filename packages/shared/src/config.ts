@@ -11,6 +11,12 @@ import {
   WATCH_DEFAULT_INTERVAL_SEC,
   WATCH_MAX_PROJECTS_PER_TICK,
   WATCH_WAKE_TICK_SEC,
+  MCP_DIFF_MAX_CHARS_DEFAULT,
+  MCP_PORT_DEFAULT,
+  MCP_RATE_LIMIT_PER_MIN_DEFAULT,
+  QA_CACHE_TTL_DAYS_DEFAULT,
+  QA_CONTEXT_DEFAULT_BUDGET,
+  QA_MAX_CONCURRENT_DEFAULT,
 } from './constants';
 
 /** M-6：productsRoot 默认从仓库根推导（向上找 pnpm-workspace.yaml），避免 api/worker 各自 cwd 分叉 */
@@ -42,6 +48,9 @@ export interface PlatformConfig {
   claude: { proxy?: string; binary: string };
   /** 通知里绝对链接的前缀；未配置 → 通知使用相对链接 */
   webBaseUrl?: string;
+  // —— ai-qa-and-mcp 追加：代码问答与 MCP 服务配置段，均带默认值 ——
+  qa: { contextBudget: number; maxConcurrent: number; cacheTtlDays: number };
+  mcp: { port: number; rateLimitPerMin: number; diffMaxChars: number };
 }
 
 /**
@@ -122,5 +131,17 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
       binary: emptyToUndefined(process.env.KB_CLAUDE_BINARY) ?? 'claude',
     },
     webBaseUrl: emptyToUndefined(process.env.KB_WEB_BASE_URL?.replace(/\/+$/, '')),
+    // qa/mcp 六个数值项统一走 budgetFromEnv（非法/负值回退默认）：限流与截断守卫若是
+    // 被非法配置静默关掉，比响亮失败更危险——与 AI 预算同一条教训，不各写一份口径。
+    qa: {
+      contextBudget: budgetFromEnv(process.env.KB_QA_CONTEXT_BUDGET, QA_CONTEXT_DEFAULT_BUDGET),
+      maxConcurrent: budgetFromEnv(process.env.KB_QA_MAX_CONCURRENT, QA_MAX_CONCURRENT_DEFAULT),
+      cacheTtlDays: budgetFromEnv(process.env.KB_QA_CACHE_TTL_DAYS, QA_CACHE_TTL_DAYS_DEFAULT),
+    },
+    mcp: {
+      port: budgetFromEnv(process.env.KB_MCP_PORT, MCP_PORT_DEFAULT),
+      rateLimitPerMin: budgetFromEnv(process.env.KB_MCP_RATE_LIMIT_PER_MIN, MCP_RATE_LIMIT_PER_MIN_DEFAULT),
+      diffMaxChars: budgetFromEnv(process.env.KB_MCP_DIFF_MAX_CHARS, MCP_DIFF_MAX_CHARS_DEFAULT),
+    },
   };
 }

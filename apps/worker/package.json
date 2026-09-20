@@ -5,6 +5,7 @@
   "dependencies": {
     "@kb/codegraph-client": "workspace:*",
     "@kb/db": "workspace:*",
+    "@kb/kb-core": "workspace:*",
     "@kb/llm-client": "workspace:*",
     "@kb/shared": "workspace:*",
     "@kb/svn-client": "workspace:*",

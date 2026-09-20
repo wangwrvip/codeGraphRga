@@ -1,0 +1,13 @@
+{
+  "name": "@kb/kb-core",
+  "version": "0.1.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@kb/codegraph-client": "workspace:*",
+    "@kb/shared": "workspace:*",
+    "@kb/svn-client": "workspace:*"
+  },
+  "devDependencies": { "typescript": "^5.7.2", "typeorm": "^0.3.20" }
+}

@@ -47,6 +47,9 @@ import {
   watchNowJobId,
   watchScanJobId,
 } from './dto';
+// 仅类型导入（swc 会整体擦除）：qa-events 尚未创建时也不影响本文件既有用例，
+// 「模块存在性」由新增用例内的动态 import 在运行期钉住。
+import type { QaSseEvent } from './qa-events';
 
 // loadPlatformConfig 会调 loadRepoEnv(cwd) 向上找 .env：指到 tmpdir 下的空目录，
 // 避免读到仓库根 .env 导致默认值断言随本地环境漂移。
@@ -270,5 +273,93 @@ describe('dto：jobId 契约', () => {
     expect(watchJobId(7)).not.toBe(watchNowJobId(7));
     expect(impactJobId(7, 'b1')).not.toBe(impactJobId(7, 'b2'));
     expect(syncJobId(7)).toBe('project:7:sync');
+  });
+});
+
+// —— ai-qa-and-mcp 追加用例：qa/mcp 配置段、常量与 SSE 事件契约 ——
+// 本组对新增常量/新模块一律用动态 import：RED 阶段它们尚不存在，顶层值 import 会让
+// 整个 spec 文件在模块加载期集体失败；动态 import 把失败收敛到新用例自身。
+
+describe('loadPlatformConfig：qa/mcp 追加段（ai-qa-and-mcp）', () => {
+  it('默认值：未设任何 KB_* 时 qa = 8192/4/30（上下文字符预算/并发/缓存天数），mcp = 3100/30/20000（端口/每分钟限流/diff 截断）', () => {
+    const cfg = loadPlatformConfig(emptyCwd);
+    expect(cfg.qa.contextBudget).toBe(8192);
+    expect(cfg.qa.maxConcurrent).toBe(4);
+    expect(cfg.qa.cacheTtlDays).toBe(30);
+    expect(cfg.mcp.port).toBe(3100);
+    expect(cfg.mcp.rateLimitPerMin).toBe(30);
+    expect(cfg.mcp.diffMaxChars).toBe(20000);
+  });
+
+  it('环境变量覆盖：KB_QA_CONTEXT_BUDGET=4096 / KB_MCP_PORT=3110 / KB_MCP_RATE_LIMIT_PER_MIN=60 逐项生效', () => {
+    // KB_MCP_PORT 夹具取 3110：本地 dev 的 KB_API_PORT 已占 3100，业务上一律以 3110 覆盖（前置事实 12）
+    process.env.KB_QA_CONTEXT_BUDGET = '4096';
+    process.env.KB_MCP_PORT = '3110';
+    process.env.KB_MCP_RATE_LIMIT_PER_MIN = '60';
+    const cfg = loadPlatformConfig(emptyCwd);
+    expect(cfg.qa.contextBudget).toBe(4096);
+    expect(cfg.mcp.port).toBe(3110);
+    expect(cfg.mcp.rateLimitPerMin).toBe(60);
+  });
+
+  it('数值 env 非法/负值回退默认（budgetFromEnv 口径）：KB_QA_MAX_CONCURRENT=abc → 4，KB_MCP_DIFF_MAX_CHARS=-1 → 20000', () => {
+    // 与 AI 预算同一条教训：非法配置静默变成 NaN/负数会让限流与截断守卫整体失效，六个数值项统一走 budgetFromEnv
+    process.env.KB_QA_MAX_CONCURRENT = 'abc';
+    process.env.KB_MCP_DIFF_MAX_CHARS = '-1';
+    const cfg = loadPlatformConfig(emptyCwd);
+    expect(cfg.qa.maxConcurrent).toBe(4);
+    expect(cfg.mcp.diffMaxChars).toBe(20000);
+  });
+
+  it('qa-events：SSE 事件契约模块存在，meta 事件对象可构造且字段与契约一致', async () => {
+    // 静态 import type 会被 swc 擦除、测不出「模块还没建」；动态 import 让缺失在本用例内响亮失败。
+    // 下面的类型标注即编译期契约（字段名/字面量类型偏离时 tsc 报错），运行期断言字段存在。
+    await import('./qa-events');
+    const meta: QaSseEvent = {
+      event: 'meta',
+      data: { sessionId: 11, userMessageId: 12, assistantMessageId: 13, cached: false, maxRev: null },
+    };
+    expect(meta.event).toBe('meta');
+    expect(meta.data).toEqual({ sessionId: 11, userMessageId: 12, assistantMessageId: 13, cached: false, maxRev: null });
+  });
+
+  it('index.ts 桶文件 re-export qa-events（源码断言钉接线：type-only 模块无运行期导出可断言）', async () => {
+    // qa-events 全部是类型：export * 不会产生任何运行期绑定，运行期无法证明 re-export 发生，
+    // 故按仓规用源码断言钉住接线行——web 端从 @kb/shared 消费 QaSseEvent 依赖这一行。
+    const { readFileSync } = await import('node:fs');
+    const { fileURLToPath } = await import('node:url');
+    const barrel = readFileSync(fileURLToPath(new URL('./index.ts', import.meta.url)), 'utf8');
+    expect(barrel).toContain("export * from './qa-events';");
+  });
+});
+
+describe('constants：QA/MCP 词汇表（ai-qa-and-mcp，与简报逐字一致）', () => {
+  it('QA/MCP 常量逐字一致：上下文/并发/缓存、提词与检索上限、历史与会话、MCP 端口/限流/截断、PAT 语义', async () => {
+    // 动态 import：RED 阶段这些导出尚不存在，命名空间访问得到 undefined，得到干净的断言失败
+    const c = await import('./constants');
+    // QA：上下文预算 8192（单位=字符，与 budget.ts 同口径）、并发 4、缓存 30 天
+    expect(c.QA_CONTEXT_DEFAULT_BUDGET).toBe(8192);
+    expect(c.QA_MAX_CONCURRENT_DEFAULT).toBe(4);
+    expect(c.QA_CACHE_TTL_DAYS_DEFAULT).toBe(30);
+    // QA 提词与检索纪律：提词输出预算 128、词条 ≤8、top 符号 8、源码片段符号 ≤5、callers 取 3 符号且每符号 ≤10 条、README ≤1000 字符
+    expect(c.QA_EXTRACT_MAX_TOKENS).toBe(128);
+    expect(c.QA_EXTRACT_MAX_TERMS).toBe(8);
+    expect(c.QA_TOP_SYMBOLS).toBe(8);
+    expect(c.QA_MAX_SOURCE_SYMBOLS).toBe(5);
+    expect(c.QA_CALLER_SYMBOLS).toBe(3);
+    expect(c.QA_CALLERS_LIMIT).toBe(10);
+    expect(c.QA_README_MAX_CHARS).toBe(1000);
+    // QA 历史与会话：历史 ≤6 轮且 ≤2048 字符、标题 ≤120
+    expect(c.QA_HISTORY_MAX_TURNS).toBe(6);
+    expect(c.QA_HISTORY_MAX_CHARS).toBe(2048);
+    expect(c.QA_SESSION_TITLE_MAX).toBe(120);
+    // MCP：端口 3100、限流 30/min 突发 10、diff 截断 20000、PAT 前缀 kbp_ / 库存取明文前 8 位 / last_used 节流 60s
+    expect(c.MCP_PORT_DEFAULT).toBe(3100);
+    expect(c.MCP_RATE_LIMIT_PER_MIN_DEFAULT).toBe(30);
+    expect(c.MCP_RATE_BURST).toBe(10);
+    expect(c.MCP_DIFF_MAX_CHARS_DEFAULT).toBe(20000);
+    expect(c.MCP_PAT_PREFIX).toBe('kbp_');
+    expect(c.MCP_PAT_PREFIX_LEN).toBe(8);
+    expect(c.MCP_PAT_LAST_USED_THROTTLE_SEC).toBe(60);
   });
 });

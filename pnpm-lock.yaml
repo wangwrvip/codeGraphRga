@@ -38,6 +38,9 @@ importers:
       '@kb/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@kb/kb-core':
+        specifier: workspace:*
+        version: link:../../packages/kb-core
       '@kb/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -148,6 +151,9 @@ importers:
       '@kb/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@kb/kb-core':
+        specifier: workspace:*
+        version: link:../../packages/kb-core
       '@kb/llm-client':
         specifier: workspace:*
         version: link:../../packages/llm-client
@@ -228,6 +234,25 @@ importers:
       ts-node:
         specifier: ^10.9.2
         version: 10.9.2(@swc/core@1.16.2)(@types/node@22.20.3)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
+  packages/kb-core:
+    dependencies:
+      '@kb/codegraph-client':
+        specifier: workspace:*
+        version: link:../codegraph-client
+      '@kb/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@kb/svn-client':
+        specifier: workspace:*
+        version: link:../svn-client
+    devDependencies:
+      typeorm:
+        specifier: ^0.3.20
+        version: 0.3.31(ioredis@5.11.1)(pg@8.23.0)(ts-node@10.9.2(@swc/core@1.16.2)(@types/node@22.20.3)(typescript@5.9.3))
       typescript:
         specifier: ^5.7.2
         version: 5.9.3

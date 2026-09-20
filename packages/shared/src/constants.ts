@@ -70,3 +70,25 @@ export const AI_ENGINES = ['llm-rag', 'claude-headless'] as const;
 export type AiEngine = (typeof AI_ENGINES)[number];
 export const FINDING_SEVERITIES = ['info', 'warn', 'error'] as const;
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
+
+// —— ai-qa-and-mcp：代码问答 QA 与 MCP 服务词汇表（后续任务一律从这里取值，不得就地硬编码）——
+export const QA_CONTEXT_DEFAULT_BUDGET = 8192; // 单位=字符（与 budget.ts 同口径）
+export const QA_MAX_CONCURRENT_DEFAULT = 4;
+export const QA_CACHE_TTL_DAYS_DEFAULT = 30;
+export const QA_EXTRACT_MAX_TOKENS = 128; // 提词调用的输出预算（×4 放大在 llm-client）
+export const QA_EXTRACT_MAX_TERMS = 8;
+export const QA_TOP_SYMBOLS = 8; // 检索合并去重后的 top 符号数
+export const QA_MAX_SOURCE_SYMBOLS = 5; // 取源码片段的符号上限（MAX_CONTEXT_SYMBOLS 纪律）
+export const QA_CALLER_SYMBOLS = 3; // 取 callers 的 top 符号数
+export const QA_CALLERS_LIMIT = 10; // 每符号 callers 条数上限
+export const QA_README_MAX_CHARS = 1000;
+export const QA_HISTORY_MAX_TURNS = 6;
+export const QA_HISTORY_MAX_CHARS = 2048;
+export const QA_SESSION_TITLE_MAX = 120;
+export const MCP_PORT_DEFAULT = 3100;
+export const MCP_RATE_LIMIT_PER_MIN_DEFAULT = 30;
+export const MCP_RATE_BURST = 10;
+export const MCP_DIFF_MAX_CHARS_DEFAULT = 20000;
+export const MCP_PAT_PREFIX = 'kbp_';
+export const MCP_PAT_PREFIX_LEN = 8; // 库存 prefix = 明文前 8 位
+export const MCP_PAT_LAST_USED_THROTTLE_SEC = 60;

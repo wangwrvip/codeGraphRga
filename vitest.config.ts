@@ -19,6 +19,7 @@ export default defineConfig({
       { find: '@kb/svn-client', replacement: resolve(__dirname, 'packages/svn-client/src/index.ts') },
       { find: '@kb/codegraph-client', replacement: resolve(__dirname, 'packages/codegraph-client/src/index.ts') },
       { find: '@kb/llm-client', replacement: resolve(__dirname, 'packages/llm-client/src/index.ts') },
+      { find: '@kb/kb-core', replacement: resolve(__dirname, 'packages/kb-core/src/index.ts') },
     ],
   },
 });
