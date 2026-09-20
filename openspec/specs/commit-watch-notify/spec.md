@@ -1,0 +1,38 @@
+# commit-watch-notify Specification
+
+## Purpose
+TBD - created by archiving change svn-commit-notify-review. Update Purpose after archive.
+## Requirements
+### Requirement: 提交轮询监听
+系统 SHALL 以 last_synced_rev 为游标定时轮询各项目的 `svn log -r {last+1}:HEAD`（默认间隔 1 分钟、项目级可配），发现新提交后触发同步联动（svn update → 增量索引 → commits 入库）；SHALL 支持配置 post-commit hook webhook 提前唤醒轮询，hook 与轮询并存时以游标去重，不得重复处理或漏处理。
+
+#### Scenario: 新提交被发现
+- **WHEN** SVN 服务器出现新 revision 且轮询周期到达
+- **THEN** 系统拉取该提交元数据入库并触发后续影响面计算与通知
+
+#### Scenario: hook 提前唤醒
+- **WHEN** SVN 服务器配置了 post-commit hook 调用平台 webhook
+- **THEN** 轮询被提前唤醒立即处理，游标推进后重复调用无副作用（幂等）
+
+### Requirement: 影响面摘要
+对新提交，系统 SHALL 基于变更文件与 diff 行区间计算影响面：变更文件内涉及的符号、各符号的调用者（模块/文件），经 codegraph（getImpactRadius/affected）得出；行号映射失败 SHALL 降级为文件级影响（该文件全部符号）；结果存 commits.impact 并渲染进通知与评审页。
+
+#### Scenario: 通知携带影响面
+- **WHEN** 订阅者收到新提交通知
+- **THEN** 通知包含改动符号清单与主要调用方（点击可跳评审页查看完整 impact）
+
+#### Scenario: 降级
+- **WHEN** diff 行区间无法映射到符号
+- **THEN** 影响面降级为文件级清单，标注"文件级"
+
+### Requirement: 聚合通知与订阅
+通知 SHALL 按同步批次聚合（一次同步的多个 revision 合并为一条消息）、按订阅过滤（项目级 + 路径 pattern）；渠道支持企微自建应用/钉钉/邮件，用户在 profile 自选；SHALL 支持夜间静默时段（同步失败告警不受静默限制）；LLM commit 摘要失败时降级为原始 message。
+
+#### Scenario: 聚合防轰炸
+- **WHEN** 一次同步拉到 5 个新 revision
+- **THEN** 订阅者只收到一条聚合通知，包含 5 个 revision 概要
+
+#### Scenario: 路径订阅
+- **WHEN** 用户仅订阅 fgv100 项目的 `app/video/` 路径
+- **THEN** 其他路径的提交不通知该用户
+

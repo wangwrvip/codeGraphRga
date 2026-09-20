@@ -1,6 +1,0 @@
-{
-  "schema": "comet.selection.v2",
-  "workflow": "classic",
-  "change": "svn-commit-notify-review",
-  "branch": "feature/20260918/svn-commit-notify-review"
-}

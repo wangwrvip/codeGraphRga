@@ -2,6 +2,7 @@
 change: svn-commit-notify-review
 design-doc: docs/superpowers/specs/2026-09-18-svn-commit-notify-review-design.md
 base-ref: 632b932c2e35e934172bf435c6722012e5539482
+archived-with: 2026-09-20-svn-commit-notify-review
 ---
 
 # 提交监听 · 影响面通知 · 在线评审 · AI 初审（svn-commit-notify-review）实施计划

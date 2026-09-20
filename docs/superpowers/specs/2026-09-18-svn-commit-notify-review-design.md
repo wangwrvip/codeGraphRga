@@ -2,6 +2,8 @@
 comet_change: svn-commit-notify-review
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-20-svn-commit-notify-review
+status: final
 ---
 
 # Design Doc：提交监听 · 影响面通知 · 在线评审 · AI 初审（svn-commit-notify-review）
