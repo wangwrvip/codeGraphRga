@@ -335,3 +335,39 @@ export interface AIReviewer { readonly engine: string; review(input: ReviewInput
   需用户明确覆写 `CLAUDE.md` 的 products/ 只读规则与执行方式（未决）。
 - **[只读原则不变]** 平台对 products/ 工作副本仍然只做 `svn update`/`svn cleanup` 级维护；
   评审与 AI 初审**不产生任何代码写操作**。
+
+## 11. Implementation Divergence（实现偏差记录，verify 阶段追加）
+
+> 本节由 verify 阶段按用户裁定的选项 A 追加（2026-09-20），记录实现与 delta spec 措辞的已知偏差。
+> 归档时 delta spec 与 main spec 同步，本节保留作为偏差的权威记录。
+
+### 11.1 影响面取数口径：`codegraph impact`，非 `getImpactRadius`/`affected`
+
+- delta spec（`commit-watch-notify` 第 ⑦ 需求）写「经 codegraph（`getImpactRadius`/`affected`）得出」。
+- 实现走 **`codegraph impact <symbol> --json`**（`packages/codegraph-client/src/query-client.ts` 的 `impact()`）。
+- 本偏差在 **§2.1「两条实测事实」第 1 条已显式记录**（`affected` 的语义是「被改动源文件影响的测试文件」，与影响半径无关），
+  属口径有据的修正而非静默偏离。此处汇总归档；归档同步 main spec 时应把措辞改为 `codegraph impact`。
+
+### 11.2 Finding 无 confidence 字段，以 severity 承担
+
+- delta spec（`ai-reviewer` 场景「默认引擎初审」的 THEN）与 OpenSpec `design.md` Risks 段写「**置信标注**」。
+- 实现的 `Finding` 是 `{ path, line, severity, message, evidence }`（`packages/shared/src/ai.ts:45-51`，与本文件 §5.2 一致）——
+  **有严重度（severity）、无置信度（confidence）**。
+- 采窄理由：`severity(info|warn|error)` 已承担「这条意见该被多当真」的表达；单值 confidence 与 severity 并存会让
+  渲染与排序出现两个可冲突的轴，T17/T18 的引擎契约、解析层（`parseFindings`）、前端标注均按 severity 单轴实现并有用例钉住。
+  归档同步 main spec 时应把「置信标注」措辞对齐为「严重度标注（severity）」。
+
+### 11.3 行级评论入口：表单 + 锚点按钮，非「点击 diff 行」
+
+- delta spec（`code-review-workflow` 场景「行级评论」的 WHEN）写「**点击 diff 中某行**并输入评论」。
+- 实现为「变更文件下拉 + 行号输入 + 写评论」表单与既有锚点上的「在这一行写评论」按钮
+  （`apps/web/src/components/ReviewCommentList.vue`）。
+- 原因：`DiffViewer.vue` 的行号是无 DOM 锚点的 `<span class="ln">` 且文件头 `@click(toggle)` 在冒泡路径上，
+  在**不改 `DiffViewer`** 的前提下无法干净接点击。行级锚定评论的功能本身（写、落库、他人可见）是通的。
+  若需字面达成，须另立任务允许修改 `DiffViewer`（加行级 DOM 锚点）。
+
+### 11.4 「立即唤醒」实为 10s 上界
+
+- delta spec（场景「hook 提前唤醒」的 THEN）写「轮询被提前唤醒**立即**处理」。
+- 实现是 hook 只写 Redis 唤醒键，由 `wake-scan` 定时任务（默认 **10s** tick）提升后才跑 ⇒ 成功路径时延上界为一个 tick，
+  非零延迟（与 §1.3 表述一致）。归档同步 main spec 时建议把「立即」校准为「在一个唤醒 tick 内」。

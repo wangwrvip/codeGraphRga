@@ -1584,3 +1584,28 @@ diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐�
 3. **另立任务的宽面改造**：① 写侧 `changed_files` 归一 + **历史数据回填** + api 展示（根治路径坐标系）；② **影响面归属改造**（`ImpactFile` 形状 + 存量 jsonb + web + api，必须同批上线）；③ 组件测试基建（`jsdom`/`@vue/test-utils`，含依赖与 CI 成本评估）；④ `.superpowers/**` 未被 git 跟踪 ⇒ 审查证据不在版本历史里（仓库卫生）。
 4. **`deploy.md` 的回归基线**里那个 `27 passed` 是**预期值而非实测**（未重跑完整 `test:int`，会真打外部 LLM 端点、有花费）⇒ 归档前若要有实测数字需真跑一次。
 5. **T21 的 E2E 采用方式 A（只读闭环）** ⇒ **真实 svn 服务端行为（hook 触发/认证/网络）未被 E2E 覆盖**，该缺口由设计 §10 记为已知限制、由 T20 的 `svnadmin` 临时仓库覆盖同构链路。
+
+## 🔍 VERIFY 阶段（进行中，2026-09-19）
+
+- **入口检查**：ALL PASSED（`phase=verify`、`verify_result=pending`、`bound_branch` 与当前分支一致）。
+- **规模评估 `comet state scale`**：20 任务 / **3 delta spec 能力** / 204 变更文件 ⇒ **`verify_mode=full`**（并已用提交区间复核：`632b932...HEAD` = **204 文件 / +32,916**，与 `base-ref` 一致）。
+- **dirty worktree**：仅 `.comet/**` 状态文件（Comet 自身）+ 未跟踪 `current-change.json` ⇒ **无实现改动**，按 verify 阶段产物处理。
+- **`verify_failures: 0`**（未近自动修复上限 3）。
+- **产物 hash 不一致**（记录 `b6f2744…` vs 当前 `e14cd29…`）⇒ 产物自 design 阶段已变化 ⇒ 按协议**读全文、不跳过 tasks.md**。
+- **完整性维（协调者自做，客观项）**：`tasks.md` **20/20 完成、0 未完成**；三个 delta spec 共 **8 条需求 / 15 个场景**（需求清单：① 评审创建与状态机 ② 行级评论与 diff 视图 ③ 评审人路由与超时提醒 ④ AI 初审引擎抽象 ⑤ AI 意见的边界 ⑥ 提交轮询监听 ⑦ 影响面摘要 ⑧ 聚合通知与订阅）。
+- **正确性 + 一致性两维**：已委派（opus），**要求逐条给 `file:line` 与「覆盖该需求的用例名」**，并注入本 change 的三条前科设防（「交付物无调用方」「假通过」「声称与事实不符」）；草稿落 `docs/superpowers/reports/2026-09-19-svn-commit-notify-review-verify-draft.md`（**要求边做边写**，防平台流错误抹掉结论）。
+- **已加载**：Superpowers `verification-before-completion`（Step 2 要求）+ `openspec-verify-change`（full 模式 Step 2b 要求）。
+- **待办**：① 抽验委派结果的关键声称（**不得只信 agent 报告**——这正是刚加载的纪律所指）；② 按 `review_mode: standard` 的 verify 侧要求决定是否再跑一次轻量代码审查（**注意与 build 阶段最终审查去重**）；③ 落盘验证报告到 `docs/superpowers/reports/2026-09-19-svn-commit-notify-review-verify.md` 并 `comet state set … verification_report`；④ `comet guard svn-commit-notify-review verify --apply`。
+
+## ✅ VERIFY 阶段收口（2026-09-20）
+
+- **verify 子代理两维结论**（草稿 136 行，8 需求×15 场景逐条 `file:line`）：**0 CRITICAL / 4 WARNING / 11 SUGGESTION / Spec 漂移 2 处（1 处原有据）**；8/8 需求有生产落点、15/15 场景有用例（2 个部分覆盖）。**本轮补跑协调者未跑的集成**：`full-loop` 13/13（含真实 llm-rag 9.4s）、全套 int **274 passed / 0 failed**。
+- **决策点处置（用户拒绝提问框并指示「继续」⇒ 按合理默认推进、文字汇报、归档确认前可推翻）**：
+  - **Spec 漂移 → 选项 A**：Design Doc 追加 **§11 Implementation Divergence**（4 小节：11.1 `codegraph impact` 口径、11.2 severity 承担置信、11.3 行级评论入口形态、11.4 「立即唤醒」= 一个 tick 上界）。
+  - **W-1（点 diff 行入口）→ 接受为已知限制**（功能通、入口已交付 N-6 表单、三处文档已记；字面达成须另立任务改 DiffViewer）。
+  - **W-4（headless 无端到端）→ 进归档结论**（归档结论不得写成「headless 链路已验证」）。
+- **最终报告**：`docs/superpowers/reports/2026-09-20-svn-commit-notify-review-verify.md`（已 `comet state set verification_report`）。
+- **证据记录**：`comet state record-check verify` ×2（全套 int 274 passed、全量单测 742 passed），补齐守卫要求的显式验证证据。
+- **`comet guard verify --apply`：ALL CHECKS PASSED** ⇒ `verify_result=pass`、`phase=archive`、`verified_at=2026-09-20`、`archiveConfirmation=pending`。
+- **代码审查去重说明（已写进报告）**：build 已按 standard 做过最终整分支审查（N-1~N-6 已修/复查），verify 不重复同一 diff，聚焦 spec/tasks 符合性（即正确性/一致性两维）。
+- **⚠ 归档时必办（自本检查点带入）**：① W-4 与 S-9（tasks.md 5.1 记账⑥ 已被 T19 关闭、条目未更新）须进归档结论；② main spec 同步时对齐 §11 的 4 处措辞；③ S-10（`llm-smoke` 在 `pnpm test:int` 下被静默跳过、门判据不同源）建议一并校准。
