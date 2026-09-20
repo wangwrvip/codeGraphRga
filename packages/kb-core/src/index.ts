@@ -1,7 +1,11 @@
 /**
- * @kb/kb-core 包骨架（ai-qa-and-mcp T1）：
- * T2/T3 将把 apps/api 与 apps/worker 中的九处可复用源（project-row、project-auth、
- * search、history、budget、codegraph-source、audit 等）迁入本包并在原位留 re-export shim。
- * 此刻先空导出占位——交付物的调用方与接线断言在 T2/T3 落地。
+ * @kb/kb-core：api / worker / mcp 三端共享层（ai-qa-and-mcp）。
+ * 本包无 Nest 依赖：错误类型是中性 Error，HTTP 语义映射（如 404）由 api 侧薄壳完成。
+ * T2 迁入 project / auth-decrypt / source / budget / audit；T3 迁入 retrieval / history-core。
  */
-export {};
+export { getProjectRowCore, workdirOf, ProjectNotFoundError } from './project';
+export type { ProjectRow } from './project';
+export { CredentialUnavailableError, decryptProjectAuth } from './auth-decrypt';
+export { codegraphNodeArgs, parseCodegraphNodeOutput, UnparsableCodegraphOutputError } from './source';
+export { TRUNCATION_MARK, pickContext, flattenDiff, formatImpact } from './budget';
+export { writeAudit } from './audit';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codegraphNodeArgs, parseCodegraphNodeOutput } from './codegraph-source';
+import { codegraphNodeArgs, parseCodegraphNodeOutput } from './source';
 
 /**
  * `codegraph node` 输出格式的**适配层**。夹具是 2026-09-18 对 FGV100 实测输出的逐字拷贝

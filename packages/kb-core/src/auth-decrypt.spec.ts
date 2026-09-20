@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCredentialCipher } from '@kb/shared';
-import { CredentialUnavailableError, decryptProjectAuth } from './project-auth';
-import type { ProjectRow } from '../common/project-row';
+import { CredentialUnavailableError, decryptProjectAuth } from './auth-decrypt';
+import type { ProjectRow } from './project';
 
 function row(partial: Partial<ProjectRow>): ProjectRow {
   return { id: 1, slug: 'x', name: 'x', svn_url: 'https://svn.example/x', product_slug: 'p', status: 'ready',
