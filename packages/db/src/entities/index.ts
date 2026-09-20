@@ -1,8 +1,12 @@
 import { CommitEntity } from './commit.entity';
 import { NotificationChannelEntity } from './notification-channel.entity';
 import { NotificationEntity } from './notification.entity';
+import { PersonalAccessTokenEntity } from './personal-access-token.entity';
 import { ProductEntity } from './product.entity';
 import { ProjectEntity } from './project.entity';
+import { QaCacheEntity } from './qa-cache.entity';
+import { QaMessageEntity } from './qa-message.entity';
+import { QaSessionEntity } from './qa-session.entity';
 import { ReviewCommentEntity } from './review-comment.entity';
 import { ReviewRouteEntity } from './review-route.entity';
 import { ReviewEntity } from './review.entity';
@@ -26,13 +30,21 @@ export const entities = [
   ReviewEntity,
   ReviewCommentEntity,
   ReviewRouteEntity,
+  QaSessionEntity,
+  QaMessageEntity,
+  QaCacheEntity,
+  PersonalAccessTokenEntity,
 ];
 export {
   CommitEntity,
   NotificationChannelEntity,
   NotificationEntity,
+  PersonalAccessTokenEntity,
   ProductEntity,
   ProjectEntity,
+  QaCacheEntity,
+  QaMessageEntity,
+  QaSessionEntity,
   ReviewCommentEntity,
   ReviewEntity,
   ReviewRouteEntity,
