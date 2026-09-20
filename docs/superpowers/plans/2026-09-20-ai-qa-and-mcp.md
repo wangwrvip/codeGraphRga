@@ -172,7 +172,7 @@ T15 Claude Code 实测接入 + E2E 记录 + 三份文档 + tasks.md 全量勾选
   ```
   `packages/kb-core/package.json`：`name: "@kb/kb-core"`，`main/types` 指 dist，`scripts.build: tsc -p tsconfig.json`，`dependencies`：`@kb/shared`、`@kb/svn-client`、`@kb/codegraph-client`（均 `workspace:*`），`devDependencies`：`typescript`、`typeorm`（仅 type import `DataSource`）——tsconfig 照抄 `packages/llm-client/tsconfig.json`。
 
-- [ ] **Step 1: 环境基线（本仓第一个动作，先跑基线再动代码）**
+- [x] **Step 1: 环境基线（本仓第一个动作，先跑基线再动代码）**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -184,7 +184,7 @@ pnpm install && pnpm -r build
 pnpm test:unit                            # 预期全绿，记录通过数作为本 change 回归基线
 ```
 
-- [ ] **Step 2: 写失败单测（config.spec.ts 追加用例）**
+- [x] **Step 2: 写失败单测（config.spec.ts 追加用例）**
 
 用例清单（沿用既有用例的环境隔离手法——临时目录 cwd + 保存/恢复目标 env）：
 1. `默认值：未设任何 KB_* 时 qa = { contextBudget: 8192, maxConcurrent: 4, cacheTtlDays: 30 }，mcp = { port: 3100, rateLimitPerMin: 30, diffMaxChars: 20000 }`
@@ -192,21 +192,21 @@ pnpm test:unit                            # 预期全绿，记录通过数作为
 3. `非法数值回退：KB_QA_MAX_CONCURRENT=abc → 4（budgetFromEnv 口径）`
 4. `qa-events 类型编译契约：构造一个 meta 事件对象断言其 event/data 字面量类型（编译期即验证，运行期断言字段存在）`
 
-- [ ] **Step 3: 跑单测确认失败**
+- [x] **Step 3: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/shared/src/config.spec.ts`
 Expected: FAIL——`config.qa` 为 undefined（TypeError）。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 按 `Produces` 逐项追加 constants/config/qa-events/index（`export * from './qa-events';`）；建 kb-core 包骨架（`src/index.ts` 先 `export {};`）；vitest 别名追加 `{ find: '@kb/kb-core', replacement: resolve(__dirname, 'packages/kb-core/src/index.ts') }`；apps/api、apps/worker 的 package.json 追加 `"@kb/kb-core": "workspace:*"`。
 
-- [ ] **Step 5: 跑单测确认通过 + 构建链**
+- [x] **Step 5: 跑单测确认通过 + 构建链**
 
 Run: `pnpm vitest run packages/shared/src/config.spec.ts && pnpm install && pnpm -r build && pnpm test:unit`
 Expected: 新用例绿、`@kb/kb-core` 出现在 `pnpm -r build` 输出、既有单测数与 Step 1 基线一致。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add packages/shared/src packages/kb-core vitest.config.ts apps/api/package.json apps/worker/package.json pnpm-lock.yaml

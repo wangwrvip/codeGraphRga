@@ -7,11 +7,15 @@
 
 ## 当前 task
 
-- plan task 唯一文本: Task 1: 环境基线 + shared 配置/常量/SSE 事件契约 + @kb/kb-core 包骨架
-- 映射 OpenSpec task: 无直接映射（基建任务；tasks.md 勾选分布在 T9/T14 等）
+- plan task 唯一文本: Task 2: kb-core 抽取（一）——project / auth-decrypt / source / budget / audit + shim + 用例随迁
+- 映射 OpenSpec task: 3.2 的组成部分（该条勾选时点在 T12）
 - 阶段: implementing
-- 派发: Task 1 implementer（后台，显式 model: sonnet）
+- 派发: Task 2 implementer（后台，显式 model: sonnet）
 - 实现提交: 待报
 - RED/GREEN 证据: 待报
 - 风险信号自报: 待报
 - 审查轮次: 0/1（风险任务才启用）
+
+## 已完成 task 摘要
+
+- T1: complete（实现 e1313fd + 修复 7aa0afa；规格 ✅ / Approved，re-review 全部 ADDRESSED 无新破坏；全量 749/749；风险信号曾命中 diff>200 → 已完成一轮 review-fix；deferred minors：describe 组织、budgetFromEnv 端口注释——留最终审查 triage）
