@@ -460,7 +460,7 @@ EOF
   CREATE INDEX ix_pat_user ON personal_access_tokens (user_id);
   ```
 
-- [ ] **Step 1: 写失败集成测试（照抄 `packages/db/test/migrate.int.spec.ts` 骨架：`describe.skipIf(!RUN)` + kb_test 库）**
+- [x] **Step 1: 写失败集成测试（照抄 `packages/db/test/migrate.int.spec.ts` 骨架：`describe.skipIf(!RUN)` + kb_test 库）**
 
 用例：
 1. `up() 后 4 张新表存在`——查 information_schema 断言表名集合
@@ -470,16 +470,16 @@ EOF
 5. `down() 完整回滚`（同库最后跑，down 后 4 表消失，再 up 恢复，避免影响其它集成套件）
 6. `runMigrations 二次执行为 no-op`
 
-- [ ] **Step 2: 跑集成确认失败**
+- [x] **Step 2: 跑集成确认失败**
 
 Run: `KB_IT=1 pnpm vitest run packages/db/test/migrate-ai-qa-mcp.int.spec.ts --no-file-parallelism`
 Expected: FAIL——`relation "qa_sessions" does not exist`。
 
-- [ ] **Step 3: 实现迁移与实体**
+- [x] **Step 3: 实现迁移与实体**
 
 四个实体文件（TypeORM 装饰器，`@Column({ name: '...' })` 显式 snake_case，与既有实体风格一致；`citations` 用 `type: 'jsonb', nullable: true`）；entities/index.ts 追加；data-source.ts 的 migrations **追加在末尾**（顺序不可前插）。
 
-- [ ] **Step 4: 跑集成确认通过 + 对 dev 库执行**
+- [x] **Step 4: 跑集成确认通过 + 对 dev 库执行**
 
 Run: `KB_IT=1 pnpm vitest run packages/db/test/migrate-ai-qa-mcp.int.spec.ts packages/db/test/migrate.int.spec.ts --no-file-parallelism`
 Expected: 两个迁移测试全绿（后者证明既有迁移未被破坏）。
@@ -488,7 +488,7 @@ pnpm migrate
 PGPASSWORD=kb_dev_password psql -h 127.0.0.1 -p 5433 -U kb -d kb -c '\dt'   # 预期 18 张表
 ```
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add packages/db/src packages/db/test
