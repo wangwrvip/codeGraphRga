@@ -7,6 +7,7 @@
     "dev:pg": "docker compose --env-file .env -f ops/docker-compose.yml up -d postgres redis",
     "dev:api": "pnpm --filter @kb/api start:dev",
     "dev:worker": "pnpm --filter @kb/worker start:dev",
+    "dev:mcp": "pnpm --filter @kb/mcp start:dev",
     "dev:web": "pnpm --filter @kb/web dev",
     "build": "pnpm -r build",
     "migrate": "pnpm --filter @kb/db migration:run",

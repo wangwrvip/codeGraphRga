@@ -11,7 +11,7 @@
 
 ## 3. MCP Server
 
-- [ ] 3.1 独立 mcp 进程骨架（@modelcontextprotocol/sdk，stdio/端口）+ PAT 鉴权中间件 + 审计/限流
+- [x] 3.1 独立 mcp 进程骨架（@modelcontextprotocol/sdk，stdio/端口）+ PAT 鉴权中间件 + 审计/限流（3.1 鉴权/限流 T11 落地勾选；审计 detail 由 3.2/T12 落）
 - [ ] 3.2 三工具实现：kb_explore（符号/调用链/影响面）、kb_svn_history（log/diff）、kb_projects（元信息）；与 api 共享 service 层抽取
 - [ ] 3.3 compose 接入 mcp 服务项 + 健康检查
 

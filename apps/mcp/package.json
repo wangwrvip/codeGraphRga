@@ -1,0 +1,16 @@
+{
+  "name": "@kb/mcp",
+  "version": "0.1.0",
+  "scripts": { "start:dev": "tsc -p tsconfig.json --watch", "build": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@kb/codegraph-client": "workspace:*",
+    "@kb/db": "workspace:*",
+    "@kb/kb-core": "workspace:*",
+    "@kb/shared": "workspace:*",
+    "@kb/svn-client": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "typeorm": "^0.3.20",
+    "zod": "^3.24"
+  },
+  "devDependencies": { "typescript": "^5.7.2" }
+}
