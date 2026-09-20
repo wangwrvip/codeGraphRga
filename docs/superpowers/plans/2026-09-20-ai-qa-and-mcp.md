@@ -350,7 +350,7 @@ EOF
   - `SearchService`：校验(400) 留下；`readyProject` → `getProjectRow` + `assertIndexReady`（catch → 409）；检索改调 `new Retrieval(this.cg)` 的方法；`toDto` 改调 kb-core `toHitDto`。
   - `HistoryService`：commits 分页/asOf 委托 `queryCommitsPage`/`queryAsOf`；`svnDiffParsed` 私有方法删除改调 kb-core（catch `SvnUnreachableError` → 503 `{ reason: 'svn 不可达' }`）；**headRev/LRU/滞后补入队编排原样保留在 api**（§3 边界）。
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测（retrieval.spec + history-core.spec）**
 
 `packages/kb-core/src/retrieval.spec.ts`（fake cg 记录调用；真 Semaphore 不 mock 时间）：
 1. `toHitDto：ctx 为 surveillance/fgv100 → url 形如 /browse/surveillance/fgv100/<path>#L<line>`
@@ -363,16 +363,16 @@ EOF
 2. `svnDiffParsed：fake svn 抛错 → SvnUnreachableError（不含凭据明文）`
 3. `queryMaxRevision：fake ds 返回 max → number | null`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/kb-core`
 Expected: FAIL——retrieval/history-core 模块不存在。
 
-- [ ] **Step 3: 实现搬移 + 薄委托**
+- [x] **Step 3: 实现搬移 + 薄委托**
 
 按 Produces 实现；`apps/api/src/search/{semaphore.ts,fts.ts}` 改 re-export（spec 随迁到 kb-core）；search.service/history.service 改薄委托。**既有控制器、DTO、路由零改动。**
 
-- [ ] **Step 4: 单测 + 既有 int 回归（本任务的验收核心）**
+- [x] **Step 4: 单测 + 既有 int 回归（本任务的验收核心）**
 
 Run:
 ```bash
@@ -381,7 +381,7 @@ KB_IT=1 pnpm vitest run apps/api/test/search.int.spec.ts apps/api/test/history-c
 ```
 Expected: 全绿。**三个既有 int spec 一字未改仍然全绿 = 「纯搬移零行为变更」的证据**（含 svnDiffParsed 剥离逻辑唯一化后 history-diff 不回归）。若任何 int 被迫修改断言，停下：要么修复实现，要么在提交信息与 tasks 报告中单列偏差（设计 §3 的硬要求）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add packages/kb-core/src apps/api/src/search apps/api/src/history
