@@ -265,7 +265,7 @@ EOF
   - `apps/api/src/common/project-row.ts` 改为薄壳：re-export `ProjectRow`/`workdirOf`；`getProjectRow(ds, id)` 包装 `getProjectRowCore`，catch `ProjectNotFoundError` → 抛 `HttpException('项目不存在', 404)`（**api 既有行为逐字保持**，13 个调用点无感知）。
   - `apps/api/src/history/project-auth.ts`、`apps/worker/src/ai/budget.ts`、`apps/worker/src/ai/codegraph-source.ts`、`apps/worker/src/sync/audit.ts` 均改 `export { ... } from '@kb/kb-core';`（具名 re-export，签名与错误类不变）。
 
-- [ ] **Step 1: 写失败单测（audit.spec.ts 新建 + 三个随迁 spec 的 import 行先指向 @kb/kb-core）**
+- [x] **Step 1: 写失败单测（audit.spec.ts 新建 + 三个随迁 spec 的 import 行先指向 @kb/kb-core）**
 
 `packages/kb-core/src/audit.spec.ts`（fake ds 记录 query 调用，不连真库）：
 1. `writeAudit(ds, 7, 'qa', 'ok', { step: 'extract' }) → INSERT 参数含 kind='qa'`（新 kind 被 TypeScript 接受且落参正确）
@@ -274,23 +274,23 @@ EOF
 
 随迁的三个 spec：`git mv` 后仅改 import（`from '@kb/kb-core'` 或相对路径 `./auth-decrypt` 等），**断言一字不改**。
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/kb-core`
 Expected: FAIL——模块不存在（index.ts 尚无导出）。
 
-- [ ] **Step 3: 实现搬移 + shim**
+- [x] **Step 3: 实现搬移 + shim**
 
 - 五个源文件**逐字搬迁**到 kb-core（含注释；`getProjectRowCore` 仅把抛错从 `HttpException` 换成 `ProjectNotFoundError`，SQL 与 ProjectRow 形状不变）；kb-core `index.ts` 具名汇出。
 - 五个原路径改 shim（见 Produces 的 shim 形态）。
 - **纪律**：本任务不做任何其他「顺手改进」；若发现被迫改动行为，停下并在提交信息与 tasks 报告中单列（设计 §3 的要求）。
 
-- [ ] **Step 4: 跑单测确认通过 + 全量回归**
+- [x] **Step 4: 跑单测确认通过 + 全量回归**
 
 Run: `pnpm vitest run packages/kb-core && pnpm test:unit && pnpm -r build`
 Expected: kb-core 单测绿（含随迁三份 spec 的全部既有断言）；`pnpm test:unit` 无回归（worker/api 引 shim 的既有用例全绿——**这就是「零行为变更」与接线成立的证据**）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add packages/kb-core/src apps/api/src/common/project-row.ts apps/api/src/history/project-auth.ts \

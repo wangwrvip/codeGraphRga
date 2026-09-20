@@ -7,10 +7,10 @@
 
 ## 当前 task
 
-- plan task 唯一文本: Task 2: kb-core 抽取（一）——project / auth-decrypt / source / budget / audit + shim + 用例随迁
+- plan task 唯一文本: Task 3: kb-core 抽取（二）——retrieval + history-core + api 侧薄委托
 - 映射 OpenSpec task: 3.2 的组成部分（该条勾选时点在 T12）
 - 阶段: implementing
-- 派发: Task 2 implementer（后台，显式 model: sonnet）
+- 派发: Task 3 implementer（后台，显式 model: sonnet）
 - 实现提交: 待报
 - RED/GREEN 证据: 待报
 - 风险信号自报: 待报
@@ -19,3 +19,4 @@
 ## 已完成 task 摘要
 
 - T1: complete（实现 e1313fd + 修复 7aa0afa；规格 ✅ / Approved，re-review 全部 ADDRESSED 无新破坏；全量 749/749；风险信号曾命中 diff>200 → 已完成一轮 review-fix；deferred minors：describe 组织、budgetFromEnv 端口注释——留最终审查 triage）
+- T2: complete（实现 a16c1dd；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 2：薄壳多余 re-export getProjectRowCore → 留最终审查 triage、RED 不可 git 复现 → 无需行动；实现者 3 条 Ruling 审查核实成立；全量 752/752 + int 274）
