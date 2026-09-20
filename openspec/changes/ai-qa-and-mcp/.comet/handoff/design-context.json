@@ -1,0 +1,15 @@
+{
+  "change": "ai-qa-and-mcp",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "4e7f70bce21533ca406a0efeef8010203cdddd34f2acc94329dad5db3fe3f411",
+  "files": [
+    { "path": "openspec/changes/ai-qa-and-mcp/proposal.md", "sha256": "3a3f25acf8014060d3de6ff338297a2d3184dd74dd53b0c528c4908fd72e81fc" },
+    { "path": "openspec/changes/ai-qa-and-mcp/design.md", "sha256": "7312216b4d328866d555c80bfc4974a839125718dab1f80bfbfae5e39fab729f" },
+    { "path": "openspec/changes/ai-qa-and-mcp/tasks.md", "sha256": "debb42c281e30b0c7c940b82c26897c470b4b893d9b55cbae6f805a4545b8fa7" },
+    { "path": "openspec/changes/ai-qa-and-mcp/specs/code-qa-rag/spec.md", "sha256": "d1447a3feff64edacacdbc5eb71b2fb9d1becbf18056c831bd9f5dbc40162251" },
+    { "path": "openspec/changes/ai-qa-and-mcp/specs/mcp-access/spec.md", "sha256": "811076cde75ac9a4b35e85937f3741864d96be1fcbe51b46317e3d281e571901" }
+  ]
+}

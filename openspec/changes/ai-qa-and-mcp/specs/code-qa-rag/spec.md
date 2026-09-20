@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: 检索先行问答
-系统 SHALL 采用检索先行架构：用户问题先经 codegraph 检索（buildContext + 符号/调用链查询）取得相关源码与结构，再交内网 LLM 生成回答；prompt SHALL 约束模型仅基于给定上下文作答；回答 SHALL 附带来源定位链接（复用统一格式），可跳转代码浏览器。
+系统 SHALL 采用检索先行架构：用户问题先经 codegraph 检索（符号检索 + 全文检索 + 符号源码片段取回）取得相关源码与结构，再交内网 LLM 生成回答；prompt SHALL 约束模型仅基于给定上下文作答；回答 SHALL 附带来源定位链接（复用统一格式），可跳转代码浏览器。
 
 #### Scenario: 代码定位类问题
 - **WHEN** 用户问"FGV100 视频流初始化在哪、被谁调用"
