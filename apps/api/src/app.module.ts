@@ -18,6 +18,7 @@ import { HistoryModule } from './history/history.module';
 import { HooksModule } from './hooks/hooks.module';
 import { ImpactModule } from './impact/impact.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { QaModule } from './qa/qa.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TokensModule } from './tokens/tokens.module';
@@ -37,7 +38,7 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
 }
 
 @Module({
-  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule, HooksModule, ImpactModule, NotificationsModule, SubscriptionsModule, ReviewsModule, TokensModule, UsersModule],
+  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule, HooksModule, ImpactModule, NotificationsModule, QaModule, SubscriptionsModule, ReviewsModule, TokensModule, UsersModule],
   providers: [
     BootstrapLifeCycle,
     { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录 401

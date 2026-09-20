@@ -41,6 +41,9 @@ importers:
       '@kb/kb-core':
         specifier: workspace:*
         version: link:../../packages/kb-core
+      '@kb/llm-client':
+        specifier: workspace:*
+        version: link:../../packages/llm-client
       '@kb/shared':
         specifier: workspace:*
         version: link:../../packages/shared

@@ -95,4 +95,16 @@ describe('CitationGuard', () => {
     expect(tail).toHaveLength(1);
     expect(tail[0].text).toBe('第三句还在缓冲');
   });
+
+  // T8 审查 MINOR-1 补测：known 命中但 resolve 返回 null（生产侧= callers 名在 known 集
+  // 却不在命中定位映射里）→ 语义上仍无法给出定位，整句剥离且 strippedSymbols 含该符号
+  it('known 命中但 resolve 返回 null → 整句剥离，strippedSymbols 含该符号', () => {
+    const guard = new CitationGuard(new Set(['callerOnly']), () => null);
+    const out = guard.push('它被 [[callerOnly]] 调用。');
+    expect(out).toHaveLength(1);
+    expect(out[0].stripped).toBe(true);
+    expect(out[0].text).toBe('');
+    expect(out[0].citations).toEqual([]);
+    expect(out[0].strippedSymbols).toEqual(['callerOnly']);
+  });
 });

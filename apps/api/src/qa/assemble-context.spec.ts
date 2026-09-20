@@ -102,6 +102,9 @@ describe('assembleQaContext', () => {
     expect(result.contextPrompt).toContain('int picStore_DISK(void) { return 0; }');
     expect(result.contextPrompt).toContain('picStore_DISK ← picStoreFromFile(libStore/StorePicMgr.c:583)');
     expect(result.contextPrompt).toContain('# fgv100\n监控前端代码库。');
+    // T7 审查 MINOR-2 补测：预算充裕时命中清单段（模型在源码被预算丢弃后仍能看到的锚点）必须在场
+    expect(result.contextPrompt).toContain('## 检索命中');
+    expect(result.contextPrompt).toContain('- picStore_DISK(function) libStore/StorePicMgr.c:513');
     expect(result.contextPrompt).not.toContain(TRUNCATION_MARK);
   });
 

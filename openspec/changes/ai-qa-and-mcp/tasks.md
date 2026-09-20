@@ -4,9 +4,9 @@
 
 ## 2. 问答服务与前端
 
-- [ ] 2.1 问答流水线：codegraph 检索（buildContext+符号）→ 优先级组装（8k 预算截断）→ prompt 约束生成
-- [ ] 2.2 引用锚点校验（回答符号必须命中检索结果，未命中剥离并标注）+ qa_cache（hash(问题+project+revision)）
-- [ ] 2.3 SSE 问答端点 + 降级三级（重试→纯检索→未找到）
+- [x] 2.1 问答流水线：codegraph 检索（buildContext+符号）→ 优先级组装（8k 预算截断）→ prompt 约束生成
+- [x] 2.2 引用锚点校验（回答符号必须命中检索结果，未命中剥离并标注）+ qa_cache（hash(问题+project+revision)）
+- [x] 2.3 SSE 问答端点 + 降级三级（重试→纯检索→未找到）
 - [ ] 2.4 前端问答页：会话 UI、流式渲染、来源引用定位链接、缓存/降级标注
 
 ## 3. MCP Server
