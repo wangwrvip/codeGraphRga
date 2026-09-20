@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import type { ContextSnippet } from '@kb/shared';
 
 /**
@@ -90,4 +91,50 @@ export function parseCodegraphNodeOutput(stdout: string): ContextSnippet[] {
     source.push(m[2]);
   }
   throw new UnparsableCodegraphOutputError('围栏没有闭合');
+}
+
+/** 可注入的 CLI 执行面：参数 → stdout。生产注入 `spawnCliRunner` 的产物，测试注入 fake */
+export type CliRunner = (args: string[]) => Promise<string>;
+
+/** 与 codegraph-client 查询同一超时口径：单次调用 60s 上限 */
+const CLI_TIMEOUT_MS = 60_000;
+
+/**
+ * spawn 封装（与 codegraph-client 的 `run` 同构）：每调用一个子进程、60s SIGKILL 超时、
+ * `LC_ALL=C.UTF-8`（codegraph 输出的行号/围栏解析依赖稳定的环境行为）、非零退出 reject
+ * 带 stderr 摘要。默认二进制 `codegraph`；命令失败（Error）原样上抛——**吞错与记审计
+ * 是调用方的职责**，本层不做任何降级。
+ */
+export function spawnCliRunner(binary = 'codegraph'): CliRunner {
+  return (args: string[]) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(binary, args, { env: { ...process.env, LC_ALL: 'C.UTF-8' } });
+      let stdout = '';
+      let stderr = '';
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        reject(new Error(`codegraph 调用超时（60s）：${args[0]}`));
+      }, CLI_TIMEOUT_MS);
+      child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()));
+      child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
+      child.on('error', (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (code === 0) return resolve(stdout);
+        reject(new Error(`codegraph ${args[0]} 失败（exit=${code}）：${stderr.slice(0, 300)}`));
+      });
+    });
+}
+
+/**
+ * 取一个符号的源码片段：`run(codegraphNodeArgs(symbol, workdir))` → `parseCodegraphNodeOutput`。
+ * 解析纪律不变（唯一解析器）：not found → `[]`（正常答案）；有 Location 但对不上格式 →
+ * `UnparsableCodegraphOutputError` 照抛；命令失败（Error）原样上抛由调用方记审计。
+ * 调用方是 qa.service（T9 逐符号调用并逐个 catch）与 mcp 的 kb_explore（T12）。
+ */
+export async function codegraphNode(run: CliRunner, workdir: string, symbol: string): Promise<ContextSnippet[]> {
+  return parseCodegraphNodeOutput(await run(codegraphNodeArgs(symbol, workdir)));
 }

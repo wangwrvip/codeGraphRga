@@ -6,7 +6,8 @@
 export { getProjectRowCore, workdirOf, ProjectNotFoundError } from './project';
 export type { ProjectRow } from './project';
 export { CredentialUnavailableError, decryptProjectAuth } from './auth-decrypt';
-export { codegraphNodeArgs, parseCodegraphNodeOutput, UnparsableCodegraphOutputError } from './source';
+export { codegraphNodeArgs, parseCodegraphNodeOutput, UnparsableCodegraphOutputError, codegraphNode, spawnCliRunner } from './source';
+export type { CliRunner } from './source';
 export { TRUNCATION_MARK, pickContext, flattenDiff, formatImpact } from './budget';
 export { writeAudit } from './audit';
 export { Semaphore, createProjectSemaphores } from './semaphore';

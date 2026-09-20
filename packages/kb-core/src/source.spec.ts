@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { codegraphNodeArgs, parseCodegraphNodeOutput } from './source';
+import {
+  UnparsableCodegraphOutputError,
+  codegraphNode,
+  codegraphNodeArgs,
+  parseCodegraphNodeOutput,
+  spawnCliRunner,
+  type CliRunner,
+} from './source';
 
 /**
  * `codegraph node` 输出格式的**适配层**。夹具是 2026-09-18 对 FGV100 实测输出的逐字拷贝
@@ -148,5 +155,55 @@ describe('codegraphNodeArgs', () => {
       '-p',
       '/kb/products/surveillance/fgv100',
     ]);
+  });
+});
+
+describe('codegraphNode（执行封装）', () => {
+  it('实测形态输出 → 1 个 ContextSnippet（path/line/text 正确），且以 codegraphNodeArgs 的形态调用 runner', async () => {
+    const calls: string[][] = [];
+    const run: CliRunner = async (args) => {
+      calls.push(args);
+      return ['**picStore_DISK** (function)', '**Location:** libStore/StorePicMgr.c:513', '```c', '513\tint picStore_DISK(void);', '514\tint next;', '```', '**Calls →** foo'].join('\n');
+    };
+
+    const snippets = await codegraphNode(run, '/data/products/surveillance/fgv100', 'picStore_DISK');
+
+    expect(calls).toEqual([['node', 'picStore_DISK', '-p', '/data/products/surveillance/fgv100']]);
+    expect(snippets).toEqual([{ path: 'libStore/StorePicMgr.c', line: 513, text: 'int picStore_DISK(void);\nint next;' }]);
+  });
+
+  it('Symbol "X" not found → []（正常答案，不抛错——QA 的「没这段源码」不是故障）', async () => {
+    const run: CliRunner = async () => 'Symbol "NOSUCH_SYMBOL_XYZ" not found in the codebase';
+
+    await expect(codegraphNode(run, '/data/products/surveillance/fgv100', 'NOSUCH_SYMBOL_XYZ')).resolves.toEqual([]);
+  });
+
+  it('命令失败 → 原样上抛（吞错与记审计是调用方职责，本层不碰）', async () => {
+    const run: CliRunner = async () => {
+      throw new Error('codegraph node 失败（exit=1）：boom');
+    };
+
+    await expect(codegraphNode(run, '/data/products/surveillance/fgv100', 'x')).rejects.toThrow('boom');
+  });
+
+  it('有 Location 无围栏 → UnparsableCodegraphOutputError 上抛（唯一解析器纪律：格式漂移必须可观测）', async () => {
+    const run: CliRunner = async () => '**Location:** a/b.c:7\n7\tint x;';
+
+    const caught: unknown = await codegraphNode(run, '/data/products/surveillance/fgv100', 'x').catch((e) => e);
+    expect(caught).toBeInstanceOf(UnparsableCodegraphOutputError);
+  });
+});
+
+describe('spawnCliRunner（真实 spawn 封装）', () => {
+  it('正常退出 → resolve 整段 stdout', async () => {
+    const run = spawnCliRunner('echo');
+
+    await expect(run(['kb-spawn-probe-ok'])).resolves.toContain('kb-spawn-probe-ok');
+  });
+
+  it('二进制不存在 → reject（error 事件原样上抛，不吞）', async () => {
+    const run = spawnCliRunner('__no_such_binary_kb__');
+
+    await expect(run(['node', 'x'])).rejects.toThrow();
   });
 });
