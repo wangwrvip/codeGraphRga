@@ -1609,3 +1609,12 @@ diff 503→error 且不受影响面状态影响）、`canOperateReview` 显隐�
 - **`comet guard verify --apply`：ALL CHECKS PASSED** ⇒ `verify_result=pass`、`phase=archive`、`verified_at=2026-09-20`、`archiveConfirmation=pending`。
 - **代码审查去重说明（已写进报告）**：build 已按 standard 做过最终整分支审查（N-1~N-6 已修/复查），verify 不重复同一 diff，聚焦 spec/tasks 符合性（即正确性/一致性两维）。
 - **⚠ 归档时必办（自本检查点带入）**：① W-4 与 S-9（tasks.md 5.1 记账⑥ 已被 T19 关闭、条目未更新）须进归档结论；② main spec 同步时对齐 §11 的 4 处措辞；③ S-10（`llm-smoke` 在 `pnpm test:int` 下被静默跳过、门判据不同源）建议一并校准。
+
+## 🏁 ARCHIVE 收口（2026-09-20）
+
+- **归档确认**：用户选择「确认归档并立即推送」；`archive-confirm` → `comet archive` **7/7 步成功**（主 spec 合并 +8 需求 / delta-only 残留校验通过 / design doc 与 plan 标注 / change 移入 `archive/2026-09-20-svn-commit-notify-review/`）。
+- **一处归档脚本缺陷（已修）**：归档后的 `.comet.yaml` `handoff_context` 仍指向移动前路径 ⇒ 守卫 FAIL。已用 `comet state set` 改指归档目录内新位置（`…/archive/2026-09-20-…/.comet/handoff/design-context.json`），守卫随之 ALL PASS。**属归档脚本漏改的路径指针，非状态篡改。**
+- **唯一归档提交 `a39b4ab`**：显式 pathspec 暂存（旧目录 21 处删除 + 归档目录 + 三个主 spec + 两处文档标注 + selection 清理），staged diff 核对无夹带，提交后工作树干净。
+- **远端交付：用户裁定「接受本地交付」**——归档时发现**仓库无任何 remote**（`git remote -v` 为空），推送不可达且非瞬时故障；用户选择本地即完成，远端由用户自行处理。`branch_status=handled` 语义按此理解：交付方式已确认，远端动作由用户承担。
+- **selection 已由归档脚本清除**（`.comet/current-change.json` 随归档提交删除）。
+- **遗留（供后续会话/任务参考，均已在各阶段记账）**：N-4 残余（glob 单星/`?` 通道未封）、三条宽面改造（写侧路径归一+回填 / 影响面归属 / 组件测试基建）、`deploy.md` 回归基线为预期值、`llm-smoke` 门判据不同源（S-10）、6.5 两条既有缺陷 A/B。**main spec 措辞对齐清单见 Design Doc §11。**
