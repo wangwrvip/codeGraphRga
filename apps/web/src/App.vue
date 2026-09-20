@@ -6,6 +6,7 @@
       <router-link to="/search">检索</router-link>
       <router-link to="/reviews">评审</router-link>
       <router-link to="/settings/subscriptions">订阅设置</router-link>
+      <router-link to="/settings">个人设置</router-link>
       <router-link to="/notifications">
         <!-- 未读角标：与通知中心列表同源（服务端 unread 是全量未读数，不随 unreadOnly 筛选变） -->
         <el-badge :value="unread" :hidden="!unread" :max="99" data-test="nav-unread">通知</el-badge>

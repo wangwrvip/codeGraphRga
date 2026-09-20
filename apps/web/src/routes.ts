@@ -19,6 +19,8 @@ export const routes: RouteRecordRaw[] = [
   // 订阅设置与通知中心（T16）。两条都是**静态段**路径（不含参数），与下面的 `/browse/...` 通配形状不同，
   // 故不存在「被通配解释成产品/项目」的风险，顺序同样不是正确性前提（机制见上一条注释与 routes.spec.ts）。
   { path: '/settings/subscriptions', component: () => import('./views/SubscriptionsView.vue') },
+  // 个人设置（T6）：PAT 自服务。同为静态段，无通配歧义（机制见上一条注释）
+  { path: '/settings', component: () => import('./views/SettingsView.vue') },
   { path: '/notifications', component: () => import('./views/NotificationsView.vue') },
   // 必须是具名 + 可选的 `:path(.*)?`：vue-router 4 里裸 `*` 编译出的模式不匹配任何路径
   // （matched 为空 → 整页空白），而 `:path(.*)*` 会得到数组参数、BrowseView 的 routePath() 会渲染出空路径。

@@ -181,3 +181,27 @@ export function markNotificationRead(id: number): Promise<void> {
 export function markAllNotificationsRead(): Promise<{ updated: number }> {
   return api.post<{ updated: number }>('/notifications/read-all').then((r) => r.data);
 }
+
+// ---------------------------------------------------------------------------
+// 个人访问令牌 PAT（T6；端点是 T5 的 /me/tokens 自服务三件套）
+// ---------------------------------------------------------------------------
+
+/** PAT 列表行（T5 GET /me/tokens 的六字段安全视图）：绝无 hash/明文；`revokedAt` 非空即已吊销 */
+export interface TokenInfo { id: number; name: string; prefix: string; lastUsedAt: string | null; revokedAt: string | null; createdAt: string }
+
+/**
+ * 明文 token **只在 POST 201 响应里回显这一次**（服务端只存 sha256，列表接口也只有 prefix）。
+ * 前端拿到后只允许在一次性对话框里展示，不得写入任何持久状态（pinia/localStorage）。
+ */
+export function createToken(name: string): Promise<{ id: number; name: string; prefix: string; token: string; createdAt: string }> {
+  return api.post<{ id: number; name: string; prefix: string; token: string; createdAt: string }>('/me/tokens', { name }).then((r) => r.data);
+}
+
+export function listTokens(): Promise<TokenInfo[]> {
+  return api.get<TokenInfo[]>('/me/tokens').then((r) => r.data);
+}
+
+/** 非本人/不存在/已吊销一律 404（服务端不区分原因、不泄露存在性），前端当普通失败提示 */
+export function revokeToken(id: number): Promise<void> {
+  return api.delete(`/me/tokens/${id}`).then(() => undefined);
+}
