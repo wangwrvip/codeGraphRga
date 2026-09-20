@@ -1382,7 +1382,7 @@ EOF
 - Consumes: T1–T14 全部产物；dev 环境（pg/redis/api/web/mcp）。
 - Produces: 可复核的 E2E 记录 + 用户/管理员文档 + 全量勾选的 tasks.md。
 
-- [ ] **Step 1: 起服务并生成 PAT**
+- [x] **Step 1: 起服务并生成 PAT**
 
 ```bash
 pnpm dev:pg && pnpm migrate
@@ -1392,20 +1392,20 @@ API_URL=http://127.0.0.1:3100 pnpm smoke          # 既有冒烟基线仍绿
 # 登录 + 生成 PAT（curl 同 T12 Step 4），token 只在此处记录进 E2E 文档的脱敏形态（前 8 位 + ***）
 ```
 
-- [ ] **Step 2: Claude Code 实测接入（tasks 4.1，spec「Claude Code 查询」场景原文）**
+- [x] **Step 2: Claude Code 实测接入（tasks 4.1，spec「Claude Code 查询」场景原文）**
 
 ```bash
 claude mcp add -t http kb http://127.0.0.1:3110/mcp -H "Authorization: Bearer kbp_..."
 ```
 在新 Claude Code 会话中依次：① 问「FGV100 的 picStore_DISK 在哪、被谁调用」触发 kb_explore；② 追问「这个文件最近的提交历史/这几次改动改了什么」触发 kb_svn_history log/diff；③ 问项目清单触发 kb_projects。记录：工具入参/返回摘要、absoluteUrl 是否可点、错误路径（无效 token 被拒一次作对照）。全程记录进 `e2e-ai-qa-and-mcp.md`（命令 + 输出片段 + 时间）。web `/qa` 页浏览器手测一轮（流式渲染/引用跳转/cached 徽标/degraded 横幅）并记录——浏览器 UI 不做机器验证（仓规），在「已知限制」中声明。
 
-- [ ] **Step 3: 写三份文档**
+- [x] **Step 3: 写三份文档**
 
 - `qa-guide.md`：问答页使用（会话/多轮/缓存徽标/降级横幅/剥离提示含义）；防幻觉三闸的通俗解释与「漏写标记不判失败」的边界（§5.3）；`KB_QA_*` 配置说明；「未找到」是正常应答。
 - `mcp-access-setup.md`：MCP server 部署形态（HTTP streamable stateless、容器内 3100）；`claude mcp add` 接入示例（含 Bearer 头）；三工具入参/输出契约表（§6.3）；限流与 429 语义；「kb_projects 不写审计」「log 直读不补队（asOf 提示）」的已知边界；SDK 锁 1.30.0。
 - `pat-management.md`：token 生成（一次性明文）/吊销/last_used_at 语义；安全设计（sha256 入库、401 不泄露存在性、前缀辨认）；与 Web 权限等同（无 admin 工具面）的边界。
 
-- [ ] **Step 4: CLAUDE.md / AGENTS.md 速览段 + tasks.md 全量勾选核对**
+- [x] **Step 4: CLAUDE.md / AGENTS.md 速览段 + tasks.md 全量勾选核对**
 
 CLAUDE.md（及 AGENTS.md 同步）在「提交-通知-评审-AI 速览」后追加一段「问答与 MCP 速览」：kb-core 共享层、QA SSE 三闸与降级、MCP 三工具/PAT/限流、6 个新变量、**products/ 只读原则不变（MCP 挂载 :ro）**。
 ```bash
@@ -1414,7 +1414,7 @@ grep -n '\- \[x\]' openspec/changes/ai-qa-and-mcp/tasks.md    # 预期 11 行
 ```
 逐条对照映射表核对 11 项全部有交付与验证证据（测试输出 / E2E 文档）。有阻塞未完成项保持未勾选并写明原因。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add docs/kb-platform CLAUDE.md AGENTS.md openspec/changes/ai-qa-and-mcp/tasks.md
