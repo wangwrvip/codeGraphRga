@@ -1320,7 +1320,7 @@ EOF
 - Consumes: T1–T13 全部产物；dev 库的 FGV100 项目（实查）
 - Produces: 真实 LLM 问答冒烟证据 + 真 DB 三工具冒烟证据 + 本 change 机器可验证验收基线。
 
-- [ ] **Step 1: 写 `qa-smoke.int.spec.ts`（真 LLM + FGV100 真问题）**
+- [x] **Step 1: 写 `qa-smoke.int.spec.ts`（真 LLM + FGV100 真问题）**
 
 **判门（唯一形态，全局约束——不许裸读 process.env.KB_LLM_*）**：
 ```ts
@@ -1334,7 +1334,7 @@ describe.skipIf(!RUN)(...)
 2. `同一问再问一次 → meta.cached=true 且无新 LLM 调用（缓存命中，spec 场景）`——若第一次因 LLM 波动未产出可缓存答案，用例允许断言「第二次要么 cached 要么重新回答」，并输出两种证据之一（不硬造确定性）
 3. `检索空问题（构造不存在符号的英文词）→ 固定「未找到」文案 + done（三级降级实测；无 error 事件）`
 
-- [ ] **Step 2: 写 `mcp-smoke.int.spec.ts`（真 DB + 真 workdir 三工具各一发）**
+- [x] **Step 2: 写 `mcp-smoke.int.spec.ts`（真 DB + 真 workdir 三工具各一发）**
 
 判门同上（`KB_IT=1` + fgv100 ready）。直连 InMemoryTransport + 真 deps（ds 连 dev 库 kb——**只读操作 + kind='mcp' 审计写入**；跑前记录 sync_events 计数供用例 4 断言）：
 1. `kb_projects → 含 surveillance/fgv100 行`
@@ -1343,12 +1343,12 @@ describe.skipIf(!RUN)(...)
 4. `kb_svn_history action=diff rev=<fgv100 最新 revision> → unified diff 文本非空（svn URL 真连）`
 5. `审计：explore/history 后 sync_events 新增 2 行 kind='mcp'`
 
-- [ ] **Step 3: 跑冒烟（允许环境性 skip，但 skip 必须输出原因）**
+- [x] **Step 3: 跑冒烟（允许环境性 skip，但 skip 必须输出原因）**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/qa-smoke.int.spec.ts apps/mcp/test/mcp-smoke.int.spec.ts --no-file-parallelism`
 Expected: 若环境就绪则全绿；任何 skip 必须在输出中可见原因（判门同源杜绝静默跳过）。若 LLM 端点故障，据实记录到 T15 文档（「没看成」与「看过了没问题」分开记录）。
 
-- [ ] **Step 4: 全量回归（本 change 机器可验证验收基线）**
+- [x] **Step 4: 全量回归（本 change 机器可验证验收基线）**
 
 ```bash
 pnpm -r build
@@ -1357,7 +1357,7 @@ KB_IT=1 pnpm test:int
 ```
 Expected: 全部通过。把三行输出（通过数/文件数）原样记入 T15 文档。
 
-- [ ] **Step 5: 提交（勾选 1.1——llm-client 复用 + 冒烟验收确认在此闭合）**
+- [x] **Step 5: 提交（勾选 1.1——llm-client 复用 + 冒烟验收确认在此闭合）**
 
 ```bash
 git add apps/api/test/qa-smoke.int.spec.ts apps/mcp/test/mcp-smoke.int.spec.ts openspec/changes/ai-qa-and-mcp/tasks.md
