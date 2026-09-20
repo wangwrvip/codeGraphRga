@@ -691,7 +691,7 @@ EOF
   export function assembleQaContext(input: AssembleInput, budgetChars: number): AssembleResult
   ```
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测（extract-terms.spec + assemble-context.spec + source.spec 追加）**
 
 `extract-terms.spec.ts`：
 1. `英文问题 'picStore_DISK 调用者' → ['picStore', 'disk'] 类拆分（camelCase/snake_case 都拆），去重 ≤8`
@@ -712,21 +712,21 @@ EOF
 3. `codegraphNode：fake runner 抛错 → 原样上抛（调用方记审计）`
 4. `codegraphNode：有 Location 无围栏 → UnparsableCodegraphOutputError 上抛（唯一解析器纪律）`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/api/src/qa packages/kb-core/src/source.spec.ts`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 纯函数照 Produces；kb-core source.ts 追加执行封装（不改既有三导出）。
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run apps/api/src/qa packages/kb-core && pnpm test:unit && pnpm -r build`
 Expected: 全绿。（接线断言在 T9——这些纯函数的调用方是 qa.service，int 覆盖。）
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/api/src/qa packages/kb-core/src
