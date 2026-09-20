@@ -888,13 +888,13 @@ EOF
   11. **一级重试**：chatStream 抛超时/网络错 → 重试一次（**新 sessionId**）；仍失败 → **二级降级**：`degraded{mode:'retrieval-only', hits}` + `appendAssistant(..., { degraded:true })`；llm=null 直接二级。降级告警去重：每 (project, hour) 至多一条 `writeAudit qa/info { reason:'llm-unavailable' }`（进程内 Set 记 (projectId, hourBucket)）。
   12. `done{citations, cached:false, stripped, elapsedMs}`；`appendAssistant` 落库（citations 存 jsonb）；**degraded=false 才写缓存**：`getRepository(QaCacheEntity).upsert([row], ['key'])`（repository 写入，不用 raw query——全局陷阱）；缓存写入后 best-effort 清理过期行（`DELETE ... WHERE created_at < now() - TTL`，进程内每 10 分钟一次，**不判返回值**）。
 
-- [ ] **Step 1: 写失败单测 `qa-concurrency.spec.ts`**
+- [x] **Step 1: 写失败单测 `qa-concurrency.spec.ts`**
 
 1. `全局 max=4：4 个不同用户 acquire 全成功，第 5 个抛 429`
 2. `单用户并发 1：同用户第二个 acquire 抛 429（其他用户不受影响）`
 3. `release 后可再 acquire`
 
-- [ ] **Step 2: 写失败集成测试 `apps/api/test/qa.int.spec.ts`**
+- [x] **Step 2: 写失败集成测试 `apps/api/test/qa.int.spec.ts`**
 
 骨架照 tokens.int.spec.ts（Nest + supertest + kb_test；项目夹具 index_status='ready'、workdir 指向临时目录含假 `.codegraph/codegraph.db`——FTS/符号面注入 fake `CodegraphQueryClient` 到 QaModule 或直接构造 QaService 注入 fake retrieval）。**LLM 一律 fake**（`chat` 返回固定 terms JSON；`chatStream` 为 async 生成器 yield 固定句子，记录调用次数与 sessionId）。SSE 断言方式：supertest 收完整响应体后按 `event:` 行解析。
 
@@ -912,21 +912,21 @@ EOF
 11. `提词兜底：fake chat 返回非法 JSON → 启发式兜底且 sync_events 有 kind='qa' 的 extract 审计`
 12. `越权：会话存在但不属于当前用户 → 404（不泄露存在性）`
 
-- [ ] **Step 3: 跑测试确认失败**
+- [x] **Step 3: 跑测试确认失败**
 
 Run: `pnpm vitest run apps/api/src/qa && KB_IT=1 pnpm vitest run apps/api/test/qa.int.spec.ts --no-file-parallelism`
 Expected: FAIL——模块不存在 / Cannot POST。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 照 Interfaces 与编排顺序实现；qa.module providers 照 search.module 模式（`QaService, QaSessionService, CodegraphQueryClient` + QaConcurrency 值提供）；app.module imports 追加。LLM 装配：`cfg.llm.baseUrl && apiKey && model` 三者齐 → `createLlmClient`，否则 null（判门走 cfg 对象，不裸读 env）。
 
-- [ ] **Step 5: 跑测试确认通过 + 回归**
+- [x] **Step 5: 跑测试确认通过 + 回归**
 
 Run: `pnpm vitest run apps/api/src/qa && KB_IT=1 pnpm vitest run apps/api/test/qa.int.spec.ts --no-file-parallelism && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 6: 勾选并提交**
+- [x] **Step 6: 勾选并提交**
 
 勾选 tasks.md `2.1`、`2.2`、`2.3`（整条；1.1 的「QA 接入」部分完成，勾选等 T14 冒烟）。
 

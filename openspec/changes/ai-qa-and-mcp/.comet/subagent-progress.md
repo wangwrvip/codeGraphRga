@@ -7,12 +7,13 @@
 
 ## 当前 task
 
-- plan task 唯一文本: Task 9: api qa 模块——会话 CRUD + SSE 端点 + 编排 + 降级三级 + 并发护栏
-- 映射 OpenSpec task: 2.1 / 2.2 / 2.3 整条——计划 Step 6 由实现者自行勾选 tasks.md 并随实现提交；1.1 的 QA 接入部分完成，勾选等 T14 冒烟
+- plan task 唯一文本: Task 10: web QaView.vue + qa-view-model.ts + qa-wiring 接线 spec
+- 映射 OpenSpec task: 2.4——计划 Step 6 由实现者自行勾选 tasks.md 2.4 并随实现提交
 - 阶段: dispatching
-- 风险预判: 全信号命中——跨模块（T2/T3 kb-core + T4 实体 + llm-client 消费 + Nest 接线）、公共 API（SSE 端点 + /qa/sessions REST）、并发共享状态（QaConcurrency 全局/用户两级 + 降级告警去重进程内 Set）、schema 消费面（qa_* 实体 repository upsert 写入）、diff 必 >200 → 必派 reviewer
-- 勾选注意: 6 个计划复选框；首步骤「写失败单测 `qa-concurrency.spec.ts`」含文件名预计唯一；通用标题勾选前仍逐个验唯一性
-- 下游派发要点（T9 必读）: ①共享单例 Retrieval（池为实例字段，T3 审查 D1）；fullTextSearch 按现签名消费，projectId 形参是否收窄以报告记录供 T12/最终审查决定；②顺带补 T7 Ruling 5「## 检索命中」清单段正向断言（assemble-context.spec.ts 追加，协调者授权，落 git add apps/api/src/qa 面内）；③顺带补 T8 MINOR-1：citation-guard.spec.ts 补「known 命中但 resolve 返 null → 整句剥离」专属单测（同授权）；④qa_cache 写入用 repository upsert（禁 raw query），清理 DELETE 不判返回值；⑤LLM 判门走 cfg 对象不裸读 env；⑥userId 一律来自 session；int SSE 断言收全响应体后按 event: 行解析
+- 风险预判: 安全敏感面轻度（SSE 流式前端消费 + fetch credentials:'include'）+ 公共 API 面（api.ts 追加会话/问答函数）+ diff 可能 >200 → 派 reviewer；纯 apps/web 前端，无后端/schema/并发面；仓规禁 .vue 组件测试——防线 = view-model 纯函数 spec + 源码断言 + vue-tsc
+- 勾选注意: 6 个复选框；Step 3「跑测试确认失败」/Step 4「实现」/Step 6「勾选并提交」与 T10 未勾行同文——T9 勾选已用上下文消解，T10 勾选前同样逐个验唯一性（unchecked 重名靠 Run 行/勾选对象行上下文区分）
+- 下游派发要点（T10 必读）: ①T6 MINOR-1 顺带收紧 qa-wiring 既有断言（如 await 形态）——协调者授权（T10 本就追加 qa-wiring.spec.ts）；②markdown 渲染器禁令（§13.5）是硬约束，源码断言钉住（marked/markdown-it 等关键词零命中）；③SSE 拆包器跨 chunk 缓冲 + 坏帧跳过不抛是核心纯函数面；④消费 T9 真实 REST 契约（QaMessageView 字段 id/role/content/citations/cached/degraded/createdAt；SSE 端点 POST /projects/:id/qa）
+- 后续任务备忘（自本块起累积）: T14 冒烟前统一清 kb_test 的 dbg9 族残留（projects id=1700 + 挂接 qa_sessions/qa_messages/sync_events 各行，T9 审查 M1 实测）；T12 派发注意三池存档（MCP 独立进程第三池，极端 CLI 并发≈3+3+3；若终审需进程级统一属独立重构不得顺手做）；终审 triage 累积：T1 describe 组织 + budgetFromEnv 端口注释、T2 薄壳多余 re-export getProjectRowCore、T9 M2 appendUser→beginAssistant 非事务窗口、降级答案短路人轮回放取舍（T14/终审）
 
 ## 已完成 task 摘要
 
@@ -24,3 +25,4 @@
 - T6: complete（实现 3c25e41；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 1 不要求整改：qa-wiring 源码断言文本级上限系简报明文规定的机制、与既有 notifications-wiring 同档 → T10 写 QaView 部分时如余力顺带收紧（如 await 形态）；明文一次性展示语义逐行核实成立（唯一持有点 created ref、@closed 置 null、零持久化、警示在 el-alert 标题）、Ruling 2 为实测有效的新加强断言；reviewer 复跑 web 103/103 + build 0 + unit 778/77 + 控制字节 6×0；api.ts 纯追加零删改；unit 基线 773→778 / 77 files）
 - T7: complete（实现 dbcf970；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 2 不要求整改：报告分文件统计与 numstat 不符（仅留档准确性，总数一致）、Ruling 5「## 检索命中」清单渲染无正向断言 → T9 顺带补；Produces 契约逐行相符、与 codegraph-client run 并排比对逐行同构、既有三导出零删改（-2 行确证 import/汇出扩名）、7 条 Ruling 全部成立；reviewer 复跑 qa+kb-core 88/88 + unit 799/79 + build 0 + 控制字节 7×0；unit 基线 778→799 / 79 files；勾选裁定：首步骤标题与 T8 重名 → 最小修正为「写失败单测（extract-terms.spec + assemble-context.spec + source.spec 追加）」）
 - T8: complete（实现 f81949c；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 1 不要求整改：Ruling 2 防御分支（known 命中但 resolve 返 null → 整句剥离）无专属单测 → T9 顺带补；reviewer 以 --experimental-transform-types 独立行为探针超越既有测试（9 句边界字符逐一成句、3-delta 跨缓冲、sha256('[]') 独立复核）、5 Ruling 5/5 成立、cannot-verify 2/2 归属正确（生产 resolve/known → T9、SSE 传输层 → T9+T14）；门禁复跑 qa 5 files/28 tests + unit 82/812 + build 0 + 控制字节 6×0；unit 基线 799→812 / 82 files；T8 首步骤经 T7 修正后天然唯一，task-checkoff 直接 PASS）
+- T9: complete（实现 adf24e3；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 2 不要求整改：M1 kb_test dbg9 族残留且报告「无残留」自报失实（实测 projects id=1700+session 1+messages 2+sync_events 1）→ T14 冒烟前统一清库、M2 appendUser→beginAssistant 非事务窗口错答回放边角 → 终审 triage；R1 双池裁定无问题——四证据链（设计 §3=信号量工厂语义、T3-D4 既判、白名单内唯一合规形态、QA 面自有 4+1 护栏兜底），T12 后三池存档备查；R12 依赖追加（@kb/llm-client workspace:*）核实构建必需且与五先例同构；12 Ruling 全属实（含占位行方案、读取时点真 bug 修复、显式 200）；观察项：降级答案可经重复短路人轮回放（简报字面实现）→ T14/终审定夺；门禁亲跑 qa 6/32 + int 12/12 + unit 83/816 + build 0 + 控制字节 14×0 + 授权三处恰面内；tasks.md 2.1/2.2/2.3 已随实现勾选（本 change 首个 OpenSpec 勾选点）；unit 基线 812→816 / 83 files）
