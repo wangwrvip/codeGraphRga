@@ -7,9 +7,11 @@
 
 ## 当前 task
 
-- plan task 唯一文本: Task 5: kb-core pat.ts + projects-meta.ts + api /me/tokens 自服务端点
-- 映射 OpenSpec task: 无本任务勾选点（底座）：kb-core pat.ts → 3.1（T11 PAT 鉴权中间件消费）；projects-meta.ts → 3.2（kb_projects 工具消费）；/me/tokens 端点支撑 4.3 的 token 管理说明
+- plan task 唯一文本: Task 6: web SettingsView.vue（PAT 管理）+ /settings 路由 + 接线断言
+- 映射 OpenSpec task: 无直接勾选点（PAT 管理前端为 3.1 令牌获取入口与 4.3 token 管理说明的配套面）
 - 阶段: dispatching
+- 风险预判: 安全敏感面轻度命中（token 明文一次性展示 UI 面，须钉「关闭后不可再见」语义）+ diff 可能 >200 → 派 reviewer；纯 apps/web 前端，无后端/schema/并发面；仓规禁止 .vue 组件测试，接线由源码断言 spec 钉住
+- 勾选注意: 5 个复选框；Step 1「写失败测试」/Step 5「提交」等通用标题勾选前必须先验唯一性，不唯一则最小修正计划标题后再 task-checkoff
 - 风险预判: 安全敏感面命中（PAT 生成/校验、明文唯一一次回显、无存在性泄漏、last_used_at 节流写）+ 公共 API 契约命中（新 REST 端点 /me/tokens）→ 必派 reviewer
 - 勾选注意: 7 个复选框；首步骤标题含 pat.spec.ts 文件名预计唯一；Step 2「跑单测确认失败」/Step 7「提交」等通用标题勾选前必须先验唯一性，不唯一则最小修正计划标题后再 task-checkoff
 
@@ -19,3 +21,4 @@
 - T2: complete（实现 a16c1dd；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 2：薄壳多余 re-export getProjectRowCore → 留最终审查 triage、RED 不可 git 复现 → 无需行动；实现者 3 条 Ruling 审查核实成立；全量 752/752 + int 274）
 - T3: complete（实现 f5e5a85；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 2：fullTextSearch projectId 形参未用（简报签名如此）→ T9/T12 消费后决定收窄、信号量池为 Retrieval 实例字段 → T9/T12 应共享单例（列入下游派发要点）；审查独立复跑 67/765/19 + 双 tsc + 控制字节全数复现，semaphore/fts blob 逐字节相等，剥离唯一化过度剥离双向分析通过，callees Ruling 与并发 D1（SearchService 单例、池未退化）核实成立；752→765 + 三个未改动 int spec 19 全绿；勾选裁定：首步骤标题与 T7/T8 重名 → 最小修正为「写失败单测（retrieval.spec + history-core.spec）」）
 - T4: complete（实现 63527e5；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 2 均不要求整改：down() 防御性 IF EXISTS、类级 @Index 与 DDL 同名约束并存系既有实体模式仅记录；9 项核实全过，reviewer 独立复跑 int 8/8 + unit 765 + tsc 0 + dev 库 \dt 18 表 + pg_constraint/pg_indexes 抽查；实现者 5 条 Ruling 5/5 核实成立；unit 基线 765 保持）
+- T5: complete（实现 0448413；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 3 均不要求整改：报告非承重数字自报失实（承重数字全对，改报告习惯）、'Not Found' 英文消息沿用 hooks 防枚举先例、已吊销 DELETE→404 腿无显式 int 用例 → T11 派发要点顺带补；安全红线 8 项独立核实全过（含 Ruling 3 写侧存在性静默属实），3 条 Ruling 全成立；reviewer 复跑 int 7/7 + kb-core 67 + unit 773/76 + build 0 + 控制字节 10/10；unit 基线 765→773 / 76 files；task-checkoff 语义核实：纯校验器（comet-runtime.mjs:14079），要求文本全文件唯一且已勾选，零写入）

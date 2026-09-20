@@ -540,7 +540,7 @@ EOF
   - `POST /me/tokens` body `{ name: string }`（非空、≤64，class-validator）→ 201 `{ id, name, prefix, token, createdAt }`——**token 唯一一次明文回显**
   - `DELETE /me/tokens/:id` → 204（非本人/不存在/已吊销 → 404）
 
-- [ ] **Step 1: 写失败单测 `packages/kb-core/src/pat.spec.ts`**
+- [x] **Step 1: 写失败单测 `packages/kb-core/src/pat.spec.ts`**
 
 1. `generatePat：token 以 kbp_ 开头、总长 47（4+43）、仅 base64url 字符集；hash = sha256(token) 十六进制 64 位；prefix = token 前 8 位`
 2. `hashPat 与 generatePat().hash 一致`
@@ -548,12 +548,12 @@ EOF
 4. `verifyPat：fake ds 返回有效未吊销行 + JOIN users 行 → PatIdentity 正确，且 last_used_at 距上次 ≥60s 时发生 UPDATE、<60s 时不发生（记录 query 调用断言）`
 5. `verifyPat：hash 查无行 / revoked_at 非空 → 一律 null（错误信息不得区分原因）`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run packages/kb-core/src/pat.spec.ts`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 3: 写失败集成测试 `apps/api/test/tokens.int.spec.ts`**
+- [x] **Step 3: 写失败集成测试 `apps/api/test/tokens.int.spec.ts`**
 
 骨架照抄 `apps/api/test/hooks.int.spec.ts`（NestFactory + supertest + cookie 登录 + kb_test）。用例：
 1. `POST 生成 → 201 响应含 token（kbp_ 前缀）；DB 里只有 sha256（SELECT token_hash 断言长度 64 且 ≠ 明文）、prefix 落库`
@@ -564,21 +564,21 @@ Expected: FAIL——模块不存在。
 6. `未登录 → 401；普通 user 角色可自服务（不要求 admin）`
 7. `name 空/超 64 → 400 中文错误`
 
-- [ ] **Step 4: 跑测试确认失败**
+- [x] **Step 4: 跑测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/tokens.int.spec.ts --no-file-parallelism`
 Expected: FAIL——`Cannot POST /api/me/tokens`（404）。
 
-- [ ] **Step 5: 实现**
+- [x] **Step 5: 实现**
 
 pat.ts/projects-meta.ts 按 Produces（随机源 `crypto.randomBytes`，base64url 手写 `.toString('base64url')`）；tokens 三件套 + app.module 追加。**接线断言即用例 3**（verifyPat 有 api 侧调用方；MCP 侧在 T11 再接）。
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/tokens.int.spec.ts --no-file-parallelism && pnpm vitest run packages/kb-core && pnpm test:unit && pnpm -r build`
 Expected: 全绿。
 
-- [ ] **Step 7: 提交**
+- [x] **Step 7: 提交**
 
 ```bash
 git add packages/kb-core/src apps/api/src/tokens apps/api/src/app.module.ts apps/api/test/tokens.int.spec.ts
