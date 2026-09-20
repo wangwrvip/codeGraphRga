@@ -70,8 +70,9 @@ describe('问答页（QaView）接线', () => {
     // askQuestion（fetch → getReader → TextDecoder → parser.push → onEvent），
     // QaView 只消费其余三个纯函数——每个 import 都是真实调用，不存在摆设式 import。
     expect(apiSrc).toMatch(/import\s*\{[^}]*createSseParser[^}]*\}\s*from\s*'\.\/views\/qa-view-model'/);
-    // 拆包器实现在 view-model 模块里（唯一份），api.ts 里只允许出现 import 不允许出现实现
-    expect(apiSrc).not.toMatch(/function\s+createSseParser/);
+    // 拆包器实现在 view-model 模块里（唯一份），api.ts 里只允许出现 import 不允许出现实现；
+    // 声明形态一并拦截：function 声明与 const/let/var 箭头函数（T10 审查 M-2 收紧）
+    expect(apiSrc).not.toMatch(/\b(?:function|const|let|var)\s+createSseParser\b/);
   });
 
   it('QaView.vue 源码调用 askQuestion（api 函数被消费）', () => {
@@ -119,5 +120,25 @@ describe('问答页（QaView）接线', () => {
 
   it('导航挂「问答」入口（App.vue）', () => {
     expect(appSrc).toMatch(/to="\/qa"/);
+  });
+
+  it('QaView.vue 两处对话行取尾都有 undefined 守卫（T10 审查 I-1：空 turns 上不得抛 TypeError）', () => {
+    // 两条普通可达路径会在空 turns 上取尾得 undefined：
+    // ① 流式进行中切换项目清空 turns，流内下一事件到达 onEvent——无守卫时抛错中断
+    //    askQuestion 的读取循环，回答中途静默断流无提示；
+    // ② 首问建会话失败（createQaSession/listQaSessions 在任何对话行追加之前）直接进
+    //    catch——无守卫时 TypeError 吞掉 ElMessage.error，用户得不到任何失败提示。
+    expect(qaViewSrc).toMatch(
+      /const last = turns\.value\[i\];\s*if \(!last \|\| last\.role !== 'assistant'\) return;/,
+    );
+    // catch 侧用「有尾且为助手回合」的正向合取守卫包裹回合修复（不带早退 return），
+    // 失败 toast 落在守卫之外恒执行——空 turns 时跳过修复但保留提示
+    expect(qaViewSrc).toMatch(/if \(last && last\.role === 'assistant'\) \{/);
+  });
+
+  it('问答页项目下拉在流式期间禁用（T10 审查 I-1：流式中切项目清空 turns 会撕裂进行中的回合）', () => {
+    // 与同页输入框/发送键同款 :disabled="streaming"，从交互源头阻断切换；
+    // onEvent 的取尾守卫是纵深防御，两者叠加闭环
+    expect(qaViewSrc).toMatch(/<el-select[^>]*:disabled="streaming"[^>]*>/);
   });
 });

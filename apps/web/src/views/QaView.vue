@@ -1,7 +1,7 @@
 <template>
   <div class="qa">
     <aside class="side">
-      <el-select v-model="projectId" placeholder="选择项目" style="width: 100%" data-test="qa-project" @change="onProjectChange">
+      <el-select v-model="projectId" placeholder="选择项目" style="width: 100%" :disabled="streaming" data-test="qa-project" @change="onProjectChange">
         <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
       </el-select>
       <el-button type="primary" style="width: 100%; margin-top: 8px" :disabled="!projectId" data-test="qa-new-session" @click="newSession">
@@ -180,10 +180,12 @@ async function send(): Promise<void> {
       projectId.value,
       { sessionId: sessionId.value, question },
       (e) => {
-        // 每个事件归约到最后一行（就是本回合）并换引用触发重渲染
+        // 每个事件归约到最后一行（就是本回合）并换引用触发重渲染。
+        // turns 可能已不剩对话行（异常路径下被清空）：无尾或尾不是助手回合就丢弃该事件，
+        // 绝不在此抛 TypeError——回调抛错会中断 askQuestion 的读取循环，回答中途静默断流
         const i = turns.value.length - 1;
         const last = turns.value[i];
-        if (last.role !== 'assistant') return;
+        if (!last || last.role !== 'assistant') return;
         turns.value[i] = { role: 'assistant', state: applyEvent(last.state, e) };
       },
       abort.signal,
@@ -195,7 +197,9 @@ async function send(): Promise<void> {
     // 流中途的失败由服务端以 error 事件下发，走 onEvent 落进回合提示条，不抛异常
     const i = turns.value.length - 1;
     const last = turns.value[i];
-    if (last.role === 'assistant') {
+    // turns 可能为空（首问建会话失败发生在任何对话行追加之前）：无回合可修就跳过修复，
+    // 但失败提示必须照常弹出，不得被 TypeError 吞掉
+    if (last && last.role === 'assistant') {
       if (last.state.answerText === '' && !last.state.notices.length) {
         turns.value = turns.value.slice(0, i); // 一个事件都没到：摘掉空占位回合
       } else {

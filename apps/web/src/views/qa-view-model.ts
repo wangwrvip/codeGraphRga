@@ -26,7 +26,7 @@ function parseFrame(frame: string): QaSseEvent | null {
   let event = '';
   const dataLines: string[] = [];
   for (const raw of frame.split('\n')) {
-    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw; // 容忍 CRLF 行尾
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw; // 行尾容忍 CRLF（帧边界仍以 LF 空行为准，服务端恒 LF）
     if (line === '' || line.startsWith(':')) continue; // 空行 / SSE 注释行
     if (line.startsWith('event:')) event = line.slice('event:'.length).trimStart();
     else if (line.startsWith('data:')) dataLines.push(line.slice('data:'.length).trimStart());
