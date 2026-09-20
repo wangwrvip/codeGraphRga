@@ -1067,7 +1067,7 @@ EOF
   ```
   `apps/mcp/package.json`：`name: "@kb/mcp"`；`scripts: { "start:dev": "node --watch src/main.ts", "build": "tsc -p tsconfig.json" }`（node22 可直跑 TS 则用 --watch src/main.ts，否则 tsc -p --watch——以本机 node 22.23 实测为准，构建产物必须 `dist/main.js` 供 compose `command` 使用）；`dependencies`: `"@modelcontextprotocol/sdk": "1.30.0"`（**精确锁**）、`"zod": "^3.24"`、`"@kb/shared"/"@kb/svn-client"/"@kb/codegraph-client"/"@kb/kb-core"/"@kb/db": "workspace:*"`、`typeorm`。
 
-- [ ] **Step 1: 建包骨架 + 依赖可达性验证（一次）**
+- [x] **Step 1: 建包骨架 + 依赖可达性验证（一次）**
 
 ```bash
 pnpm install          # .npmrc 代理已在；锁 @modelcontextprotocol/sdk 1.30.0
@@ -1075,7 +1075,7 @@ node -e "require('./node_modules/.pnpm/@modelcontextprotocol+sdk@1.30.0/node_mod
 ```
 Expected: install 成功且 SDK 解析为 1.30.0。若代理失败，按 network-proxy 记忆检查 `192.168.50.32:7890` 代理后重试，不锁版本以外的版本。
 
-- [ ] **Step 2: 写失败单测**
+- [x] **Step 2: 写失败单测**
 
 `auth.spec.ts`：
 1. `extractBearer('Bearer kbp_x') → 'kbp_x'；'bearer x'/undefined/'Basic x' → null`
@@ -1093,16 +1093,16 @@ Expected: install 成功且 SDK 解析为 1.30.0。若代理失败，按 network
 4. `限流：limiter 注入 burst=1 → 第 2 个合法请求 429`
 5. `GET/DELETE /mcp → 405`
 
-- [ ] **Step 3: 跑单测确认失败**
+- [x] **Step 3: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/mcp`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 照 Produces；stateless 模式照 SDK 1.30 的 `StreamableHTTPServerTransport`（`sessionIdGenerator: undefined`）。**注意**：SDK import 路径按其 1.30 d.ts 实测（`.../server/streamableHttp.js` 与 `.../server/mcp.js`），以 node_modules 内实际类型为准，不凭记忆写。
 
-- [ ] **Step 5: 跑单测确认通过 + 手工起进程冒烟**
+- [x] **Step 5: 跑单测确认通过 + 手工起进程冒烟**
 
 Run: `pnpm vitest run apps/mcp && pnpm --filter @kb/mcp build`
 ```bash
@@ -1113,7 +1113,7 @@ kill %1
 ```
 Expected: 全绿 + 两个 curl 断言成立。
 
-- [ ] **Step 6: 勾选并提交**
+- [x] **Step 6: 勾选并提交**
 
 勾选 tasks.md `3.1`（PAT 鉴权/审计占位——审计 detail 在 T12 落，鉴权与限流本任务成立；若审慎可等 T12 一并勾，二选一后在 tasks.md 行尾注明）。
 

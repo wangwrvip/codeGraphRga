@@ -7,12 +7,12 @@
 
 ## 当前 task
 
-- plan task 唯一文本: Task 11: apps/mcp 骨架——HTTP 进程 + stateless 传输 + PAT 鉴权 + 限流 + healthz
-- 映射 OpenSpec task: 3.1——计划 Step 6 勾选二选一（本任务勾 or 等 T12 一并勾），二选一后在 tasks.md 行尾注明
-- 阶段: dispatching（T10 已收口 a9c120d + 复审 ADDRESSED；T11 简报生成后派发实现者）
-- 风险预判: 公共 API 面（新 workspace 包 @kb/mcp + 根 package.json dev:mcp script + pnpm-lock 变更）+ 外网依赖安装（@modelcontextprotocol/sdk 1.30.0 精确锁，需代理）+ 新进程面（node:http 非 Nest）+ 授权面外溢（T5 MINOR-3 顺带补 int 用例）→ 派 reviewer
-- 下游派发要点（T11 必读）: ①pnpm install 走 .npmrc 代理（192.168.50.32:7890，失败按 network-proxy 记忆排查）；SDK 精确锁 1.30.0 不上浮；②apps/mcp 是新 workspace 成员——先核实 pnpm-workspace.yaml 已含 apps/*；③SDK import 路径按 node_modules 实际 d.ts 写（.../server/streamableHttp.js 与 .../server/mcp.js），不凭记忆；④tasks.md 3.1 勾选二选一 + 行尾注明；⑤协调者授权追加：T5 审查 MINOR-3 顺带补 apps/api/test/tokens.int.spec.ts 已吊销 token DELETE→404 显式用例（pathspec 显式含该文件）；⑥Step 5 手工冒烟需 dev pg（pnpm dev:pg；KB_MCP_PORT=3110 + 两条 curl）；⑦task-checkoff 规范文本传整行含 `**`（T10 实证）
-- 后续任务备忘（自本块起累积）: T14 冒烟前统一清 kb_test 的 dbg9 族残留（projects id=1700 + 挂接 qa_sessions/qa_messages/sync_events 各行，T9 审查 M1 实测）；T12 派发注意三池存档（MCP 独立进程第三池，极端 CLI 并发≈3+3+3；若终审需进程级统一属独立重构不得顺手做）；终审 triage 累积：T1 describe 组织 + budgetFromEnv 端口注释、T2 薄壳多余 re-export getProjectRowCore、T9 M2 非事务窗口、降级答案短路人轮回放取舍（T14/终审）、T10 M-3 流式中新建会话按钮无禁用（与流式互斥收口一并考虑）
+- plan task 唯一文本: Task 12: apps/mcp 三工具——kb_explore / kb_svn_history / kb_projects + 审计
+- 映射 OpenSpec task: 3.2（MCP 三工具 + 审计 detail 由本任务落）
+- 阶段: dispatching（T11 已收口：feat 0d0d399 + test ad21955 + 审查 Approved（C0/I0/M2，MINOR-1 成功路径 200 未钉→T12 顺带、MINOR-2 顶层 catch 静默→T12 顺带）+ 六框勾选 + TASK_CHECKOFF PASS；T12 简报生成后派发实现者）
+- 风险预判: 公共 API 面（MCP 三工具 = 对外新面）+ 跨模块消费（T3 retrieval / T2 audit / T7-T8 QA 纯函数）+ products/ 只读边界下的工具实现 + diff 可能 >200 → 派 reviewer
+- 下游派发要点（T12 必读）: ①三池存档：MCP 进程为第三检索信号量池（与 api SearchService 池、QA 面池并列，极端 CLI 并发≈3+3+3）——设计 §3 工厂语义既判合规，进程级统一属独立重构不得顺手做（终审备查）；②T11 审查 M-1 顺带：把首个合法请求断言钉为 200（成功路径防 500 回归）；③T11 审查 M-2 顺带：createMcpApp 顶层 catch 结构化日志（只记 error 对象，绝不记请求头/体/token）；④审计 detail 本任务落（audit kind 'mcp'，T2 面）；⑤products/ 只读：kb_svn_history 经 SvnClient URL 模式（svn log/diff 全走 URL，绝不开工作副本写面）；⑥SDK import 带 .js 后缀 + tsconfig node16 已由 T11 钉死，沿用；⑦makeServer 空注册的 TODO(T12) 在本任务接入三工具后移除
+- 后续任务备忘（自本块起累积）: T14 冒烟前统一清 kb_test 的 dbg9 族残留（projects id=1700 + 挂接 qa_sessions/qa_messages/sync_events 各行，T9 审查 M1 实测）；终审 triage 累积：T1 describe 组织 + budgetFromEnv 端口注释、T2 薄壳多余 re-export getProjectRowCore、T9 M2 非事务窗口、降级答案短路人轮回放取舍（T14/终审）、T10 M-3 流式中新建会话按钮无禁用（与流式互斥收口一并考虑）
 
 ## 已完成 task 摘要
 
@@ -26,3 +26,4 @@
 - T8: complete（实现 f81949c；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 1 不要求整改：Ruling 2 防御分支（known 命中但 resolve 返 null → 整句剥离）无专属单测 → T9 顺带补；reviewer 以 --experimental-transform-types 独立行为探针超越既有测试（9 句边界字符逐一成句、3-delta 跨缓冲、sha256('[]') 独立复核）、5 Ruling 5/5 成立、cannot-verify 2/2 归属正确（生产 resolve/known → T9、SSE 传输层 → T9+T14）；门禁复跑 qa 5 files/28 tests + unit 82/812 + build 0 + 控制字节 6×0；unit 基线 799→812 / 82 files；T8 首步骤经 T7 修正后天然唯一，task-checkoff 直接 PASS）
 - T9: complete（实现 adf24e3；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 2 不要求整改：M1 kb_test dbg9 族残留且报告「无残留」自报失实（实测 projects id=1700+session 1+messages 2+sync_events 1）→ T14 冒烟前统一清库、M2 appendUser→beginAssistant 非事务窗口错答回放边角 → 终审 triage；R1 双池裁定无问题——四证据链（设计 §3=信号量工厂语义、T3-D4 既判、白名单内唯一合规形态、QA 面自有 4+1 护栏兜底），T12 后三池存档备查；R12 依赖追加（@kb/llm-client workspace:*）核实构建必需且与五先例同构；12 Ruling 全属实（含占位行方案、读取时点真 bug 修复、显式 200）；观察项：降级答案可经重复短路人轮回放（简报字面实现）→ T14/终审定夺；门禁亲跑 qa 6/32 + int 12/12 + unit 83/816 + build 0 + 控制字节 14×0 + 授权三处恰面内；tasks.md 2.1/2.2/2.3 已随实现勾选（本 change 首个 OpenSpec 勾选点）；unit 基线 812→816 / 83 files）
 - T10: complete（实现 d64e55e + 修复轮 a9c120d；审查 Needs changes C0/I1/M2 → 复审 ADDRESSED 转 Approved——I-1 QaView 两处取尾 undefined 守卫 + el-select 流式禁用（首问建会话失败吞 toast / 流中切项目静默断流两路径），实现者 catch 正向合取形态（toast 置守卫外恒执行）经复审独立等价性验证；M-1 CRLF 注释改如实 + M-2 断言扩拦 function/const/let/var 顺带修；复审新留档 M-3 流式中新建会话按钮无禁用（修复前即存在）→ 终审 triage；7+2 Ruling 全核实；四门禁独立复跑 web 132/132 + unit 845/84 + 双 build exit 0；cannot-verify 3 项（浏览器流式渲染/真实 429 404 JSON/AbortController）→ T14；tasks.md 2.4 已随实现勾选；unit 基线 816→845 / 84 files, web 103→132）
+- T11: complete（实现 feat 0d0d399 + test ad21955；审查 Approved C0/I0/M2 不要求整改——Produces 逐行一致、六红线独立取证全过（零写副作用/401 单出口/限流 key 鉴权身份/PAT 明文零落日志/错误体不泄内/405 自洽）、T5+T1 契约逐字核对无镜像、SDK exports-only 实证（.js 后缀必需 + tsconfig node16 覆写独立复核成立）+ stateless happy path 独立实证 200、lockfile +360 纯新增零升级、characterization 自报诚实；M-1 成功路径 200 未钉 + M-2 顶层 catch 静默 → 均 T12 顺带；6 Ruling 全成立；门禁亲跑 mcp 10/10 + unit 855/87 + int 8/8 + 双 build 0 + dist/main.js；授权两处核验过（tasks.md 3.1 勾选行尾注明 + tokens.int.spec.ts +6）；cannot-verify 3 项归属正确（compose healthcheck→T13/多副本限流→§6.2/node --watch 非承重）；tasks.md 3.1 已随实现勾选；unit 基线 845→855 / 87 files）
