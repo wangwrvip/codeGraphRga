@@ -1178,7 +1178,7 @@ EOF
   ```
   `main.ts` 接线：`makeServer = (identity) => { const s = new McpServer({ name: 'kb', version: '0.1.0' }); registerTools(s, deps, { userId: identity.userId }); return s; }`（每请求新建，鉴权上下文随请求注入——T11 的工厂在此接上）。
 
-- [ ] **Step 1: 写失败集成测试 `apps/mcp/test/mcp-tools.int.spec.ts`**
+- [x] **Step 1: 写失败集成测试 `apps/mcp/test/mcp-tools.int.spec.ts`**
 
 骨架：真 kb_test 库（建产品/项目夹具：`surveillance/it-proj`、index_status='ready'、workdir 指向临时目录含假 `.codegraph/codegraph.db`——FTS 用 node:sqlite 建最小 nodes/nodes_fts 表插 1-2 行）；fake `CodegraphQueryClient`（注入 deps.cg）与 fake `SvnClient`（diff 返回固定 unified diff 文本）。直连方式：`registerTools(new McpServer(...), deps, { userId: 1 })` + `InMemoryTransport.createLinkedPair()` + `new Client(...)` `client.callTool(...)`。
 
@@ -1193,16 +1193,16 @@ EOF
 8. `kb_projects → 夹具项目行（slug/indexStatus/lastSyncedRev）`
 9. `审计：explore 与 history 各一次调用后 sync_events 新增 kind='mcp' 行（detail 含 tool/user_id/ms，**不含 token/hash 明文**）；kb_projects 调用后**无**新增 mcp 行（§13.6 钉住）`
 
-- [ ] **Step 2: 跑集成确认失败**
+- [x] **Step 2: 跑集成确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/mcp/test/mcp-tools.int.spec.ts --no-file-parallelism`
 Expected: FAIL——tools 模块不存在。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 照 Produces；zod schema 定义三工具入参（project: z.string().or(z.number())、mode/action 枚举、数值可选钳位 limit ≤50 / log limit ≤100）。`main.ts` 接 makeServer。
 
-- [ ] **Step 4: 跑测试确认通过 + 进程冒烟**
+- [x] **Step 4: 跑测试确认通过 + 进程冒烟**
 
 Run: `KB_IT=1 pnpm vitest run apps/mcp/test/mcp-tools.int.spec.ts --no-file-parallelism && pnpm vitest run apps/mcp && pnpm -r build`
 ```bash
@@ -1215,7 +1215,7 @@ kill %1
 ```
 Expected: 全绿 + tools/list 含三工具（真实 PAT 鉴权闭环）。
 
-- [ ] **Step 5: 勾选并提交**
+- [x] **Step 5: 勾选并提交**
 
 勾选 tasks.md `3.2`（三工具 + 共享 service 层抽取——后者 T2/T3 已交付，此处整条闭合；若 3.1 留待本任务勾则一并勾）。
 
