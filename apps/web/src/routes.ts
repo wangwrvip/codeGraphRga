@@ -22,6 +22,8 @@ export const routes: RouteRecordRaw[] = [
   // 个人设置（T6）：PAT 自服务。同为静态段，无通配歧义（机制见上一条注释）
   { path: '/settings', component: () => import('./views/SettingsView.vue') },
   { path: '/notifications', component: () => import('./views/NotificationsView.vue') },
+  // 问答（T10）：SSE 流式对话。同为静态段，无通配歧义（机制见上一条注释）
+  { path: '/qa', component: () => import('./views/QaView.vue') },
   // 必须是具名 + 可选的 `:path(.*)?`：vue-router 4 里裸 `*` 编译出的模式不匹配任何路径
   // （matched 为空 → 整页空白），而 `:path(.*)*` 会得到数组参数、BrowseView 的 routePath() 会渲染出空路径。
   { path: '/browse/:productSlug/:projectSlug/:path(.*)?', component: () => import('./views/BrowseView.vue') },

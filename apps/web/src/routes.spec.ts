@@ -123,6 +123,30 @@ describe('订阅设置与通知中心路由匹配', () => {
 });
 
 /**
+ * 问答页（T10）的路由契约：/qa 是静态段（不含参数），与 `/browse/...` 通配形状不同，
+ * 同上只断言匹配结果、不断言顺序。组件对象在 node 环境无法 import（不解析 SFC），
+ * 改用懒加载工厂的函数源码文本钉住「指向 QaView」这一接线。
+ */
+describe('问答页路由匹配', () => {
+  it('/qa 匹配 QaView', () => {
+    const r = router.resolve('/qa');
+    expect(r.matched).toHaveLength(1);
+    expect(r.matched[0].path).toBe('/qa');
+    expect(r.matched[0].components?.default).toBeTypeOf('function');
+    // 组件名正确：工厂函数的源码文本里含它指向的 SFC 路径
+    expect(String(r.matched[0].components?.default)).toContain('QaView');
+  });
+
+  it('/qa 不被 /browse/... 通配解释（resolve matched 的组件名正确）', () => {
+    const r = router.resolve('/qa');
+    // 若被通配吃掉，会解析成「产品 qa / 项目 undefined」，matched[0].path 是通配模式而非本路径
+    expect(r.matched[0].path).toBe('/qa');
+    expect(r.params.productSlug).toBeUndefined();
+    expect(r.params.projectSlug).toBeUndefined();
+  });
+});
+
+/**
  * 个人设置页（T6）的路由契约：/settings 是静态段（不含参数），与 `/browse/...` 通配形状不同，
  * 同上只断言匹配结果、不断言顺序。组件对象在 node 环境无法 import（不解析 SFC），
  * 改用懒加载工厂的函数源码文本钉住「指向 SettingsView」这一接线。

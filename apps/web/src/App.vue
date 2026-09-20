@@ -4,6 +4,7 @@
       <b>产品代码知识库</b>
       <router-link to="/">项目</router-link>
       <router-link to="/search">检索</router-link>
+      <router-link to="/qa">问答</router-link>
       <router-link to="/reviews">评审</router-link>
       <router-link to="/settings/subscriptions">订阅设置</router-link>
       <router-link to="/settings">个人设置</router-link>

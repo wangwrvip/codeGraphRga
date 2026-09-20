@@ -1,5 +1,9 @@
 import axios from 'axios';
 import type { CommitImpact } from '@kb/shared';
+import type { QaCitation, QaDegradedHit, QaSseEvent } from '@kb/shared';
+// 唯一 SSE 拆包器（views/qa-view-model.ts）：askQuestion 的流式读取消费它，
+// 禁止在 api 层再写第二份拆包实现（两份实现必然漂移）。
+import { createSseParser } from './views/qa-view-model';
 
 export const api = axios.create({ baseURL: '/api', withCredentials: true, timeout: 30_000 });
 
@@ -204,4 +208,86 @@ export function listTokens(): Promise<TokenInfo[]> {
 /** 非本人/不存在/已吊销一律 404（服务端不区分原因、不泄露存在性），前端当普通失败提示 */
 export function revokeToken(id: number): Promise<void> {
   return api.delete(`/me/tokens/${id}`).then(() => undefined);
+}
+
+// ---------------------------------------------------------------------------
+// 问答（T10；端点是 T9 的 /qa 会话四件套 + POST /projects/:id/qa SSE）
+// ---------------------------------------------------------------------------
+
+/** web 侧复用 @kb/shared 的 SSE 事件契约（同 CommitImpact 模式：不手工镜像，避免两份定义独立漂移） */
+export type { QaSseEvent, QaCitation, QaDegradedHit } from '@kb/shared';
+
+/** 会话列表/详情里的会话行（时间统一 ISO 字符串；title 由服务端按 QA_SESSION_TITLE_MAX 截断） */
+export interface QaSessionInfo { id: number; projectId: number; title: string; createdAt: string; updatedAt: string }
+
+/** 会话详情里的单条消息（citations 存 jsonb，无引用时为 null） */
+export interface QaMessageInfo { id: number; role: 'user' | 'assistant'; content: string; citations: QaCitation[] | null; cached: boolean; degraded: boolean; createdAt: string }
+
+/** 本人会话列表（projectId 过滤；服务端按 id 倒序） */
+export function listQaSessions(projectId: number): Promise<QaSessionInfo[]> {
+  return api.get<QaSessionInfo[]>('/qa/sessions', { params: { projectId } }).then((r) => r.data);
+}
+
+export function createQaSession(projectId: number): Promise<{ id: number }> {
+  return api.post<{ id: number }>('/qa/sessions', { projectId }).then((r) => r.data);
+}
+
+/** 会话 + 全量消息（id 升序）；非本人/不存在 → 404 */
+export function fetchQaSession(id: number): Promise<{ session: QaSessionInfo; messages: QaMessageInfo[] }> {
+  return api.get<{ session: QaSessionInfo; messages: QaMessageInfo[] }>(`/qa/sessions/${id}`).then((r) => r.data);
+}
+
+/** 幂等语义同服务端：删他人会话也是 404，前端当普通失败提示 */
+export function deleteQaSession(id: number): Promise<void> {
+  return api.delete(`/qa/sessions/${id}`).then(() => undefined);
+}
+
+/** 服务端错误体的 message 提取守卫（Nest 校验失败时 message 可能是数组，这里只认字符串） */
+function isMessageBody(data: unknown): data is { message: string } {
+  return typeof data === 'object' && data !== null && typeof (data as { message?: unknown }).message === 'string';
+}
+
+/**
+ * SSE 问答：原生 fetch（axios 不支持流式读取）——POST + getReader 逐块读 text/event-stream。
+ *
+ * **时序红线（T9 契约）**：429（并发超限）/404（会话不存在）发生在事件流开始**之前**，
+ * 以普通 JSON 错误返回——必须先核对 `res.ok` 与 Content-Type 再进入流式读取，
+ * 否则会把错误体当流啃完、静默产出零事件。每个事件经唯一拆包器解析后交给 `onEvent`；
+ * 流中途的失败由服务端以 error 事件下发（不抛异常），只有流前错误才走 reject。
+ */
+export async function askQuestion(
+  projectId: number,
+  body: { sessionId: number; question: string },
+  onEvent: (e: QaSseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/projects/${projectId}/qa`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!res.ok || !contentType.includes('text/event-stream')) {
+    let message = `问答请求失败（HTTP ${res.status}）`;
+    try {
+      const data: unknown = await res.json();
+      if (isMessageBody(data)) message = data.message;
+    } catch {
+      // 非 JSON 错误体：保留默认提示（含状态码，可定位是哪一层拒绝）
+    }
+    throw new Error(message);
+  }
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('当前浏览器不支持流式读取');
+  const parser = createSseParser();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    for (const e of parser.push(decoder.decode(value, { stream: true }))) onEvent(e);
+  }
+  // 冲出解码器里残余的多字节字符（stream:true 会把半个 UTF-8 序列留到下一次）
+  for (const e of parser.push(decoder.decode())) onEvent(e);
 }
