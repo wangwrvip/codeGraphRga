@@ -108,6 +108,12 @@ d('/me/tokens 自服务端点（PAT 生成/列表/吊销，集成）', () => {
     expect(await verifyPat(ds, myToken)).toBeNull();
   });
 
+  it('DELETE 已吊销 token → 404（显式钉死重复吊销语义，T5 审查 MINOR-3）', async () => {
+    // myPatId 已在上面 verifyPat 闭环用例里吊销；再删同一 id 仍须 404（已吊销不区分原因）
+    const again = await request(app.getHttpServer()).delete(`/me/tokens/${myPatId}`).set('Cookie', cookie);
+    expect(again.status).toBe(404);
+  });
+
   it('DELETE 他人 token → 404；DELETE 不存在 id → 404', async () => {
     const other = await request(app.getHttpServer()).delete(`/me/tokens/${otherTokenId}`).set('Cookie', cookie);
     expect(other.status).toBe(404);
