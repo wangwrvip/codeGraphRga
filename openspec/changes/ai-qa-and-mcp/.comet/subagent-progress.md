@@ -7,18 +7,12 @@
 
 ## 当前 task
 
-- plan task 唯一文本: Task 8: QA 纯函数（二）——引用锚点校验句级状态机 + SSE 事件构造 + 缓存键
-- 映射 OpenSpec task: 无直接勾选点（底座）：2.2 引用锚点校验 + qa_cache 的组成部分，勾选点在 T9（编排消费）
+- plan task 唯一文本: Task 9: api qa 模块——会话 CRUD + SSE 端点 + 编排 + 降级三级 + 并发护栏
+- 映射 OpenSpec task: 2.1 / 2.2 / 2.3 整条——计划 Step 6 由实现者自行勾选 tasks.md 并随实现提交；1.1 的 QA 接入部分完成，勾选等 T14 冒烟
 - 阶段: dispatching
-- 风险预判: 公共 API 契约命中（新纯函数导出供 T9 消费）+ diff 可能 >200 → 派 reviewer；纯函数无 IO/无并发/schema 面；引用校验状态机与 SSE 事件族须与 T1 的 @kb/shared 事件类型同源
-- 勾选注意: T8 首步骤「写失败单测」经 T7 标题修正后已天然唯一，其余通用标题勾选前仍须先验唯一性
-- 下游派发要点（T9 必读）: ①共享单例 Retrieval（池为实例字段）+ 决定 fullTextSearch projectId 形参收窄；②顺带补 T7 Ruling 5「## 检索命中」清单段正向断言
-- 风险预判: 跨模块协调命中（kb-core source.ts 追加执行封装 + apps/api 新 qa 目录）+ 公共 API 契约命中（kb-core 新导出 extract-terms/assemble-context/codegraphNode 供 T9 消费）+ diff 可能 >200 → 派 reviewer；纯函数为主、无并发/schema 面；spawn 封装须与 codegraph-client 的 run 同构（60s SIGKILL、LC_ALL=C.UTF-8）
-- 勾选注意: T7 首步骤「写失败单测」与 T8 重名（既定裁定）——勾选前必须先验唯一性，不唯一则最小修正计划标题后再 task-checkoff
-- 风险预判: 安全敏感面轻度命中（token 明文一次性展示 UI 面，须钉「关闭后不可再见」语义）+ diff 可能 >200 → 派 reviewer；纯 apps/web 前端，无后端/schema/并发面；仓规禁止 .vue 组件测试，接线由源码断言 spec 钉住
-- 勾选注意: 5 个复选框；Step 1「写失败测试」/Step 5「提交」等通用标题勾选前必须先验唯一性，不唯一则最小修正计划标题后再 task-checkoff
-- 风险预判: 安全敏感面命中（PAT 生成/校验、明文唯一一次回显、无存在性泄漏、last_used_at 节流写）+ 公共 API 契约命中（新 REST 端点 /me/tokens）→ 必派 reviewer
-- 勾选注意: 7 个复选框；首步骤标题含 pat.spec.ts 文件名预计唯一；Step 2「跑单测确认失败」/Step 7「提交」等通用标题勾选前必须先验唯一性，不唯一则最小修正计划标题后再 task-checkoff
+- 风险预判: 全信号命中——跨模块（T2/T3 kb-core + T4 实体 + llm-client 消费 + Nest 接线）、公共 API（SSE 端点 + /qa/sessions REST）、并发共享状态（QaConcurrency 全局/用户两级 + 降级告警去重进程内 Set）、schema 消费面（qa_* 实体 repository upsert 写入）、diff 必 >200 → 必派 reviewer
+- 勾选注意: 6 个计划复选框；首步骤「写失败单测 `qa-concurrency.spec.ts`」含文件名预计唯一；通用标题勾选前仍逐个验唯一性
+- 下游派发要点（T9 必读）: ①共享单例 Retrieval（池为实例字段，T3 审查 D1）；fullTextSearch 按现签名消费，projectId 形参是否收窄以报告记录供 T12/最终审查决定；②顺带补 T7 Ruling 5「## 检索命中」清单段正向断言（assemble-context.spec.ts 追加，协调者授权，落 git add apps/api/src/qa 面内）；③顺带补 T8 MINOR-1：citation-guard.spec.ts 补「known 命中但 resolve 返 null → 整句剥离」专属单测（同授权）；④qa_cache 写入用 repository upsert（禁 raw query），清理 DELETE 不判返回值；⑤LLM 判门走 cfg 对象不裸读 env；⑥userId 一律来自 session；int SSE 断言收全响应体后按 event: 行解析
 
 ## 已完成 task 摘要
 
@@ -29,3 +23,4 @@
 - T5: complete（实现 0448413；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 3 均不要求整改：报告非承重数字自报失实（承重数字全对，改报告习惯）、'Not Found' 英文消息沿用 hooks 防枚举先例、已吊销 DELETE→404 腿无显式 int 用例 → T11 派发要点顺带补；安全红线 8 项独立核实全过（含 Ruling 3 写侧存在性静默属实），3 条 Ruling 全成立；reviewer 复跑 int 7/7 + kb-core 67 + unit 773/76 + build 0 + 控制字节 10/10；unit 基线 765→773 / 76 files；task-checkoff 语义核实：纯校验器（comet-runtime.mjs:14079），要求文本全文件唯一且已勾选，零写入）
 - T6: complete（实现 3c25e41；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 1 不要求整改：qa-wiring 源码断言文本级上限系简报明文规定的机制、与既有 notifications-wiring 同档 → T10 写 QaView 部分时如余力顺带收紧（如 await 形态）；明文一次性展示语义逐行核实成立（唯一持有点 created ref、@closed 置 null、零持久化、警示在 el-alert 标题）、Ruling 2 为实测有效的新加强断言；reviewer 复跑 web 103/103 + build 0 + unit 778/77 + 控制字节 6×0；api.ts 纯追加零删改；unit 基线 773→778 / 77 files）
 - T7: complete（实现 dbcf970；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 2 不要求整改：报告分文件统计与 numstat 不符（仅留档准确性，总数一致）、Ruling 5「## 检索命中」清单渲染无正向断言 → T9 顺带补；Produces 契约逐行相符、与 codegraph-client run 并排比对逐行同构、既有三导出零删改（-2 行确证 import/汇出扩名）、7 条 Ruling 全部成立；reviewer 复跑 qa+kb-core 88/88 + unit 799/79 + build 0 + 控制字节 7×0；unit 基线 778→799 / 79 files；勾选裁定：首步骤标题与 T8 重名 → 最小修正为「写失败单测（extract-terms.spec + assemble-context.spec + source.spec 追加）」）
+- T8: complete（实现 f81949c；审查 Approved——CRITICAL 0 / IMPORTANT 0 / MINOR 1 不要求整改：Ruling 2 防御分支（known 命中但 resolve 返 null → 整句剥离）无专属单测 → T9 顺带补；reviewer 以 --experimental-transform-types 独立行为探针超越既有测试（9 句边界字符逐一成句、3-delta 跨缓冲、sha256('[]') 独立复核）、5 Ruling 5/5 成立、cannot-verify 2/2 归属正确（生产 resolve/known → T9、SSE 传输层 → T9+T14）；门禁复跑 qa 5 files/28 tests + unit 82/812 + build 0 + 控制字节 6×0；unit 基线 799→812 / 82 files；T8 首步骤经 T7 修正后天然唯一，task-checkoff 直接 PASS）

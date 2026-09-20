@@ -774,7 +774,7 @@ EOF
   export function isRepeatOfLast(question: string, lastUserContent: string | null): boolean   // 归一后逐字相同
   ```
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测**
 
 `citation-guard.spec.ts`：
 1. `句内 [[knownSymbol]] 命中 → text 不含 [[ ]]，citations 含 {symbol,url,line}`
@@ -795,21 +795,21 @@ EOF
 3. `qaCacheKey：任一输入变（问题/项目/maxRev/指纹）→ 键变；全部同 → 键同；长度 64`
 4. `isRepeatOfLast：归一后逐字相同 → true；不同 → false；lastUserContent=null → false`
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
 Run: `pnpm vitest run apps/api/src/qa`
 Expected: FAIL——模块不存在。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 照 Produces；标记提取正则（形如双方括号包裹的非嵌套内容）**只写在代码里，注释中不内联正则正文**（块注释 `*/` 陷阱，全局约束）。
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm vitest run apps/api/src/qa && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/api/src/qa
