@@ -1242,7 +1242,7 @@ EOF
 - Consumes: T11 的 `/healthz` 与 `dist/main.js` 产物、T1 的 6 个变量默认值
 - Produces: full profile 下四服务（api/worker/web/mcp）；容器内 MCP 恒 3100。
 
-- [ ] **Step 1: 修改 compose**
+- [x] **Step 1: 修改 compose**
 
 appenv 锚（api 服务 environment 段）追加：
 ```yaml
@@ -1282,20 +1282,20 @@ appenv 锚（api 服务 environment 段）追加：
 ```
 （api 收到 QA 三变量即可用；worker 经 `*appenv` 一并收到，无害。）
 
-- [ ] **Step 2: 校验 compose 语法与插值**
+- [x] **Step 2: 校验 compose 语法与插值**
 
 Run: `docker compose --env-file .env -f ops/docker-compose.yml --profile full config --quiet && echo COMPOSE-OK`
 Expected: `COMPOSE-OK`（YAML merge 锚与 healthcheck 均合法）。**不要求 up**（构建重、留 T15 之外按需）。
 
-- [ ] **Step 3: deploy.md 变量表追加**
+- [x] **Step 3: deploy.md 变量表追加**
 
 在 `docs/kb-platform/deploy.md` 的变量表追加 6 行（变量/默认/作用域/说明）：`KB_QA_CONTEXT_BUDGET`（8192，api，字符）、`KB_QA_MAX_CONCURRENT`（4，api）、`KB_QA_CACHE_TTL_DAYS`（30，api）、`KB_MCP_PORT`（3100，mcp；容器内恒 3100，宿主映射）、`KB_MCP_RATE_LIMIT_PER_MIN`（30，mcp）、`KB_MCP_DIFF_MAX_CHARS`（20000，mcp）；并在「compose 是显式白名单（无 env_file），新变量不追加就收不到」的既有提示下注明本批变量已入白名单。
 
-- [ ] **Step 4: 本地 .env 注释块**
+- [x] **Step 4: 本地 .env 注释块**
 
 根 `.env` 追加（不入库）：`KB_MCP_PORT=3110   # 本地 dev 避开 KB_API_PORT=3100 撞车；compose 容器内恒 3100` 与其余五个变量注释行。
 
-- [ ] **Step 5: 勾选并提交**
+- [x] **Step 5: 勾选并提交**
 
 勾选 tasks.md `3.3`。
 
