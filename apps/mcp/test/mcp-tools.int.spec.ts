@@ -70,7 +70,6 @@ let client: Client;
 let server: McpServer;
 let projId = 0;
 let projIndexingId = 0;
-const tmp = mkdtempSync(join(tmpdir(), 'kb-mcp-t12-'));
 /** cfg：真配置 + webBaseUrl 覆盖（absoluteUrl 拼接断言用），productsRoot 由 env 指向 tmp */
 let testCfg: PlatformConfig;
 
@@ -95,7 +94,12 @@ async function mcpAuditCount(projectId: number): Promise<number> {
 }
 
 d('MCP 三工具（集成，kb_test + InMemoryTransport）', () => {
+  // M-1：夹具临时目录在 beforeAll 内创建（实测 vitest 2.1.9 跳过套件的 describe 体仍会执行——
+  // 放 describe 体/模块顶层都会在 skipIf 跳过时留 /tmp 孤儿目录；beforeAll 跳过时不执行，才真正杜绝）。
+  // afterAll 在 beforeAll 失败时仍会执行，故 rmSync 需判空。
+  let tmp = '';
   beforeAll(async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'kb-mcp-t12-'));
     process.env.KB_PG_DB = 'kb_test';
     process.env.KB_PRODUCTS_ROOT = tmp; // workdirOf 运行时读 env：夹具项目的工作副本指向临时目录
     const cfg = loadPlatformConfig(process.cwd());
@@ -179,7 +183,7 @@ d('MCP 三工具（集成，kb_test + InMemoryTransport）', () => {
     await client?.close().catch(() => undefined);
     await server?.close().catch(() => undefined);
     await ds?.destroy().catch(() => undefined);
-    rmSync(tmp, { recursive: true, force: true });
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
   });
 
   it('用例 1：工具清单恰好 3 个只读工具，描述中文且均标注（只读）——无任何写类/管理类工具', async () => {

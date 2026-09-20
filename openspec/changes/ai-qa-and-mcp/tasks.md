@@ -1,6 +1,6 @@
 ## 1. LLM 适配层
 
-- [ ] 1.1 packages/llm-client：内网 LLM OpenAI 兼容适配（chat + SSE 流式）+ 超时/重试/降级策略 + 冒烟测试
+- [x] 1.1 packages/llm-client：内网 LLM OpenAI 兼容适配（chat + SSE 流式）+ 超时/重试/降级策略 + 冒烟测试
 
 ## 2. 问答服务与前端
 
