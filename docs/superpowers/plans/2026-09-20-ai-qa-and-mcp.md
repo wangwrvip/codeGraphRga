@@ -22,7 +22,7 @@ base-ref: 970b947f92ecee61e5598e9e5457491bbef6b4a3
 
 ## 全局约束（每个任务默认全部生效）
 
-- **工作分支**：`feature/20260918/svn-commit-notify-review`（`.comet/current-change.json` = classic + ai-qa-and-mcp + 该分支）。当前 Comet 阶段为 build（允许普通实现写入）。每个任务一次（或多次小）commit，逐任务可回滚。
+- **工作分支**：`feature/20260920/ai-qa-and-mcp`（2026-09-20 build Step 2 联合决策选定，自 `feature/20260918/svn-commit-notify-review` 的 b56ed76 创建；`.comet/current-change.json` = classic + ai-qa-and-mcp + 该分支）。当前 Comet 阶段为 build（允许普通实现写入）。每个任务一次（或多次小）commit，逐任务可回滚。
 - **提交信息**：conventional + 中文描述，末尾以 heredoc 追加 trailer（下文每个 commit 步骤的 `-m` 均指含此 trailer 的完整消息）：
   ```bash
   git commit -m "$(cat <<'EOF'
