@@ -2,6 +2,8 @@
 comet_change: ai-qa-and-mcp
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-21-ai-qa-and-mcp
+status: final
 ---
 
 # Design Doc：ai-qa-and-mcp（检索先行 RAG 问答 + MCP 开放）

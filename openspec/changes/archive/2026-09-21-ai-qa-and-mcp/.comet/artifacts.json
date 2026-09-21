@@ -4,5 +4,6 @@
   "openspec_tasks": "openspec/changes/ai-qa-and-mcp/tasks.md",
   "openspec_delta_spec": "openspec/changes/ai-qa-and-mcp/specs/code-qa-rag/spec.md",
   "handoff_context": "openspec/changes/ai-qa-and-mcp/.comet/handoff/design-context.json",
-  "handoff_markdown": "openspec/changes/ai-qa-and-mcp/.comet/handoff/design-context.md"
+  "handoff_markdown": "openspec/changes/ai-qa-and-mcp/.comet/handoff/design-context.md",
+  "archive_directory": "openspec/changes/archive/2026-09-21-ai-qa-and-mcp"
 }

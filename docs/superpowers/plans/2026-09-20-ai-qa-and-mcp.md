@@ -2,6 +2,7 @@
 change: ai-qa-and-mcp
 design-doc: docs/superpowers/specs/2026-09-20-ai-qa-and-mcp-design.md
 base-ref: 970b947f92ecee61e5598e9e5457491bbef6b4a3
+archived-with: 2026-09-21-ai-qa-and-mcp
 ---
 
 # 检索先行 RAG 问答 + MCP 开放（ai-qa-and-mcp）实施计划
