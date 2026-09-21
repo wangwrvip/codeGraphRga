@@ -16,6 +16,10 @@ ARG HTTP_PROXY
 ARG HTTPS_PROXY
 ENV http_proxy=$HTTP_PROXY https_proxy=$HTTPS_PROXY
 RUN apk add --no-cache subversion && npm i -g @colbymchenry/codegraph
+# codegraph 自带的 node 二进制是 glibc 版，Alpine(musl) 无法 exec（内核报 ENOENT「not found」，
+# exit 127）——换成软链到本镜像的 musl node（v22.23.2 实测可跑 codegraph 1.6.0 JS）。
+RUN CG="$(npm root -g)/@colbymchenry/codegraph/node_modules/@colbymchenry/codegraph-linux-x64" \
+    && mv "$CG/node" "$CG/node.glibc-unusable" && ln -s /usr/local/bin/node "$CG/node"
 ENV http_proxy= https_proxy=
 WORKDIR /app
 ENV NODE_ENV=production
