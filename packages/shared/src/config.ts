@@ -29,6 +29,12 @@ function defaultProductsRoot(cwd: string): string {
   return resolve(cwd, 'products');
 }
 
+/** `KB_QA_TERM_DICT` 的一条词条：zh = 问题里可能出现的中文业务词，en = 对应的英文检索词（≥1 个） */
+export interface QaTermDictEntry {
+  zh: string;
+  en: string[];
+}
+
 export interface PlatformConfig {
   pg: { host: string; port: number; user: string; password: string; database: string };
   redis: { host: string; port: number };
@@ -49,7 +55,7 @@ export interface PlatformConfig {
   /** 通知里绝对链接的前缀；未配置 → 通知使用相对链接 */
   webBaseUrl?: string;
   // —— ai-qa-and-mcp 追加：代码问答与 MCP 服务配置段，均带默认值 ——
-  qa: { contextBudget: number; maxConcurrent: number; cacheTtlDays: number };
+  qa: { contextBudget: number; maxConcurrent: number; cacheTtlDays: number; termDict: QaTermDictEntry[] };
   mcp: { port: number; rateLimitPerMin: number; diffMaxChars: number };
 }
 
@@ -80,6 +86,31 @@ function budgetFromEnv(raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw.trim() === '') return fallback;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/**
+ * `KB_QA_TERM_DICT` 解析：`中文词=英文词1,英文词2;中文词2=英文词3`——分号分条目、
+ * 等号分中英、逗号分多英文词。畸形条目（缺 `=`、中文侧空、英文侧全空）**跳过不报错**：
+ * 词典是运维手写的检索增强项，一条写坏不应拖垮 QA 提词。未设/空串（容器 `${VAR:-}`
+ * 渲染形态）→ `[]`（无词典），提词行为与原来完全一致。
+ */
+function parseTermDict(raw: string | undefined): QaTermDictEntry[] {
+  const text = emptyToUndefined(raw);
+  if (text === undefined) return [];
+  const entries: QaTermDictEntry[] = [];
+  for (const item of text.split(';')) {
+    const eq = item.indexOf('=');
+    if (eq < 0) continue; // 缺 =：畸形条目
+    const zh = item.slice(0, eq).trim();
+    const en = item
+      .slice(eq + 1)
+      .split(',')
+      .map((w) => w.trim())
+      .filter((w) => w.length > 0);
+    if (zh.length === 0 || en.length === 0) continue; // 空边：中/英任一侧无有效词
+    entries.push({ zh, en });
+  }
+  return entries;
 }
 
 export function loadPlatformConfig(cwd: string): PlatformConfig {
@@ -137,6 +168,8 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
       contextBudget: budgetFromEnv(process.env.KB_QA_CONTEXT_BUDGET, QA_CONTEXT_DEFAULT_BUDGET),
       maxConcurrent: budgetFromEnv(process.env.KB_QA_MAX_CONCURRENT, QA_MAX_CONCURRENT_DEFAULT),
       cacheTtlDays: budgetFromEnv(process.env.KB_QA_CACHE_TTL_DAYS, QA_CACHE_TTL_DAYS_DEFAULT),
+      // 术语词典：字符串条目结构（分号/等号/逗号），不走 budgetFromEnv 的数值口径
+      termDict: parseTermDict(process.env.KB_QA_TERM_DICT),
     },
     mcp: {
       port: budgetFromEnv(process.env.KB_MCP_PORT, MCP_PORT_DEFAULT),

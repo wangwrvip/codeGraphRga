@@ -71,6 +71,9 @@ services:
       KB_QA_CONTEXT_BUDGET: "${KB_QA_CONTEXT_BUDGET:-8192}"
       KB_QA_MAX_CONCURRENT: "${KB_QA_MAX_CONCURRENT:-4}"
       KB_QA_CACHE_TTL_DAYS: "${KB_QA_CACHE_TTL_DAYS:-30}"
+      # QA 提词术语词典：字符串条目（分号/等号/逗号），非数值故不加引号（与 KB_LLM_* 同款）；
+      # 读取方仅 api，worker/mcp 经 *appenv 锚点继承到也无害（各自不读）
+      KB_QA_TERM_DICT: ${KB_QA_TERM_DICT:-}
     ports:
       - "${KB_API_PORT:-3000}:3000"
     volumes:

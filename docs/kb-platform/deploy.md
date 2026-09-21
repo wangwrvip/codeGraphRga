@@ -35,6 +35,7 @@
 （`"${VAR:-60}"`）：不加引号时 compose 会把插值结果当 YAML 数字，非字符串环境变量会被拒绝。
 `ai-qa-and-mcp` 新增的 6 个变量**已入白名单**：QA 三变量（`KB_QA_*`）追加在 appenv 锚内，
 MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"3100"`，宿主映射走插值）。
+后续追加的 `KB_QA_TERM_DICT`（QA 提词术语词典，字符串非数值，故不加引号）同样已入 appenv 锚。
 
 ### 环境变量表（`svn-commit-notify-review` 引入/追加）
 
@@ -68,6 +69,7 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_QA_CONTEXT_BUDGET` | `8192` | **api** | QA 引用召回拼进提示词的上下文预算（字符）——`ai-qa-and-mcp` 新增 |
 | `KB_QA_MAX_CONCURRENT` | `4` | **api** | QA 全局并发上限（**单用户并发恒 1**，超限直接 429 拒绝）——`ai-qa-and-mcp` 新增 |
 | `KB_QA_CACHE_TTL_DAYS` | `30` | **api** | QA 缓存（`qa_cache`）保留天数，过期行由进程内周期清理删除——`ai-qa-and-mcp` 新增 |
+| `KB_QA_TERM_DICT` | （无） | **api** | QA 提词的业务术语词典，格式 `中文词=英文词1,英文词2;中文词2=英文词3`（分号分条目、等号分中英、逗号分多英文词；畸形条目跳过不报错）。作用：中文问题提词时把右侧英文词喂给提词模型提升检索命中，英文词须对目标代码库真实可检索。未设/空 = 无词典，行为不变——QA 检索质量改进新增 |
 | `KB_MCP_PORT` | `3100` | **mcp** | MCP 监听端口。**容器内恒 `3100`**（compose 写死），宿主映射走本变量插值（`${KB_MCP_PORT:-3100}:3100`）；本地 dev 建议 `3110` 避开宿主 api 的 `KB_API_PORT=3100`——`ai-qa-and-mcp` 新增 |
 | `KB_MCP_RATE_LIMIT_PER_MIN` | `30` | **mcp** | MCP 用户级令牌桶限流（次/分钟，突发 10；超限 `429`，进程重启清零）——`ai-qa-and-mcp` 新增 |
 | `KB_MCP_DIFF_MAX_CHARS` | `20000` | **mcp** | `kb_svn_history` diff 输出截断阈值（字符，超限截断并附标注）——`ai-qa-and-mcp` 新增 |

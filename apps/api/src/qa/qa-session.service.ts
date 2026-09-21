@@ -119,11 +119,14 @@ export class QaSessionService {
     return row?.content ?? null;
   }
 
-  /** 上一条 assistant 消息的答案与引用；无 → null（重复短路的回放源） */
-  async lastAssistantAnswer(sessionId: number): Promise<{ content: string; citations: QaCitation[] | null } | null> {
+  /**
+   * 上一条 assistant 消息的答案与引用；无 → null（重复短路的回放源）。degraded 一并带回：
+   * 重复短路要靠它识别「上一轮是降级答案」并放行重跑（qa_messages.degraded 落库列）。
+   */
+  async lastAssistantAnswer(sessionId: number): Promise<{ content: string; citations: QaCitation[] | null; degraded: boolean } | null> {
     const row = await this.messages.findOne({ where: { sessionId, role: 'assistant' }, order: { id: 'DESC' } });
     if (!row) return null;
-    return { content: row.content, citations: row.citations };
+    return { content: row.content, citations: row.citations, degraded: row.degraded };
   }
 
   /**

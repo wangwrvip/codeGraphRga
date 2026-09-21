@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { heuristicTerms, parseTermsJson } from './extract-terms';
+import { heuristicTerms, parseTermsJson, termDictSection } from './extract-terms';
 
 /**
  * §5.1 提词：LLM 提词非法/缺失时的兜底是启发式切词。两条纪律：
@@ -47,5 +47,23 @@ describe('parseTermsJson', () => {
   it('空数组 / 空字符串项 → null（空词对检索无意义）', () => {
     expect(parseTermsJson('[]')).toBeNull();
     expect(parseTermsJson('["a",""]')).toBeNull();
+  });
+});
+
+describe('termDictSection', () => {
+  it('空词典 → 空串（调用方不追加任何内容，提词行为与无词典完全一致）', () => {
+    expect(termDictSection([])).toBe('');
+  });
+
+  it('有词典 → 追加段含对照说明与全部条目（中文词→英文词列表），条目按配置顺序排列', () => {
+    const section = termDictSection([
+      { zh: '录像', en: ['record', 'store'] },
+      { zh: '抓图', en: ['pic', 'capture'] },
+    ]);
+    expect(section).toContain('业务术语对照表');
+    expect(section).toContain('录像→record,store');
+    expect(section).toContain('抓图→pic,capture');
+    // 保序：词典是运维手写的业务对照，配置顺序即优先级提示
+    expect(section.indexOf('录像→record,store')).toBeLessThan(section.indexOf('抓图→pic,capture'));
   });
 });

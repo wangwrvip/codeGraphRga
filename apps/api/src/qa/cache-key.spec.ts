@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QaHistoryTurn } from './assemble-context';
-import { historyFingerprint, isRepeatOfLast, normalizeQuestion, qaCacheKey } from './cache-key';
+import { historyFingerprint, isRepeatOfLast, normalizeQuestion, qaCacheKey, shouldReplayRepeat, NOT_FOUND_TEXT } from './cache-key';
 
 /**
  * §5.5 缓存键语义：
@@ -61,5 +61,27 @@ describe('isRepeatOfLast', () => {
     expect(isRepeatOfLast('怎么\t配置\n录像？', '怎么 配置 录像？')).toBe(true);
     expect(isRepeatOfLast('怎么配置录像？', '怎么  配置录像？')).toBe(false);
     expect(isRepeatOfLast('怎么配置录像？', null)).toBe(false);
+  });
+});
+
+describe('shouldReplayRepeat', () => {
+  it('重复且上一答正常 → true（回放上一轮答案，零 LLM）', () => {
+    expect(shouldReplayRepeat(true, { content: '核心实现见 [[StoreMgr]]，负责存储管理。', degraded: false })).toBe(true);
+  });
+
+  it('重复但上一答 degraded → false（降级答案放行重跑：回放失败答案会把它钉死成「永远答不上」）', () => {
+    expect(shouldReplayRepeat(true, { content: 'AI 回答暂不可用，以下为检索到的相关符号（纯检索降级）。', degraded: true })).toBe(false);
+  });
+
+  it('重复但上一答是「未找到」固定文案 → false（第三级终态不是可回放的答案，重跑才有机会命中）', () => {
+    expect(shouldReplayRepeat(true, { content: NOT_FOUND_TEXT, degraded: false })).toBe(false);
+    // 内容只是碰巧相似而非逐字固定文案 → 仍按正常答案回放（判定只认固定文案本身）
+    expect(shouldReplayRepeat(true, { content: `${NOT_FOUND_TEXT}（补充说明）`, degraded: false })).toBe(true);
+  });
+
+  it('非重复 → false；上一答不存在（null）→ false（照常走流水线）', () => {
+    expect(shouldReplayRepeat(false, { content: '任意历史答案', degraded: false })).toBe(false);
+    expect(shouldReplayRepeat(false, null)).toBe(false);
+    expect(shouldReplayRepeat(true, null)).toBe(false);
   });
 });

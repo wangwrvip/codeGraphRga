@@ -1,7 +1,8 @@
 import { QA_EXTRACT_MAX_TERMS } from '@kb/shared';
+import type { QaTermDictEntry } from '@kb/shared';
 
 /**
- * §5.1 提词的两个纯函数：LLM 提词输出解析 + 失败时的启发式兜底切词。
+ * §5.1 提词的纯函数：LLM 提词输出解析 + 失败时的启发式兜底切词 + 术语词典注入段。
  * 调用方是 qa.service（T9）：`parseTermsJson` 合法 → 直接用；
  * llm 缺失 / 调用失败 / 返回非法 → `heuristicTerms` 兜底 + 记一条 extract 审计（提词不重试）。
  */
@@ -59,4 +60,20 @@ export function parseTermsJson(raw: string): string[] | null {
   }
   // 上面已逐项校验 typeof，这里收窄为 string[]
   return (parsed as string[]).slice(0, QA_EXTRACT_MAX_TERMS);
+}
+
+/**
+ * 术语词典注入段（`KB_QA_TERM_DICT`）：拼在提词 system 末尾的**追加段**——只动 system，
+ * 不污染用户问题原文（问题会进历史指纹与缓存键，原文必须保持用户手写形态）。
+ *
+ * 为什么需要：中文问题 → 英文标识符是提词最薄弱的场景（fgv100 实测：「录像存储的流程」
+ * 提不出有效英文检索词，或提成 video/save 一类泛词，libStore/StoreMgr.c 等核心代码进
+ * 不了上下文）；词典把「录像→record,store」这类业务对照直接喂给提词模型。英文词须对
+ * 目标代码库真实可检索（词条由运维按项目验证后配置，示例见 ops/.env.example）。
+ * 空词典 → ''（调用方不追加任何内容，行为与无词典完全一致）。
+ */
+export function termDictSection(dict: QaTermDictEntry[]): string {
+  if (dict.length === 0) return '';
+  const pairs = dict.map((e) => `${e.zh}→${e.en.join(',')}`).join('；');
+  return `业务术语对照表（问题含义匹配左侧词时，把对应的右侧英文词加入输出）：${pairs}`;
 }

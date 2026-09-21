@@ -39,3 +39,24 @@ export function isRepeatOfLast(question: string, lastUserContent: string | null)
   if (lastUserContent === null) return false;
   return normalizeQuestion(question) === normalizeQuestion(lastUserContent);
 }
+
+/**
+ * 第三级「未找到」的固定文案（正常终态，不是错误）。放在本文件而非 qa.service：重复短路的
+ * 失败答案判定（shouldReplayRepeat）要**逐字**比对它，落库方与判定方共用同一来源，
+ * 两份文案各自维护必然漂移——漂移之日就是「未找到」答案被错误回放之日。
+ */
+export const NOT_FOUND_TEXT = '未在知识库中找到相关代码，请尝试改用代码中的英文标识符（符号名、函数名）提问。';
+
+/**
+ * 重复短路是否回放上一轮答案（§5.5 补丁：失败答案放行重跑）。判定纯函数、零 IO：
+ * - 非重复 / 上一答不存在 → false（照常走流水线）；
+ * - 上一答 degraded=true（二级降级）或内容逐字等于 NOT_FOUND_TEXT（第三级终态）→ false
+ *   ——回放失败答案等于把「这一轮没答上」钉死成「这个会话永远答不上」（fgv100 实测事故
+ *   根源：用户重问想重试，得到的还是「未找到」的回放）；重跑成本只是一次正常流水线，
+ *   且这两类终态本来就不写缓存，重跑后命中改善即得新答案；
+ * - 其余（重复且上一答正常）→ true，零 LLM 回放。
+ */
+export function shouldReplayRepeat(isRepeat: boolean, last: { content: string; degraded: boolean } | null): boolean {
+  if (!isRepeat || last === null) return false;
+  return !last.degraded && last.content !== NOT_FOUND_TEXT;
+}

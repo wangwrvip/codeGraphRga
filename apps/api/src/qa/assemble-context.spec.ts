@@ -68,13 +68,35 @@ describe('mergeSymbolHits', () => {
     });
   });
 
-  it('score 降序、同分按「先 symbol 后 full」的稳定序；超出 QA_TOP_SYMBOLS(8) 截断', () => {
+  it('排序主键 source：symbol 路全排在 full 路之前（full 的 score 恒 0，不再与符号命中混排）；超出 QA_TOP_SYMBOLS(8) 截断', () => {
     const symbolHits = Array.from({ length: 6 }, (_, i) => sym(`s${i}`, `p${i}.c`, 1, 10 - i));
     const ftsHits = Array.from({ length: 4 }, (_, i) => fts(`f${i}`, `q${i}.c`, 2));
     const merged = mergeSymbolHits(symbolHits, ftsHits, 'surveillance', 'fgv100');
 
     expect(merged).toHaveLength(8);
     expect(merged.map((m) => m.name)).toEqual(['s0', 's1', 's2', 's3', 's4', 's5', 'f0', 'f1']);
+  });
+
+  it('symbol 低分也排在 full 前：泛词场景下模糊符号命中（score 0.5）不被 FTS 命中（score 恒 0）挤占', () => {
+    // 结构化精确信号优先于噪声面大的补充路——尤其中文 FTS 只能整段短语匹配，
+    // 一刀切 score 降序会让 FTS 命中凭并列的 0 分插进 top 名额稀释符号命中
+    const merged = mergeSymbolHits(
+      [sym('lowSym', 'libStore/StoreMgr.c', 1, 0.5), sym('midSym', 'libStore/StoreMgr.c', 2, 3)],
+      [fts('ftsA', 'goaheadcgi/web/x.js', 1), fts('ftsB', 'goaheadcgi/web/y.js', 2)],
+      'surveillance',
+      'fgv100',
+    );
+
+    expect(merged.map((m) => m.name)).toEqual(['midSym', 'lowSym', 'ftsA', 'ftsB']);
+  });
+
+  it('同 source 内部按 score 降序；symbol 路满 QA_TOP_SYMBOLS(8) 个时 full 全部出局（不再凭混排占名额）', () => {
+    const symbolHits = Array.from({ length: 9 }, (_, i) => sym(`s${i}`, `p${i}.c`, 1, 9 - i)); // s0=9 … s8=1
+    const merged = mergeSymbolHits(symbolHits, [fts('f0', 'q0.c', 2)], 'surveillance', 'fgv100');
+
+    expect(merged).toHaveLength(8);
+    expect(merged.every((m) => m.source === 'symbol')).toBe(true);
+    expect(merged.map((m) => m.name)).toEqual(['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']);
   });
 });
 

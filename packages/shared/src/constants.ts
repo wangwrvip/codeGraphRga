@@ -75,7 +75,7 @@ export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
 export const QA_CONTEXT_DEFAULT_BUDGET = 8192; // 单位=字符（与 budget.ts 同口径）
 export const QA_MAX_CONCURRENT_DEFAULT = 4;
 export const QA_CACHE_TTL_DAYS_DEFAULT = 30;
-export const QA_EXTRACT_MAX_TOKENS = 128; // 提词调用的输出预算（×4 放大在 llm-client）
+export const QA_EXTRACT_MAX_TOKENS = 512; // 提词调用的输出预算（×4 放大在 llm-client）。512 而非 128：reasoning 类模型会把预算耗在思考链上，128 实测导致 content 为空、提词恒走启发式兜底
 export const QA_EXTRACT_MAX_TERMS = 8;
 export const QA_TOP_SYMBOLS = 8; // 检索合并去重后的 top 符号数
 export const QA_MAX_SOURCE_SYMBOLS = 5; // 取源码片段的符号上限（MAX_CONTEXT_SYMBOLS 纪律）

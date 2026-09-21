@@ -19,8 +19,8 @@ import { newSessionId, type LlmClient } from '@kb/llm-client';
 import { QaCacheEntity } from '@kb/db';
 import { CitationGuard, type GuardSentence } from './citation-guard';
 import { assembleQaContext, mergeSymbolHits, type QaHistoryTurn, type RetrievedSymbol } from './assemble-context';
-import { heuristicTerms, parseTermsJson } from './extract-terms';
-import { historyFingerprint, isRepeatOfLast, normalizeQuestion, qaCacheKey } from './cache-key';
+import { heuristicTerms, parseTermsJson, termDictSection } from './extract-terms';
+import { historyFingerprint, isRepeatOfLast, normalizeQuestion, qaCacheKey, shouldReplayRepeat, NOT_FOUND_TEXT } from './cache-key';
 import { QaSessionService } from './qa-session.service';
 
 /**
@@ -45,7 +45,7 @@ export const QA_ANSWER_DEPS = Symbol('QA_ANSWER_DEPS');
 /** 每个检索词的符号/全文各查多少条（§5.2 明文 limit） */
 const RETRIEVAL_LIMIT = 20;
 
-/** 提词的固定 system（§5.1）：只要 JSON 数组，别的都不许说 */
+/** 提词的固定 system（§5.1）：只要 JSON 数组，别的都不许说。术语词典段（若有）在调用点追加（见 extractTerms） */
 const EXTRACT_SYSTEM = '从问题中提取用于代码检索的英文标识符/关键词，输出 JSON 字符串数组（如 ["symbolA","symbolB"]），不要输出任何其他内容。';
 
 /** 答案的 prompt 契约（§5.3）：纯文本作答 + 显式符号标记 + 上下文封闭（标记语法只出现在字符串里，不进注释） */
@@ -54,9 +54,6 @@ const ANSWER_SYSTEM = [
   '提及上下文里出现的代码符号时，用双方括号标记符号名（例如 [[符号名]] 的写法）。',
   '未出现在上下文里的符号一律不得提及；上下文没有的内容，回答「未在知识库中找到」。',
 ].join('\n');
-
-/** 第三级「未找到」的固定文案（正常终态，不是错误） */
-const NOT_FOUND_TEXT = '未在知识库中找到相关代码，请尝试改用代码中的英文标识符（符号名、函数名）提问。';
 
 /** 第二级降级的固定文案（§5.6：纯检索结果列表 + 文案） */
 const DEGRADED_TEXT = 'AI 回答暂不可用，以下为检索到的相关符号（纯检索降级）。';
@@ -147,16 +144,17 @@ export class QaService {
         assistantMessageId: assistant.id,
       } as const;
 
-      // —— 步骤 2：重复短路（§5.5）——与上一条 user 消息逐字相同 → 零 LLM 回放上一轮答案
-      if (isRepeatOfLast(question, lastUser)) {
-        if (lastAssistant) {
-          this.writeReplay(write, { ...metaBase, cached: true, maxRev: null }, lastAssistant.content, lastAssistant.citations, startedAt);
-          await this.sessionSvc.finalizeAssistant(assistant.id, lastAssistant.content, lastAssistant.citations, { cached: true, degraded: false });
-          finalized = true;
-          return;
-        }
-        // 有问无答的异常态：掉出短路，照常走流水线
+      // —— 步骤 2：重复短路（§5.5）——与上一条 user 消息逐字相同 → 零 LLM 回放上一轮答案。
+      // 失败答案（降级 /「未找到」）不回放、放行重跑（shouldReplayRepeat 内判定）：
+      // 用户逐字重问的意图是重试，回放会把「上一轮没答上」钉死成「永远答不上」
+      const repeat = isRepeatOfLast(question, lastUser);
+      if (repeat && lastAssistant && shouldReplayRepeat(repeat, lastAssistant)) {
+        this.writeReplay(write, { ...metaBase, cached: true, maxRev: null }, lastAssistant.content, lastAssistant.citations, startedAt);
+        await this.sessionSvc.finalizeAssistant(assistant.id, lastAssistant.content, lastAssistant.citations, { cached: true, degraded: false });
+        finalized = true;
+        return;
       }
+      // 非重复 / 有问无答 / 失败答案放行重跑：掉出短路，照常走流水线
 
       // —— 步骤 3：缓存键（§5.5）——maxRev 取 commits 表（零 svn 调用）；指纹 = 被纳入 prompt 的先前轮次
       const maxRev = await queryMaxRevision(ds, projectId);
@@ -316,14 +314,18 @@ export class QaService {
 
   /** 步骤 4：提词——不重试（重试预算留给答案主调用）；任何不可用都启发式兜底 + extract 审计（§5.1） */
   private async extractTerms(projectId: number, question: string): Promise<string[]> {
-    const { ds, llm } = this.deps;
+    const { ds, llm, cfg } = this.deps;
     if (!llm) {
       await writeAudit(ds, projectId, 'qa', 'info', { step: 'extract', fallback: true, reason: 'LLM 未配置' });
       return heuristicTerms(question);
     }
+    // 术语词典（KB_QA_TERM_DICT）作为 system 追加段注入：只动 system 不动问题原文
+    //（问题进历史指纹与缓存键，必须保持用户手写形态）；空词典 → 原样 system
+    const section = termDictSection(cfg.qa.termDict);
+    const system = section === '' ? EXTRACT_SYSTEM : `${EXTRACT_SYSTEM}\n${section}`;
     let raw: string;
     try {
-      raw = await llm.chat({ system: EXTRACT_SYSTEM, user: question, maxTokens: QA_EXTRACT_MAX_TOKENS });
+      raw = await llm.chat({ system, user: question, maxTokens: QA_EXTRACT_MAX_TOKENS });
     } catch (e) {
       await writeAudit(ds, projectId, 'qa', 'info', { step: 'extract', fallback: true, reason: errMsg(e) });
       return heuristicTerms(question);

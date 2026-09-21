@@ -361,6 +361,35 @@ describe('loadPlatformConfig：qa/mcp 追加段（ai-qa-and-mcp）', () => {
   });
 });
 
+describe('loadPlatformConfig：KB_QA_TERM_DICT 术语词典（QA 检索质量改进）', () => {
+  it('未设 / 空串 / 纯分隔符 → []（无词典，提词行为与原来完全一致）', () => {
+    expect(loadPlatformConfig(emptyCwd).qa.termDict).toEqual([]);
+
+    process.env.KB_QA_TERM_DICT = ''; // 容器 ${VAR:-} 渲染出的空串 = 未配置
+    expect(loadPlatformConfig(emptyCwd).qa.termDict).toEqual([]);
+
+    process.env.KB_QA_TERM_DICT = ';;;';
+    expect(loadPlatformConfig(emptyCwd).qa.termDict).toEqual([]);
+  });
+
+  it('合法词典全量解析：分号分条目、等号分中英、逗号分多英文词；两侧空白被 trim', () => {
+    process.env.KB_QA_TERM_DICT = '录像=record,store;抓图=pic,capture;通道=channel';
+    expect(loadPlatformConfig(emptyCwd).qa.termDict).toEqual([
+      { zh: '录像', en: ['record', 'store'] },
+      { zh: '抓图', en: ['pic', 'capture'] },
+      { zh: '通道', en: ['channel'] },
+    ]);
+
+    process.env.KB_QA_TERM_DICT = ' 录像 = record , store ';
+    expect(loadPlatformConfig(emptyCwd).qa.termDict).toEqual([{ zh: '录像', en: ['record', 'store'] }]);
+  });
+
+  it('畸形条目跳过不报错：缺 =、中文侧空、英文侧全空、英文段含空段（词典是增强项，一条写坏不拖垮提词）', () => {
+    process.env.KB_QA_TERM_DICT = '录像record;=store;;抓图=pic,,capture;存储=,';
+    expect(loadPlatformConfig(emptyCwd).qa.termDict).toEqual([{ zh: '抓图', en: ['pic', 'capture'] }]);
+  });
+});
+
 describe('constants：QA/MCP 词汇表（ai-qa-and-mcp，与简报逐字一致）', () => {
   it('QA/MCP 常量逐字一致：上下文/并发/缓存、提词与检索上限、历史与会话、MCP 端口/限流/截断、PAT 语义', async () => {
     // 动态 import：RED 阶段这些导出尚不存在，命名空间访问得到 undefined，得到干净的断言失败
@@ -369,8 +398,8 @@ describe('constants：QA/MCP 词汇表（ai-qa-and-mcp，与简报逐字一致�
     expect(c.QA_CONTEXT_DEFAULT_BUDGET).toBe(8192);
     expect(c.QA_MAX_CONCURRENT_DEFAULT).toBe(4);
     expect(c.QA_CACHE_TTL_DAYS_DEFAULT).toBe(30);
-    // QA 提词与检索纪律：提词输出预算 128、词条 ≤8、top 符号 8、源码片段符号 ≤5、callers 取 3 符号且每符号 ≤10 条、README ≤1000 字符
-    expect(c.QA_EXTRACT_MAX_TOKENS).toBe(128);
+    // QA 提词与检索纪律：提词输出预算 512（reasoning 类模型思考链耗预算，128 实测 content 为空）、词条 ≤8、top 符号 8、源码片段符号 ≤5、callers 取 3 符号且每符号 ≤10 条、README ≤1000 字符
+    expect(c.QA_EXTRACT_MAX_TOKENS).toBe(512);
     expect(c.QA_EXTRACT_MAX_TERMS).toBe(8);
     expect(c.QA_TOP_SYMBOLS).toBe(8);
     expect(c.QA_MAX_SOURCE_SYMBOLS).toBe(5);

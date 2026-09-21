@@ -24,12 +24,16 @@ export interface RetrievedSymbol {
 const keyOf = (name: string, path: string, line: number): string => `${name}@${path}:${line}`;
 
 /**
- * 符号检索（codegraph query）与全文检索（FTS5）两路命中合并去重，按 score 降序取
- * top `QA_TOP_SYMBOLS` 个。
+ * 符号检索（codegraph query）与全文检索（FTS5）两路命中合并去重，按「source 优先
+ * （'symbol' 恒在 'full' 前）、score 降序」取 top `QA_TOP_SYMBOLS` 个。
  *
  * - 同键两路都命中 → 保留 symbol 路（结构化检索的 score 更可信）；
- * - FTS 行没有 score → 记 0：排序自然落在有分的符号命中之后，同分靠稳定序
- *   （ES2019+ 的 sort 稳定）保持「先 symbol 后 full、各路内部按输入序」的确定性；
+ * - 排序主键写死 source：符号命中是**结构化精确信号**（名字/前缀匹配到真实符号节点），
+ *   FTS 是噪声面大的补充——尤其中文 FTS 只能整段短语匹配，泛词的模糊 FTS 命中不该
+ *   挤占 top 名额稀释符号命中。旧实现按 score 一刀切，「symbol 在前」只是「FTS 恰好
+ *   记 0 分 + sort 稳定保插入序」的巧合；现在把该不变量变成显式结构保证，不再依赖
+ *   score 数值口径（FTS 行没有 score → 记 0，只是哨兵值，不代表相关度）；
+ * - 同 source 内部按 score 降序，同分靠稳定序（ES2019+ 的 sort 稳定）保输入序；
  * - url 在这里统一生成，调用方（引用校验/降级 hits 事件）直接消费，不再各自拼链接。
  */
 export function mergeSymbolHits(symbolHits: SearchHit[], ftsHits: FtsRow[], productSlug: string, projectSlug: string): RetrievedSymbol[] {
@@ -60,7 +64,11 @@ export function mergeSymbolHits(symbolHits: SearchHit[], ftsHits: FtsRow[], prod
       url: buildBrowseUrl({ productSlug, projectSlug, path: r.path, line: r.line }),
     });
   }
-  return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, QA_TOP_SYMBOLS);
+  // source 主键（symbol 恒在 full 前）+ score 次键降序；比较器显式写 -1/1 而非布尔减法，
+  // 避免 score 出现 NaN 时退化为 0（tie）导致两路混排
+  return [...merged.values()]
+    .sort((a, b) => (a.source === b.source ? b.score - a.score : a.source === 'symbol' ? -1 : 1))
+    .slice(0, QA_TOP_SYMBOLS);
 }
 
 /** QA 的一个先前对话轮次（T9 负责把轮数截到 ≤QA_HISTORY_MAX_TURNS 再传入） */
