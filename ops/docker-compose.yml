@@ -75,6 +75,16 @@ services:
       - "${KB_API_PORT:-3000}:3000"
     volumes:
       - ../products:/data/products
+    # 容器内嵌 DNS（127.0.0.11）转发外部域名在本网络下 UDP53 有丢包（实测 EAI_AGAIN 约 1/3，
+    # 提词/初审 LLM 调用因此偶发失败 → 问答误降级「未找到」）。两道防护：
+    # ① dns: 换成实测最稳的上游（宿主 glibc 直连它们全通；内嵌 DNS 仍负责 postgres/redis 服务名）
+    # ② extra_hosts: 把 LLM 端点域名钉死到 Cloudflare 前端 IP——关键路径运行期零 DNS。
+    #    IP 失效或换 LLM 端点时用 `getent hosts opencode.ai` 重取后改这里。
+    dns:
+      - "218.85.152.99"
+      - "223.5.5.5"
+    extra_hosts:
+      - "opencode.ai:172.65.90.20"
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -91,6 +101,12 @@ services:
     environment: *appenv
     volumes:
       - ../products:/data/products
+    # 同 api：ai-review 引擎与通知推送依赖外部域名解析（LLM 端点钉死 + 稳定上游）
+    dns:
+      - "218.85.152.99"
+      - "223.5.5.5"
+    extra_hosts:
+      - "opencode.ai:172.65.90.20"
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
