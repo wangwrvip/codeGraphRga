@@ -58,31 +58,57 @@ d('管理端 REST：凭据加密落库与掩码（集成）', () => {
     await ds?.destroy();
   });
 
-  it('admin 创建带凭据+证书的项目 → 201，响应只含掩码', async () => {
+  it('admin 创建带凭据+mTLS 三件套的项目 → 201，响应只含掩码', async () => {
     const r = await request(app.getHttpServer()).post('/admin/projects').set('Cookie', adminCookie).send({
       productSlug: 'it-products', slug: 'it-api-cred', name: 'IT 凭据项目',
       svnUrl: 'https://svn.example/repo',
-      credentials: { username: 'svnuser', password: 'supersecret', certPem: '-----BEGIN CERTIFICATE-----abc' },
+      credentials: {
+        username: 'svnuser', password: 'supersecret', caPem: '-----BEGIN CERTIFICATE-----abc',
+        clientCertP12Base64: Buffer.from('fake-p12').toString('base64'), clientCertPassword: 'cert-secret',
+      },
     });
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ slug: 'it-api-cred', hasCredentials: true, usernameMasked: 's***', hasCert: true });
+    expect(r.body).toMatchObject({
+      slug: 'it-api-cred', hasCredentials: true, usernameMasked: 's***',
+      hasCert: true, hasClientCert: true,
+    });
     expect(JSON.stringify(r.body)).not.toContain('supersecret');
+    expect(JSON.stringify(r.body)).not.toContain('cert-secret');
     expect(JSON.stringify(r.body)).not.toContain('cred_enc');
     expect(r.body.workdir).toContain('products/it-products/it-api-cred');
     projectId = r.body.id;
   });
 
-  it('DB 行为密文：任何列不含明文密码/证书', async () => {
+  it('DB 行为密文：任何列不含明文密码/证书（mTLS 起凭据全部收敛进 cred_* 单三元组）', async () => {
     const row = (await ds.query(`SELECT * FROM projects WHERE slug='it-api-cred'`))[0];
     expect(row.cred_enc).not.toContain('supersecret');
-    expect(row.cert_enc).not.toContain('BEGIN CERTIFICATE');
+    expect(row.cred_enc).not.toContain('cert-secret');
+    expect(row.cred_enc).not.toContain('BEGIN CERTIFICATE');
+    // 证书材料不再走独立的 cert_* 三元组（保留列仅旧数据兼容），新写入应为空
+    expect(row.cert_enc).toBeNull();
+    expect(row.has_client_cert).toBe(true);
     expect(row.cred_username_masked).toBe('s***');
+  });
+
+  it('PATCH 增量补 mTLS 客户端证书：未传的用户名密码/CA 不丢，旧字段名 certPem 显式 400', async () => {
+    const ok = await request(app.getHttpServer()).patch(`/admin/projects/${projectId}`).set('Cookie', adminCookie).send({
+      credentials: { clientCertP12Base64: Buffer.from('fake-p12-2').toString('base64') },
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ hasCredentials: true, hasCert: true, hasClientCert: true, usernameMasked: 's***' });
+    // 合并语义：存量 blob 仍含 username/password（掩码还在 = 用户名没丢）
+    const bad = await request(app.getHttpServer()).patch(`/admin/projects/${projectId}`).set('Cookie', adminCookie).send({
+      credentials: { certPem: '-----BEGIN CERTIFICATE-----abc' },
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toContain('caPem');
   });
 
   it('GET 列表/详情同样只回掩码', async () => {
     const list = await request(app.getHttpServer()).get('/admin/projects').set('Cookie', adminCookie);
     expect(list.status).toBe(200);
     expect(JSON.stringify(list.body)).not.toContain('supersecret');
+    expect(JSON.stringify(list.body)).not.toContain('cert-secret');
     const one = await request(app.getHttpServer()).get(`/admin/projects/${projectId}`).set('Cookie', adminCookie);
     expect(one.body.hasCredentials).toBe(true);
   });
@@ -108,21 +134,26 @@ d('管理端 REST：凭据加密落库与掩码（集成）', () => {
     expect(r2.status).toBe(400);
   });
 
-  it('证书超 100KB → 413（express payload 限制先行拦截，语义等价）；无 BEGIN → 400', async () => {
+  it('CA 超限 / 非法 base64 的 p12 → 400 或 413（payload 限制先行，语义等价）；无 BEGIN → 400', async () => {
     const big = '-----BEGIN CERTIFICATE-----' + 'a'.repeat(100 * 1024);
     const r1 = await request(app.getHttpServer()).post('/admin/projects').set('Cookie', adminCookie).send({
-      productSlug: 'it-products', slug: 'it-api-z1', name: 'x', svnUrl: 'https://svn.example/x', credentials: { certPem: big },
+      productSlug: 'it-products', slug: 'it-api-z1', name: 'x', svnUrl: 'https://svn.example/x', credentials: { caPem: big },
     });
     expect([400, 413]).toContain(r1.status);
     const r2 = await request(app.getHttpServer()).post('/admin/projects').set('Cookie', adminCookie).send({
-      productSlug: 'it-products', slug: 'it-api-z2', name: 'x', svnUrl: 'https://svn.example/x', credentials: { certPem: 'no-begin' },
+      productSlug: 'it-products', slug: 'it-api-z2', name: 'x', svnUrl: 'https://svn.example/x', credentials: { caPem: 'no-begin' },
     });
     expect(r2.status).toBe(400);
+    const r3 = await request(app.getHttpServer()).post('/admin/projects').set('Cookie', adminCookie).send({
+      productSlug: 'it-products', slug: 'it-api-z3', name: 'x', svnUrl: 'https://svn.example/x',
+      credentials: { clientCertP12Base64: '!!!not-base64!!!' },
+    });
+    expect(r3.status).toBe(400);
   });
 
-  it('PATCH 清除凭据 → 回匿名（hasCredentials:false）', async () => {
+  it('PATCH 清除凭据 → 回匿名（hasCredentials:false，两个证书布尔一并复位）', async () => {
     const r = await request(app.getHttpServer()).patch(`/admin/projects/${projectId}`).set('Cookie', adminCookie).send({ credentials: null });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ hasCredentials: false, hasCert: false });
+    expect(r.body).toMatchObject({ hasCredentials: false, hasCert: false, hasClientCert: false });
   });
 });

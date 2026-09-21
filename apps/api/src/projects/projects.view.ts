@@ -12,6 +12,8 @@ export function toProjectView(p: ProjectEntity, productSlug: string, productsRoo
     hasCredentials: !!p.credEnc,
     usernameMasked: p.credUsernameMasked ?? null,
     hasCert: p.hasCert,
+    // mTLS 客户端证书是独立于 CA 信任链的第二件套，web 表单/列表要区分展示
+    hasClientCert: p.hasClientCert,
     status: p.status,
     indexStatus: p.indexStatus,
     lastSyncedRev: p.lastSyncedRev ?? null,

@@ -9,36 +9,119 @@ import {
   type CipherTriple,
   type ProjectViewDto,
 } from '@kb/shared';
+import type { SvnAuth } from '@kb/svn-client';
+import { parseCredBlob } from '@kb/kb-core';
 import type { ProjectEntity } from '@kb/db';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { maskHookToken } from '../hooks/hook-token';
 import { toProjectView } from './projects.view';
 import { clampWatchIntervalSec, type CreateProjectDto, type SvnCredentialsDto, type UpdateProjectDto } from './dto';
 
+/** update 路径读回的既有凭据存储（含旧存储形态的独立证书三元组） */
+interface ExistingCredRow {
+  cred_enc: string | null; cred_iv: string | null; cred_tag: string | null;
+  has_cert: boolean; cert_enc: string | null; cert_iv: string | null; cert_tag: string | null;
+}
+
+/** prepareCred 的产物：单三元组 blob + 两个回显布尔（列存布尔，回显路径不解密） */
+interface PreparedCred {
+  triple: CipherTriple;
+  masked: string | null;
+  hasCert: boolean;
+  hasClientCert: boolean;
+}
+
 @Injectable()
 export class ProjectsService {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
-  /** api 加密 / worker 解密：明文只活在调用栈内。返回密码 blob 三元组（用户名+密码成对），匿名/仅证书返回 null。
-   *  M-1：username/password 必须成对提供（blob 结构如此；部分更新会静默丢失用户名，故显式 400）。 */
-  private preparePasswordCred(c: SvnCredentialsDto | undefined | null): { triple: CipherTriple; masked: string | null } | null {
-    if (!c || (c.username === undefined && c.password === undefined)) return null;
-    if (!c.username || !c.password) {
-      throw new BadRequestException('username 与 password 必须成对提供（仅证书认证可不填用户名密码）');
+  /**
+   * api 加密 / worker 解密：明文只活在调用栈内。mTLS 起凭据收敛为**单三元组 blob**
+   * {username,password,caPem,clientCertP12Base64,clientCertPassword}，不再把证书分开存
+   * （旧 cert_* 三元组保留为兼容读）。返回 null 表示「无可写凭据」（创建=匿名；更新=保持原状）。
+   *
+   * 更新语义是**合并**而非整体替换：请求里未提供的字段沿用存量（解密旧 blob 后叠加），
+   * 大字段（caPem/p12）传空串表示清除——「只换证书不掉用户名密码」与既有部分更新语义一致。
+   */
+  private async prepareCred(
+    c: SvnCredentialsDto | undefined | null,
+    existingRow?: ExistingCredRow | null,
+  ): Promise<PreparedCred | null> {
+    // 先解密存量（含旧存储形态折算：证书在独立三元组的行，读作 caPem 并入 blob，实现懒迁移）
+    let existing: SvnAuth | null = null;
+    if (existingRow?.cred_enc) {
+      const cipher = this.cipherOrThrow();
+      existing = parseCredBlob(cipher.decrypt({
+        enc: existingRow.cred_enc, iv: existingRow.cred_iv as string, tag: existingRow.cred_tag as string,
+      }));
+      if (!existing.caPem && existingRow.has_cert && existingRow.cert_enc) {
+        existing.caPem = cipher.decrypt({
+          enc: existingRow.cert_enc, iv: existingRow.cert_iv as string, tag: existingRow.cert_tag as string,
+        });
+      }
     }
+    const blob = this.buildCredBlob(c, existing);
+    if (!blob) return null;
     const cipher = this.cipherOrThrow();
     return {
-      triple: cipher.encrypt(JSON.stringify({ username: c.username ?? '', password: c.password ?? '' })),
-      masked: maskUsername(c.username),
+      // JSON.stringify 丢弃 undefined 字段 ⇒ blob 只含已配置项，parseCredBlob 按缺省还原
+      triple: cipher.encrypt(JSON.stringify(blob)),
+      masked: blob.username ? maskUsername(blob.username) : null,
+      hasCert: !!blob.caPem,
+      hasClientCert: !!blob.clientCertP12Base64,
     };
   }
 
-  /** 证书三元组；校验 PEM 格式与 100KB 上限 */
-  private prepareCert(c: SvnCredentialsDto | undefined | null): CipherTriple | null {
-    if (!c?.certPem) return null;
-    if (!c.certPem.includes('BEGIN')) throw new BadRequestException('证书必须是 PEM 格式（含 BEGIN 行）');
-    if (Buffer.byteLength(c.certPem, 'utf8') > CERT_MAX_BYTES) throw new BadRequestException('证书超过 100KB 上限');
-    return this.cipherOrThrow().encrypt(c.certPem);
+  /** 请求字段 + 存量 → 明文 blob（纯校验与合并，不加密）。全部为空 → null。 */
+  private buildCredBlob(c: SvnCredentialsDto | undefined | null, existing: SvnAuth | null): SvnAuth | null {
+    if (!c) return null;
+    // 旧字段名显式拒绝：悄悄忽略会让老调用方「以为存上了证书」而实际没有
+    if ((c as Record<string, unknown>).certPem !== undefined) {
+      throw new BadRequestException('certPem 字段已改名 caPem（信任的服务端 CA 证书链）');
+    }
+    // M-1：username/password 必须成对提供（部分更新会静默丢失用户名，故显式 400）
+    if ((c.username !== undefined || c.password !== undefined) && (!c.username || !c.password)) {
+      throw new BadRequestException('username 与 password 必须成对提供（仅证书认证可不填用户名密码）');
+    }
+    let caPem = existing?.caPem;
+    if (c.caPem !== undefined) {
+      if (c.caPem === '') caPem = undefined;   // 空串=清除
+      else {
+        if (!c.caPem.includes('BEGIN')) throw new BadRequestException('CA 证书必须是 PEM 格式（含 BEGIN 行）');
+        if (Buffer.byteLength(c.caPem, 'utf8') > CERT_MAX_BYTES) throw new BadRequestException('CA 证书超过 100KB 上限');
+        caPem = c.caPem;
+      }
+    }
+    let clientCertP12Base64 = existing?.clientCertP12Base64;
+    if (c.clientCertP12Base64 !== undefined) {
+      if (c.clientCertP12Base64 === '') clientCertP12Base64 = undefined;   // 空串=清除
+      else {
+        // base64 严格性：Buffer.from 宽容解码（非法字符直接忽略），须回读比对防「看似合法实则残缺」
+        const normalized = c.clientCertP12Base64.replace(/\s+/g, '');
+        const decoded = Buffer.from(normalized, 'base64');
+        if (decoded.length === 0 || decoded.toString('base64') !== normalized) {
+          throw new BadRequestException('clientCertP12Base64 不是合法的 base64');
+        }
+        if (decoded.length > CERT_MAX_BYTES) throw new BadRequestException('客户端证书超过 100KB 上限（按解码后大小）');
+        clientCertP12Base64 = normalized;
+      }
+    }
+    let clientCertPassword = existing?.clientCertPassword;
+    if (c.clientCertPassword !== undefined) {
+      if (Buffer.byteLength(c.clientCertPassword, 'utf8') > 256) throw new BadRequestException('客户端证书密码超过 256 字符上限');
+      clientCertPassword = c.clientCertPassword;   // 允许空串（无密码的 p12）
+    }
+    const blob: SvnAuth = {
+      username: c.username ?? existing?.username,
+      password: c.password ?? existing?.password,
+      caPem,
+      // 密码依附于 p12 存在：没有 p12（新没传、旧也没有）时丢弃，避免存出永远用不上的明文密码
+      clientCertP12Base64,
+      clientCertPassword: clientCertP12Base64 ? clientCertPassword : undefined,
+    };
+    const hasAny = blob.username !== undefined || blob.password !== undefined
+      || blob.caPem !== undefined || blob.clientCertP12Base64 !== undefined;
+    return hasAny ? blob : null;
   }
 
   private cipherOrThrow() {
@@ -71,16 +154,15 @@ export class ProjectsService {
     if (!isValidSlug(dto.slug)) throw new BadRequestException('slug 不符合 kebab-case 规范');
     const products = await this.ds.query('SELECT id FROM products WHERE slug=$1', [dto.productSlug]);
     if (!products[0]) throw new BadRequestException(`产品 ${dto.productSlug} 不存在`);
-    const cred = this.preparePasswordCred(dto.credentials);
-    const cert = this.prepareCert(dto.credentials);
+    const cred = await this.prepareCred(dto.credentials);
     try {
       const inserted = await this.ds.query(
         `INSERT INTO projects (product_id, slug, name, svn_url, cred_enc, cred_iv, cred_tag, cred_username_masked,
-           has_cert, cert_enc, cert_iv, cert_tag, status, index_status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'creating','pending') RETURNING id`,
+           has_cert, has_client_cert, status, index_status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'creating','pending') RETURNING id`,
         [products[0].id, dto.slug, dto.name, dto.svnUrl,
          cred?.triple.enc ?? null, cred?.triple.iv ?? null, cred?.triple.tag ?? null, cred?.masked ?? null,
-         !!cert, cert?.enc ?? null, cert?.iv ?? null, cert?.tag ?? null],
+         cred?.hasCert ?? false, cred?.hasClientCert ?? false],
       );
       return await this.get(inserted[0].id);
     } catch (e) {
@@ -99,25 +181,28 @@ export class ProjectsService {
 
     if (dto.credentials !== undefined) {
       if (dto.credentials === null) {
-        // 清除凭据 → 回匿名
+        // 清除凭据 → 回匿名（连同旧存储形态的独立证书三元组与两个回显布尔一并清）
         for (const col of ['cred_enc', 'cred_iv', 'cred_tag', 'cred_username_masked', 'cert_enc', 'cert_iv', 'cert_tag']) {
           push(null, col);
         }
-        sets.push('has_cert=false');
+        sets.push('has_cert=false', 'has_client_cert=false');
       } else {
-        const cred = this.preparePasswordCred(dto.credentials);
+        // 合并语义需要先读回存量 blob（含旧 cert_* 三元组折算，见 prepareCred）
+        const rows = await this.ds.query(
+          `SELECT cred_enc, cred_iv, cred_tag, has_cert, cert_enc, cert_iv, cert_tag FROM projects WHERE id=$1`, [id],
+        );
+        const cred = await this.prepareCred(dto.credentials, rows[0] ?? null);
         if (cred) {
           push(cred.triple.enc, 'cred_enc');
           push(cred.triple.iv, 'cred_iv');
           push(cred.triple.tag, 'cred_tag');
           push(cred.masked, 'cred_username_masked');
-        }
-        const cert = this.prepareCert(dto.credentials);
-        if (cert) {
-          push(true, 'has_cert');
-          push(cert.enc, 'cert_enc');
-          push(cert.iv, 'cert_iv');
-          push(cert.tag, 'cert_tag');
+          push(cred.hasCert, 'has_cert');
+          push(cred.hasClientCert, 'has_client_cert');
+          // 旧存储形态收敛：证书材料已折进 blob（或本就没配），独立三元组清空——凭据只留一个密文源
+          push(null, 'cert_enc');
+          push(null, 'cert_iv');
+          push(null, 'cert_tag');
         }
       }
     }
@@ -167,6 +252,7 @@ export class ProjectsService {
       credEnc: r.cred_enc ?? null,
       credUsernameMasked: r.cred_username_masked ?? null,
       hasCert: r.has_cert,
+      hasClientCert: r.has_client_cert,
       status: r.status,
       indexStatus: r.index_status,
       lastSyncedRev: r.last_synced_rev ?? null,

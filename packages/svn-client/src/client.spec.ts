@@ -10,6 +10,7 @@ vi.mock('node:fs/promises', () => ({
   rm: vi.fn(async () => undefined),
 }));
 
+import { BASE_SVN_FLAGS } from './args';
 import { SvnClient } from './client';
 
 function fakeProcess(code = 0, stdout = '', stderr = ''): ChildProcess {
@@ -33,27 +34,64 @@ describe('SvnClient 命令组装（mock spawn）', () => {
     await new SvnClient().checkout('https://svn.example/repo/trunk', '/tmp/wc');
     const args = spawnMock.mock.calls[0][1] as string[];
     expect(args).toEqual(['checkout', 'https://svn.example/repo/trunk', '/tmp/wc',
-      '--non-interactive', '--trust-server-cert-failures', 'unknown-ca']);
+      ...BASE_SVN_FLAGS]);
   });
 
   it('凭据 update：追加 --username/--password', async () => {
     spawnMock.mockImplementation(() => fakeProcess(0, 'At revision 4160.', ''));
     await new SvnClient().update('/tmp/wc', { username: 'u', password: 'p' });
     const args = spawnMock.mock.calls[0][1] as string[];
-    expect(args.slice(-7)).toEqual(['--username', 'u', '--password', 'p',
-      '--non-interactive', '--trust-server-cert-failures', 'unknown-ca']);
+    expect(args).toEqual(['update', '/tmp/wc', '--username', 'u', '--password', 'p',
+      ...BASE_SVN_FLAGS]);
   });
 
-  it('证书：写临时 PEM 并加 --config-option ssl-trust-file，命令后删除', async () => {
+  it('CA 信任链：写临时 PEM 并加 --config-option ssl-authority-files，命令后删除', async () => {
     spawnMock.mockImplementation(() => fakeProcess(0, '', ''));
     const { writeFile, rm } = await import('node:fs/promises');
-    await new SvnClient().info('https://svn.example/repo', { certPem: '-----BEGIN CERTIFICATE-----X' });
+    await new SvnClient().info('https://svn.example/repo', { caPem: '-----BEGIN CERTIFICATE-----X' });
     expect(writeFile).toHaveBeenCalledWith('/tmp/kb-test-cert/server-ca.pem', expect.any(String));
     const args = spawnMock.mock.calls[0][1] as string[];
     expect(args).toContain('--config-option');
-    expect(args.find((a) => String(a).startsWith('servers:global:ssl-trust-file='))).toBe(
-      'servers:global:ssl-trust-file=/tmp/kb-test-cert/server-ca.pem');
+    // 配置项名必须是 ssl-authority-files：此前挂的 ssl-trust-file 并不存在，svn 只警告
+    // 「Ignoring unknown value」照常跑——证书信任从未生效（潜伏 bug，mTLS 支持时修正）
+    expect(args.find((a) => String(a).startsWith('servers:global:ssl-authority-files='))).toBe(
+      'servers:global:ssl-authority-files=/tmp/kb-test-cert/server-ca.pem');
+    expect(args.some((a) => String(a).startsWith('servers:global:ssl-trust-file='))).toBe(false);
     expect(rm).toHaveBeenCalledWith('/tmp/kb-test-cert', { recursive: true, force: true });   // M-4：连临时目录一起删
+  });
+
+  it('mTLS：caPem + p12 同给 → 三个 config-option（authority/client-cert-file/password），p12 base64 解码落盘', async () => {
+    spawnMock.mockImplementation(() => fakeProcess(0, '', ''));
+    const { writeFile } = await import('node:fs/promises');
+    await new SvnClient().info('https://svn.example/repo', {
+      caPem: '-----BEGIN CERTIFICATE-----X',
+      clientCertP12Base64: Buffer.from('fake-p12-bytes').toString('base64'),
+      clientCertPassword: 'test-cert-pass',
+    });
+    // p12 必须按二进制解码后写入（svn 读的是 PKCS#12 文件，不是 base64 文本）
+    expect(writeFile).toHaveBeenCalledWith('/tmp/kb-test-cert/client.p12', Buffer.from('fake-p12-bytes'));
+    const args = spawnMock.mock.calls[0][1] as string[];
+    // 只看证书的三个 config-option（BASE_SVN_FLAGS 自带的 password-stores= 不是本用例的关注点）
+    const configValues = args.filter((a, i) => args[i - 1] === '--config-option' && String(a).startsWith('servers:'));
+    expect(configValues).toEqual([
+      'servers:global:ssl-authority-files=/tmp/kb-test-cert/server-ca.pem',
+      'servers:global:ssl-client-cert-file=/tmp/kb-test-cert/client.p12',
+      'servers:global:ssl-client-cert-password=test-cert-pass',
+    ]);
+  });
+
+  it('mTLS 脱敏：命令失败时 SvnError.command 盖住证书密码（凭据绝不进错误消息）', async () => {
+    spawnMock.mockImplementation(() => fakeProcess(1, '', 'svn: E230001: cert'));
+    const err: { kind?: string; command?: string } = await new SvnClient()
+      .info('https://svn.example/repo', {
+        clientCertP12Base64: Buffer.from('p12').toString('base64'),
+        clientCertPassword: 'test-cert-pass',
+      })
+      .catch((e: unknown) => e as { kind?: string; command?: string });
+    expect(err.kind).toBe('cert');
+    // 命令串里证书密码段必须已盖住：形如 servers:global:ssl-client-cert-password=***
+    expect(err.command).toContain('servers:global:ssl-client-cert-password=***');
+    expect(err.command).not.toContain('test-cert-pass');
   });
 
   it('非零退出 → 抛 SvnError 且带分类', async () => {
@@ -66,7 +104,7 @@ describe('SvnClient 命令组装（mock spawn）', () => {
     await new SvnClient().log('https://svn.example/repo', { fromRev: 4161 });
     const args = spawnMock.mock.calls[0][1] as string[];
     expect(args).toEqual(['log', 'https://svn.example/repo', '--xml', '-v', '-r', '4161:HEAD',
-      '--non-interactive', '--trust-server-cert-failures', 'unknown-ca']);
+      ...BASE_SVN_FLAGS]);
   });
 
   it('超时触发 SIGKILL 并抛 SvnError(other)', async () => {

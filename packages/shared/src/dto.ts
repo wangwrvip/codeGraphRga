@@ -10,7 +10,10 @@ export interface ProjectViewDto {
   svnUrl: string;
   hasCredentials: boolean;
   usernameMasked: string | null;
+  /** 已配置 CA 信任链（caPem）——语义跟随 mTLS 改名后的 caPem 字段 */
   hasCert: boolean;
+  /** 已配置 mTLS 客户端证书（clientCertP12Base64）——web 表单要区分「信任 CA」与「客户端证书」两件套 */
+  hasClientCert: boolean;
   status: ProjectStatus;
   indexStatus: IndexStatus;
   lastSyncedRev: number | null;

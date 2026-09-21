@@ -5,8 +5,9 @@ import { InitFoundation1760000000000 } from './migrations/1760000000000-InitFoun
 import { ProjectsSlugComposite1760000000001 } from './migrations/1760000000001-ProjectsSlugComposite';
 import { CommitNotifyReview1760000000002 } from './migrations/1760000000002-CommitNotifyReview';
 import { AiQaMcp1760000000003 } from './migrations/1760000000003-AiQaMcp';
+import { SvnMtlsCred1760000000004 } from './migrations/1760000000004-SvnMtlsCred';
 
-export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001, CommitNotifyReview1760000000002, AiQaMcp1760000000003];
+export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001, CommitNotifyReview1760000000002, AiQaMcp1760000000003, SvnMtlsCred1760000000004];
 
 export function createDataSource(
   pg: PlatformConfig['pg'],

@@ -17,6 +17,7 @@ import {
 } from '@kb/shared';
 import type { SvnAuth, SvnClient } from '@kb/svn-client';
 import type { ImpactRef } from '@kb/codegraph-client';
+import { parseCredBlob } from '@kb/kb-core';
 import { computeImpact } from './compute';
 import type { NodeLookup } from './node-lookup';
 import { writeAudit } from '../sync/audit';
@@ -140,8 +141,8 @@ export class ImpactProcessor {
 
   /**
    * api 加密 / worker 解密（与 svn-sync.processor.resolveAuth 同款口径，含 cred 审计、**只记掩码**）。
-   * 刻意不抽公共 helper：那要动 T5 已交付的 svn-sync.processor.ts（禁止修改文件），
-   * 这段重复由两侧各自的用例守护。匿名项目返回 undefined。
+   * blob 的 JSON 解析已抽到 kb-core 的 parseCredBlob（mTLS 起两处必须同口径读 5 字段），
+   * 解密与审计仍留在各自文件。匿名项目返回 undefined。
    */
   private async resolveAuth(project: ProjectEntity): Promise<SvnAuth | undefined> {
     if (!project.credEnc) return undefined;
@@ -151,18 +152,19 @@ export class ImpactProcessor {
       iv: project.credIv as string,
       tag: project.credTag as string,
     });
-    const { username, password } = JSON.parse(plaintext) as { username: string; password: string };
-    let certPem: string | undefined;
-    if (project.hasCert && project.certEnc) {
-      certPem = this.cipher.decrypt({
+    const auth = parseCredBlob(plaintext);
+    // 旧存储形态回退：证书曾单独存三元组（mTLS 前的 prepareCert 产物）；新写入一律进 blob，blob 优先
+    if (!auth.caPem && project.hasCert && project.certEnc) {
+      auth.caPem = this.cipher.decrypt({
         enc: project.certEnc, iv: project.certIv as string, tag: project.certTag as string,
       });
     }
     // 审计只记事实（用户名掩码/是否证书），不落明文
     await writeAudit(this.ds, project.id, 'cred', 'ok', {
-      op: 'decrypt', usernameMasked: project.credUsernameMasked, hasCert: !!certPem,
+      op: 'decrypt', usernameMasked: project.credUsernameMasked, hasCert: !!auth.caPem,
+      hasClientCert: !!auth.clientCertP12Base64,
     });
-    return { username: username || undefined, password, certPem };
+    return auth;
   }
 
   private async productSlug(productId: number): Promise<string> {

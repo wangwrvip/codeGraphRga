@@ -5,7 +5,7 @@
  */
 export { getProjectRowCore, workdirOf, ProjectNotFoundError } from './project';
 export type { ProjectRow } from './project';
-export { CredentialUnavailableError, decryptProjectAuth } from './auth-decrypt';
+export { CredentialUnavailableError, decryptProjectAuth, parseCredBlob } from './auth-decrypt';
 export { codegraphNodeArgs, parseCodegraphNodeOutput, UnparsableCodegraphOutputError, codegraphNode, spawnCliRunner } from './source';
 export type { CliRunner } from './source';
 export { TRUNCATION_MARK, pickContext, flattenDiff, formatImpact } from './budget';

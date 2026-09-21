@@ -42,15 +42,36 @@ export class SvnClient {
     return stdout;
   }
 
-  /** 证书：解密后的 PEM 写临时文件（tmpfs），命令结束后连目录删除——明文不落持久盘（M-4） */
+  /**
+   * 证书材料：解密后的 CA PEM / 客户端 p12 写临时目录（tmpfs），命令结束后连目录删除——
+   * 明文不落持久盘（M-4）。svn 只接受文件路径，不接受 stdin/内联值，落盘是唯一通道。
+   *
+   * 配置项名对照（~/.subversion/servers 的 runtime 等价物，均为 servers:global:*）：
+   * - `ssl-authority-files`：信任的服务端 CA 链。**修正**：此前挂的是 `ssl-trust-file`——
+   *   该配置项并不存在，svn 只打一行「Ignoring unknown value」警告照常运行，证书信任
+   *   从未生效（潜伏 bug；fgv100 mTLS 实测时发现，宿主能通全靠 ~/.subversion 的历史接受缓存）；
+   * - `ssl-client-cert-file` / `ssl-client-cert-password`：mTLS 客户端证书（PKCS#12）及其密码，
+   *   four-faith 内网 SVN 这类「服务器也验客户端」的部署必需。
+   */
   private async run(args: string[], auth?: SvnAuth): Promise<{ stdout: string; stderr: string }> {
     let certDir: string | null = null;
     const finalArgs = [...args];
-    if (auth?.certPem) {
+    if (auth?.caPem || auth?.clientCertP12Base64) {
       certDir = await mkdtemp(join(tmpdir(), 'kb-cert-'));
-      const certFile = join(certDir, 'server-ca.pem');
-      await writeFile(certFile, auth.certPem);
-      finalArgs.push('--config-option', `servers:global:ssl-trust-file=${certFile}`);
+      if (auth.caPem) {
+        const caFile = join(certDir, 'server-ca.pem');
+        await writeFile(caFile, auth.caPem);
+        finalArgs.push('--config-option', `servers:global:ssl-authority-files=${caFile}`);
+      }
+      if (auth.clientCertP12Base64) {
+        const p12File = join(certDir, 'client.p12');
+        // p12 是二进制容器：base64 解码后写盘，写 base64 文本 svn 读不出来
+        await writeFile(p12File, Buffer.from(auth.clientCertP12Base64, 'base64'));
+        finalArgs.push('--config-option', `servers:global:ssl-client-cert-file=${p12File}`);
+        if (auth.clientCertPassword !== undefined) {
+          finalArgs.push('--config-option', `servers:global:ssl-client-cert-password=${auth.clientCertPassword}`);
+        }
+      }
     }
     try {
       return await this.spawnSvn(finalArgs);
@@ -61,11 +82,11 @@ export class SvnClient {
 
   private spawnSvn(args: string[]): Promise<{ stdout: string; stderr: string }> {
     const timeoutMs = this.opts.timeoutMs ?? SVN_TIMEOUT_MS;
-    // I-2：--password 值在命令串中脱敏（宿主 svn 1.9.3 无 --password-from-stdin，argv 传递为既有约束，
-    // 但错误对象/日志绝不能再携带明文——此处构造的 cmd 是 SvnError.command 的唯一来源）
-    const cmd = `${this.opts.binary ?? 'svn'} ${args
-      .map((a, i) => (args[i - 1] === '--password' ? '***' : /[\s"]/.test(a) ? JSON.stringify(a) : a))
-      .join(' ')}`;
+    // I-2：argv 中两处明文凭据在命令串中脱敏——`--password` 的值、`--config-option` 值里的
+    // `ssl-client-cert-password=` 段（mTLS 追加）。宿主 svn 1.9.3 无 --password-from-stdin，
+    // argv 传递为既有约束，但错误对象/日志绝不能再携带明文——此处构造的 cmd 是
+    // SvnError.command 的唯一来源
+    const cmd = `${this.opts.binary ?? 'svn'} ${args.map((a, i) => maskArgForLog(a, args[i - 1])).join(' ')}`;
     return new Promise((resolve, reject) => {
       const child = spawn(this.opts.binary ?? 'svn', args, { env: { ...process.env, LC_ALL: 'C.UTF-8' } });
       let stdout = '';
@@ -84,4 +105,18 @@ export class SvnClient {
       });
     });
   }
+}
+
+/**
+ * 命令串脱敏的单参数规则（spawnSvn 专用）：
+ * 1. 前一个 argv 是 `--password` → 整值盖掉；
+ * 2. `--config-option` 的值形如 `servers:<组>:ssl-client-cert-password=<密码>` → 只盖密码段，
+ *    保留键名（排障需要知道带了哪个配置项）；
+ * 3. 其余含空白/引号的参数 JSON 引号化，保持 shell 展示语义。
+ */
+function maskArgForLog(a: string, prev: string | undefined): string {
+  if (prev === '--password') return '***';
+  const m = /^(servers:[^:]+:ssl-client-cert-password=)(.+)$/.exec(a);
+  if (m) return `${m[1]}***`;
+  return /[\s"]/.test(a) ? JSON.stringify(a) : a;
 }

@@ -18,13 +18,31 @@
 ## 网络
 
 - npm 安装走代理 `192.168.50.32:7890`（根 `.npmrc`）；Docker 构建期 `--build-arg HTTP_PROXY/HTTPS_PROXY` 注入。
-- 运行时容器不设代理（SVN 内网直连）；svn 自签证书统一 `--trust-server-cert-failures unknown-ca --non-interactive`（仅放行 unknown-ca 一类）。
+- 运行时容器不设代理（SVN 内网直连）；svn 命令统一 `--non-interactive --trust-server-cert-failures unknown-ca,cn-mismatch,expired`
+  ——后两类是 **svn_url 为 IP 直连**部署的常态（证书发给域名、IP 访问必 cn-mismatch；内网证书过期是运维常态），
+  仅豁免 unknown-ca 时容器干净环境会直接 E230001（宿主能通常是吃了 ~/.subversion 历史接受缓存的红利）。
 
 ## 数据
 
 - 迁移：`pnpm migrate`（生产禁用 `KB_DB_SYNCHRONIZE`——synchronize 仅 dev 首启逃生门，生产建表一律走迁移）。
 - 备份：`docker compose --env-file .env -f ops/docker-compose.yml exec postgres pg_dump -U kb kb > backup.sql`。
 - 回滚：`git revert` 或删 `apps/ packages/ ops/` + `docker compose -f ops/docker-compose.yml down -v`；`products/` 数据区不受影响（平台只读原则，工作副本由 svn 管理）。
+- **项目凭据的存储形态（svn-mtls-cred 起）**：`projects.cred_*` 单 AES-256-GCM 三元组加密整个凭据 blob，
+  JSON 结构 `{username, password, caPem, clientCertP12Base64, clientCertPassword}`（mTLS 三件套收敛进同一 blob，
+  api 加密 / worker 解密，明文只在调用栈内）；`has_cert`/`has_client_cert` 两列只是回显布尔（回显路径不解密）。
+  旧的独立证书三元组 `cert_*` 保留为兼容读（新写入不再使用，PATCH 凭据时会把旧三元组折算进 blob 并清空）。
+  对应 svn 侧：CA 链 → `servers:global:ssl-authority-files`、客户端证书 → `ssl-client-cert-file`/`ssl-client-cert-password`
+  （材料落 mkdtemp 临时目录、命令后即删；`--config-option` 值里的证书密码在错误消息中一律掩码）。
+
+## 已知边界
+
+- **Alpine 容器的 svn 1.14 与弱证书族 mTLS 服务器握手不兼容**：fgv100 的 SVN 服务器
+  （https://192.168.7.208，four-faith 内网）为强制 mTLS ＋ 弱证书族——服务器证书由 Four-Faith Root CA
+  （RSA 1024/SHA1）签发、已过期、CN 是域名而访问走 IP，同时要求客户端 .p12。宿主 svn 1.9.3
+  （openssl 1.0 链）＋ 手配 `~/.subversion/servers` 可连通；容器 svn 1.14.5 对该服务器**穷尽参数组合
+  仍握手失败**（底层 TLS 能力差异，非配置问题）。因此**容器 worker 在此类服务器前的同步/初审不可用**：
+  请用 dev/宿主 worker 跑全链路，或等服务器证书升级（换 2048 位/SHA256、未过期、含 IP SAN）后容器自然可用。
+  本功能的凭据配置（CA 链＋客户端证书）对宿主与容器是同一份，服务器升级后无需重配。
 
 ## ⚠ 容器环境变量是**显式白名单**（加变量前必读）
 

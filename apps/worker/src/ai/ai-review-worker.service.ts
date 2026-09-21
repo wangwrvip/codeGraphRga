@@ -17,6 +17,7 @@ import {
   type ReviewInput,
 } from '@kb/shared';
 import { SvnClient, type SvnAuth } from '@kb/svn-client';
+import { parseCredBlob } from '@kb/kb-core';
 import { NotifyProcessor } from '../notify/notify.processor';
 import { NotifyWorkerService } from '../notify/notify-worker.service';
 import { llmFromConfig } from '../notify/summary';
@@ -202,7 +203,8 @@ export function createDiffLoader(deps: {
   };
 }
 
-/** 解密后的 svn 凭据；匿名项目为 undefined（审计只记掩码，不落明文） */
+/** 解密后的 svn 凭据；匿名项目为 undefined（审计只记掩码，不落明文）。
+ *  blob 解析与 svn-sync/impact 两处共用 kb-core 的 parseCredBlob（mTLS 起 5 字段必须同口径）。 */
 async function resolveAuth(
   deps: { ds: DataSource; cipher: CredentialCipher | null },
   project: ProjectEntity,
@@ -214,10 +216,10 @@ async function resolveAuth(
     iv: project.credIv as string,
     tag: project.credTag as string,
   });
-  const { username, password } = JSON.parse(plaintext) as { username: string; password: string };
-  let certPem: string | undefined;
-  if (project.hasCert && project.certEnc) {
-    certPem = deps.cipher.decrypt({
+  const auth = parseCredBlob(plaintext);
+  // 旧存储形态回退：证书曾单独存三元组（mTLS 前的 prepareCert 产物）；新写入一律进 blob，blob 优先
+  if (!auth.caPem && project.hasCert && project.certEnc) {
+    auth.caPem = deps.cipher.decrypt({
       enc: project.certEnc,
       iv: project.certIv as string,
       tag: project.certTag as string,
@@ -226,9 +228,10 @@ async function resolveAuth(
   await writeAudit(deps.ds, project.id, 'cred', 'ok', {
     op: 'decrypt',
     usernameMasked: project.credUsernameMasked,
-    hasCert: !!certPem,
+    hasCert: !!auth.caPem,
+    hasClientCert: !!auth.clientCertP12Base64,
   });
-  return { username: username || undefined, password, certPem };
+  return auth;
 }
 
 function errorText(e: unknown): string {

@@ -7,6 +7,7 @@ import {
   HOOK_TOKEN_MIN_LENGTH,
   WATCH_INTERVAL_MAX_SEC,
   WATCH_INTERVAL_MIN_SEC,
+  SvnCredentialsDto,
   UpdateProjectDto,
   clampWatchIntervalSec,
 } from './dto';
@@ -183,5 +184,35 @@ describe('UpdateProjectDto：既有字段行为不变（本任务只追加）', 
 
   it('空对象合法（部分更新语义）', async () => {
     expect(await failing({})).toEqual([]);
+  });
+});
+
+// —— svn-mtls-cred：凭据 DTO 的 mTLS 扩展（SvnCredentialsDto 直接过真实校验管线） ——
+// 注意：经 CreateProjectDto/UpdateProjectDto 嵌套传入时未挂 @ValidateNested（沿用既有口径），
+// 装饰器在 HTTP 面不逐字段执行、实质校验在 service——这里直接对 SvnCredentialsDto 过
+// validate()，锁住字段形状的声明本身（改名 caPem 后旧键就是未知属性，whitelist 面一目了然）。
+describe('SvnCredentialsDto：mTLS 五字段（svn-mtls-cred）', () => {
+  async function credErrors(plain: Record<string, unknown>): Promise<string[]> {
+    const errors = await validate(plainToInstance(SvnCredentialsDto, plain));
+    return errors.map((e) => e.property);
+  }
+
+  it('五字段全收（含空串清除语义的大字段）', async () => {
+    expect(await credErrors({
+      username: 'test-user', password: 'test-pass', caPem: '-----BEGIN CERTIFICATE-----x',
+      clientCertP12Base64: Buffer.from('p12').toString('base64'), clientCertPassword: 'test-cert-pass',
+    })).toEqual([]);
+    expect(await credErrors({ caPem: '', clientCertP12Base64: '' })).toEqual([]);
+  });
+
+  it('非字符串被拒（base64/PEM/密码都不是数字或对象）', async () => {
+    expect(await credErrors({ clientCertP12Base64: 12345 })).toContain('clientCertP12Base64');
+    expect(await credErrors({ clientCertPassword: { p: 1 } })).toContain('clientCertPassword');
+    expect(await credErrors({ caPem: ['BEGIN'] })).toContain('caPem');
+  });
+
+  it('超长 password / clientCertPassword 被拒（列宽与脱敏面的上限）', async () => {
+    expect(await credErrors({ password: 'x'.repeat(257) })).toContain('password');
+    expect(await credErrors({ clientCertPassword: 'x'.repeat(257) })).toContain('clientCertPassword');
   });
 });

@@ -5,7 +5,7 @@
       <el-descriptions-item label="SVN 地址">{{ p.svnUrl }}</el-descriptions-item>
       <el-descriptions-item label="工作目录">{{ p.workdir }}</el-descriptions-item>
       <el-descriptions-item label="revision">{{ p.lastSyncedRev ?? '—' }}</el-descriptions-item>
-      <el-descriptions-item label="凭据">{{ p.hasCredentials ? `已配置 ${p.usernameMasked ?? ''}` : '匿名' }}{{ p.hasCert ? ' · 证书' : '' }}</el-descriptions-item>
+      <el-descriptions-item label="凭据">{{ p.hasCredentials ? `已配置 ${p.usernameMasked ?? ''}` : '匿名' }}{{ p.hasCert ? ' · CA证书' : '' }}{{ p.hasClientCert ? ' · mTLS客户端证书' : '' }}</el-descriptions-item>
     </el-descriptions>
     <el-alert v-if="p.errorMsg" type="error" :title="p.errorMsg" style="margin-top: 12px" />
     <div v-if="isAdmin" style="margin: 12px 0">

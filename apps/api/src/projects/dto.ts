@@ -5,10 +5,24 @@ import {
 } from 'class-validator';
 import { AI_ENGINES, SLUG_PATTERN, WATCH_MIN_INTERVAL_SEC } from '@kb/shared';
 
+/**
+ * SVN 凭据（mTLS 三件套按需组合，全部可选）：
+ * - Basic：username / password（必须成对，service 校验）；
+ * - 自签/私有 CA：caPem（信任服务端证书链；改名自旧字段 certPem——旧名语义含混，且当时挂的
+ *   配置项 ssl-trust-file 不存在，证书信任从未生效，见 svn-client client.ts 的修正说明）；
+ * - mTLS（服务器也验客户端证书，如 four-faith 内网 SVN）：clientCertP12Base64（PKCS#12 的
+ *   base64）+ clientCertPassword（无密码的 p12 可不填）。
+ *
+ * 注意：本 DTO 经 CreateProjectDto.credentials 嵌套传入，而嵌套字段未挂 @ValidateNested
+ * （沿用既有口径），装饰器约束在当前装配下不逐字段执行——PEM/base64 格式、大小上限、
+ * 成对性等**实质校验都在 service**（报错文案也更友好）。这里的装饰器是字段形状的声明。
+ */
 export class SvnCredentialsDto {
   @IsOptional() @IsString() @MaxLength(128) username?: string;
   @IsOptional() @IsString() @MaxLength(256) password?: string;
-  @IsOptional() @IsString() certPem?: string;   // 格式/大小校验在 service（@Contains('BEGIN') 报错信息不友好）
+  @IsOptional() @IsString() caPem?: string;   // 格式/大小校验在 service（@Contains('BEGIN') 报错信息不友好）
+  @IsOptional() @IsString() clientCertP12Base64?: string;   // base64 合法性与大小校验在 service
+  @IsOptional() @IsString() @MaxLength(256) clientCertPassword?: string;
 }
 
 export class CreateProjectDto {

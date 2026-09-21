@@ -14,7 +14,8 @@ export class ProjectEntity {
   @Column({ type: 'varchar', length: 128 }) name!: string;
   @Column({ name: 'svn_url', type: 'varchar', length: 512 }) svnUrl!: string;
 
-  // AES-256-GCM 密文三元组（base64）：{username,password} blob；匿名项目三列均为 NULL
+  // AES-256-GCM 密文三元组（base64）：凭据 blob，mTLS 起收敛全部 5 字段
+  // {username,password,caPem,clientCertP12Base64,clientCertPassword}；匿名项目三列均为 NULL
   @Column({ name: 'cred_enc', type: 'text', nullable: true }) credEnc!: string | null;
   @Column({ name: 'cred_iv', type: 'varchar', length: 24, nullable: true }) credIv!: string | null;
   @Column({ name: 'cred_tag', type: 'varchar', length: 32, nullable: true }) credTag!: string | null;
@@ -24,6 +25,11 @@ export class ProjectEntity {
   @Column({ name: 'cert_enc', type: 'text', nullable: true }) certEnc!: string | null;
   @Column({ name: 'cert_iv', type: 'varchar', length: 24, nullable: true }) certIv!: string | null;
   @Column({ name: 'cert_tag', type: 'varchar', length: 32, nullable: true }) certTag!: string | null;
+  // mTLS（svn-mtls-cred）：has_cert 语义=已配 CA 信任链（caPem）；本列=已配客户端证书 p12。
+  // 两列只是「回显用的布尔」——mTLS 起凭据材料（含 p12 与其密码）全部收敛进上面的 cred_* 单三元组
+  // blob（结构 {username,password,caPem,clientCertP12Base64,clientCertPassword}），
+  // cert_* 三元组保留给旧数据兼容读（2026-09 实查库中无存量，纯防御），新写入不再使用。
+  @Column({ name: 'has_client_cert', type: 'boolean', default: false }) hasClientCert!: boolean;
 
   @Column({ name: 'last_synced_rev', type: 'int', nullable: true }) lastSyncedRev!: number | null;
   @Column({ type: 'varchar', length: 16, default: 'creating' }) status!: ProjectStatus;

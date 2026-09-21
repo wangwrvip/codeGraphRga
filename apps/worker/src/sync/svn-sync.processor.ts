@@ -7,6 +7,7 @@ import { projectWorkdir, type CredentialCipher, type SvnSyncJobData } from '@kb/
 import type { SvnAuth, SvnClient } from '@kb/svn-client';
 import { SvnError } from '@kb/svn-client';
 import type { CodegraphClient } from '@kb/codegraph-client';
+import { parseCredBlob } from '@kb/kb-core';
 import { writeAudit } from './audit';
 
 type FsProbe = (dir: string) => boolean;
@@ -122,7 +123,7 @@ export class SvnSyncProcessor {
     await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'done', head, cursorAdvanced: advanceCursor });
   }
 
-  /** api 加密的 {username,password} blob → worker 解密组装 SvnAuth；匿名项目返回 undefined */
+  /** api 加密的凭据 blob（mTLS 起单三元组收敛全部 5 字段）→ worker 解密组装 SvnAuth；匿名项目返回 undefined */
   private async resolveAuth(project: ProjectEntity): Promise<SvnAuth | undefined> {
     if (!project.credEnc) return undefined;
     if (!this.cipher) throw new Error('主密钥不可用，无法解密凭据（检查 KB_MASTER_KEY）');
@@ -131,18 +132,19 @@ export class SvnSyncProcessor {
       iv: project.credIv as string,
       tag: project.credTag as string,
     });
-    const { username, password } = JSON.parse(plaintext) as { username: string; password: string };
-    let certPem: string | undefined;
-    if (project.hasCert && project.certEnc) {
-      certPem = this.cipher.decrypt({
+    const auth = parseCredBlob(plaintext);
+    // 旧存储形态回退：证书曾单独存三元组（mTLS 前的 prepareCert 产物）；新写入一律进 blob，blob 优先
+    if (!auth.caPem && project.hasCert && project.certEnc) {
+      auth.caPem = this.cipher.decrypt({
         enc: project.certEnc, iv: project.certIv as string, tag: project.certTag as string,
       });
     }
     // 审计只记事实（用户名掩码/是否证书），不落明文
     await writeAudit(this.ds, project.id, 'cred', 'ok', {
-      op: 'decrypt', usernameMasked: project.credUsernameMasked, hasCert: !!certPem,
+      op: 'decrypt', usernameMasked: project.credUsernameMasked, hasCert: !!auth.caPem,
+      hasClientCert: !!auth.clientCertP12Base64,
     });
-    return { username: username || undefined, password, certPem };
+    return auth;
   }
 
   /** 健康索引跳过（FGV100 接管路径）；reindex 或缺失时 init+indexAll 重建 */

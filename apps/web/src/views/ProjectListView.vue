@@ -8,7 +8,7 @@
       <el-table-column prop="lastSyncedRev" label="revision" width="100" />
       <el-table-column prop="errorMsg" label="失败原因" min-width="200" show-overflow-tooltip />
       <el-table-column label="凭据" width="140">
-        <template #default="{ row }">{{ row.hasCredentials ? `已配置 ${row.usernameMasked ?? ''}` : '匿名' }}{{ row.hasCert ? ' · 证书' : '' }}</template>
+        <template #default="{ row }">{{ row.hasCredentials ? `已配置 ${row.usernameMasked ?? ''}` : '匿名' }}{{ row.hasCert ? ' · CA证书' : '' }}{{ row.hasClientCert ? ' · mTLS' : '' }}</template>
       </el-table-column>
       <el-table-column v-if="isAdmin" label="操作" width="220">
         <template #default="{ row }">
