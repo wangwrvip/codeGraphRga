@@ -42,7 +42,7 @@ comet state get <change> <key>       # 读取 Classic change 状态字段（如 
 
 ## 其他
 
-- `AGENTS.md` 原由 Comet 生成、与本文件相同，供其他 agent 读取；实质性更新本文件时考虑同步它。
+- `AGENTS.md` 供其他 agent 读取；实质性更新本文件时考虑同步它。
 
 ## 产品知识库速览
 

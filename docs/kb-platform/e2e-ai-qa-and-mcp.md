@@ -243,7 +243,7 @@ POST http://127.0.0.1:3110/mcp     → 401 {"error":"invalid_token"}   ← 吊�
 > 以下为计划（`docs/superpowers/plans/2026-09-20-ai-qa-and-mcp.md` Task 15）回滚方案的原文口径，
 > T15 末次提交即本 E2E 记录所在提交。
 
-- 本 change 全部工作在 `feature/20260918/svn-commit-notify-review` 的线性提交区间内。
+- 本 change 全部工作在 `feature/20260920/ai-qa-and-mcp` 的线性提交区间内。
   功能回滚：`git revert <T1 首个提交>^..<T15 末次提交>`。
 - 新增目录/文件整体消失即可回到 base-ref 状态：`packages/kb-core/**`、`packages/shared/src/qa-events.ts`、
   `packages/db/src/migrations/1760000000003-AiQaMcp.ts` 与四个实体、`apps/api/src/{qa,tokens}/**`、

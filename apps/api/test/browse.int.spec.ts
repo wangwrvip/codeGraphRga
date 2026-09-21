@@ -24,10 +24,15 @@ d('浏览 REST（集成）：夹具边界 + FGV100 真实只读', () => {
   let cookie: string;
   let fixturePid: number;
   let fgvPid: number;
-  const fixtureRoot = mkdtempSync(join(tmpdir(), 'kb-browse-'));
-  const fixtureWd = join(fixtureRoot, 'it-browse', 'it-browse-fixture');   // 与 workdirOf 的 products/<产品>/<项目> 拼接一致
+  // 夹具临时目录在 beforeAll 内创建（实测 vitest 2.1.9 跳过套件的 describe 体仍会执行——
+  // 放 describe 体会在 skipIf 跳过时留 /tmp 孤儿目录；beforeAll 跳过时不执行，才真正杜绝）。
+  // afterAll 在 beforeAll 失败时仍会执行，故 rmSync 需判空。
+  let fixtureRoot = '';
+  let fixtureWd = '';
 
   beforeAll(async () => {
+    fixtureRoot = mkdtempSync(join(tmpdir(), 'kb-browse-'));
+    fixtureWd = join(fixtureRoot, 'it-browse', 'it-browse-fixture');   // 与 workdirOf 的 products/<产品>/<项目> 拼接一致
     // 夹具工作副本：大文件(>1MB)、二进制(含 NUL)、文本、子目录、外指 symlink（指向真实存在的外部目录）
     mkdirSync(join(fixtureWd, 'sub'), { recursive: true });
     mkdirSync(join(fixtureRoot, 'outside'), { recursive: true });
@@ -75,7 +80,7 @@ d('浏览 REST（集成）：夹具边界 + FGV100 真实只读', () => {
 
   afterAll(async () => {
     await ds?.query(`DELETE FROM projects WHERE slug IN ('it-browse-fixture','fgv100')`).catch(() => undefined);
-    rmSync(fixtureRoot, { recursive: true, force: true });
+    if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true });
     delete process.env.KB_PRODUCTS_ROOT;
     await app?.close();
     await ds?.destroy();
