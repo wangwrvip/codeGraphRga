@@ -70,7 +70,21 @@ export interface NotifyJobData {
     level: NotifyLevel;
   };
 }
-export interface ReviewJobData { projectId: number; revisions: number[]; batchId: string }
+/**
+ * 建评审批次载荷。
+ *
+ * `manual` 是历史页「加入评审」的**手动批次**标记（可选，老载荷逐字兼容）：存在时 worker
+ * 的 runBatch 跳过 `auto_review` 开关闸——auto_review 管「提交来了要不要**自动**建评审」，
+ * 手动加入是用户在历史页上的明确意志，不该被「项目没开自动评审」挡住（其余流程——路由
+ * 指派、变更文件落库、超时提醒、AI 初审——与自动批次完全一致）。
+ */
+export interface ReviewJobData {
+  projectId: number;
+  revisions: number[];
+  batchId: string;
+  /** 手动加入评审（历史页「加入评审」按钮投的批次） */
+  manual?: true;
+}
 export interface AiReviewJobData { reviewId: number }
 export interface ReviewTimeoutJobData { reviewId: number; escalate: boolean }
 

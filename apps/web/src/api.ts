@@ -19,7 +19,7 @@ export interface ProjectView { id: number; productSlug: string; slug: string; na
 export interface HitItem { name: string; kind: string; path: string; line: number; url: string }
 export interface TreeResp { dirs: string[]; files: Array<{ name: string; size: number }> }
 export interface FileResp { content: string; size: number; lineCount: number }
-export interface CommitItem { revision: number; author: string; date: string; message: string; changedCount: number }
+export interface CommitItem { revision: number; author: string; date: string; message: string; changedCount: number; reviewId: number | null }
 export interface CommitsPage { total: number; page: number; pageSize: number; items: CommitItem[]; asOf: string | null; syncing: boolean }
 export interface DiffLineDto { t: '+' | '-' | ' '; s: string }
 export interface DiffHunkDto { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: DiffLineDto[] }
@@ -34,6 +34,19 @@ export type { ImpactSymbol, ImpactFile, CommitImpact } from '@kb/shared';
 /** 影响面查询：GET /projects/:id/commits/:rev/impact（登录可读；直接回 jsonb，无外壳） */
 export function fetchCommitImpact(projectId: number, rev: number): Promise<CommitImpact> {
   return api.get<CommitImpact>(`/projects/${projectId}/commits/${rev}/impact`).then((r) => r.data);
+}
+
+/** 「加入评审」的响应两态：已加入（200，评审 id 直返）与已提交创建中（202，worker 异步建） */
+export interface CommitReviewResp {
+  reviewId?: number;
+  existed?: boolean;
+  queued?: boolean;
+  reason?: string;
+}
+
+/** 历史页「加入评审」：把该 revision 手动挂进评审任务列表（走与自动评审同款的 worker 流程） */
+export function requestCommitReview(projectId: number, rev: number): Promise<CommitReviewResp> {
+  return api.post<CommitReviewResp>(`/projects/${projectId}/commits/${rev}/review`).then((r) => r.data);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { loadPlatformConfig, COMMIT_DIFF_ERROR_RETRY_MS } from '@kb/shared';
 import { SvnClient } from '@kb/svn-client';
@@ -7,6 +7,7 @@ import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { getProjectRow } from '../common/project-row';
 import { SyncQueueService } from '../queue/sync-queue.service';
 import { CommitDiffQueueService } from '../queue/commit-diff-queue.service';
+import { CommitReviewQueueService } from '../queue/commit-review-queue.service';
 import { decryptProjectAuth } from './project-auth';
 import type { DiffFile } from './diff-parser';
 import { LruTtlCache } from './lru-ttl-cache';
@@ -31,6 +32,7 @@ export class HistoryService {
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
     private readonly queue: SyncQueueService,
     private readonly diffQueue: CommitDiffQueueService,
+    private readonly reviewQueue: CommitReviewQueueService,
   ) {}
 
   /** 列表：commits 缓存表为事实源（分页 SQL 委托 kb-core queryCommitsPage）；
@@ -41,12 +43,23 @@ export class HistoryService {
     if (f.to && !/^\d{4}-\d{2}-\d{2}$/.test(f.to)) throw new BadRequestException('to 必须是 YYYY-MM-DD');
 
     const { total, items } = await queryCommitsPage(this.ds, projectId, f);
+    // 该页各行已有的评审 id（历史页「加入评审」的行内状态源）：一次有界查询（≤pageSize 个
+    // revision）走 ux_reviews_project_revision 索引。queryCommitsPage 在 kb-core（api/mcp
+    // 共用），评审状态是 history 专属的展示面，不进 kb-core。
+    const reviewRows = items.length > 0
+      ? ((await this.ds.query(
+        `SELECT revision, id FROM reviews WHERE project_id = $1 AND revision = ANY($2)`,
+        [projectId, items.map((r) => r.revision)],
+      )) as Array<{ revision: number; id: number }>)
+      : [];
+    const reviewIds = new Map(reviewRows.map((r) => [r.revision, r.id]));
     const page: CommitItem[] = items.map((r) => ({
       revision: r.revision,
       author: r.author,
       date: r.commitDate,
       message: r.message,
       changedCount: r.changedCount,
+      reviewId: reviewIds.get(r.revision) ?? null,
     }));
 
     // 滞后判定 → 回源入队（复用既有管道第④步补 commits）；本次仍返回缓存数据 + asOf（design doc 第 4 节）
@@ -85,6 +98,41 @@ export class HistoryService {
       this.headFailCache.set(key, 1);
       return null;
     }
+  }
+
+  /**
+   * 历史页「加入评审」：把一个已同步的 revision 手动挂进评审任务列表。
+   * 不在 api 直接建评审——建评审的整套副作用（路由指派、变更文件落库要拉 svn diff、
+   * 超时提醒、AI 初审入队）都在 worker（api 容器 svn 必败 E230001），所以只构造
+   * manual 批次投进 commit-review 队列，由 ReviewProcessor.runBatch 走与自动评审
+   * **完全同款**的流程（manual 标记只是让它跳过 auto_review 开关闸）。
+   *
+   * 幂等三态：
+   *   - 该 revision 已有评审 → 200 { reviewId, existed: true }（短路，不入队）；
+   *   - commits 行不存在（尚未同步）→ 404；
+   *   - 未有评审 → 入队 + 抛 202 { queued: true }（前端轮询列表接口等 reviewId 出现）。
+   */
+  async requestReview(projectId: number, rev: number): Promise<{ reviewId: number; existed: true }> {
+    if (!Number.isInteger(rev) || rev < 1) throw new BadRequestException('revision 必须是正整数');
+    await getProjectRow(this.ds, projectId);   // 项目不存在 → 404（与列表同口径）
+
+    const known = await this.ds.query(
+      `SELECT 1 AS ok FROM commits WHERE project_id = $1 AND revision = $2`,
+      [projectId, rev],
+    ) as Array<{ ok: number }>;
+    if (known.length === 0) throw new NotFoundException('该修订尚未同步进知识库，无法加入评审');
+
+    const rows = await this.ds.query(
+      `SELECT id FROM reviews WHERE project_id = $1 AND revision = $2`,
+      [projectId, rev],
+    ) as Array<{ id: number }>;
+    if (rows[0]) return { reviewId: rows[0].id, existed: true };
+
+    await this.reviewQueue.enqueueManualReview(projectId, rev);
+    throw new HttpException(
+      { queued: true, reason: '评审任务已提交，正在按提交评审流程创建（含指派与 AI 初审），稍后刷新查看' },
+      HttpStatus.ACCEPTED,
+    );
   }
 
   /** 单提交 diff：svn diff -c rev ≡ -r rev-1:rev（不改 svn-client）；LRU(50,60s) 缓存；失败 503。

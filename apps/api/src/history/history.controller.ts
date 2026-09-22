@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseIntPipe, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { clampInt } from '../search/clamp';
 import { HistoryService } from './history.service';
 
@@ -21,6 +21,17 @@ export class HistoryController {
     @Query('path') path?: string,
   ) {
     return this.history.compare(id, from, to, path?.trim() || undefined);
+  }
+
+  /**
+   * 历史页「加入评审」：手动把该 revision 挂进评审任务列表。已加入（评审已存在）→
+   * 200 { reviewId, existed:true }；已提交创建中 → 202 { queued:true }（service 层判定）。
+   * 登录可写（与评审流转同口径：不加 @Roles——评审是团队协作面，不是管理员专属操作）。
+   */
+  @Post(':id/commits/:rev/review')
+  @HttpCode(HttpStatus.OK)
+  requestReview(@Param('id', ParseIntPipe) id: number, @Param('rev', ParseIntPipe) rev: number) {
+    return this.history.requestReview(id, rev);
   }
 
   @Get(':id/commits')

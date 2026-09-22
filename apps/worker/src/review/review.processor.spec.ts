@@ -322,3 +322,47 @@ describe('ReviewProcessor.storeFiles/ensureFiles：变更文件落库接线', ()
     expect(fileInserts).toHaveLength(0);
   });
 });
+
+/**
+ * 手动加入评审（历史页「加入评审」投的 manual 批次）：唯一差异是跳过 auto_review 开关闸——
+ * auto_review 管「提交来了要不要**自动**建评审」，手动加入是用户的明确意志；其余流程
+ * （路由指派/落库/超时/AI）与自动批次同一条路，由既有用例覆盖，这里只钉开关闸这一个分叉。
+ */
+describe('ReviewProcessor.runBatch：manual 批次跳过 auto_review 开关闸', () => {
+  it('auto_review=false + manual → 照建评审（用户明确意志不受自动开关约束）', async () => {
+    const { processor, inserted, audits } = makeProcessor({
+      project: [projectRow({ auto_review: false })],
+      routes: [routeRow('libStore/**', [7])],
+      commits: [{ changed_files: [REPO_ANCHORED] }],
+    });
+
+    const r = await processor.runBatch(1, [101], 'manual-r101', { manual: true });
+
+    expect(r).toEqual({ created: [1], existing: [], skipped: false });
+    expect(inserted).toHaveLength(1);
+    // 指派照常走路由（manual 只跳开关闸，不绕过任何评审编排）
+    expect(inserted[0].assignees).toEqual([7]);
+    expect(audits.map((a) => String(a.params[3]))).not.toContain('"reason":"auto_review_disabled"');
+  });
+
+  it('对照组：auto_review=false 且非 manual → 整批跳过 + auto_review_disabled 审计（既有语义不变）', async () => {
+    const { processor, inserted, audits } = makeProcessor({
+      project: [projectRow({ auto_review: false })],
+    });
+
+    const r = await processor.runBatch(1, [101], 'b-auto-1');
+
+    expect(r).toEqual({ created: [], existing: [], skipped: true });
+    expect(inserted).toHaveLength(0);
+    expect(String(audits[0]?.params[3])).toContain('auto_review_disabled');
+  });
+
+  it('auto_review=true 时 manual 与否行为一致（开着的项目手动加入也正常走）', async () => {
+    const { processor, inserted } = makeProcessor({ project: [projectRow()] });
+
+    const r = await processor.runBatch(1, [101], 'manual-r101', { manual: true });
+
+    expect(r.created).toEqual([1]);
+    expect(inserted).toHaveLength(1);
+  });
+});

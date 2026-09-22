@@ -111,14 +111,25 @@ export class ReviewProcessor {
     this.cfg = loadPlatformConfig(process.cwd());
   }
 
-  /** 处理一批 revision。项目不存在 → 整批跳过（reviews 的外键会拒绝写入） */
-  async runBatch(projectId: number, revisions: number[], batchId: string): Promise<ReviewRunResult> {
+  /**
+   * 处理一批 revision。项目不存在 → 整批跳过（reviews 的外键会拒绝写入）。
+   *
+   * `opts.manual`（历史页「加入评审」投的手动批次）：跳过 `auto_review` 开关闸——
+   * auto_review 管「提交来了要不要**自动**建评审」，手动加入是用户的明确意志；
+   * 其余流程（路由指派 / 变更文件落库 / 超时提醒 / 指派通知 / AI 初审）与自动批次同一条路。
+   */
+  async runBatch(
+    projectId: number,
+    revisions: number[],
+    batchId: string,
+    opts: { manual?: boolean } = {},
+  ): Promise<ReviewRunResult> {
     const project = await this.project(projectId);
     if (!project) {
       console.warn(`[review] 项目 ${projectId} 不存在，跳过批次 ${batchId}`);
       return { created: [], existing: [], skipped: true };
     }
-    if (!project.auto_review) {
+    if (!project.auto_review && !opts.manual) {
       await this.audit(projectId, { reason: 'auto_review_disabled', batchId });
       return { created: [], existing: [], skipped: true };
     }

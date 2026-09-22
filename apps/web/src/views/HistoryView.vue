@@ -37,11 +37,18 @@
       </el-table-column>
       <el-table-column prop="message" label="说明" show-overflow-tooltip />
       <el-table-column prop="changedCount" label="改动文件数" width="110" />
-      <el-table-column label="操作" width="120">
+      <el-table-column label="操作" width="180">
         <template #default="{ row }">
           <!-- 跳 diff 详情页（评审页同款：左文件树 + 右新旧对比）。单文件历史模式透传 path，
                详情页返回时带回，过滤态不丢。 -->
           <el-button link type="primary" @click="goDiff(row.revision)">查看 diff</el-button>
+          <!-- 「加入评审」只对**整工程**历史开放（用户口径：单文件历史不管评审）：
+               已加入 → 跳该评审；未加入 → 手动挂进评审任务列表（与自动评审同款流程，含 AI 初审）。 -->
+          <template v-if="!filePath">
+            <router-link v-if="row.reviewId" :to="`/reviews/${row.reviewId}`" class="review-link">查看评审</router-link>
+            <el-button v-else link type="success" :loading="reviewingRev === row.revision"
+              @click="joinReview(row.revision)">加入评审</el-button>
+          </template>
         </template>
       </el-table-column>
     </el-table>
@@ -54,7 +61,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryValueRaw } from 'vue-router';
-import { api, type CommitsPage, type ProjectView } from '../api';
+import { ElMessage } from 'element-plus';
+import { api, requestCommitReview, type CommitsPage, type ProjectView } from '../api';
 import StatusBadge from '../components/StatusBadge.vue';
 
 const route = useRoute();
@@ -83,7 +91,11 @@ onMounted(async () => {
   await load();
 });
 
-onBeforeUnmount(stopPolling);
+onBeforeUnmount(() => {
+  stopPolling();
+  reviewTimers.forEach(clearTimeout);
+  reviewTimers = [];
+});
 
 watch(() => route.fullPath, async () => {
   const list: ProjectView[] = (await api.get('/projects')).data;
@@ -136,6 +148,47 @@ function goCompare(): void {
   if (cmpFrom.value >= cmpTo.value) return;
   void router.push({ path: `/diff/${productSlug.value}/${projectSlug.value}`, query: diffQuery({ from: cmpFrom.value, to: cmpTo.value }) });
 }
+
+/** 正在提交「加入评审」的 revision（行内按钮 loading 态） */
+const reviewingRev = ref<number | null>(null);
+/** 202 之后的自动刷新计时器（评审由 worker 异步创建，列表重查会带回新 reviewId） */
+let reviewTimers: ReturnType<typeof setTimeout>[] = [];
+
+/**
+ * 「加入评审」：api 投 manual 批次给 worker 的 commit-review 队列，走与自动评审完全
+ * 同款的流程（路由指派 → 建评审 → 变更文件落库 → 超时提醒 → AI 初审）。
+ * 三态：已存在（200）→ 提示并标记该行；已提交（202）→ 提示 + 延迟两轮自动刷新等 reviewId；
+ * 失败（404 = 该修订尚未同步等）→ 报后端原因。
+ */
+async function joinReview(rev: number): Promise<void> {
+  if (!project.value) return;
+  reviewingRev.value = rev;
+  try {
+    const r = await requestCommitReview(project.value.id, rev);
+    if (r.reviewId) {
+      ElMessage.success(`r${rev} 已在评审任务列表中（评审 #${r.reviewId}）`);
+      markReviewed(rev, r.reviewId);
+    } else if (r.queued) {
+      ElMessage.success(r.reason || `r${rev} 的评审任务已提交，正在创建…`);
+      // worker 建评审通常几秒（含拉 diff 落库可能到几十秒），两轮延迟重查足够覆盖常规时延
+      reviewTimers.forEach(clearTimeout);
+      reviewTimers = [4_000, 12_000].map((ms) => setTimeout(() => void load(), ms));
+    } else {
+      ElMessage.warning(`r${rev} 的评审请求已受理`);
+    }
+  } catch (e) {
+    const msg = (e as { response?: { data?: { message?: string } } }).response?.data?.message;
+    ElMessage.error(msg || `加入评审失败（r${rev}）`);
+  } finally {
+    reviewingRev.value = null;
+  }
+}
+
+/** 行内直接标记已评审（避免为拿一个 id 整页重查；后续 load 自然会带回同值） */
+function markReviewed(rev: number, reviewId: number): void {
+  const row = data.value?.items.find((c) => c.revision === rev);
+  if (row && row.reviewId === null) row.reviewId = reviewId;
+}
 </script>
 
 <style scoped>
@@ -143,4 +196,5 @@ function goCompare(): void {
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .loc { color: #888; font-size: 12px; }
 .back { color: #0969da; text-decoration: none; font-size: 13px; }
+.review-link { color: #1a7f37; font-size: 12px; margin-left: 8px; }
 </style>

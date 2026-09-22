@@ -147,3 +147,79 @@ describe('历史 diff 详情页（CommitDiffView）接线', () => {
     expect(svcSrc).toMatch(/f\.path === path/);
   });
 });
+
+/**
+ * 历史页「加入评审」接线：手动把整工程历史里的一个提交挂进评审任务列表（含 AI 初审）。
+ * 架构：api 不直接建评审（建评审的副作用——路由指派/diff 落库/超时/AI 入队——全在
+ * worker），只投 manual 批次进 commit-review 队列；worker 的 runBatch 见 manual 跳过
+ * auto_review 开关闸（手动是用户明确意志），其余流程与自动评审完全同款。
+ * 本组钉四件事：入口与隐藏条件、api 端点与短路、两个 module 的 DI 装配（ReviewsModule
+ * 自持 HistoryService，漏列第四依赖容器启动即崩——实际事故教训）、worker 的开关闸分叉。
+ */
+describe('历史页「加入评审」接线', () => {
+  const historySrc = readFileSync(join(__dirname, 'HistoryView.vue'), 'utf8');
+  const webApiSrc = readFileSync(join(__dirname, '..', 'api.ts'), 'utf8');
+  const apiRoot = join(__dirname, '..', '..', '..', 'api', 'src');
+  const workerRoot = join(__dirname, '..', '..', '..', 'worker', 'src');
+  const ctrlSrc = readFileSync(join(apiRoot, 'history', 'history.controller.ts'), 'utf8');
+  const svcSrc = readFileSync(join(apiRoot, 'history', 'history.service.ts'), 'utf8');
+  const historyModuleSrc = readFileSync(join(apiRoot, 'history', 'history.module.ts'), 'utf8');
+  const reviewsModuleSrc = readFileSync(join(apiRoot, 'reviews', 'reviews.module.ts'), 'utf8');
+  const processorSrc = readFileSync(join(workerRoot, 'review', 'review.processor.ts'), 'utf8');
+  const reviewWorkerSrc = readFileSync(join(workerRoot, 'review', 'review-worker.service.ts'), 'utf8');
+
+  it('整工程历史的操作列有「加入评审」，单文件模式（?path=）不显示；已加入的行变「查看评审」链接', () => {
+    expect(historySrc).toMatch(/加入评审/);
+    // 只对整工程历史开放（用户口径：单文件历史不管评审）
+    expect(historySrc).toMatch(/<template v-if="!filePath">/);
+    expect(historySrc).toMatch(/reviewingRev === row\.revision/);
+    expect(historySrc).toMatch(/function joinReview/);
+    // 已有评审 → 跳评审详情（不是再发一次请求）
+    expect(historySrc).toMatch(/:to="`\/reviews\/\$\{row\.reviewId\}`"/);
+    expect(historySrc).toMatch(/查看评审/);
+  });
+
+  it('点击走 POST 端点；202（异步创建中）提示后延迟重查列表，200（已存在）行内标记不重查', () => {
+    expect(historySrc).toMatch(/requestCommitReview\(project\.value\.id, rev\)/);
+    expect(historySrc).toMatch(/r\.queued/);
+    // 两轮延迟刷新等 worker 建完评审（列表重查带回 reviewId）
+    expect(historySrc).toMatch(/\[4_000, 12_000\]/);
+    expect(historySrc).toMatch(/function markReviewed/);
+    // 前端 API 面：函数存在，CommitItem 带 reviewId（行内状态源）
+    expect(webApiSrc).toMatch(/export function requestCommitReview/);
+    expect(webApiSrc).toMatch(/projects\/\$\{projectId\}\/commits\/\$\{rev\}\/review/);
+    expect(webApiSrc).toMatch(/reviewId: number \| null/);
+  });
+
+  it('api 端点存在且幂等短路：POST /projects/:id/commits/:rev/review，已建评审直接回 id，未建入队回 202', () => {
+    expect(ctrlSrc).toMatch(/@Post\(':id\/commits\/:rev\/review'\)/);
+    expect(svcSrc).toMatch(/async requestReview\(/);
+    // 幂等三态：已存在短路（不入队）、修订未同步 404、否则入队 + 202
+    expect(svcSrc).toMatch(/existed: true/);
+    expect(svcSrc).toMatch(/该修订尚未同步进知识库/);
+    expect(svcSrc).toMatch(/enqueueManualReview\(projectId, rev\)/);
+    expect(svcSrc).toMatch(/HttpStatus\.ACCEPTED/);
+  });
+
+  it('commits 列表带回每行的评审 id（历史页行内状态源；一次有界查询不进 kb-core）', () => {
+    expect(svcSrc).toMatch(/SELECT revision, id FROM reviews WHERE project_id = \$1 AND revision = ANY\(\$2\)/);
+    expect(svcSrc).toMatch(/reviewId: reviewIds\.get\(r\.revision\) \?\? null/);
+  });
+
+  it('manual 批次的队列载荷带开关闸豁免标记；worker 的 runBatch 只跳 auto_review 闸，不绕过编排', () => {
+    const queueSrc = readFileSync(join(apiRoot, 'queue', 'commit-review-queue.service.ts'), 'utf8');
+    // 载荷带 manual + 幂等 jobId（batchId 固定拼成 3 段冒号）
+    expect(queueSrc).toMatch(/manual: true/);
+    expect(queueSrc).toMatch(/manual-r\$\{revision\}/);
+    expect(queueSrc).toMatch(/reviewJobId\(projectId, batchId\)/);
+    // worker：开关闸分叉（唯一差异点）
+    expect(processorSrc).toMatch(/!project\.auto_review && !opts\.manual/);
+    expect(reviewWorkerSrc).toMatch(/\{ manual: manual === true \}/);
+  });
+
+  it('DI 装配：HistoryService 的第四依赖 CommitReviewQueueService 在两个 module 都注册（漏列容器启动即崩）', () => {
+    expect(historyModuleSrc).toMatch(/CommitReviewQueueService/);
+    // ReviewsModule 自持 HistoryService 实例（HistoryModule 无 exports），依赖必须同列
+    expect(reviewsModuleSrc).toMatch(/providers: \[[\s\S]*CommitReviewQueueService/);
+  });
+});

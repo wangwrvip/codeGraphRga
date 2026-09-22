@@ -27,7 +27,18 @@ describe('dispatchReviewJob：载荷校验', () => {
     await expect(
       dispatchReviewJob(processor, { data: { projectId: 7, revisions: [101, 102], batchId: 'b-1' } }),
     ).resolves.toEqual(result);
-    expect(runBatch).toHaveBeenCalledWith(7, [101, 102], 'b-1');
+    // 第 4 参恒传（老载荷 manual 归一为 false，不落 undefined）：runBatch 的开关闸判定不用辨空
+    expect(runBatch).toHaveBeenCalledWith(7, [101, 102], 'b-1', { manual: false });
+  });
+
+  it('载荷带 manual: true → 透传给 runBatch（历史页「加入评审」的手动批次）', async () => {
+    const runBatch = vi.fn(async () => result);
+    const processor = { runBatch } as unknown as ReviewProcessor;
+
+    await dispatchReviewJob(processor, {
+      data: { projectId: 7, revisions: [101], batchId: 'manual-r101', manual: true },
+    });
+    expect(runBatch).toHaveBeenCalledWith(7, [101], 'manual-r101', { manual: true });
   });
 
   it('载荷非法 → 抛错（不静默算空批次）', async () => {

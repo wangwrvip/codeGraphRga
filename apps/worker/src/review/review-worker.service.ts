@@ -122,11 +122,11 @@ export async function dispatchReviewJob(
   processor: ReviewProcessor,
   job: { data?: unknown },
 ): Promise<ReviewRunResult> {
-  const { projectId, revisions, batchId } = (job?.data ?? {}) as Partial<ReviewJobData>;
+  const { projectId, revisions, batchId, manual } = (job?.data ?? {}) as Partial<ReviewJobData>;
   if (typeof projectId !== 'number' || !Array.isArray(revisions) || typeof batchId !== 'string') {
     throw new Error(`review job 载荷非法：${JSON.stringify(job?.data)}`);
   }
-  return processor.runBatch(projectId, revisions, batchId);
+  return processor.runBatch(projectId, revisions, batchId, { manual: manual === true });
 }
 
 export async function dispatchTimeoutJob(processor: TimeoutProcessor, job: { data?: unknown }): Promise<void> {

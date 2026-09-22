@@ -11,6 +11,7 @@ import { ReviewFilesService } from './review-files.service';
 import { HistoryService } from '../history/history.service';
 import { SyncQueueService } from '../queue/sync-queue.service';
 import { CommitDiffQueueService } from '../queue/commit-diff-queue.service';
+import { CommitReviewQueueService } from '../queue/commit-review-queue.service';
 import { createTimeoutRemover } from './review-timeout';
 import { REVIEW_RESULT_NOTIFIER, createReviewResultNotifier } from './review-result';
 import { REVIEW_TIMEOUT_REMOVER } from './types';
@@ -165,10 +166,13 @@ function withFailFastRedis<T extends Queue>(
     // 所以这里像 HistoryModule 对 SyncQueueService 那样**自持实例**：BullMQ 同名 Queue 多实例安全
     // （连接各自独立、Redis 侧共享键）。生命周期不归本模块管（SyncQueueService 自带 OnModuleDestroy）。
     // CommitDiffQueueService 是 HistoryService 重写后的第三个依赖（diff 按需落库的入队面），
-    // 同款自持（review-files 的 diff 回退路径会走到它）。
+    // CommitReviewQueueService 是第四个（历史页「加入评审」的入队面）——同款自持
+    // （review-files 的 diff 回退路径会走到前者）。**漏列任何一个容器启动即 DI 崩**，
+    // 宿主单测不过 Nest 容器装配测不出来（CommitDiffQueueService 漏列的实际事故教训）。
     HistoryService,
     SyncQueueService,
     CommitDiffQueueService,
+    CommitReviewQueueService,
   ],
   exports: [ReviewsService, REVIEW_TIMEOUT_REMOVER, REVIEW_RESULT_NOTIFIER],
 })
