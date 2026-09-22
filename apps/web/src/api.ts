@@ -78,9 +78,35 @@ export function fetchReview(id: number): Promise<ReviewDetail> {
   return api.get<ReviewDetail>(`/reviews/${id}`).then((r) => r.data);
 }
 
-export function fetchReviewDiff(id: number): Promise<DiffFileDto[]> {
-  return api.get<DiffFileDto[]>(`/reviews/${id}/diff`).then((r) => r.data);
+/**
+ * 变更文件清单（评审页可点击文件清单）：行是**纯元数据**，不含 hunks——r4161 量级是
+ * 2059 文件，列表页把 hunks 拖回来就把按需加载废掉了。`stored=false` = 仅
+ * commits.changed_files 提及（纯属性变更等，diff 无 Index 段）⇒ 点开必然 404，前端不发起请求。
+ */
+export interface ReviewFileItem {
+  path: string; additions: number; deletions: number;
+  isBinary: boolean; isTruncated: boolean; skipped: boolean; stored: boolean;
 }
+
+/** GET /reviews/:id/files 的响应：库存行数 + 浏览页链接要的两级 slug（工作副本现状）+ 并集清单 */
+export interface ReviewFilesView {
+  stored: number; productSlug: string; projectSlug: string; files: ReviewFileItem[];
+}
+
+/** 单文件 diff：DiffFileDto + 落库时的状态位（isTruncated 行 ±N 计数仍是全量，hunks 尾部被丢） */
+export type ReviewFileDiffDto = DiffFileDto & { isBinary: boolean; isTruncated: boolean; skipped: boolean };
+
+export function fetchReviewFiles(id: number): Promise<ReviewFilesView> {
+  return api.get<ReviewFilesView>(`/reviews/${id}/files`).then((r) => r.data);
+}
+
+/** path 用列表接口给的 `files[].path` 原值（项目相对，UNIQUE(review_id,path) 可寻址） */
+export function fetchReviewFileDiff(id: number, path: string): Promise<ReviewFileDiffDto> {
+  return api.get<ReviewFileDiffDto>(`/reviews/${id}/file-diff`, { params: { path } }).then((r) => r.data);
+}
+
+// 旧端点 GET /reviews/:id/diff 服务端保留（兼容面，集成测试有回归护栏），web 侧已无调用方，
+// 对应的 fetchReviewDiff 随评审页换装删除——留下的死函数正是本仓「交付物无调用方」要防的形态。
 
 export function fetchReviewComments(id: number): Promise<ReviewComment[]> {
   return api.get<ReviewComment[]>(`/reviews/${id}/comments`).then((r) => r.data);

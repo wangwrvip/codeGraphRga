@@ -7,11 +7,13 @@ import {
   QUEUE_REVIEW,
   QUEUE_REVIEW_TIMEOUT,
   assertMasterKeyUsable,
+  createCredentialCipher,
   loadPlatformConfig,
   type AiReviewJobData,
   type ReviewJobData,
   type ReviewTimeoutJobData,
 } from '@kb/shared';
+import { SvnClient } from '@kb/svn-client';
 import { NotifyProcessor } from '../notify/notify.processor';
 import { NotifyWorkerService } from '../notify/notify-worker.service';
 import { ReviewProcessor, type ReviewRunResult } from './review.processor';
@@ -54,6 +56,9 @@ export class ReviewWorkerService implements OnModuleInit, OnModuleDestroy {
     // 与 api/SyncWorkerService/Watch/Impact/Notify 一致的拒启语义：主密钥缺失而有密文时，
     // 评审的指派通知会整片降级成站内信，宁可在启动期就报错
     await assertMasterKeyUsable(this.ds, cfg.masterKey);
+    // 变更文件落库要按项目解密 svn 凭据（与 ImpactWorkerService 同款装配）；
+    // 匿名部署（无任何密文）时 cipher 为 null，storeReviewFiles 对匿名项目走免凭据拉取
+    const cipher = cfg.masterKey ? createCredentialCipher(cfg.masterKey) : null;
 
     // 超时队列由本服务持有（既是入队面也是消费面的队列）；评审队列只消费不入队
     this.timeoutQueue = new Queue(QUEUE_REVIEW_TIMEOUT, { connection: cfg.redis });
@@ -73,6 +78,10 @@ export class ReviewWorkerService implements OnModuleInit, OnModuleDestroy {
       // T19 起接真实队列：`ai_review_enabled` 的项目建完评审即投 ai-review，
       // 由 AiReviewWorkerService 消费。此前留 null 是为了不投出一批无人消费的 AI 任务。
       aiQueue: this.aiQueue,
+      // 变更文件落库面：worker 是唯一能连 Four-Faith SVN 拉 diff 的进程（api 容器必败
+      // E230001），评审页/AI 初审的 diff 都改为读 worker 建评审时落下的 review_files 行
+      svn: new SvnClient(),
+      cipher,
     });
     const timeout = new TimeoutProcessor({ ds: this.ds, notify });
 

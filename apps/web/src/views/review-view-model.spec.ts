@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import type { CommitImpact, ReviewComment } from '../api';
+import type { CommitImpact, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 import {
   anchorTargets,
   buildReviewsQuery,
   canOperateReview,
   commentsAt,
-  diffSectionState,
+  fileDiffErrorText,
+  fileDiffState,
+  fileRowBadges,
+  filesSummary,
+  filterFiles,
   impactSectionState,
+  noContentReason,
   pageCount,
   parseAnchorInput,
   splitComments,
+  splitFilePath,
   statusLabel,
 } from './review-view-model';
 
@@ -155,16 +161,8 @@ describe('评审页派生逻辑', () => {
       expect(impactSectionState({ loading: false, impact: unavailable })).toBe('ready');
     });
 
-    it('diff：svn 不可达的 503（error 非空）→ error，且不受影响面状态影响', () => {
-      expect(diffSectionState({ loading: false, error: 'svn 不可达（503）', files: null })).toBe('error');
-      expect(diffSectionState({ loading: false, error: 'svn 不可达（503）', files: [{ path: 'a.c' }] })).toBe('error');
-    });
-
-    it('diff：加载中优先于错误；无变更文件是 empty 而不是 error', () => {
-      expect(diffSectionState({ loading: true, error: '', files: null })).toBe('loading');
-      expect(diffSectionState({ loading: false, error: '', files: [] })).toBe('empty');
-      expect(diffSectionState({ loading: false, error: '', files: [{ path: 'a.c' }] })).toBe('ready');
-    });
+    // diff 段的降级语义没有消失，只是随评审页换装搬进了「变更文件面板」一节：
+    // svn 不可达的 503 → error 态 + 专属文案，与影响面的 200 互不遮蔽（见下）。
   });
 
   it('分页：总数与页大小算页数，空列表也至少 1 页', () => {
@@ -178,5 +176,99 @@ describe('评审页派生逻辑', () => {
     expect(statusLabel('pending')).toBe('待评审');
     expect(statusLabel('approved')).toBe('已通过');
     expect(statusLabel('某个将来的状态')).toBe('某个将来的状态');
+  });
+
+  /**
+   * 评审变更文件面板（文件清单 + 按需单文件 diff）。原始需求：变更文件可点击，点击后
+   * 左右分栏显示新旧文件并带行号。这里测的是面板里**可离线判定**的那部分逻辑；
+   * 点击取数与 DiffViewer 挂载由 review-detail-wiring.spec 的源码断言把守。
+   */
+  describe('变更文件面板', () => {
+    const item = (over: Partial<ReviewFileItem> = {}): ReviewFileItem => ({
+      path: 'a.c', additions: 1, deletions: 2,
+      isBinary: false, isTruncated: false, skipped: false, stored: true, ...over,
+    });
+    const diff = (over: Partial<ReviewFileDiffDto> = {}): ReviewFileDiffDto => ({
+      path: 'a.c', additions: 1, deletions: 2, hunks: [],
+      isBinary: false, isTruncated: false, skipped: false, ...over,
+    });
+    const HUNK = { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [] };
+
+    it('splitFilePath：目录段带尾斜杠、文件名单独；根下文件目录段为空串', () => {
+      expect(splitFilePath('libStore/app/video/a.c')).toEqual({ dir: 'libStore/app/video/', base: 'a.c' });
+      expect(splitFilePath('a.c')).toEqual({ dir: '', base: 'a.c' });
+      // 拆开的两段直接拼回去就是原路径（模板依赖这条不变式）
+      for (const p of ['libStore/a.c', 'a.c', 'x/y/z.png']) {
+        const { dir, base } = splitFilePath(p);
+        expect(dir + base).toBe(p);
+      }
+    });
+
+    it('filterFiles：子串、大小写不敏感；空白查询回全量；保持清单序', () => {
+      const files = [item({ path: 'libStore/StorePicMgr.c' }), item({ path: 'app/video/v.c' }), item({ path: 'README' })];
+      expect(filterFiles(files, 'store')).toEqual([files[0]]);       // 目录名收敛（大小写不敏感）
+      expect(filterFiles(files, '  V.C ')).toEqual([files[1]]);     // 首尾空格无所谓
+      expect(filterFiles(files, '')).toEqual(files);                 // 全量
+      expect(filterFiles(files, 'zzz')).toEqual([]);                // 无匹配给空数组（模板显示「没有匹配」）
+    });
+
+    it('fileRowBadges：四种「不完整」各有徽标，正常行一个都没有', () => {
+      expect(fileRowBadges(item())).toEqual([]);
+      expect(fileRowBadges(item({ isBinary: true }))).toEqual(['二进制']);
+      expect(fileRowBadges(item({ isTruncated: true }))).toEqual(['超限截断']);
+      expect(fileRowBadges(item({ skipped: true }))).toEqual(['差异未存']);
+      expect(fileRowBadges(item({ stored: false }))).toEqual(['无文本差异']);
+      expect(fileRowBadges(item({ isBinary: true, skipped: true }))).toEqual(['二进制', '差异未存']);
+    });
+
+    it('filesSummary：文件数与全量 ±N 求和；stored=false 行计数为 0 不影响总和', () => {
+      const s = filesSummary([
+        item({ additions: 10, deletions: 3 }),
+        item({ additions: 5, deletions: 7 }),
+        item({ stored: false, additions: 0, deletions: 0 }),
+      ]);
+      expect(s).toEqual({ count: 3, additions: 15, deletions: 10 });
+    });
+
+    describe('单文件状态机 fileDiffState', () => {
+      it('未选文件是 idle；loading 优先；error 次之', () => {
+        const sel = item();
+        expect(fileDiffState({ selected: null, loading: true, error: 'x', file: null })).toBe('idle');
+        expect(fileDiffState({ selected: sel, loading: true, error: 'x', file: null })).toBe('loading');
+        expect(fileDiffState({ selected: sel, loading: false, error: 'svn 不可达', file: null })).toBe('error');
+      });
+
+      it('列表已知无内容（stored=false / isBinary / skipped）→ noContent，且不依赖响应（面板对它们根本不发请求）', () => {
+        for (const over of [{ stored: false }, { isBinary: true }, { skipped: true }] as const) {
+          expect(fileDiffState({ selected: item(over), loading: false, error: '', file: null }), JSON.stringify(over)).toBe('noContent');
+        }
+        // 即使响应先到了（缓存里翻出旧行），答案也不变：这三类的 hunks 本来就是空的
+        expect(fileDiffState({ selected: item({ isBinary: true }), loading: false, error: '', file: diff({ isBinary: true }) })).toBe('noContent');
+      });
+
+      it('isTruncated 不进 noContent：已存部分照样可评审 → ready（尾部提示由面板负责，DiffViewer 另有 2000 行显示截断）', () => {
+        expect(fileDiffState({ selected: item({ isTruncated: true }), loading: false, error: '', file: diff({ isTruncated: true, hunks: [HUNK] }) })).toBe('ready');
+      });
+
+      it('拉回来的差异零 hunk（空文件改动等）→ noContent；有 hunk → ready', () => {
+        const sel = item();
+        expect(fileDiffState({ selected: sel, loading: false, error: '', file: diff() })).toBe('noContent');
+        expect(fileDiffState({ selected: sel, loading: false, error: '', file: diff({ hunks: [HUNK] }) })).toBe('ready');
+      });
+    });
+
+    it('noContentReason：几种来源各是不同的话，不能都叫「无差异」', () => {
+      expect(noContentReason(item({ stored: false }), null)).toContain('纯属性变更');
+      expect(noContentReason(item({ isBinary: true }), null)).toContain('二进制');
+      expect(noContentReason(item({ skipped: true }), null)).toContain('超预算');
+      expect(noContentReason(item(), diff())).toContain('没有可显示');
+    });
+
+    it('fileDiffErrorText：503 沿用「SVN 不可达」口径；404 是「无文本差异」不是出错；其余兜底', () => {
+      expect(fileDiffErrorText(503)).toBe('差异暂不可用：SVN 不可达（503），可稍后重试');
+      expect(fileDiffErrorText(404)).toBe('该文件在此评审中无文本差异');
+      expect(fileDiffErrorText(500)).toBe('差异加载失败');
+      expect(fileDiffErrorText(undefined)).toBe('差异加载失败');
+    });
   });
 });

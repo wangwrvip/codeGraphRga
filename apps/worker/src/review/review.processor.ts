@@ -1,5 +1,6 @@
 import type { Queue } from 'bullmq';
 import type { DataSource } from 'typeorm';
+import type { SvnClient } from '@kb/svn-client';
 import {
   REVIEW_STATUS,
   loadPlatformConfig,
@@ -7,12 +8,14 @@ import {
   toProjectRelativePath,
   type AiEngine,
   type AiReviewJobData,
+  type CredentialCipher,
   type PlatformConfig,
   type ReviewTimeoutJobData,
   type ReviewStatus,
 } from '@kb/shared';
 import type { NotifyProcessor } from '../notify/notify.processor';
 import { writeAudit } from '../sync/audit';
+import { countReviewFiles, storeReviewFilesSafe } from './review-files.store';
 import { routeReviewers, type RouteRow } from './routing';
 
 /** review-timeout 队列的 job 名（T13 消费） */
@@ -27,6 +30,10 @@ export interface ReviewDeps {
   timeoutQueue: Queue<ReviewTimeoutJobData>;
   /** AI 初审判定面；T19 之前恒为 null（那时评审照建，只是不排 AI 任务） */
   aiQueue: Queue<AiReviewJobData> | null;
+  /** 变更文件落库面：worker 是唯一能连 svn 拉 diff 的进程（api 容器对弱证书 SVN 必败） */
+  svn: SvnClient;
+  /** 项目凭据解密（落 diff 也要带 auth）；匿名项目 cipher 用不上，可为 null */
+  cipher: CredentialCipher | null;
 }
 
 export interface ReviewRunResult {
@@ -89,6 +96,8 @@ export class ReviewProcessor {
   private readonly notify: NotifyProcessor;
   private readonly timeoutQueue: Queue<ReviewTimeoutJobData>;
   private readonly aiQueue: Queue<AiReviewJobData> | null;
+  private readonly svn: SvnClient;
+  private readonly cipher: CredentialCipher | null;
   private readonly cfg: PlatformConfig;
 
   constructor(deps: ReviewDeps) {
@@ -96,6 +105,8 @@ export class ReviewProcessor {
     this.notify = deps.notify;
     this.timeoutQueue = deps.timeoutQueue;
     this.aiQueue = deps.aiQueue;
+    this.svn = deps.svn;
+    this.cipher = deps.cipher;
     // 与 ImpactProcessor/NotifyProcessor 同款：配置在构造期读一次（进程级不变）
     this.cfg = loadPlatformConfig(process.cwd());
   }
@@ -146,11 +157,14 @@ export class ReviewProcessor {
         if (rows[0]) {
           existing.push(rows[0].id);
           await this.reconcileEffects(project, rows[0].id, revision);
+          await this.ensureFiles(project, rows[0].id, revision);
         }
         continue;
       }
 
       created.push(id);
+      // 变更文件落库在排 AI 之前：AI 初审的 diff 取数是 cached-first，直接读这批行
+      await this.storeFiles(project, id, revision);
       await this.scheduleTimeouts(project, id);
       await this.notifyAssignees(project, id, revision, assignees);
       await this.enqueueAi(project, id);
@@ -208,6 +222,21 @@ export class ReviewProcessor {
   private async enqueueAi(project: ProjectRow, reviewId: number): Promise<void> {
     if (!this.aiQueue || !project.ai_review_enabled) return;
     await this.aiQueue.add(AI_REVIEW_JOB_NAME, { reviewId }, { removeOnComplete: true });
+  }
+
+  /** 新建评审后立即落库变更文件（diff 拉取→按文件存 hunks，见 review-files.store）。
+   *  安全包装内部已把失败降级为审计：diff 是评审的增强面而非成立条件，拉不动 svn 时
+   *  评审照建（评审页该文件显示「无文本差异/加载失败」而不是整个评审消失）。 */
+  private async storeFiles(project: ProjectRow, reviewId: number, revision: number): Promise<void> {
+    await storeReviewFilesSafe({ ds: this.ds, svn: this.svn, cipher: this.cipher }, project.id, reviewId, revision);
+  }
+
+  /** 重放补偿：评审已存在但一行文件都没有（当次落库失败 / 迁移前的旧评审）时补拉一次。
+   *  与 reconcileEffects 同构——副作用非事务性，重放批次只补缺的那部分；已有行则不重复拉
+   *  （ON CONFLICT 兜底 + 这里省一次 17MB 级 diff 拉取）。 */
+  private async ensureFiles(project: ProjectRow, reviewId: number, revision: number): Promise<void> {
+    if ((await countReviewFiles(this.ds, reviewId)) > 0) return;
+    await storeReviewFilesSafe({ ds: this.ds, svn: this.svn, cipher: this.cipher }, project.id, reviewId, revision);
   }
 
   /**

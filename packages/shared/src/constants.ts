@@ -37,6 +37,13 @@ export const NOTIFY_CHANNEL_RETRY = 3;
 export const NOTIFY_RETRY_BACKOFF_MS = 500;
 export const REVIEW_DEFAULT_TIMEOUT_HOURS = 24;
 export const REVIEW_JOB_ATTEMPTS = 3;
+/** 评审变更文件：单文件 hunks 序列化上限（utf-8 字节）。超出=丢弃该 hunk 及之后全部（is_truncated），
+ *  但 ±N 计数保留**全量解析**结果——徽标不骗人，评审仍能看到真实改动规模。256KB 远超引擎
+ *  AI_DIFF_DEFAULT_BUDGET(4KB)，截掉的尾部 AI 本来也看不到，不构成 AI 输入损失。 */
+export const REVIEW_FILE_MAX_BYTES = 256 * 1024;
+/** 评审变更文件：单评审总预算（utf-8 字节）。超出=后续文件行 hunks=[] + skipped（元数据照存，
+ *  列表完整性不受影响）。r4161 实测 2059 文件 / 17.5MB 原始 diff——超大评审不至于把库写爆。 */
+export const REVIEW_FILES_TOTAL_BUDGET_BYTES = 32 * 1024 * 1024;
 export const AI_CONTEXT_DEFAULT_BUDGET = 8192;
 export const AI_DIFF_DEFAULT_BUDGET = 4096;
 /**

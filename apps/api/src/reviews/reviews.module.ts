@@ -7,6 +7,7 @@ import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { ReviewsController } from './reviews.controller';
 import { ReviewsService } from './reviews.service';
 import { ReviewCommentsService } from './review-comments.service';
+import { ReviewFilesService } from './review-files.service';
 import { HistoryService } from '../history/history.service';
 import { SyncQueueService } from '../queue/sync-queue.service';
 import { createTimeoutRemover } from './review-timeout';
@@ -144,6 +145,8 @@ function withFailFastRedis<T extends Queue>(
   providers: [
     ReviewsService,
     ReviewCommentsService,
+    // 评审页变更文件列表/单文件 diff 的读取面（读 review_files，回退走 HistoryService）
+    ReviewFilesService,
     ReviewQueues,
     {
       provide: REVIEW_TIMEOUT_REMOVER,

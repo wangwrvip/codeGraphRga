@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, HttpException, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, BadRequestException, Controller, Get, HttpCode, HttpStatus, HttpException, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { DataSource } from 'typeorm';
 import type { DiffFile } from '@kb/shared';
@@ -8,6 +8,7 @@ import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { HistoryService } from '../history/history.service';
 import { ReviewsService, type ReviewsPageView } from './reviews.service';
 import { ReviewCommentsService, type ReviewCommentView, type ReviewDetailView } from './review-comments.service';
+import { ReviewFilesService, type ReviewFileDiffView, type ReviewFilesView } from './review-files.service';
 import { CreateReviewCommentDto, ListReviewsQueryDto, TransitionReviewDto } from './types';
 
 /**
@@ -23,6 +24,7 @@ export class ReviewsController {
   constructor(
     private readonly reviews: ReviewsService,
     private readonly comments: ReviewCommentsService,
+    private readonly reviewFiles: ReviewFilesService,
     private readonly history: HistoryService,
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
   ) {}
@@ -90,6 +92,30 @@ export class ReviewsController {
   async diff(@Param('id', ParseIntPipe) id: number): Promise<DiffFile[]> {
     const review = await this.comments.detail(id);
     return this.history.commitDiff(review.review.projectId, review.review.revision);
+  }
+
+  /**
+   * 变更文件列表（评审页可点击文件清单的数据源）：review_files 元数据 ∪ commits.changed_files。
+   * 只回元数据不回 hunks——r4161 量级是 2059 文件，列表页按需再取单文件（见 file-diff）。
+   * 登录可读；评审不存在 404（服务层判定）。
+   */
+  @Get(':id/files')
+  files(@Param('id', ParseIntPipe) id: number): Promise<ReviewFilesView> {
+    return this.reviewFiles.files(id);
+  }
+
+  /**
+   * 单文件 diff：按 path 寻址（命中 review_files 直返、不碰 svn；miss 回退实时拉取）。
+   * path 是列表接口给的 `files[].path` 原值（项目相对，UNIQUE(review_id,path) 可寻址）。
+   */
+  @Get(':id/file-diff')
+  fileDiff(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('path') path?: string,
+  ): Promise<ReviewFileDiffView> {
+    const p = path?.trim();
+    if (!p) throw new BadRequestException('path 必填（取列表接口返回的 files[].path）');
+    return this.reviewFiles.fileDiff(id, p);
   }
 
   @Post(':id/transition')

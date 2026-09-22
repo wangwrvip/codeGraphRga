@@ -20,25 +20,17 @@
     <el-alert v-if="opError" type="error" :title="opError" :closable="false" show-icon style="margin-top: 6px" />
 
     <template v-if="detail">
+      <!-- 变更文件 + 差异合并为一个面板（原始需求：文件可点击，点开后左右分栏显示新旧文件、带行号）。
+           面板自取 /reviews/:id/files 与 /file-diff（读库为主，api 容器不必可达源库），
+           清单/单文件的降级在面板内部各自呈现，与影响面互不遮蔽。 -->
       <div class="section-title">变更文件</div>
-      <div class="files">
-        <el-tag v-for="f in detail.changedFiles" :key="f" size="small">{{ f }}</el-tag>
-        <span v-if="detail.changedFiles.length === 0" class="none">无变更文件记录</span>
-      </div>
+      <ReviewFilesPanel :review-id="reviewId" />
 
       <!-- 影响面：**接口恒 200**（impact 为 null 即后端合成的「尚未计算」），是业务状态不是错误 -->
       <div class="section-title">影响面</div>
       <el-alert v-if="impactState === 'unavailable'" type="info" :closable="false" show-icon title="影响面尚未计算" />
       <el-skeleton v-else-if="impactState === 'loading'" :rows="3" animated />
       <ImpactPanel v-else :impact="impact" />
-
-      <!-- diff：**与影响面并列且独立**。svn 不可达时接口是 503，必须在这里单独呈现，
-           绝不能被影响面的 200 掩盖成「整页正常」。 -->
-      <div class="section-title">变更内容</div>
-      <el-alert v-if="diffState === 'error'" type="error" :closable="false" show-icon :title="diffError" />
-      <el-skeleton v-else-if="diffState === 'loading'" :rows="5" animated />
-      <div v-else-if="diffState === 'empty'" class="none">该修订没有可显示的差异</div>
-      <DiffViewer v-else :files="diffFiles" />
 
       <!-- 行级评论锚点：点「在这一行写评论」打开输入框并带上 {path, line} -->
       <div class="section-title">意见</div>
@@ -62,14 +54,14 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import {
-  addReviewComment, api, fetchCommitImpact, fetchReview, fetchReviewComments, fetchReviewDiff,
-  transitionReview, type CommitImpact, type DiffFileDto, type ReviewComment, type ReviewDetail,
+  addReviewComment, api, fetchCommitImpact, fetchReview, fetchReviewComments,
+  transitionReview, type CommitImpact, type ReviewComment, type ReviewDetail,
 } from '../api';
-import DiffViewer from '../components/DiffViewer.vue';
 import ImpactPanel from '../components/ImpactPanel.vue';
 import ReviewCommentList from '../components/ReviewCommentList.vue';
+import ReviewFilesPanel from '../components/ReviewFilesPanel.vue';
 import { authState, ensureAuthState } from '../auth-state';
-import { canOperateReview, diffSectionState, impactSectionState, statusLabel } from './review-view-model';
+import { canOperateReview, impactSectionState, statusLabel } from './review-view-model';
 
 const STATUS_TAG: Record<string, string> = { pending: 'warning', reviewing: '', approved: 'success', rejected: 'danger' };
 
@@ -81,9 +73,6 @@ const comments = ref<ReviewComment[]>([]);
 /** 影响面单独取：详情接口在「尚未计算」时给 null，而影响面接口会把 NULL 合成 unavailable + reason */
 const impact = ref<CommitImpact | null>(null);
 const impactLoading = ref(true);
-const diffFiles = ref<DiffFileDto[]>([]);
-const diffLoading = ref(true);
-const diffError = ref('');
 const loading = ref(true);
 const loadError = ref('');
 const opError = ref('');
@@ -93,7 +82,6 @@ const commentBody = ref('');
 
 const canOperate = computed(() => canOperateReview(detail.value?.review.assigneeIds ?? [], myId.value, authState.role));
 const impactState = computed(() => impactSectionState({ loading: impactLoading.value, impact: impact.value }));
-const diffState = computed(() => diffSectionState({ loading: diffLoading.value, error: diffError.value, files: diffFiles.value }));
 /** AI 意见区为空时的说明：`ai_state` 本身就说明了「是没跑还是跑不出来」 */
 const aiEmptyText = computed(() => {
   const s = detail.value?.review.aiState;
@@ -105,7 +93,7 @@ const aiEmptyText = computed(() => {
 });
 
 onMounted(async () => {
-  await Promise.all([loadDetail(), loadComments(), loadDiff(), loadImpact(), loadMe()]);
+  await Promise.all([loadDetail(), loadComments(), loadImpact(), loadMe()]);
 });
 
 async function loadDetail(): Promise<void> {
@@ -124,24 +112,6 @@ async function loadComments(): Promise<void> {
     comments.value = await fetchReviewComments(reviewId);
   } catch {
     comments.value = [];
-  }
-}
-
-/**
- * diff 的降级与影响面**不同构**：svn 不可达时这里是 503 ⇒ 单独提示，不影响其他段落。
- * 评审不存在是 404，但详情接口已先取过一遍，这里只在详情也存在时才可能走到 503。
- */
-async function loadDiff(): Promise<void> {
-  diffLoading.value = true;
-  diffError.value = '';
-  try {
-    diffFiles.value = await fetchReviewDiff(reviewId);
-  } catch (e) {
-    diffFiles.value = [];
-    const status = (e as { response?: { status?: number } }).response?.status;
-    diffError.value = status === 503 ? '差异暂不可用：SVN 不可达（503），可稍后重试' : '差异加载失败';
-  } finally {
-    diffLoading.value = false;
   }
 }
 
@@ -217,8 +187,6 @@ async function doTransition(to: 'reviewing' | 'approved' | 'rejected'): Promise<
 <style scoped>
 .head { display: flex; align-items: center; gap: 10px; }
 .section-title { margin: 14px 0 6px; color: #57606a; font-size: 13px; }
-.files { display: flex; flex-wrap: wrap; gap: 6px; }
-.none { color: #aaa; font-size: 12px; }
 .composer { border: 1px solid #dcdfe6; border-radius: 4px; padding: 8px; margin-bottom: 8px; }
 .anchor-hint { color: #57606a; font-size: 12px; }
 .composer-actions { margin-top: 6px; display: flex; gap: 8px; }

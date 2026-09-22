@@ -190,6 +190,8 @@ d('迁移 1760000000002：评审/通知/订阅表与项目配置列（集成：�
       'ProjectsSlugComposite1760000000001',
       'CommitNotifyReview1760000000002',
       'AiQaMcp1760000000003',
+      'SvnMtlsCred1760000000004',
+      'ReviewFiles1760000000005',
     ]);
 
     await ds.runMigrations(); // 已记录 → 空操作
@@ -200,7 +202,10 @@ d('迁移 1760000000002：评审/通知/订阅表与项目配置列（集成：�
   // 必须最后执行：down() 会删除新表与项目新列，之后立刻 up() 恢复，避免影响其它集成套件
   it('down() 可完整回滚，且可再次 up() 恢复', async () => {
     try {
-      // 连续回滚两次：先撤 0003（AiQaMcp）再撤 0002（CommitNotifyReview），使本用例验证的回滚目标仍是 0002
+      // 连续回滚四次：先撤 0005（ReviewFiles）、0004（SvnMtlsCred）、0003（AiQaMcp），
+      // 再撤 0002（CommitNotifyReview），使本用例验证的回滚目标仍是 0002
+      await ds.undoLastMigration();
+      await ds.undoLastMigration();
       await ds.undoLastMigration();
       await ds.undoLastMigration();
 

@@ -7,9 +7,11 @@
  * 事故模式（组件交付但没人用的 ImpactPanel、两种降级语义混同、权限口径只靠服务端兜）。
  *
  * 所以把这三块做成纯函数放在这里，SFC 只做接线（模板 + 调用）。
+ * 后来追加的段落沿用同一条纪律：评审变更文件面板（清单过滤/徽标/统计条/单文件状态机，
+ * 见文件末尾一节）也是先把可测逻辑搬出来再接线。
  */
 
-import type { CommitImpact, ReviewComment } from '../api';
+import type { CommitImpact, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 
 /**
  * 状态操作按钮的**体验层**显隐：指派人 or admin。
@@ -148,22 +150,96 @@ export function impactSectionState(input: { loading: boolean; impact: CommitImpa
 }
 
 /**
- * 详情页 diff 段落的分支裁决。
- *
- * 与影响面**并列且独立**：503 走 `error`，不会退化成「空白页面」或「影响面可用所以整页正常」。
+ * 列表分页：总数与页大小算出页数（至少 1 页，避免空列表出现 0 页的翻页器）
  */
-export function diffSectionState(input: {
-  loading: boolean;
-  error: string;
-  files: readonly unknown[] | null;
-}): 'loading' | 'error' | 'empty' | 'ready' {
-  if (input.loading) return 'loading';
-  if (input.error) return 'error';
-  return input.files && input.files.length > 0 ? 'ready' : 'empty';
-}
-
-/** 列表分页：总数与页大小算出页数（至少 1 页，避免空列表出现 0 页的翻页器） */
 export function pageCount(total: number, pageSize: number): number {
   if (pageSize <= 0) return 1;
   return Math.max(1, Math.ceil(total / pageSize));
+}
+
+// ---------------------------------------------------------------------------
+// 评审变更文件面板（文件清单 + 按需单文件 diff）：清单/徽标/状态机的纯逻辑
+// ---------------------------------------------------------------------------
+
+/**
+ * 路径拆成「目录段 + 文件名」（GitHub 风列表行：目录灰、文件名粗）。
+ * 目录段**保留尾斜杠**——模板里两段直接拼回去就是原路径；根下文件目录段为空串。
+ */
+export function splitFilePath(path: string): { dir: string; base: string } {
+  const i = path.lastIndexOf('/');
+  return i < 0 ? { dir: '', base: path } : { dir: path.slice(0, i + 1), base: path.slice(i + 1) };
+}
+
+/**
+ * 子串过滤（大小写不敏感）。过滤是「帮我找到那个文件」而不是语法判定，按目录名收敛
+ * （`libStore`）是最常用路径，大小写差异不该挡人。空白查询回全量、顺序保持清单序。
+ */
+export function filterFiles(files: readonly ReviewFileItem[], query: string): ReviewFileItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...files];
+  return files.filter((f) => f.path.toLowerCase().includes(q));
+}
+
+/**
+ * 行尾状态徽标（正常行一个都没有）：四个徽标都是「这份差异**不完整/不存在**」的提示，
+ * 对评审人必须可见——它们解释了为什么点开有的文件没有 diff 可看。
+ */
+export function fileRowBadges(f: ReviewFileItem): string[] {
+  const out: string[] = [];
+  if (f.isBinary) out.push('二进制');
+  if (f.isTruncated) out.push('超限截断');
+  if (f.skipped) out.push('差异未存');
+  if (!f.stored) out.push('无文本差异');
+  return out;
+}
+
+/** 顶部统计条（GitHub commit 页同款）：文件数 + 全量 ±N（stored=false 行计数为 0，不影响总和） */
+export function filesSummary(files: readonly ReviewFileItem[]): { count: number; additions: number; deletions: number } {
+  return {
+    count: files.length,
+    additions: files.reduce((n, f) => n + f.additions, 0),
+    deletions: files.reduce((n, f) => n + f.deletions, 0),
+  };
+}
+
+/**
+ * 单文件 diff 区的状态机：idle → loading → ready | noContent | error。
+ *
+ * `noContent` 的三种**列表已知**来源（stored=false / isBinary / skipped）优先于 `file` 判定——
+ * 面板对它们根本不发请求（stored=false 必然 404，isBinary/skipped 的 hunks 就是空数组），
+ * 状态机必须在不依赖响应的情况下给出同一答案。`isTruncated` **不在其列**：尾部 hunk 被丢
+ * 但已存部分照样可评审 → ready，由面板加「尾部未存储」提示（DiffViewer 内另有 2000 行显示截断）。
+ */
+export function fileDiffState(input: {
+  selected: ReviewFileItem | null;
+  loading: boolean;
+  error: string;
+  file: ReviewFileDiffDto | null;
+}): 'idle' | 'loading' | 'error' | 'noContent' | 'ready' {
+  const { selected, loading, error, file } = input;
+  if (!selected) return 'idle';
+  if (loading) return 'loading';
+  if (error) return 'error';
+  if (!selected.stored || selected.isBinary || selected.skipped) return 'noContent';
+  if (!file) return 'loading'; // 理论不可达（请求回来必设 file 或 error），兜底到加载态
+  if (file.hunks.length === 0) return 'noContent'; // 只有拉回来才知道的空差异（如空文件改动）
+  return 'ready';
+}
+
+/** noContent 的原因文案：几种来源在页面上必须是不同的话，不能都叫「无差异」 */
+export function noContentReason(selected: ReviewFileItem | null, file: ReviewFileDiffDto | null): string {
+  if (selected && !selected.stored) return '该文件在此评审中没有文本差异（可能是纯属性变更，diff 无 Index 段）';
+  if (selected?.isBinary || file?.isBinary) return '二进制文件，无文本差异';
+  if (selected?.skipped || file?.skipped) return '该评审差异总量超预算，此文件只存了计数、未存差异内容';
+  return '该文件没有可显示的差异内容';
+}
+
+/**
+ * 单文件请求失败文案。503 沿用旧整页 diff 的「SVN 不可达」口径：只有库存 miss 的回退路径
+ * 才会碰 svn（api 容器对该源库必败 E230001），404 是「此文件无文本差异」不是「出错了」。
+ */
+export function fileDiffErrorText(status?: number): string {
+  if (status === 503) return '差异暂不可用：SVN 不可达（503），可稍后重试';
+  if (status === 404) return '该文件在此评审中无文本差异';
+  return '差异加载失败';
 }

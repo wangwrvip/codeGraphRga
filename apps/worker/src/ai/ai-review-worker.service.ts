@@ -13,10 +13,11 @@ import {
   type ContextSnippet,
   type CredentialCipher,
   type DiffFile,
+  type DiffHunk,
   type PlatformConfig,
   type ReviewInput,
 } from '@kb/shared';
-import { SvnClient, type SvnAuth } from '@kb/svn-client';
+import { SvnClient, decodeDiffSections, type SvnAuth } from '@kb/svn-client';
 import { parseCredBlob } from '@kb/kb-core';
 import { NotifyProcessor } from '../notify/notify.processor';
 import { NotifyWorkerService } from '../notify/notify-worker.service';
@@ -179,14 +180,15 @@ export async function dispatchAiReviewJob(processor: AiReviewProcessor, job: { d
 }
 
 /**
- * diff 取数面：`svn diff -r N-1:N <项目 URL>` → 结构化文件数组（路径剥成项目相对）。
+ * diff 取数面（cached-first）：优先读建评审时落库的 `review_files` 行，无库存或被总预算
+ * 截断（skipped）才回退 `svn diff -r N-1:N <项目 URL>` 实时拉取（路径剥成项目相对）。
  *
- * 口径与 `ImpactProcessor.computeOne` **逐字同源**（缓存命中率、路径匹配、行号锚点都靠它对齐）：
+ * 实时路径的口径与 `ImpactProcessor.computeOne` 同源（路径匹配、行号锚点都靠它对齐）：
  * 少了 `--non-interactive` 之外的凭据，带凭据项目会立刻 E170001/E215004。
  *
- * `resolveAuth` 是本文件里对 `ImpactProcessor`/`SvnSyncProcessor` 同类逻辑的第三份拷贝——
- * 那两处都是 private、且所在文件不在本任务的可改范围。抽公共 helper 应落到 `@kb/shared`
- * （与 `createChannels` 同类），已作为记账交最终审查，不在本任务里顺手改既有文件。
+ * `resolveAuth` 是本文件里的**第三份**拷贝（svn-sync / impact 先例，各自 private 不可复用）；
+ * review-files.store 起又多了第四份。抽公共 helper 应落到 `@kb/shared`（与 `createChannels`
+ * 同类），已作为记账交最终审查，不在本任务里顺手改既有文件。
  */
 export function createDiffLoader(deps: {
   ds: DataSource;
@@ -194,12 +196,33 @@ export function createDiffLoader(deps: {
   cipher: CredentialCipher | null;
 }): (projectId: number, revision: number) => Promise<DiffFile[]> {
   return async (projectId, revision) => {
+    // ① cached-first：建评审时 worker 已把 diff 按文件落进 review_files（唯一能连弱证书 SVN 的
+    //    进程只有 worker）。命中且无 skipped ⇒ 直接拼 DiffFile[]：省一次 17.5MB 级实时拉取，
+    //    且 AI 与人工评审页看到的是同一份数据（GBK 解码在落库时已做过，不再二次猜编码）。
+    //    is_truncated **不**触发回退：256KB 的单文件上限仍远大于引擎的 diff 预算，截掉的尾部
+    //    hunk 不会进 prompt；而 skipped（总预算耗尽）意味着输入不完整，必须回退实时拉全量。
+    const cached = (await deps.ds.query(
+      `SELECT rf.path, rf.additions, rf.deletions, rf.skipped, rf.hunks
+         FROM review_files rf JOIN reviews r ON r.id = rf.review_id
+        WHERE r.project_id=$1 AND r.revision=$2`,
+      [projectId, revision],
+    )) as Array<{ path: string; additions: number; deletions: number; skipped: boolean; hunks: DiffHunk[] }>;
+    if (cached.length > 0 && !cached.some((f) => f.skipped)) {
+      return cached.map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions, hunks: f.hunks }));
+    }
+
+    // ② 回退实时拉取：无库存（迁移前的老评审 / 落库失败）或库存被截断。回退路径换成
+    //    diffRaw+decodeDiffSections——与落库（review-files.store）同源（GBK 注释与 UTF-8
+    //    文档混编仓库逐段解码），AI 与人工看到的中文一致。
     const project = await deps.ds.getRepository(ProjectEntity).findOneBy({ id: projectId });
     if (!project) throw new Error(`项目 ${projectId} 不存在，无法取 diff`);
 
     const auth = await resolveAuth(deps, project);
-    const stdout = await deps.svn.diff(project.svnUrl, revision - 1, revision, auth);
-    return parseUnifiedDiff(stdout).map((f) => ({ ...f, path: toProjectRelativePath(project.svnUrl, f.path) }));
+    const raw = await deps.svn.diffRaw(project.svnUrl, revision - 1, revision, auth);
+    return parseUnifiedDiff(decodeDiffSections(raw)).map((f) => ({
+      ...f,
+      path: toProjectRelativePath(project.svnUrl, f.path),
+    }));
   };
 }
 

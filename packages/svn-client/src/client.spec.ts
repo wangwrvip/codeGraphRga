@@ -107,6 +107,23 @@ describe('SvnClient 命令组装（mock spawn）', () => {
       ...BASE_SVN_FLAGS]);
   });
 
+  it('diffRaw 返回原始 Buffer（编码判定交由调用方，如 decodeDiffBuffer）', async () => {
+    spawnMock.mockImplementation(() => fakeProcess(0, 'Index: a.c\n', ''));
+    const buf = await new SvnClient().diffRaw('https://svn.example/repo', 4160, 4161);
+    expect(Buffer.isBuffer(buf)).toBe(true);
+    expect(buf.toString('utf8')).toBe('Index: a.c\n');
+    // argv 与 diff 完全一致
+    const args = spawnMock.mock.calls[0][1] as string[];
+    expect(args).toEqual(['diff', '-r', '4160:4161', 'https://svn.example/repo', ...BASE_SVN_FLAGS]);
+  });
+
+  it('string 路径回归：默认 stdout 仍是解码后的字符串（多字节在整体 concat 后才解码）', async () => {
+    spawnMock.mockImplementation(() => fakeProcess(0, '中文', ''));
+    const r = await new SvnClient().update('/tmp/wc');
+    expect(typeof r.output).toBe('string');
+    expect(r.output).toBe('中文');
+  });
+
   it('超时触发 SIGKILL 并抛 SvnError(other)', async () => {
     vi.useFakeTimers();
     const p = new EventEmitter() as ChildProcess;

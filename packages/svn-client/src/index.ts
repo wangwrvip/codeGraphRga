@@ -3,3 +3,4 @@ export * from './args';
 export * from './errors';
 export * from './log-xml';
 export * from './client';
+export * from './decode';

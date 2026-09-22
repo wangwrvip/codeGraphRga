@@ -8,6 +8,7 @@ import { QaCacheEntity } from './qa-cache.entity';
 import { QaMessageEntity } from './qa-message.entity';
 import { QaSessionEntity } from './qa-session.entity';
 import { ReviewCommentEntity } from './review-comment.entity';
+import { ReviewFileEntity } from './review-file.entity';
 import { ReviewRouteEntity } from './review-route.entity';
 import { ReviewEntity } from './review.entity';
 import { SessionEntity } from './session.entity';
@@ -29,6 +30,7 @@ export const entities = [
   NotificationEntity,
   ReviewEntity,
   ReviewCommentEntity,
+  ReviewFileEntity,
   ReviewRouteEntity,
   QaSessionEntity,
   QaMessageEntity,
@@ -47,6 +49,7 @@ export {
   QaSessionEntity,
   ReviewCommentEntity,
   ReviewEntity,
+  ReviewFileEntity,
   ReviewRouteEntity,
   SessionEntity,
   SubscriptionEntity,

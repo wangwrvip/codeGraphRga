@@ -113,7 +113,9 @@ d('迁移 1760000000003 AiQaMcp（集成：真实 PG kb_test）', () => {
   });
 
   it('down() 完整回滚后再 up 恢复（同库最后跑）', async () => {
-    // 最新已应用迁移即 1760000000003，undoLastMigration 精确回滚本迁移
+    // 栈顶已叠 0004（SvnMtlsCred）与 0005（ReviewFiles）：连撤三次，使回滚目标仍是本迁移 0003
+    await ds.undoLastMigration();
+    await ds.undoLastMigration();
     await ds.undoLastMigration();
     const r = await ds.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`);
     const names = r.map((x: { table_name: string }) => x.table_name);

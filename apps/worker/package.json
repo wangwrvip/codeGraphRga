@@ -1,7 +1,11 @@
 {
   "name": "@kb/worker",
   "version": "0.1.0",
-  "scripts": { "start:dev": "nest start --watch", "build": "nest build" },
+  "scripts": {
+    "start:dev": "nest start --watch",
+    "build": "nest build",
+    "backfill:review-files": "ts-node -P tsconfig.json -T src/review/backfill-review-files.ts"
+  },
   "dependencies": {
     "@kb/codegraph-client": "workspace:*",
     "@kb/db": "workspace:*",

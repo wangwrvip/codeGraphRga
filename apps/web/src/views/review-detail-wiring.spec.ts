@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
  */
 describe('评审详情页接线', () => {
   const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const panelSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewFilesPanel.vue'), 'utf8');
 
   it('真的引用了 ImpactPanel 并在模板里挂载它（T7 遗留：交付物不得无调用方）', () => {
     expect(detailSrc).toMatch(/import\s+ImpactPanel\s+from\s+'\.\.\/components\/ImpactPanel\.vue'/);
@@ -29,16 +30,37 @@ describe('评审详情页接线', () => {
     expect(detailSrc).toMatch(/fetchCommitImpact\([^)]*projectId[^)]*revision[^)]*\)/s);
   });
 
-  it('DiffViewer 被引用并挂载（diff 区不是空壳）', () => {
-    expect(detailSrc).toMatch(/import\s+DiffViewer\s+from\s+'\.\.\/components\/DiffViewer\.vue'/);
-    expect(detailSrc).toMatch(/<DiffViewer\b/);
+  it('变更文件面板被挂载且拿到本评审的 id：清单/单文件 diff 都由面板自取（详情页不再自拉 diff）', () => {
+    expect(detailSrc).toMatch(/import\s+ReviewFilesPanel\s+from\s+'\.\.\/components\/ReviewFilesPanel\.vue'/);
+    expect(detailSrc).toMatch(/<ReviewFilesPanel\b[^>]*:review-id="reviewId"/);
   });
 
-  it('两种降级各自渲染：影响面走 ImpactPanel，diff 走错误提示，互不遮蔽', () => {
+  it('面板真的取数：清单走 fetchReviewFiles，点文件按需走 fetchReviewFileDiff（列表不回 hunks）', () => {
+    expect(panelSrc).toMatch(/fetchReviewFiles\s*\(\s*props\.reviewId\s*\)/);
+    expect(panelSrc).toMatch(/fetchReviewFileDiff\s*\(\s*props\.reviewId\s*,\s*f\.path\s*\)/);
+    // 按需加载的纪律：DiffViewer 只收到单文件数组，不得把整份清单的 diff 一次拖回来
+    expect(panelSrc).toMatch(/<DiffViewer\s+:files="\[file\]"/);
+  });
+
+  it('两种降级各自渲染：影响面走 ImpactPanel，diff 走面板自己的状态机，互不遮蔽', () => {
     // 影响面：合成 unavailable 时交给 ImpactPanel 自己显示降级提示（200 那一路）
     expect(detailSrc).toMatch(/impactSectionState/);
-    // diff：svn 不可达的 503 必须有独立的错误呈现，不能被影响面的 200 掩盖
-    expect(detailSrc).toMatch(/diffSectionState/);
+    // diff：svn 不可达的 503 必须有独立的错误呈现（状态机 + 专属文案），不能被影响面的 200 掩盖
+    expect(panelSrc).toMatch(/fileDiffState\s*\(/);
+    expect(panelSrc).toMatch(/fileDiffErrorText\s*\(/);
+  });
+
+  it('面板的清单逻辑来自 view-model 纯函数（过滤/徽标/统计条/路径拆分），不在 SFC 里再写一份', () => {
+    expect(panelSrc).toMatch(/filterFiles\s*\(/);
+    expect(panelSrc).toMatch(/fileRowBadges\s*\(/);
+    expect(panelSrc).toMatch(/filesSummary\s*\(/);
+    expect(panelSrc).toMatch(/splitFilePath\s*\(/);
+  });
+
+  it('每行有浏览页链接（buildBrowseUrl，站内 router-link），且注明是工作副本现状而非评审版本', () => {
+    expect(panelSrc).toMatch(/buildBrowseUrl\s*\(/);
+    expect(panelSrc).toMatch(/<router-link[^>]*class="browse"/s);
+    expect(panelSrc).toMatch(/工作副本现状，非评审版本/);
   });
 
   it('状态操作按钮经 canOperateReview 显隐，且注释点明服务端才是权威', () => {
