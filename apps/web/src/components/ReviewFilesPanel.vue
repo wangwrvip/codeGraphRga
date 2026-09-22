@@ -16,18 +16,28 @@
 
       <div class="rfp-body">
         <div class="rfp-list">
-          <!-- 裸 div 行（2059 文件不引虚拟滚动，实测卡顿再二段渲染）。目录段灰、文件名粗（GitHub 风）。 -->
-          <div v-for="f in filtered" :key="f.path" class="rfp-row" :class="{ active: selected?.path === f.path }"
-            :title="f.path" @click="open(f)">
-            <span class="dir">{{ splitFilePath(f.path).dir }}</span><b class="base">{{ splitFilePath(f.path).base }}</b>
-            <template v-if="f.stored">
-              <span class="add">+{{ f.additions }}</span>
-              <span class="del">-{{ f.deletions }}</span>
+          <!-- GitHub 提交页 File tree 同款：目录行可展开/收起（▸/▾），文件行只显示文件名
+               （title 悬停看全路径）、带 +N/−N 与徽标。树逻辑全部来自 view-model 纯函数
+               （buildFileTree/flattenFileTree），这里只做缩进与点击接线；2059 文件不引虚拟滚动。 -->
+          <div v-for="row in treeRows" :key="`${row.kind}:${row.path}`" class="rfp-row"
+            :class="{ active: row.kind === 'file' && selected?.path === row.path }"
+            :style="{ paddingLeft: 8 + row.depth * 14 + 'px' }" :title="row.path" @click="onRowClick(row)">
+            <template v-if="row.kind === 'dir'">
+              <span class="twist">{{ row.expanded ? '▾' : '▸' }}</span>
+              <span class="dirname">{{ row.name }}/</span>
             </template>
-            <span v-for="b in fileRowBadges(f)" :key="b" class="badge">{{ b }}</span>
-            <!-- 浏览页是工作副本**现状**，不是评审版本——title 里必须说清，避免被当成 diff 的另一形态 -->
-            <router-link class="browse" :to="browseUrl(f.path)"
-              :title="`浏览页查看 ${f.path}（工作副本现状，非评审版本）`" @click.stop>↗</router-link>
+            <template v-else>
+              <span class="twist"></span>
+              <b class="base">{{ row.name }}</b>
+              <template v-if="row.file.stored">
+                <span class="add">+{{ row.file.additions }}</span>
+                <span class="del">-{{ row.file.deletions }}</span>
+              </template>
+              <span v-for="b in fileRowBadges(row.file)" :key="b" class="badge">{{ b }}</span>
+              <!-- 浏览页是工作副本**现状**，不是评审版本——title 里必须说清，避免被当成 diff 的另一形态 -->
+              <router-link class="browse" :to="browseUrl(row.file.path)"
+                :title="`浏览页查看 ${row.path}（工作副本现状，非评审版本）`" @click.stop>↗</router-link>
+            </template>
           </div>
           <div v-if="filtered.length === 0" class="rfp-none">没有匹配「{{ filterQuery.trim() }}」的文件</div>
         </div>
@@ -59,7 +69,8 @@ import {
 import DiffViewer from './DiffViewer.vue';
 import { buildBrowseUrl } from '../utils/linkify';
 import {
-  fileDiffErrorText, fileDiffState, fileRowBadges, filesSummary, filterFiles, noContentReason, splitFilePath,
+  buildFileTree, collectDirPaths, fileDiffErrorText, fileDiffState, fileRowBadges, filesSummary,
+  filterFiles, flattenFileTree, noContentReason, type FileTreeRow,
 } from '../views/review-view-model';
 
 const props = defineProps<{ reviewId: number }>();
@@ -71,6 +82,8 @@ const view = ref<ReviewFilesView | null>(null);
 const listLoading = ref(true);
 const listError = ref('');
 const filterQuery = ref('');
+/** 展开的目录集合（键 = 目录完整路径，与树的节点寻址同键）。Vue3 的 ref 对 Set 深响应，add/delete 直接触发更新 */
+const expandedDirs = ref(new Set<string>());
 const selected = ref<ReviewFileItem | null>(null);
 const loading = ref(false);
 const error = ref('');
@@ -79,6 +92,18 @@ const file = ref<ReviewFileDiffDto | null>(null);
 const files = computed(() => view.value?.files ?? []);
 const filtered = computed(() => filterFiles(files.value, filterQuery.value));
 const summary = computed(() => filesSummary(files.value));
+/** 先过滤后建树（GitHub 稀疏树）：命中文件的祖先目录自动出现，无命中文件的目录整棵不出现 */
+const treeNodes = computed(() => buildFileTree(filtered.value));
+/**
+ * 生效的展开集合：过滤态**强制全展开**——命中文件的祖先必须可见，否则过滤结果会「藏」在
+ * 收起的目录里（GitHub 过滤时同款行为）；非过滤态用用户手动的展开/收起状态。
+ */
+const visibleDirs = computed(() => {
+  if (filterQuery.value.trim()) return new Set(collectDirPaths(treeNodes.value));
+  return expandedDirs.value;
+});
+/** 树 → 一维可见行（目录行 + 文件行带 depth），模板一个 v-for 渲染，收起的子树不出行 */
+const treeRows = computed(() => flattenFileTree(treeNodes.value, visibleDirs.value));
 const listState = computed<'loading' | 'error' | 'empty' | 'ready'>(() => {
   if (listLoading.value) return 'loading';
   if (listError.value) return 'error';
@@ -95,6 +120,9 @@ async function loadFiles(): Promise<void> {
   listError.value = '';
   try {
     view.value = await fetchReviewFiles(props.reviewId);
+    // 默认全展开（与旧平铺清单等价，2059 文件已验证可渲染；收起反而更少 DOM）。
+    // 重试/重载后清单可能变了，展开集合跟着清单重建。
+    expandedDirs.value = new Set(collectDirPaths(buildFileTree(view.value.files)));
   } catch {
     listError.value = '变更文件清单加载失败';
   } finally {
@@ -128,6 +156,18 @@ async function open(f: ReviewFileItem): Promise<void> {
   }
 }
 
+/** 展开态切换（目录行专用）：只在展开集合里加/删该目录路径，不触碰选中态 */
+function toggleDir(path: string): void {
+  if (expandedDirs.value.has(path)) expandedDirs.value.delete(path);
+  else expandedDirs.value.add(path);
+}
+
+/** 行点击分发：目录行只切换展开/收起（不进 diff），文件行才走 open 按需取单文件 diff */
+function onRowClick(row: FileTreeRow): void {
+  if (row.kind === 'dir') toggleDir(row.path);
+  else void open(row.file);
+}
+
 /** 浏览页链接（工作副本现状）：slugs 来自 files 接口响应，前端不另行推导 */
 function browseUrl(path: string): string {
   return buildBrowseUrl({ productSlug: view.value?.productSlug ?? '', projectSlug: view.value?.projectSlug ?? '', path });
@@ -147,7 +187,8 @@ function browseUrl(path: string): string {
 .rfp-row:last-child { border-bottom: none; }
 .rfp-row:hover { background: #f7f8fa; }
 .rfp-row.active { background: #eaf3ff; }
-.dir { color: #6e7781; white-space: nowrap; }
+.twist { width: 13px; flex-shrink: 0; color: #6e7781; } /* 目录行的 ▸/▾；文件行空占位对齐 */
+.dirname { color: #57606a; white-space: nowrap; }
 .base { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { color: #9a6700; background: #fff8c5; border-radius: 8px; padding: 0 6px; font-size: 11px; flex-shrink: 0; }
 .browse { color: #0969da; text-decoration: none; flex-shrink: 0; }

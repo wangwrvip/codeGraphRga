@@ -2,20 +2,22 @@ import { describe, expect, it } from 'vitest';
 import type { CommitImpact, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 import {
   anchorTargets,
+  buildFileTree,
   buildReviewsQuery,
   canOperateReview,
+  collectDirPaths,
   commentsAt,
   fileDiffErrorText,
   fileDiffState,
   fileRowBadges,
   filesSummary,
   filterFiles,
+  flattenFileTree,
   impactSectionState,
   noContentReason,
   pageCount,
   parseAnchorInput,
   splitComments,
-  splitFilePath,
   statusLabel,
 } from './review-view-model';
 
@@ -194,14 +196,68 @@ describe('评审页派生逻辑', () => {
     });
     const HUNK = { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [] };
 
-    it('splitFilePath：目录段带尾斜杠、文件名单独；根下文件目录段为空串', () => {
-      expect(splitFilePath('libStore/app/video/a.c')).toEqual({ dir: 'libStore/app/video/', base: 'a.c' });
-      expect(splitFilePath('a.c')).toEqual({ dir: '', base: 'a.c' });
-      // 拆开的两段直接拼回去就是原路径（模板依赖这条不变式）
-      for (const p of ['libStore/a.c', 'a.c', 'x/y/z.png']) {
-        const { dir, base } = splitFilePath(p);
-        expect(dir + base).toBe(p);
-      }
+    /** 树形断言用紧凑投影：目录只看名与子树、文件只看名（file 引用单测在 flatten 里验） */
+    const shape = (nodes: ReturnType<typeof buildFileTree>): unknown =>
+      nodes.map((n) => (n.kind === 'dir' ? { d: n.name, ch: shape(n.children) } : { f: n.name }));
+
+    it('buildFileTree：按路径段建嵌套树；同层目录在前、文件在后，各自按名升序（GitHub 文件树同款）', () => {
+      const files = [
+        item({ path: 'b/y.c' }),
+        item({ path: 'a.c' }),
+        item({ path: 'a/x.c' }),
+        item({ path: 'a/m/n.c' }),
+      ];
+      expect(shape(buildFileTree(files))).toEqual([
+        { d: 'a', ch: [{ d: 'm', ch: [{ f: 'n.c' }] }, { f: 'x.c' }] },
+        { d: 'b', ch: [{ f: 'y.c' }] },
+        { f: 'a.c' }, // 根下文件排在（排序后的）目录之后
+      ]);
+    });
+
+    it('buildFileTree 是稀疏树：只喂命中子集时，未命中的目录整棵不出现、命中文件的祖先自动补全', () => {
+      const tree = buildFileTree([item({ path: 'a/m/n.c' }), item({ path: 'c/z.c' })]);
+      expect(shape(tree)).toEqual([
+        { d: 'a', ch: [{ d: 'm', ch: [{ f: 'n.c' }] }] },
+        { d: 'c', ch: [{ f: 'z.c' }] },
+      ]);
+    });
+
+    it('buildFileTree：不同父目录下的同名目录互不干扰（按完整路径索引）；空清单给空树', () => {
+      const tree = buildFileTree([item({ path: 'app/lib/a.c' }), item({ path: 'web/lib/b.c' })]);
+      expect(shape(tree)).toEqual([
+        { d: 'app', ch: [{ d: 'lib', ch: [{ f: 'a.c' }] }] },
+        { d: 'web', ch: [{ d: 'lib', ch: [{ f: 'b.c' }] }] },
+      ]);
+      expect(buildFileTree([])).toEqual([]);
+    });
+
+    it('flattenFileTree：目录行带展开态、文件行带 file 引用；收起的子树整枝不产生行', () => {
+      const n = item({ path: 'a/x.c' });
+      const rootFile = item({ path: 'root.c' });
+      const tree = buildFileTree([item({ path: 'a/m/n.c' }), n, item({ path: 'a/z.c' }), rootFile]);
+      // 全收起：只见根层
+      expect(flattenFileTree(tree, new Set())).toEqual([
+        { kind: 'dir', name: 'a', path: 'a', depth: 0, expanded: false },
+        { kind: 'file', name: 'root.c', path: 'root.c', depth: 0, file: rootFile },
+      ]);
+      // 展开 a：a 的孩子可见；a/m 仍收起（集合里没有 'a/m'）
+      const rows = flattenFileTree(tree, new Set(['a']));
+      expect(rows.map((r) => [r.kind, r.depth, r.path])).toEqual([
+        ['dir', 0, 'a'],
+        ['dir', 1, 'a/m'],
+        ['file', 1, 'a/x.c'],
+        ['file', 1, 'a/z.c'],
+        ['file', 0, 'root.c'],
+      ]);
+      // 文件行携带清单项本体（模板的 +N/−N、徽标、点击取数都从它来）
+      const xRow = rows.find((r) => r.path === 'a/x.c');
+      expect(xRow && xRow.kind === 'file' && xRow.file).toBe(n);
+    });
+
+    it('collectDirPaths：深度优先列出全部目录路径（默认全展开 / 过滤强制展开都靠它）', () => {
+      const tree = buildFileTree([item({ path: 'a/m/n.c' }), item({ path: 'a/x.c' }), item({ path: 'root.c' })]);
+      expect(collectDirPaths(tree)).toEqual(['a', 'a/m']);
+      expect(collectDirPaths([])).toEqual([]);
     });
 
     it('filterFiles：子串、大小写不敏感；空白查询回全量；保持清单序', () => {

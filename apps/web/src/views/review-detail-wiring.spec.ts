@@ -50,11 +50,23 @@ describe('评审详情页接线', () => {
     expect(panelSrc).toMatch(/fileDiffErrorText\s*\(/);
   });
 
-  it('面板的清单逻辑来自 view-model 纯函数（过滤/徽标/统计条/路径拆分），不在 SFC 里再写一份', () => {
+  it('面板的清单逻辑来自 view-model 纯函数（过滤/建树/平铺/徽标/统计条），不在 SFC 里再写一份', () => {
     expect(panelSrc).toMatch(/filterFiles\s*\(/);
+    expect(panelSrc).toMatch(/buildFileTree\s*\(/);
+    expect(panelSrc).toMatch(/flattenFileTree\s*\(/);
     expect(panelSrc).toMatch(/fileRowBadges\s*\(/);
     expect(panelSrc).toMatch(/filesSummary\s*\(/);
-    expect(panelSrc).toMatch(/splitFilePath\s*\(/);
+  });
+
+  it('清单是可展开/收起的文件树（GitHub 提交页同款）：目录行切换展开态、只有文件行走 open', () => {
+    // 展开集合 + 切换函数：目录行的全部职责就是加/删自己
+    expect(panelSrc).toMatch(/expandedDirs/);
+    expect(panelSrc).toMatch(/function toggleDir/);
+    // 行点击按行类型分发：目录行绝不能触发取数（open 只该出现在 file 分支）
+    expect(panelSrc).toMatch(/function onRowClick/);
+    expect(panelSrc).toMatch(/row\.kind === 'dir'[\s\S]{0,80}toggleDir/);
+    // 清单加载后默认全展开（collectDirPaths），过滤态强制全展开（命中文件的祖先必须可见）
+    expect(panelSrc).toMatch(/collectDirPaths\s*\(/);
   });
 
   it('每行有浏览页链接（buildBrowseUrl，站内 router-link），且注明是工作副本现状而非评审版本', () => {

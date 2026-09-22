@@ -162,12 +162,92 @@ export function pageCount(total: number, pageSize: number): number {
 // ---------------------------------------------------------------------------
 
 /**
- * 路径拆成「目录段 + 文件名」（GitHub 风列表行：目录灰、文件名粗）。
- * 目录段**保留尾斜杠**——模板里两段直接拼回去就是原路径；根下文件目录段为空串。
+ * 文件树节点（GitHub 提交页 File tree 同款）：目录 / 文件的判别联合。
+ *
+ * `path` 是**从仓库根到该节点**的完整路径（目录无尾斜杠，如 `libStore/app`），树按它寻址
+ * （展开集合的键、行的 key 都用它）；`file` 只在文件节点上，携带行渲染所需的全部元数据。
  */
-export function splitFilePath(path: string): { dir: string; base: string } {
-  const i = path.lastIndexOf('/');
-  return i < 0 ? { dir: '', base: path } : { dir: path.slice(0, i + 1), base: path.slice(i + 1) };
+export type FileTreeNode =
+  | { kind: 'dir'; name: string; path: string; children: FileTreeNode[] }
+  | { kind: 'file'; name: string; path: string; file: ReviewFileItem };
+
+/**
+ * 平铺渲染行（v-for 一维数组渲染递归结构，避免递归组件）：目录行带 `expanded` 供模板画
+ * ▸/▾，文件行带 `file` 供 +N/−N、徽标与点击取数；`depth` 决定缩进。收起子树**不产生行**。
+ */
+export type FileTreeRow =
+  | { kind: 'dir'; name: string; path: string; depth: number; expanded: boolean }
+  | { kind: 'file'; name: string; path: string; depth: number; file: ReviewFileItem };
+
+/**
+ * 按路径段把清单建成嵌套树。排序同 GitHub 文件树：**同层目录在前、文件在后，各自按名
+ * 升序**（码点序，测试可复现）。输入应是**过滤后**的清单——这样无命中文件的目录根本不
+ * 出现（GitHub 稀疏树），命中文件的祖先目录自动补全。
+ */
+export function buildFileTree(files: readonly ReviewFileItem[]): FileTreeNode[] {
+  const root: FileTreeNode[] = [];
+  // 目录节点按完整路径索引：既要「同一目录的文件归到一个节点」，也要让不同父目录下的
+  // 同名目录（app/lib 与 web/lib）互不干扰。虚拟根 '' 不进返回值，只当收纳容器。
+  const dirs = new Map<string, Extract<FileTreeNode, { kind: 'dir' }>>([['', { kind: 'dir', name: '', path: '', children: root }]]);
+
+  for (const f of files) {
+    const segs = f.path.split('/').filter((s) => s !== '');
+    let parent = dirs.get('')!;
+    for (let i = 0; i < segs.length - 1; i++) {
+      const path = parent.path ? `${parent.path}/${segs[i]}` : segs[i];
+      let d = dirs.get(path);
+      if (!d) {
+        d = { kind: 'dir', name: segs[i], path, children: [] };
+        dirs.set(path, d);
+        parent.children.push(d);
+      }
+      parent = d;
+    }
+    parent.children.push({ kind: 'file', name: segs[segs.length - 1] ?? f.path, path: f.path, file: f });
+  }
+
+  const sortNodes = (nodes: FileTreeNode[]): void => {
+    nodes.sort((a, b) =>
+      a.kind === b.kind ? (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) : a.kind === 'dir' ? -1 : 1);
+    for (const n of nodes) if (n.kind === 'dir') sortNodes(n.children);
+  };
+  sortNodes(root);
+  return root;
+}
+
+/**
+ * 树 → 可见行序列（深度优先）：目录行是否展开由 `expanded` 集合判定，收起的子树整枝跳过。
+ * 平铺产出一维数组，模板一个 v-for 渲染完，不需要递归组件。
+ */
+export function flattenFileTree(nodes: readonly FileTreeNode[], expanded: ReadonlySet<string>): FileTreeRow[] {
+  const out: FileTreeRow[] = [];
+  const walk = (list: readonly FileTreeNode[], depth: number): void => {
+    for (const n of list) {
+      if (n.kind === 'dir') {
+        const isOpen = expanded.has(n.path);
+        out.push({ kind: 'dir', name: n.name, path: n.path, depth, expanded: isOpen });
+        if (isOpen) walk(n.children, depth + 1);
+      } else {
+        out.push({ kind: 'file', name: n.name, path: n.path, depth, file: n.file });
+      }
+    }
+  };
+  walk(nodes, 0);
+  return out;
+}
+
+/**
+ * 树里全部目录路径（深度优先序）。两个用途：清单加载后**默认全展开**（与旧平铺清单等价，
+ * 2059 文件已验证可渲染）；过滤态**强制全展开**——命中文件的祖先必须可见，否则过滤结果
+ * 会「藏」在收起的目录里（GitHub 过滤时同款行为）。
+ */
+export function collectDirPaths(nodes: readonly FileTreeNode[], out: string[] = []): string[] {
+  for (const n of nodes) {
+    if (n.kind !== 'dir') continue;
+    out.push(n.path);
+    collectDirPaths(n.children, out);
+  }
+  return out;
 }
 
 /**
