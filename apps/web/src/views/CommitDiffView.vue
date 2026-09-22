@@ -34,10 +34,12 @@
             :style="{ paddingLeft: 8 + row.depth * 14 + 'px' }" :title="row.path" @click="onRowClick(row)">
             <template v-if="row.kind === 'dir'">
               <span class="twist">{{ row.expanded ? '▾' : '▸' }}</span>
+              <TreeIcon kind="dir" />
               <span class="dirname">{{ row.name }}/</span>
             </template>
             <template v-else>
               <span class="twist"></span>
+              <TreeIcon kind="file" />
               <b class="base">{{ row.name }}</b>
               <span class="add">+{{ row.file.additions }}</span>
               <span class="del">-{{ row.file.deletions }}</span>
@@ -68,6 +70,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, type DiffFileDto, type ProjectView } from '../api';
 import DiffViewer from '../components/DiffViewer.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import TreeIcon from '../components/TreeIcon.vue';
 import { buildBrowseUrl } from '../utils/linkify';
 import {
   buildFileTree, collectDirPaths, diffFilesToItems, filterFiles, filesSummary, flattenFileTree, type FileTreeRow,

@@ -68,6 +68,21 @@ describe('项目详情页 GitHub 化接线', () => {
     expect(browseSrc).toMatch(/← 项目首页/);
     expect(historySrc).toMatch(/← 项目首页/);
   });
+
+  it('三处文件树的目录/文件行都挂 TreeIcon（GitHub 同款图标 + 颜色区分文件夹与文件）', () => {
+    const iconSrc = readFileSync(join(__dirname, '..', 'components', 'TreeIcon.vue'), 'utf8');
+    const panelSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewFilesPanel.vue'), 'utf8');
+    // 图标本体：目录与文件两种形状 + 两种颜色（蓝/灰）
+    expect(iconSrc).toMatch(/kind === 'dir'/);
+    expect(iconSrc).toMatch(/tree-icon\.dir \{ fill: #54aeff/);
+    expect(iconSrc).toMatch(/tree-icon\.file \{ fill: #656d76/);
+    // 评审面板与历史 diff 页：目录行 dir、文件行 file
+    expect(panelSrc).toMatch(/<TreeIcon kind="dir" \/>/);
+    expect(panelSrc).toMatch(/<TreeIcon kind="file" \/>/);
+    expect(readFileSync(join(__dirname, 'CommitDiffView.vue'), 'utf8')).toMatch(/<TreeIcon kind="dir" \/>/);
+    // 项目文件树（el-tree）：按 leaf 分流
+    expect(treeSrc).toMatch(/data\.leaf \? 'file' : 'dir'/);
+  });
 });
 
 /**

@@ -13,7 +13,15 @@
       highlight-current
       :filter-node-method="filterNode"
       @node-click="onNodeClick"
-    />
+    >
+      <!-- 行首图标（GitHub 文件列表同款：蓝色文件夹 / 灰色文档），与另两处自绘树共用 TreeIcon -->
+      <template #default="{ data }">
+        <span class="node-label">
+          <TreeIcon :kind="data.leaf ? 'file' : 'dir'" />
+          <span>{{ data.name }}</span>
+        </span>
+      </template>
+    </el-tree>
   </div>
 </template>
 
@@ -21,6 +29,7 @@
 import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, type TreeResp } from '../api';
+import TreeIcon from './TreeIcon.vue';
 
 /**
  * 项目文件树（懒加载 el-tree）：文件浏览页左侧与项目详情页共用的「左侧文件列表」。
@@ -65,4 +74,5 @@ function onNodeClick(data: TreeNode): void {
 
 <style scoped>
 .pft { min-width: 0; }
+.node-label { display: inline-flex; align-items: center; gap: 6px; }
 </style>

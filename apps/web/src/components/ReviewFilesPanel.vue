@@ -26,10 +26,12 @@
             :style="{ paddingLeft: 8 + row.depth * 14 + 'px' }" :title="row.path" @click="onRowClick(row)">
             <template v-if="row.kind === 'dir'">
               <span class="twist">{{ row.expanded ? '▾' : '▸' }}</span>
+              <TreeIcon kind="dir" />
               <span class="dirname">{{ row.name }}/</span>
             </template>
             <template v-else>
               <span class="twist"></span>
+              <TreeIcon kind="file" />
               <b class="base">{{ row.name }}</b>
               <template v-if="row.file.stored">
                 <span class="add">+{{ row.file.additions }}</span>
@@ -74,6 +76,7 @@ import {
   type ReviewFileDiffDto, type ReviewFileItem, type ReviewFilesView,
 } from '../api';
 import DiffViewer from './DiffViewer.vue';
+import TreeIcon from './TreeIcon.vue';
 import { buildBrowseUrl } from '../utils/linkify';
 import {
   buildFileTree, collectDirPaths, fileDiffErrorText, fileDiffState, fileRowBadges, filesSummary,
