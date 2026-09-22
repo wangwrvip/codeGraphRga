@@ -4,8 +4,9 @@ import type { SvnClient } from '@kb/svn-client';
 import { decryptProjectAuth } from './auth-decrypt';
 import type { ProjectRow } from './project';
 
-/** commits 列表过滤/分页参数（api 的 CommitFilter 同型；本包不依赖 api 类型面）。 */
-export interface CommitFilterCore { author?: string; from?: string; to?: string; q?: string; page: number; pageSize: number }
+/** commits 列表过滤/分页参数（api 的 CommitFilter 同型；本包不依赖 api 类型面）。
+ *  path = 单文件历史：按项目相对路径反查 changed_files（见 queryCommitsPage 内注释）。 */
+export interface CommitFilterCore { author?: string; from?: string; to?: string; q?: string; path?: string; page: number; pageSize: number }
 
 /** commits 行投影：commitDate 已转 ISO 字符串（api 响应字段名为 date）。 */
 export interface CommitRowCore { revision: number; author: string; commitDate: string; message: string; changedCount: number }
@@ -26,6 +27,17 @@ export async function queryCommitsPage(
   if (f.from) { params.push(`${f.from} 00:00:00`); where.push(`commit_date >= $${params.length}::timestamptz`); }
   if (f.to) { params.push(`${f.to} 23:59:59`); where.push(`commit_date <= $${params.length}::timestamptz`); }
   if (f.q) { params.push(`%${f.q}%`); where.push(`message ILIKE $${params.length}`); }
+  if (f.path) {
+    // 单文件历史：changed_files 是仓库根锚定路径（如 /trunk/.../nvram_redis/a.c，带前导斜杠），
+    // 与 browse/history 用的项目相对路径恰为后缀关系（toProjectRelativePath 的逆向）。
+    // 用 right() 后缀相等而不是 LIKE：路径里的 %/_ 不会变成通配符；'/'+p 前置斜杠避免
+    // a/x.c 误匹配 ba/x.c；`e = $p` 覆盖 svn_url 即项目目录时 changed_files 已是项目相对的形态。
+    params.push(f.path);
+    const p = params.length;
+    where.push(
+      `EXISTS (SELECT 1 FROM jsonb_array_elements_text(changed_files) e WHERE e = $${p} OR right(e, length($${p}) + 1) = '/' || $${p})`,
+    );
+  }
   const whereSql = `WHERE ${where.join(' AND ')}`;
 
   const total = (await ds.query(`SELECT count(*)::int AS n FROM commits ${whereSql}`, params))[0].n;

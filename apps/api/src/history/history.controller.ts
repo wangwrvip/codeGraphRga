@@ -24,6 +24,7 @@ export class HistoryController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('q') q?: string,
+    @Query('path') path?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
@@ -32,6 +33,7 @@ export class HistoryController {
       from: from?.trim() || undefined,
       to: to?.trim() || undefined,
       q: q?.trim() || undefined,
+      path: path?.trim() || undefined,
       page: clampInt(page, 1, 1, 1_000_000),
       pageSize: clampInt(pageSize, 50, 1, 100),
     });

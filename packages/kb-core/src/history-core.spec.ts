@@ -113,6 +113,23 @@ describe('queryCommitsPage：commits 纯 SQL（自 history.service 逐字搬移�
     expect(pageSql).toContain('OFFSET $6 LIMIT $7');
     expect(query.mock.calls[1][1]).toEqual([3, 'alice', '2026-09-01 00:00:00', '2026-09-30 23:59:59', '%修改%', 50, 50]);
   });
+
+  it('path 过滤走 changed_files 后缀反查（单文件历史）：EXISTS + right 后缀相等、路径参数原样传入', async () => {
+    const { ds, query } = makeDs([
+      [{ n: 2 }],
+      [{ revision: 9, author: 'bob', commit_date: '2026-09-21T00:00:00.000Z', message: 'r9', changed_count: 1 }],
+    ]);
+    const r = await queryCommitsPage(ds, 3, { path: 'nvram_redis/a.c', page: 1, pageSize: 50 });
+    expect(r.total).toBe(2);
+    const pageSql = query.mock.calls[1][0] as string;
+    // 形态断言：EXISTS 展开 changed_files，right() 后缀比较而不是 LIKE（路径里的 %/_ 不能当通配符）
+    expect(pageSql).toContain('EXISTS (SELECT 1 FROM jsonb_array_elements_text(changed_files)');
+    expect(pageSql).toContain('right(e, length($2) + 1)');
+    expect(pageSql).toContain(`'/' || $2`);
+    expect(pageSql).toContain('e = $2');
+    expect(pageSql).not.toContain('LIKE');
+    expect(query.mock.calls[1][1]).toEqual([3, 'nvram_redis/a.c', 0, 50]);
+  });
 });
 
 describe('queryAsOf：最近一次 svn 同步成功时间（列表 asOf）', () => {

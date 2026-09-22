@@ -5,6 +5,9 @@
       <template v-if="project">
         <el-tag>{{ project.productSlug }} / {{ project.slug }}</el-tag>
         <StatusBadge :status="project.status" />
+        <!-- 单文件历史模式（从文件浏览页 History 按钮带 path 进来）：标签可清除 = 回全项目历史 -->
+        <el-tag v-if="filePath" closable type="info" @close="clearFilePath">文件：{{ filePath }}</el-tag>
+        <router-link v-if="project.id" :to="`/projects/${project.id}`" class="back">← 项目首页</router-link>
       </template>
     </div>
 
@@ -62,15 +65,18 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { api, type CommitsPage, type DiffFileDto, type ProjectView } from '../api';
 import DiffViewer from '../components/DiffViewer.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 
 const route = useRoute();
+const router = useRouter();
 const productSlug = computed(() => String(route.params.productSlug));
 const projectSlug = computed(() => String(route.params.projectSlug));
 const project = ref<ProjectView | null>(null);
+/** 单文件历史：?path=<项目相对路径>（文件浏览页 History 按钮带入；服务端按 changed_files 后缀反查） */
+const filePath = computed(() => (typeof route.query.path === 'string' ? route.query.path : ''));
 
 const author = ref('');
 const range = ref<[string, string] | null>(null);
@@ -119,6 +125,7 @@ async function load(): Promise<void> {
     if (author.value) params.author = author.value;
     if (range.value) { params.from = range.value[0]; params.to = range.value[1]; }
     if (kw.value) params.q = kw.value;
+    if (filePath.value) params.path = filePath.value;
     data.value = (await api.get<CommitsPage>(`/projects/${project.value.id}/commits`, { params })).data;
     stopPolling();
     if (data.value.syncing) timer = setInterval(() => void load(), 5000);   // syncing 轮询（design doc 第 5 节）
@@ -130,6 +137,11 @@ async function load(): Promise<void> {
 function reload(): void {
   page.value = 1;
   void load();
+}
+
+/** 去掉 ?path 回全项目历史（watch route.fullPath 会自动重拉） */
+function clearFilePath(): void {
+  void router.push({ path: `/history/${productSlug.value}/${projectSlug.value}`, query: {} });
 }
 
 async function toggleDiff(rev: number): Promise<void> {
@@ -162,7 +174,8 @@ async function doCompare(): Promise<void> {
 </script>
 
 <style scoped>
-.head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .loc { color: #888; font-size: 12px; }
+.back { color: #0969da; text-decoration: none; font-size: 13px; }
 </style>
