@@ -51,8 +51,8 @@ describe('processCommitDiff：历史页 diff 按需落库', () => {
     const up = upsertsOf(sqls);
     expect(up).toHaveLength(1);
     expect(up[0].params.slice(0, 4)).toEqual([3, 'rev', 9, 10]);
-    expect(up[0].params[5]).toBe('ok');
-    const files = JSON.parse(String(up[0].params[4])) as Array<{ path: string; additions: number }>;
+    expect(up[0].params[6]).toBe('ok');
+    const files = JSON.parse(String(up[0].params[5])) as Array<{ path: string; additions: number }>;
     expect(files[0].path).toBe('a.c');   // /trunk/NVR_APP/a.c → 项目相对（与 browse/评审同口径）
     expect(files[0].additions).toBe(1);
     const audit = auditsOf(sqls).find((s) => String(s.params[3]).includes('commit-diff-stored'));
@@ -70,8 +70,62 @@ describe('processCommitDiff：历史页 diff 按需落库', () => {
     await expect(processCommitDiff(deps, { projectId: 3, kind: 'rev', fromRev: 9, toRev: 10 })).resolves.toBeUndefined();
     const up = upsertsOf(sqls);
     expect(up).toHaveLength(1);
-    expect(up[0].params[5]).toBe('error');
-    expect(String(up[0].params[6])).toContain('E230001');
+    expect(up[0].params[6]).toBe('error');
+    expect(String(up[0].params[7])).toContain('E230001');
     expect(auditsOf(sqls).some((s) => String(s.params[3]).includes('commit-diff-failed'))).toBe(true);
+  });
+});
+
+/**
+ * 子路径级拉取（单文件/子目录历史的「查看 diff」）：大修订（几千文件）下整修订拉取必超时，
+ * path 载荷只对 `${svnUrl}/${path}` 子树做 diff。三条实测纪律（2026-09-22 fgv100）：
+ * ① diffRaw 收到的 url 是拼好的子树 URL；② 子树 diff 的 Index 是子树锚定相对
+ * （`x.h` 而非 `sub/x.h`），归一必须补回前缀（否则响应面精确过滤对不上）；③ 落库行
+ * 的 path 列记该子路径（与整修订行 '' 互不覆盖）。
+ */
+describe('processCommitDiff：子路径级拉取（path 载荷）', () => {
+  /** 子树 diff 原文样例：Index 是子树锚定相对（实测形态），归一后应为 app_config/x.c */
+  const SUBTREE_DIFF = [
+    'Index: x.c',
+    '===================================================================',
+    '--- x.c\t(rev 9)',
+    '+++ x.c\t(rev 10)',
+    '@@ -1,1 +1,2 @@',
+    ' old',
+    '+new',
+    '',
+  ].join('\n');
+
+  it('path 载荷：diffRaw 用拼好的子树 URL，files 补回子路径前缀，upsert 的 path 列记子路径', async () => {
+    const { deps, sqls } = makeDeps(async () => Buffer.from(SUBTREE_DIFF, 'utf8'));
+    await processCommitDiff(deps, { projectId: 3, kind: 'rev', fromRev: 9, toRev: 10, path: 'app_config' });
+    expect(deps.svn.diffRaw).toHaveBeenCalledWith(`${SVN_URL}/app_config`, 9, 10, undefined);
+    const up = upsertsOf(sqls)[0];
+    expect(up.params[4]).toBe('app_config');
+    const files = JSON.parse(String(up.params[5])) as Array<{ path: string }>;
+    expect(files[0].path).toBe('app_config/x.c');
+    expect(String(auditsOf(sqls).find((s) => String(s.params[3]).includes('commit-diff-stored'))?.params[3])).toContain('"path":"app_config"');
+  });
+
+  it('无 path 载荷（整修订，老载荷逐字兼容）：落库 path 列为空串、URL 不拼子路径', async () => {
+    const { deps, sqls } = makeDeps(async () => Buffer.from(DIFF_TEXT, 'utf8'));
+    await processCommitDiff(deps, { projectId: 3, kind: 'rev', fromRev: 9, toRev: 10 });
+    expect(deps.svn.diffRaw).toHaveBeenCalledWith(SVN_URL, 9, 10, undefined);
+    expect(upsertsOf(sqls)[0].params[4]).toBe('');
+  });
+
+  it('path 首尾斜杠容忍（入参 `/app_config/` 与 `app_config` 同键落库）', async () => {
+    const { deps, sqls } = makeDeps(async () => Buffer.from(SUBTREE_DIFF, 'utf8'));
+    await processCommitDiff(deps, { projectId: 3, kind: 'rev', fromRev: 9, toRev: 10, path: '/app_config/' });
+    expect(deps.svn.diffRaw).toHaveBeenCalledWith(`${SVN_URL}/app_config`, 9, 10, undefined);
+    expect(upsertsOf(sqls)[0].params[4]).toBe('app_config');
+  });
+
+  it('子树拉取失败：error 行也带 path 列（与整修订行的失败互不挤占，各自独立冷却）', async () => {
+    const { deps, sqls } = makeDeps(async () => { throw new Error('E175013 超时'); });
+    await expect(processCommitDiff(deps, { projectId: 3, kind: 'rev', fromRev: 9, toRev: 10, path: 'app_config' })).resolves.toBeUndefined();
+    const up = upsertsOf(sqls)[0];
+    expect(up.params[4]).toBe('app_config');
+    expect(up.params[6]).toBe('error');
   });
 });

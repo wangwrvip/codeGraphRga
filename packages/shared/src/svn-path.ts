@@ -43,3 +43,20 @@ export function toProjectRelativePath(svnUrl: string, rawPath: string): string {
   const cut = out.indexOf(`${projectSub}/`);
   return cut >= 0 ? out.slice(cut + projectSub.length + 1) : out;
 }
+
+/**
+ * 子树 diff 的 Index 路径归一：svn 对 `${svnUrl}/${sub}` 做 diff 时，Index 路径是**子树
+ * 锚点相对**（2026-09-22 fgv100 实测：`svn diff URL/nvram_redis` 打 `hiredis/x.h` 而非
+ * `nvram_redis/hiredis/x.h`）。toProjectRelativePath 对这种形态是空操作（不含项目段），
+ * 所以这里把 sub 前缀**补回去**，保证落库/响应面的路径恒为项目相对坐标系（与
+ * changed_files 后缀反查、filterByPath 精确匹配对齐）。
+ * 三种形态都不重复补：rel 已带 sub 前缀（仓库根锚定形态剥完后）、rel 即 sub 本身
+ * （diff 的就是该目录条目）、rel 是 sub 的 basename（**单文件 diff 的主路径**：
+ * `svn diff URL/a/b.c` 只打 `b.c`）。sub 为空串（整修订）原样返回。
+ */
+export function joinSubPath(sub: string, rel: string): string {
+  const s = sub.replace(/^\/+|\/+$/g, '');
+  if (!s) return rel;
+  if (rel.startsWith(`${s}/`) || rel === s) return rel;
+  return rel === s.slice(s.lastIndexOf('/') + 1) ? s : `${s}/${rel}`;
+}

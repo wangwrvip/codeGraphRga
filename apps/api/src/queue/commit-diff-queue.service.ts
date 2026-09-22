@@ -27,8 +27,9 @@ export class CommitDiffQueueService implements OnModuleDestroy {
     kind: 'rev' | 'range',
     fromRev: number,
     toRev: number,
+    path?: string,
   ): Promise<string> {
-    const jobId = commitDiffJobId(projectId, kind, fromRev, toRev);
+    const jobId = commitDiffJobId(projectId, kind, fromRev, toRev, path);
     const existing = await this.queue.getJob(jobId);
     if (existing) {
       const state = await existing.getState();
@@ -41,7 +42,7 @@ export class CommitDiffQueueService implements OnModuleDestroy {
         if (s2 === 'active' || s2 === 'waiting' || s2 === 'delayed') return jobId;
       }
     }
-    await this.queue.add(QUEUE_COMMIT_DIFF, { projectId, kind, fromRev, toRev }, {
+    await this.queue.add(QUEUE_COMMIT_DIFF, { projectId, kind, fromRev, toRev, path }, {
       jobId,
       // 不做 BullMQ 重试：失败落 commit_diffs 的 error 行（冷却窗限流），窗口外由读路径重新入队
       attempts: 1,

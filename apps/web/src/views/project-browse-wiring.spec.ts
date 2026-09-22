@@ -134,7 +134,7 @@ describe('历史 diff 详情页（CommitDiffView）接线', () => {
   });
 
   it('单文件模式只看该文件：path 随请求发给 api（两个端点都带），空结果给「无文本差异」文案', () => {
-    // 前端把 path 发给 api（api 端按它过滤响应；落库/入队仍是整修订）
+    // 前端把 path 发给 api（api 端按它做子路径级拉取；整修订行已 ok 时退回过滤复用）
     expect(diffSrc).toMatch(/filePath\.value \? \{ path: filePath\.value \} : \{\}/);
     expect(diffSrc).toMatch(/from: from\.value, to: to\.value, \.\.\.params/);
     // 单文件空结果不是「区间没有差异」，是该文件没有文本差异（纯属性变更等）
@@ -143,8 +143,30 @@ describe('历史 diff 详情页（CommitDiffView）接线', () => {
     const ctrlSrc = readFileSync(join(__dirname, '..', '..', '..', 'api', 'src', 'history', 'history.controller.ts'), 'utf8');
     const svcSrc = readFileSync(join(__dirname, '..', '..', '..', 'api', 'src', 'history', 'history.service.ts'), 'utf8');
     expect(ctrlSrc).toMatch(/commits\/:rev\/diff[\s\S]*@Query\('path'\) path\?: string/);
-    expect(svcSrc).toMatch(/filterByPath\(hit, path\)/);
+    expect(svcSrc).toMatch(/filterByPath\(hit, sub \|\| undefined\)/);
     expect(svcSrc).toMatch(/f\.path === path/);
+  });
+
+  it('单文件模式是子路径级拉取（不是只过滤响应）：入队带 path、worker 拼 ${svnUrl}/${path} 子树 URL、落库行带 path 列', () => {
+    const svcSrc = readFileSync(join(__dirname, '..', '..', '..', 'api', 'src', 'history', 'history.service.ts'), 'utf8');
+    const queueSrc = readFileSync(join(__dirname, '..', '..', '..', 'api', 'src', 'queue', 'commit-diff-queue.service.ts'), 'utf8');
+    const procSrc = readFileSync(join(__dirname, '..', '..', '..', 'worker', 'src', 'commitdiff', 'commit-diff.processor.ts'), 'utf8');
+    const dbRoot = join(__dirname, '..', '..', '..', '..', 'packages', 'db', 'src');
+    // api 读面：整修订行（path=''）与子路径行一次取回，两形态独立冷却；入队透传 path
+    expect(svcSrc).toMatch(/AND path IN \('', \$5\)/);
+    expect(svcSrc).toMatch(/enqueueCommitDiff\(projectId, kind, from, to, sub \|\| undefined\)/);
+    // api 生产端：jobId 与载荷都带 path（大修订下单文件秒级，不再拉全量）
+    expect(queueSrc).toMatch(/commitDiffJobId\(projectId, kind, fromRev, toRev, path\)/);
+    expect(queueSrc).toMatch(/fromRev, toRev, path \}, \{/);
+    // worker：子树 URL（svnUrl 剥尾斜杠后拼 /${sub}）+ Index 是子树锚定相对（实测），
+    // joinSubPath 补回前缀；upsert 键含 path
+    expect(procSrc).toMatch(/svnUrl\.replace\([^)]*\)\}\/\$\{sub\}/);
+    expect(procSrc).toMatch(/joinSubPath\(sub, toProjectRelativePath/);
+    expect(procSrc).toMatch(/ON CONFLICT \(project_id, kind, from_rev, to_rev, path\)/);
+    // 迁移：commit_diffs 有 path 列且唯一约束扩为含 path（空串=整修订，旧行兼容）
+    const migSrc = readFileSync(join(dbRoot, 'migrations', '1760000000007-CommitDiffPath.ts'), 'utf8');
+    expect(migSrc).toMatch(/ADD COLUMN path VARCHAR\(512\) NOT NULL DEFAULT ''/);
+    expect(migSrc).toMatch(/UNIQUE \(project_id, kind, from_rev, to_rev, path\)/);
   });
 });
 

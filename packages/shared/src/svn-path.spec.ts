@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toProjectRelativePath } from './svn-path';
+import { joinSubPath, toProjectRelativePath } from './svn-path';
 
 /** 真实 FGV100 的 svn_url（分支 URL：仓库根 /svn/hi_dvr，项目段 trunk/NVR_APP/branches/projectMixmultiple） */
 const BRANCH_URL = 'https://h/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple';
@@ -33,5 +33,33 @@ describe('toProjectRelativePath：svn diff 的 Index 路径 → 项目相对路�
   it('非 URL / 空 svn_url 不抛错，只做路径归一', () => {
     expect(toProjectRelativePath('', 'a//b\\c.c')).toBe('a/b/c.c');
     expect(toProjectRelativePath('/tmp/not-a-url', 'a//b.c')).toBe('a/b.c');
+  });
+});
+
+/**
+ * joinSubPath：子树 diff 的 Index 路径补回子路径前缀。
+ * 实测依据（2026-09-22 fgv100）：`svn diff URL/nvram_redis` 的 Index 是子树锚定相对
+ * （`hiredis/x.h`），单文件只打 basename（`CustomSlider.cpp`）——不补前缀的话，
+ * 响应面 `f.path === path` 的精确过滤永远对不上。
+ */
+describe('joinSubPath：子树 diff 路径归一', () => {
+  it('子树相对形态补回前缀（目录子树打 `hiredis/x.h` → `nvram_redis/hiredis/x.h`）', () => {
+    expect(joinSubPath('nvram_redis', 'hiredis/x.h')).toBe('nvram_redis/hiredis/x.h');
+  });
+
+  it('单文件子树只打 basename（`CustomSlider.cpp` → 补全项目相对路径）', () => {
+    expect(joinSubPath('NVR_UI/nvr100/nvr_qt_ui/CustomSlider.cpp', 'CustomSlider.cpp')).toBe(
+      'NVR_UI/nvr100/nvr_qt_ui/CustomSlider.cpp',
+    );
+  });
+
+  it('幂等：rel 已带 sub 前缀（仓库根锚定形态剥完后）不重复补；rel 即 sub 本身保持原样', () => {
+    expect(joinSubPath('nvram_redis', 'nvram_redis/hiredis/x.h')).toBe('nvram_redis/hiredis/x.h');
+    expect(joinSubPath('app_config', 'app_config')).toBe('app_config');
+  });
+
+  it('sub 首尾斜杠容忍；空 sub（整修订）原样返回', () => {
+    expect(joinSubPath('/nvram_redis/', 'x.h')).toBe('nvram_redis/x.h');
+    expect(joinSubPath('', 'libStore/a.c')).toBe('libStore/a.c');
   });
 });

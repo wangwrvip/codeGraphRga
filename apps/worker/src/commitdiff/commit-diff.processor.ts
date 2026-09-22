@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
 import {
-  COMMIT_DIFF_MAX_BYTES, parseUnifiedDiff, toProjectRelativePath,
+  COMMIT_DIFF_MAX_BYTES, joinSubPath, parseUnifiedDiff, toProjectRelativePath,
   type CommitDiffJobData, type CredentialCipher, type DiffFile,
 } from '@kb/shared';
 import { SvnClient, decodeDiffSections, type SvnAuth } from '@kb/svn-client';
@@ -40,41 +40,49 @@ export async function processCommitDiff(deps: CommitDiffProcessorDeps, data: Com
     await upsert(deps.ds, data, { status: 'ok', files: payload });
     await writeAudit(deps.ds, data.projectId, 'svn', 'ok', {
       phase: 'commit-diff-stored', kind: data.kind, fromRev: data.fromRev, toRev: data.toRev,
+      path: data.path ?? null,
       files: files.length, bytes: Buffer.byteLength(payload, 'utf8'),
     });
   } catch (e) {
     const message = String((e as Error).message).slice(0, 500);
-    console.warn(`[commit-diff] 项目 ${data.projectId} ${data.kind} r${data.fromRev}:r${data.toRev} 拉取失败：${message}`);
+    console.warn(`[commit-diff] 项目 ${data.projectId} ${data.kind} r${data.fromRev}:r${data.toRev}${data.path ? ` @${data.path}` : ''} 拉取失败：${message}`);
     await upsert(deps.ds, data, { status: 'error', errorText: message });
     await writeAudit(deps.ds, data.projectId, 'svn', 'error', {
-      phase: 'commit-diff-failed', kind: data.kind, fromRev: data.fromRev, toRev: data.toRev, message,
+      phase: 'commit-diff-failed', kind: data.kind, fromRev: data.fromRev, toRev: data.toRev,
+      path: data.path ?? null, message,
     }).catch(() => undefined); // 审计自身失败不能二次打断
   }
 }
 
-/** 拉取 + 归一（与 review-files.store 同口径，杜绝两处漂移） */
+/** 拉取 + 归一（与 review-files.store 同口径，杜绝两处漂移）。
+ *  data.path 存在时只对 `${svnUrl}/${path}` 子树做 diff（大修订下单文件/子目录秒级，
+ *  实测见 shared/dto.ts 的 CommitDiffJobData.path 注释）；Index 路径是子树锚定相对，
+ *  joinSubPath 补回前缀保证落库路径恒为项目相对坐标系。 */
 async function fetchAndNormalize(deps: CommitDiffProcessorDeps, data: CommitDiffJobData): Promise<DiffFile[]> {
   const project = await deps.ds.getRepository(ProjectEntity).findOneBy({ id: data.projectId });
   if (!project) throw new Error(`项目 ${data.projectId} 不存在`);
   const auth: SvnAuth | undefined = await resolveAuth(deps, project);
-  const raw = await deps.svn.diffRaw(project.svnUrl, data.fromRev, data.toRev, auth);
+  const sub = data.path?.replace(/^\/+|\/+$/g, '') ?? '';
+  const url = sub ? `${project.svnUrl.replace(/\/+$/, '')}/${sub}` : project.svnUrl;
+  const raw = await deps.svn.diffRaw(url, data.fromRev, data.toRev, auth);
   const text = decodeDiffSections(raw);
-  return parseUnifiedDiff(text).map((f) => ({ ...f, path: toProjectRelativePath(project.svnUrl, f.path) }));
+  return parseUnifiedDiff(text).map((f) => ({ ...f, path: joinSubPath(sub, toProjectRelativePath(project.svnUrl, f.path)) }));
 }
 
-/** upsert：同 (project,kind,from,to) 重复拉取覆盖旧结果（error → ok 自愈也在同一条路上） */
+/** upsert：同 (project,kind,from,to,path) 重复拉取覆盖旧结果（error → ok 自愈也在同一条路上）。
+ *  path 列空串 = 整修订、非空 = 子路径级，两形态各自独立冷却/覆盖，互不挤占。 */
 async function upsert(
   ds: DataSource,
   data: CommitDiffJobData,
   result: { status: 'ok'; files: string } | { status: 'error'; errorText: string },
 ): Promise<void> {
   await ds.query(
-    `INSERT INTO commit_diffs (project_id, kind, from_rev, to_rev, files, status, error_text, fetched_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, now())
-     ON CONFLICT (project_id, kind, from_rev, to_rev) DO UPDATE
-     SET files = $5::jsonb, status = $6, error_text = $7, fetched_at = now()`,
+    `INSERT INTO commit_diffs (project_id, kind, from_rev, to_rev, path, files, status, error_text, fetched_at)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, now())
+     ON CONFLICT (project_id, kind, from_rev, to_rev, path) DO UPDATE
+     SET files = $6::jsonb, status = $7, error_text = $8, fetched_at = now()`,
     [
-      data.projectId, data.kind, data.fromRev, data.toRev,
+      data.projectId, data.kind, data.fromRev, data.toRev, data.path?.replace(/^\/+|\/+$/g, '') ?? '',
       result.status === 'ok' ? result.files : '[]',
       result.status, result.status === 'ok' ? null : result.errorText,
     ],

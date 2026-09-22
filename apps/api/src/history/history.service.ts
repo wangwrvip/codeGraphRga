@@ -136,8 +136,8 @@ export class HistoryService {
   }
 
   /** 单提交 diff：svn diff -c rev ≡ -r rev-1:rev（不改 svn-client）；LRU(50,60s) 缓存；失败 503。
-   *  path 给定时只回该文件的差异（单文件历史模式的「查看 diff」：整修订落库一次，
-   *  不同文件的请求共享同一份落库/缓存，响应时按 path 过滤）。 */
+   *  path 给定时只拉该文件/子目录的 diff（子路径级落库，大修订秒级回；整修订行已 ok 时
+   *  仍复用它按 path 过滤——见 diffViaStore）。 */
   async commitDiff(projectId: number, rev: number, path?: string): Promise<DiffFile[]> {
     if (!Number.isInteger(rev) || rev < 1) throw new BadRequestException('revision 必须是正整数');
     return this.diffViaStore(projectId, 'rev', rev - 1, rev, path);
@@ -157,34 +157,47 @@ export class HistoryService {
    *   - 落库 status=ok → 200 files（内存 LRU 作热点前置）；
    *   - 落库 status=error 且在冷却窗内 → 503（带 worker 记下的失败原因，窗口外自动重新入队）；
    *   - 未落库/冷却窗外 → 入队并抛 202 {queued:true}，前端轮询本端点到落库完成。
-   * path 只过滤响应不过滤落库：入队/落库恒为整修订（jobId 与缓存都以修订区间为键，
-   * 同修订内不同文件的单文件请求才能共享一份落库）。
+   *
+   * path 给定时是**子路径级拉取**（不是只过滤响应）：大修订（几千文件）下整修订拉取必超时，
+   * svn diff 原生支持对 `${svnUrl}/${path}` 子树（文件或目录）做 diff，秒级回。两形态的行
+   * 各自独立落库（path 列 ''=整修订）：整修订行 ok 仍优先复用（既有落库不浪费、信息全），
+   * 子路径行只装该子树；**整修订行的 error 不挡子路径请求**（整修订常因体积超限失败，
+   * 子树反而拉得动），反之子路径行冷却窗内照常 503 限流。
    */
   private async diffViaStore(projectId: number, kind: 'rev' | 'range', from: number, to: number, path?: string): Promise<DiffFile[]> {
-    const cacheKey = `${projectId}:${kind}:${from}:${to}`;
+    const sub = path?.replace(/^\/+|\/+$/g, '') ?? '';
+    const cacheKey = `${projectId}:${kind}:${from}:${to}:${sub}`;
     const hit = this.diffCache.get(cacheKey);
-    if (hit) return filterByPath(hit, path);
+    if (hit) return filterByPath(hit, sub || undefined);
     await getProjectRow(this.ds, projectId);   // 项目不存在 → 404（与列表同口径）
 
     const rows = await this.ds.query(
-      `SELECT status, files, error_text AS err, extract(epoch from fetched_at) AS e
-       FROM commit_diffs WHERE project_id = $1 AND kind = $2 AND from_rev = $3 AND to_rev = $4`,
-      [projectId, kind, from, to],
-    ) as Array<{ status: string; files: DiffFile[]; err: string | null; e: number }>;
-    const row = rows[0];
+      `SELECT path, status, files, error_text AS err, extract(epoch from fetched_at) AS e
+       FROM commit_diffs WHERE project_id = $1 AND kind = $2 AND from_rev = $3 AND to_rev = $4 AND path IN ('', $5)`,
+      [projectId, kind, from, to, sub],
+    ) as Array<{ path: string; status: string; files: DiffFile[]; err: string | null; e: number }>;
+    const full = rows.find((r) => r.path === '');
+    const scoped = sub ? rows.find((r) => r.path === sub) : undefined;
 
-    if (row?.status === 'ok') {
-      this.diffCache.set(cacheKey, row.files);
-      return filterByPath(row.files, path);
+    if (full?.status === 'ok') {
+      this.diffCache.set(cacheKey, full.files);
+      return filterByPath(full.files, sub || undefined);
     }
-    if (row?.status === 'error') {
-      const ageMs = Date.now() - row.e * 1000;
+    if (scoped?.status === 'ok') {
+      this.diffCache.set(cacheKey, scoped.files);
+      return scoped.files;   // 子路径行的 files 本就只含该子树，无需再过滤
+    }
+    // 冷却限流行：无 path 时看整修订行（既有语义）；有 path 时只看子路径行（整修订的
+    // 失败——如超 64MB 上限——不能连累单文件请求，子树自己重试自己冷却）
+    const cooldown = sub ? scoped : full;
+    if (cooldown?.status === 'error') {
+      const ageMs = Date.now() - cooldown.e * 1000;
       if (ageMs < COMMIT_DIFF_ERROR_RETRY_MS) {
-        throw new HttpException({ reason: `SVN 拉取失败：${row.err ?? '未知原因'}（稍后自动重试）` }, HttpStatus.SERVICE_UNAVAILABLE);
+        throw new HttpException({ reason: `SVN 拉取失败：${cooldown.err ?? '未知原因'}（稍后自动重试）` }, HttpStatus.SERVICE_UNAVAILABLE);
       }
       // 冷却窗外：清掉旧 error 行的势，按未落库重新入队（upsert 覆盖）
     }
-    await this.diffQueue.enqueueCommitDiff(projectId, kind, from, to);
+    await this.diffQueue.enqueueCommitDiff(projectId, kind, from, to, sub || undefined);
     throw new HttpException({ queued: true, reason: '正在从 SVN 拉取 diff（由同步 worker 代拉，通常几秒到几十秒）' },
       HttpStatus.ACCEPTED);
   }

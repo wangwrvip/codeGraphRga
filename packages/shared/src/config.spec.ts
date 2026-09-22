@@ -282,6 +282,16 @@ describe('dto：jobId 契约', () => {
     expect(commitDiffJobId(3, 'rev', 9, 10)).not.toBe(commitDiffJobId(3, 'range', 9, 10));
     expect(commitDiffJobId(3, 'rev', 9, 10)).not.toBe(commitDiffJobId(3, 'rev', 9, 11));
   });
+
+  it('commitDiffJobId 子路径维度：path 以 @ 后缀进第三段、仍是 3 段、不同 path 互不冲突、冒号转义', () => {
+    expect(commitDiffJobId(3, 'rev', 3957, 3958, 'app_config')).toBe('cdiff:3:rev3957-3958@app_config');
+    expect(commitDiffJobId(3, 'rev', 3957, 3958, 'app_config').split(':')).toHaveLength(3);
+    expect(commitDiffJobId(3, 'rev', 3957, 3958, 'app_config')).not.toBe(commitDiffJobId(3, 'rev', 3957, 3958));
+    expect(commitDiffJobId(3, 'rev', 3957, 3958, 'a/x.c')).not.toBe(commitDiffJobId(3, 'rev', 3957, 3958, 'b/x.c'));
+    // 冒号转义 %3A：防御性保 3 段约束（svn 路径正常不含冒号）
+    expect(commitDiffJobId(3, 'rev', 9, 10, 'a:b')).toBe('cdiff:3:rev9-10@a%3Ab');
+    expect(commitDiffJobId(3, 'rev', 9, 10, 'a:b').split(':')).toHaveLength(3);
+  });
 });
 
 // —— ai-qa-and-mcp 追加用例：qa/mcp 配置段、常量与 SSE 事件契约 ——

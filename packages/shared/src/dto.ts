@@ -135,9 +135,26 @@ export interface CommitDiffJobData {
   kind: 'rev' | 'range';
   fromRev: number;
   toRev: number;
+  /**
+   * 项目相对子路径（文件或目录）：存在时 worker 只对 `${svnUrl}/${path}` 子树做 svn diff，
+   * 大修订（几千文件）下整修订拉取必超时，子树拉取秒级（fgv100 r3958 实测单文件 0.05s）。
+   * 落库行的 path 列记该值；缺省 = 整修订（path=''，老载荷逐字兼容）。
+   * 实测（2026-09-22）：子树 diff 的 Index 路径是**子树锚点相对**（如 `hiredis/x.h` 而非
+   * `nvram_redis/hiredis/x.h`），worker 归一后须用 joinSubPath 补回前缀，否则响应面
+   * 的 `f.path === path` 精确过滤对不上。
+   */
+  path?: string;
 }
 /** **允许作 bullmq jobId**（恰好 3 段冒号）。kind/from/to 拼进第三段（再分段会超 bullmq 限制），
- *  同一 (project,kind,from,to) 单飞行合并——进行中再点「查看 diff」返回的是同一个 job。 */
-export function commitDiffJobId(projectId: number, kind: 'rev' | 'range', fromRev: number, toRev: number): string {
-  return `cdiff:${projectId}:${kind}${fromRev}-${toRev}`;
+ *  同一 (project,kind,from,to,path) 单飞行合并——进行中再点「查看 diff」返回的是同一个 job。
+ *  path 以 `@` 后缀拼进第三段，冒号转义成 `%3A`（svn 路径正常不含冒号，防御性转义保 3 段）。 */
+export function commitDiffJobId(
+  projectId: number,
+  kind: 'rev' | 'range',
+  fromRev: number,
+  toRev: number,
+  path?: string,
+): string {
+  const suffix = path ? `@${path.replace(/:/g, '%3A')}` : '';
+  return `cdiff:${projectId}:${kind}${fromRev}-${toRev}${suffix}`;
 }
