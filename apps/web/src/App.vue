@@ -16,7 +16,16 @@
       <span style="flex: 1"></span>
       <el-button link @click="logout">退出</el-button>
     </el-header>
-    <el-main><router-view /></el-main>
+    <el-main>
+      <!-- 只缓存评审列表：从评审详情返回时保留页码/过滤条件（滚动还原由 router 的
+           scrollBehavior savedPosition 负责）。其余视图（Browse/Search 等重状态页）不缓存。
+           include 按组件名匹配，ReviewListView 用 defineOptions 显式命名。 -->
+      <router-view v-slot="{ Component }">
+        <keep-alive :include="['ReviewListView']">
+          <component :is="Component" />
+        </keep-alive>
+      </router-view>
+    </el-main>
   </el-container>
 </template>
 

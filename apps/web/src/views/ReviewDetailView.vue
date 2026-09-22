@@ -1,6 +1,7 @@
 <template>
   <div>
     <div class="head">
+      <el-button link @click="goBack">← 返回</el-button>
       <h2 style="margin: 0">评审详情</h2>
       <template v-if="detail">
         <el-tag>{{ detail.review.revision }}</el-tag>
@@ -52,7 +53,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import {
   addReviewComment, api, fetchCommitImpact, fetchReview, fetchReviewComments,
   transitionReview, type CommitImpact, type ReviewComment, type ReviewDetail,
@@ -66,7 +67,19 @@ import { canOperateReview, impactSectionState, statusLabel } from './review-view
 const STATUS_TAG: Record<string, string> = { pending: 'warning', reviewing: '', approved: 'success', rejected: 'danger' };
 
 const route = useRoute();
+const router = useRouter();
 const reviewId = Number(route.params.id);
+
+/**
+ * 返回「来的那一页」：正常从列表 push 进来，走 history.back（popstate）触发路由
+ * scrollBehavior 的 savedPosition，把来源页还原到离开时的滚动位置（评审列表由
+ * keep-alive 缓存，页码/过滤条件原样保留）。直接打开详情链接（新标签页，无站内
+ * 历史，vue-router 写入的 history.state.back 为空）时兜底去评审列表。
+ */
+function goBack(): void {
+  if (window.history.state?.back) router.back();
+  else void router.push('/reviews');
+}
 
 const detail = ref<ReviewDetail | null>(null);
 const comments = ref<ReviewComment[]>([]);

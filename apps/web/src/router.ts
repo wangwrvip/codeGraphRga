@@ -6,6 +6,12 @@ import { routes } from './routes';
 const router = createRouter({
   history: createWebHistory(),
   routes,
+  // 返回/前进（popstate）时还原离开前的滚动位置；正常跳转回顶部。
+  // 评审列表由 keep-alive 缓存（见 App.vue），返回时 DOM 未重建、高度立即就绪，
+  // savedPosition 能精确落回原位——页码与过滤条件随组件状态一并保留。
+  scrollBehavior(_to, _from, savedPosition) {
+    return savedPosition ?? { top: 0 };
+  },
 });
 
 router.beforeEach(async (to) => {

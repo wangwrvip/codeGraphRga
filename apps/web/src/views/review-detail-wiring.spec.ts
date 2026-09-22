@@ -114,3 +114,38 @@ describe('行级评论输入表单的接线（N-6）', () => {
     expect(listSrc).not.toMatch(/退为这份/);
   });
 });
+
+/**
+ * 返回与状态保留（原始需求：评审列表在第 2 页点进详情，返回后仍在第 2 页、
+ * 滚动位置还原）。三件套缺一即破：
+ *   ① 列表被 keep-alive 缓存 → 页码/过滤条件随组件状态保留；
+ *   ② 路由 scrollBehavior 的 savedPosition → popstate 返回时滚动还原；
+ *   ③ 详情页返回按钮走 router.back()（触发 ②），无站内历史兜底回列表。
+ * 组件不做渲染单测（理由见文件头），这里钉的是三者的接线关系。
+ */
+describe('评审详情返回与列表状态保留', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const listSrc = readFileSync(join(__dirname, 'ReviewListView.vue'), 'utf8');
+  const appSrc = readFileSync(join(__dirname, '..', 'App.vue'), 'utf8');
+  const routerSrc = readFileSync(join(__dirname, '..', 'router.ts'), 'utf8');
+
+  it('详情页有返回按钮：优先 router.back() 回来源页，无站内历史时兜底去评审列表', () => {
+    expect(detailSrc).toMatch(/@click="goBack"/);
+    expect(detailSrc).toMatch(/router\.back\s*\(\s*\)/);
+    expect(detailSrc).toMatch(/router\.push\('\/reviews'\)/);
+  });
+
+  it('列表被 keep-alive 缓存：App.vue include 且 ReviewListView 有组件名（include 按名字匹配）', () => {
+    expect(appSrc).toMatch(/<keep-alive[^>]*:include="\['ReviewListView'\]"/);
+    expect(listSrc).toMatch(/defineOptions\(\{\s*name:\s*'ReviewListView'/);
+  });
+
+  it('路由有 scrollBehavior：返回（popstate）用 savedPosition 还原滚动，正常跳转回顶部', () => {
+    expect(routerSrc).toMatch(/scrollBehavior/);
+    expect(routerSrc).toMatch(/savedPosition\s*\?\?/);
+  });
+
+  it('列表 keep-alive 复活时静默刷新当前页（缓存保留页码/过滤，状态变更回列表可见）', () => {
+    expect(listSrc).toMatch(/onActivated/);
+  });
+});

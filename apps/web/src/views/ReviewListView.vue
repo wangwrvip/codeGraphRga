@@ -49,7 +49,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onActivated, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, fetchReviews, type ProjectView, type ReviewsPage } from '../api';
 import { buildReviewsQuery, statusLabel } from './review-view-model';
@@ -70,6 +70,9 @@ const AI_STATE_LABELS: Record<string, string> = {
   pending: '待初判', running: '初判中', done: '已初判', unavailable: '不可用', failed: '失败',
 };
 
+// keep-alive 的 include 按组件名匹配（见 App.vue），script setup 不会自动带名字
+defineOptions({ name: 'ReviewListView' });
+
 const router = useRouter();
 const projects = ref<ProjectView[]>([]);
 const projectId = ref<number | null>(null);
@@ -88,6 +91,15 @@ onMounted(async () => {
     projects.value = [];
   }
   await load();
+});
+
+/**
+ * keep-alive 复活（从评审详情返回）：页码/过滤条件随组件缓存原样保留，这里只静默
+ * 刷新当前页——在详情页流转过状态后回来，列表的状态列要能看到变化。
+ * 首次激活时 onMounted 尚在装载（page 还没就绪），跳过避免重复首拉。
+ */
+onActivated(() => {
+  if (page.value) void load();
 });
 
 async function load(): Promise<void> {
