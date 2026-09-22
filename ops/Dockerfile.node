@@ -2,12 +2,16 @@ FROM node:22-alpine AS build
 ARG HTTP_PROXY
 ARG HTTPS_PROXY
 ENV http_proxy=$HTTP_PROXY https_proxy=$HTTPS_PROXY
-RUN corepack enable
+# corepack 下载 pnpm 走 undici fetch（不遵循 http_proxy 环境变量），直连 npmjs 在本网络
+# 间歇性 ECONNRESET；改用 npm 全局装同版本 pnpm（npm 的网络栈遵循代理变量），corepack 不参与。
+RUN npm i -g pnpm@9.15.0
 WORKDIR /app
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml .npmrc tsconfig.base.json ./
 COPY packages ./packages
 COPY apps ./apps
-RUN pnpm install --frozen-lockfile && pnpm -r build
+# 经代理拉包时 pnpm 默认 16 并发会触发连接风暴：代理在 TLS 建连前断连（ECONNRESET），
+# 单请求实测正常 ⇒ 降并发到 4 并加大重试（默认 2 次不够熬过代理抖动窗口）。
+RUN pnpm install --frozen-lockfile --network-concurrency=4 --fetch-retries=5 --fetch-retry-mintimeout=2000 && pnpm -r build
 
 FROM node:22-alpine
 # worker 运行时需要 svn 与 codegraph CLI（I-1 修复）：subversion 经 apk，

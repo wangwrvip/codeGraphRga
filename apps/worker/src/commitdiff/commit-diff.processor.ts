@@ -1,0 +1,82 @@
+import type { DataSource } from 'typeorm';
+import { ProjectEntity } from '@kb/db';
+import {
+  COMMIT_DIFF_MAX_BYTES, parseUnifiedDiff, toProjectRelativePath,
+  type CommitDiffJobData, type CredentialCipher, type DiffFile,
+} from '@kb/shared';
+import { SvnClient, decodeDiffSections, type SvnAuth } from '@kb/svn-client';
+import { resolveAuth } from '../review/review-files.store';
+import { writeAudit } from '../sync/audit';
+
+/**
+ * 历史页 diff 按需落库（commit_diffs 表的写入面）。
+ *
+ * 为什么在 worker：api 容器（Alpine svn + openssl3）对弱证书 SVN 服务器必然 E230001，
+ * 「查看 diff / 对比」从 api 实时拉永远 503；worker 部署在宿主（svn 可通）是唯一能拉
+ * diff 的进程。api 只读 commit_diffs，未命中入队本队列并回 202，前端轮询到落库完成。
+ *
+ * 与 review_files 的取数口径完全一致（diffRaw + decodeDiffSections 按段判定 GBK/UTF-8 +
+ * parseUnifiedDiff + toProjectRelativePath），同一文件在评审页与历史页看到的中文注释一致。
+ * 无评审侧的截断语义：历史 diff 是「完整查看」用途，只有整条 64MB 落库上限（超限判失败）。
+ *
+ * 失败语义：拉取/落库失败**落 error 行不抛**（BullMQ attempts=1，靠 error 行冷却窗限流，
+ * 窗口外由 api 自动重新入队）——用户手点重试不该堆出一串重试 job。
+ */
+export interface CommitDiffProcessorDeps {
+  ds: DataSource;
+  svn: SvnClient;
+  cipher: CredentialCipher | null;
+}
+
+export type CommitDiffProcessor = (job: { data: CommitDiffJobData }) => Promise<void>;
+
+export async function processCommitDiff(deps: CommitDiffProcessorDeps, data: CommitDiffJobData): Promise<void> {
+  try {
+    const files = await fetchAndNormalize(deps, data);
+    const payload = JSON.stringify(files);
+    if (Buffer.byteLength(payload, 'utf8') > COMMIT_DIFF_MAX_BYTES) {
+      throw new Error(`diff 超过落库上限（${COMMIT_DIFF_MAX_BYTES} 字节），不予存储`);
+    }
+    await upsert(deps.ds, data, { status: 'ok', files: payload });
+    await writeAudit(deps.ds, data.projectId, 'svn', 'ok', {
+      phase: 'commit-diff-stored', kind: data.kind, fromRev: data.fromRev, toRev: data.toRev,
+      files: files.length, bytes: Buffer.byteLength(payload, 'utf8'),
+    });
+  } catch (e) {
+    const message = String((e as Error).message).slice(0, 500);
+    console.warn(`[commit-diff] 项目 ${data.projectId} ${data.kind} r${data.fromRev}:r${data.toRev} 拉取失败：${message}`);
+    await upsert(deps.ds, data, { status: 'error', errorText: message });
+    await writeAudit(deps.ds, data.projectId, 'svn', 'error', {
+      phase: 'commit-diff-failed', kind: data.kind, fromRev: data.fromRev, toRev: data.toRev, message,
+    }).catch(() => undefined); // 审计自身失败不能二次打断
+  }
+}
+
+/** 拉取 + 归一（与 review-files.store 同口径，杜绝两处漂移） */
+async function fetchAndNormalize(deps: CommitDiffProcessorDeps, data: CommitDiffJobData): Promise<DiffFile[]> {
+  const project = await deps.ds.getRepository(ProjectEntity).findOneBy({ id: data.projectId });
+  if (!project) throw new Error(`项目 ${data.projectId} 不存在`);
+  const auth: SvnAuth | undefined = await resolveAuth(deps, project);
+  const raw = await deps.svn.diffRaw(project.svnUrl, data.fromRev, data.toRev, auth);
+  const text = decodeDiffSections(raw);
+  return parseUnifiedDiff(text).map((f) => ({ ...f, path: toProjectRelativePath(project.svnUrl, f.path) }));
+}
+
+/** upsert：同 (project,kind,from,to) 重复拉取覆盖旧结果（error → ok 自愈也在同一条路上） */
+async function upsert(
+  ds: DataSource,
+  data: CommitDiffJobData,
+  result: { status: 'ok'; files: string } | { status: 'error'; errorText: string },
+): Promise<void> {
+  await ds.query(
+    `INSERT INTO commit_diffs (project_id, kind, from_rev, to_rev, files, status, error_text, fetched_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, now())
+     ON CONFLICT (project_id, kind, from_rev, to_rev) DO UPDATE
+     SET files = $5::jsonb, status = $6, error_text = $7, fetched_at = now()`,
+    [
+      data.projectId, data.kind, data.fromRev, data.toRev,
+      result.status === 'ok' ? result.files : '[]',
+      result.status, result.status === 'ok' ? null : result.errorText,
+    ],
+  );
+}

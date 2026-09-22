@@ -10,6 +10,7 @@ import { ReviewCommentsService } from './review-comments.service';
 import { ReviewFilesService } from './review-files.service';
 import { HistoryService } from '../history/history.service';
 import { SyncQueueService } from '../queue/sync-queue.service';
+import { CommitDiffQueueService } from '../queue/commit-diff-queue.service';
 import { createTimeoutRemover } from './review-timeout';
 import { REVIEW_RESULT_NOTIFIER, createReviewResultNotifier } from './review-result';
 import { REVIEW_TIMEOUT_REMOVER } from './types';
@@ -163,8 +164,11 @@ function withFailFastRedis<T extends Queue>(
     // **不改 `apps/api/src/history/*`**。HistoryModule 没有 exports 段（HistoryService 不在其对外面），
     // 所以这里像 HistoryModule 对 SyncQueueService 那样**自持实例**：BullMQ 同名 Queue 多实例安全
     // （连接各自独立、Redis 侧共享键）。生命周期不归本模块管（SyncQueueService 自带 OnModuleDestroy）。
+    // CommitDiffQueueService 是 HistoryService 重写后的第三个依赖（diff 按需落库的入队面），
+    // 同款自持（review-files 的 diff 回退路径会走到它）。
     HistoryService,
     SyncQueueService,
+    CommitDiffQueueService,
   ],
   exports: [ReviewsService, REVIEW_TIMEOUT_REMOVER, REVIEW_RESULT_NOTIFIER],
 })

@@ -25,6 +25,14 @@ export const QUEUE_NOTIFY = 'commit-notify';
 export const QUEUE_REVIEW = 'commit-review';
 export const QUEUE_AI_REVIEW = 'ai-review';
 export const QUEUE_REVIEW_TIMEOUT = 'review-timeout';
+/** 历史页「查看 diff / 对比」按需落库（api 容器 svn 必败 E230001，diff 只能由宿主 worker 拉） */
+export const QUEUE_COMMIT_DIFF = 'commit-diff';
+/** 单个 diff 落库上限（序列化 utf-8 字节）：比评审的 32MB 预算宽（历史 diff 无评审截断语义，
+ *  r4161 量级 17.5MB 必须完整可看）；超限判失败落 error 行，不把库写爆。 */
+export const COMMIT_DIFF_MAX_BYTES = 64 * 1024 * 1024;
+/** worker 拉取失败（error 行）后的冷却窗：窗口内重复请求直接回 503 不再入队，
+ *  窗口外自动重新入队——svn 偶发抖动自愈，持续故障不轰炸队列。 */
+export const COMMIT_DIFF_ERROR_RETRY_MS = 5 * 60_000;
 
 export const WATCH_DEFAULT_INTERVAL_SEC = 60;
 export const WATCH_MIN_INTERVAL_SEC = 10;

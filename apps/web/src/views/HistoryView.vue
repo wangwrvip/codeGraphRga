@@ -26,7 +26,7 @@
       <el-input-number v-model="cmpFrom" :min="1" controls-position="right" />
       <span class="loc">→</span>
       <el-input-number v-model="cmpTo" :min="1" controls-position="right" />
-      <el-button @click="doCompare">对比</el-button>
+      <el-button @click="goCompare">对比</el-button>
     </div>
 
     <el-table v-loading="loading" :data="data?.items ?? []" style="margin-top: 10px">
@@ -39,35 +39,22 @@
       <el-table-column prop="changedCount" label="改动文件数" width="110" />
       <el-table-column label="操作" width="120">
         <template #default="{ row }">
-          <el-button link type="primary" @click="toggleDiff(row.revision)">
-            {{ expandedRev === row.revision ? '收起 diff' : '查看 diff' }}
-          </el-button>
+          <!-- 跳 diff 详情页（评审页同款：左文件树 + 右新旧对比）。单文件历史模式透传 path，
+               详情页返回时带回，过滤态不丢。 -->
+          <el-button link type="primary" @click="goDiff(row.revision)">查看 diff</el-button>
         </template>
       </el-table-column>
     </el-table>
 
     <el-pagination v-model:current-page="page" :page-size="pageSize" :total="data?.total ?? 0"
       layout="prev, pager, next, total" style="margin-top: 10px" @current-change="load" />
-
-    <div v-if="expandedRev" style="margin-top: 12px">
-      <el-alert v-if="diffErr" type="error" :title="`${diffErr}（可点'查看 diff'重试）`" :closable="false" show-icon />
-      <el-skeleton v-else-if="diffLoading" :rows="4" animated />
-      <DiffViewer v-else :files="diffFiles" />
-    </div>
-
-    <div v-if="compareFiles" style="margin-top: 12px">
-      <h3>r{{ cmpFrom }} → r{{ cmpTo }} 对比</h3>
-      <el-alert v-if="cmpErr" type="error" :title="cmpErr" :closable="false" show-icon />
-      <DiffViewer v-else :files="compareFiles" />
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { api, type CommitsPage, type DiffFileDto, type ProjectView } from '../api';
-import DiffViewer from '../components/DiffViewer.vue';
+import { useRoute, useRouter, type LocationQueryValueRaw } from 'vue-router';
+import { api, type CommitsPage, type ProjectView } from '../api';
 import StatusBadge from '../components/StatusBadge.vue';
 
 const route = useRoute();
@@ -87,16 +74,8 @@ const data = ref<CommitsPage | null>(null);
 const loading = ref(false);
 let timer: ReturnType<typeof setInterval> | null = null;
 
-const expandedRev = ref<number | null>(null);
-const diffCache = new Map<number, DiffFileDto[]>();
-const diffFiles = ref<DiffFileDto[]>([]);
-const diffLoading = ref(false);
-const diffErr = ref('');
-
 const cmpFrom = ref(1);
 const cmpTo = ref(2);
-const compareFiles = ref<DiffFileDto[] | null>(null);
-const cmpErr = ref('');
 
 onMounted(async () => {
   const list: ProjectView[] = (await api.get('/projects')).data;
@@ -144,32 +123,18 @@ function clearFilePath(): void {
   void router.push({ path: `/history/${productSlug.value}/${projectSlug.value}`, query: {} });
 }
 
-async function toggleDiff(rev: number): Promise<void> {
-  diffErr.value = '';
-  if (expandedRev.value === rev) { expandedRev.value = null; return; }
-  expandedRev.value = rev;
-  if (diffCache.has(rev)) { diffFiles.value = diffCache.get(rev)!; return; }
-  diffLoading.value = true;
-  try {
-    const r = await api.get<DiffFileDto[]>(`/projects/${project.value!.id}/commits/${rev}/diff`);
-    diffCache.set(rev, r.data);
-    diffFiles.value = r.data;
-  } catch (e) {
-    diffErr.value = (e as { response?: { data?: { reason?: string } } }).response?.data?.reason ?? 'diff 加载失败';
-  } finally {
-    diffLoading.value = false;
-  }
+/** diff 详情页地址：单文件历史模式透传 path（详情页返回时带回，过滤态不丢） */
+function diffQuery(query: Record<string, LocationQueryValueRaw>): Record<string, LocationQueryValueRaw> {
+  return filePath.value ? { ...query, path: filePath.value } : query;
 }
 
-async function doCompare(): Promise<void> {
-  cmpErr.value = '';
-  compareFiles.value = null;
-  try {
-    const r = await api.get<DiffFileDto[]>(`/projects/${project.value!.id}/compare`, { params: { from: cmpFrom.value, to: cmpTo.value } });
-    compareFiles.value = r.data;
-  } catch (e) {
-    cmpErr.value = (e as { response?: { data?: { reason?: string } } }).response?.data?.reason ?? '对比失败（from 必须小于 to）';
-  }
+function goDiff(rev: number): void {
+  void router.push({ path: `/diff/${productSlug.value}/${projectSlug.value}`, query: diffQuery({ rev }) });
+}
+
+function goCompare(): void {
+  if (cmpFrom.value >= cmpTo.value) return;
+  void router.push({ path: `/diff/${productSlug.value}/${projectSlug.value}`, query: diffQuery({ from: cmpFrom.value, to: cmpTo.value }) });
 }
 </script>
 

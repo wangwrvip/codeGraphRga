@@ -41,6 +41,14 @@ describe('路由匹配', () => {
     expect(h.matched).toHaveLength(1);
     expect(h.params).toMatchObject({ productSlug: 'surveillance', projectSlug: 'fgv100' });
   });
+
+  it('/diff/<product>/<project> 命中 CommitDiffView 且不被 /browse 通配解释（query 形态由页面自校验）', () => {
+    const r = router.resolve('/diff/surveillance/fgv100');
+    expect(r.matched).toHaveLength(1);
+    expect(r.matched[0].path).toBe('/diff/:productSlug/:projectSlug');
+    expect(r.params).toMatchObject({ productSlug: 'surveillance', projectSlug: 'fgv100' });
+    expect(String(r.matched[0].components?.default)).toContain('CommitDiffView');
+  });
 });
 
 /** 评审页（T15）的路由契约。

@@ -113,3 +113,17 @@ export type ReviewTimeoutPhase = 'remind' | 'escalate';
 export function reviewTimeoutJobId(reviewId: number, phase: ReviewTimeoutPhase): string {
   return `review-timeout:${reviewId}:${phase}`;
 }
+
+// —— commit-diff 按需落库：历史页「查看 diff（单 rev）/ 对比（range）」的队列载荷与幂等 jobId ——
+/** kind：'rev' = 单提交（svn diff -c，fromRev=rev-1/toRev=rev）；'range' = 任意两版 compare */
+export interface CommitDiffJobData {
+  projectId: number;
+  kind: 'rev' | 'range';
+  fromRev: number;
+  toRev: number;
+}
+/** **允许作 bullmq jobId**（恰好 3 段冒号）。kind/from/to 拼进第三段（再分段会超 bullmq 限制），
+ *  同一 (project,kind,from,to) 单飞行合并——进行中再点「查看 diff」返回的是同一个 job。 */
+export function commitDiffJobId(projectId: number, kind: 'rev' | 'range', fromRev: number, toRev: number): string {
+  return `cdiff:${projectId}:${kind}${fromRev}-${toRev}`;
+}

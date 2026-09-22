@@ -209,9 +209,10 @@ export async function countReviewFiles(ds: DataSource, reviewId: number): Promis
 }
 
 /** 解密后的 svn 凭据；匿名项目为 undefined（审计只记掩码，不落明文）。
- *  本文件是 resolveAuth 的**第四份拷贝**（svn-sync / impact / ai-review-worker 先例，
- *  各自 private 不可复用）；抽公共 helper 的挂账口径见 ai-review-worker.service.ts 尾注。 */
-async function resolveAuth(
+ *  本文件曾是 resolveAuth 的第四份拷贝（svn-sync / impact / ai-review-worker 先例，
+ *  各自 private 不可复用）；commit-diff 队列（历史页 diff 按需落库）起改为**导出复用**，
+ *  不再新增第五份——抽公共 helper 落 @kb/shared 的挂账口径见 ai-review-worker.service.ts 尾注。 */
+export async function resolveAuth(
   deps: { ds: DataSource; cipher: CredentialCipher | null },
   project: ProjectEntity,
 ): Promise<SvnAuth | undefined> {

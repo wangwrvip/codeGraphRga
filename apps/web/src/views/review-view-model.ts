@@ -11,7 +11,7 @@
  * 见文件末尾一节）也是先把可测逻辑搬出来再接线。
  */
 
-import type { CommitImpact, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
+import type { CommitImpact, DiffFileDto, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 
 /**
  * 状态操作按钮的**体验层**显隐：指派人 or admin。
@@ -322,4 +322,18 @@ export function fileDiffErrorText(status?: number): string {
   if (status === 503) return '差异暂不可用：SVN 不可达（503），可稍后重试';
   if (status === 404) return '该文件在此评审中无文本差异';
   return '差异加载失败';
+}
+
+// ---------------------------------------------------------------------------
+// 历史页 diff 详情（提交修订 / 区间对比的「左文件树 + 右对比」页）
+// ---------------------------------------------------------------------------
+
+/**
+ * 历史 diff 接口的 `DiffFileDto[]` → 文件树清单行形态：历史 diff 是 worker 整段落库的
+ * 纯文本差异（无二进制/截断/跳过语义），四个落库状态位按全「正常」补齐，即可原样复用
+ * 评审面板那套树纯函数（buildFileTree/filterFiles/filesSummary/fileRowBadges）。
+ * hunks 保留在行对象里（点击文件行直接从内存取，历史页没有按文件寻址的二级接口）。
+ */
+export function diffFilesToItems(files: readonly DiffFileDto[]): ReviewFileItem[] {
+  return files.map((f) => ({ ...f, isBinary: false, isTruncated: false, skipped: false, stored: true }));
 }

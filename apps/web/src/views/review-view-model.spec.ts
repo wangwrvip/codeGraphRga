@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CommitImpact, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
+import type { CommitImpact, DiffFileDto, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 import {
   anchorTargets,
   buildFileTree,
@@ -7,6 +7,7 @@ import {
   canOperateReview,
   collectDirPaths,
   commentsAt,
+  diffFilesToItems,
   fileDiffErrorText,
   fileDiffState,
   fileRowBadges,
@@ -326,5 +327,34 @@ describe('评审页派生逻辑', () => {
       expect(fileDiffErrorText(500)).toBe('差异加载失败');
       expect(fileDiffErrorText(undefined)).toBe('差异加载失败');
     });
+  });
+});
+
+/**
+ * 历史 diff 详情页的清单适配（CommitDiffView）：DiffFileDto → 树所需行形态。
+ * 历史落库无二进制/截断/跳过语义，状态位按全「正常」补齐即可原样复用评审树纯函数。
+ */
+describe('历史 diff 详情页适配', () => {
+  const diff = (over: Partial<DiffFileDto> = {}): DiffFileDto => ({
+    path: 'a.c', additions: 3, deletions: 4, hunks: [], ...over,
+  });
+
+  it('diffFilesToItems：path/±N 原样保留，四个落库状态位全为正常值（无徽标、树/统计可直接复用）', () => {
+    const items = diffFilesToItems([diff({ path: 'x/y.c', additions: 7 })]);
+    expect(items).toEqual([
+      { path: 'x/y.c', additions: 7, deletions: 4, hunks: [], isBinary: false, isTruncated: false, skipped: false, stored: true },
+    ]);
+    expect(fileRowBadges(items[0])).toEqual([]);
+    expect(filesSummary(items)).toEqual({ count: 1, additions: 7, deletions: 4 });
+    // 适配结果可直接建树（与评审面板同一套函数吃同一形状）
+    expect(buildFileTree(items)).toHaveLength(1);
+  });
+
+  it('diffFilesToItems：不改入参（新数组新对象），空清单给空数组', () => {
+    const src = [diff()];
+    const out = diffFilesToItems(src);
+    expect(out[0]).not.toBe(src[0]);
+    expect('stored' in src[0]).toBe(false);   // 原始 DiffFileDto 上没有补的状态位
+    expect(diffFilesToItems([])).toEqual([]);
   });
 });

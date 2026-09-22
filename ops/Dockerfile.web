@@ -2,7 +2,8 @@ FROM node:22-alpine AS build
 ARG HTTP_PROXY
 ARG HTTPS_PROXY
 ENV http_proxy=$HTTP_PROXY https_proxy=$HTTPS_PROXY
-RUN corepack enable
+# 同 Dockerfile.node：corepack 直连下载间歇性 ECONNRESET，用 npm 装同版本 pnpm（走代理）
+RUN npm i -g pnpm@9.15.0
 WORKDIR /app
 # tsconfig.base.json 必须一起 copy：packages/shared/tsconfig.json 里 `extends: "../../tsconfig.base.json"`，
 # 缺了它下面 `pnpm -r build` 里的 `tsc -p` 会直接报「找不到基配置」。
@@ -15,7 +16,8 @@ COPY apps/web ./apps/web
 # `vue-tsc --noEmit` 报 `error TS2307: Cannot find module '@kb/shared'`、退出码 2，镜像根本建不出来。
 # 本机之所以侥幸通过，只是因为工作区里恰好留着一份 dist —— 而那份 dist 若是旧的，
 # 还会把过期的 shared 静默打进镜像。在镜像内重建 shared 同时消掉这两种情形。
-RUN pnpm install --frozen-lockfile --filter @kb/web... && pnpm -r build
+# 同 Dockerfile.node：经代理拉包降并发 + 加重试，避免连接风暴触发 ECONNRESET。
+RUN pnpm install --frozen-lockfile --filter @kb/web... --network-concurrency=4 --fetch-retries=5 --fetch-retry-mintimeout=2000 && pnpm -r build
 
 FROM nginx:alpine
 COPY ops/nginx.conf /etc/nginx/conf.d/default.conf

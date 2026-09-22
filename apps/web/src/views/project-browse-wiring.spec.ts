@@ -69,3 +69,52 @@ describe('项目详情页 GitHub 化接线', () => {
     expect(historySrc).toMatch(/← 项目首页/);
   });
 });
+
+/**
+ * 历史 diff 的按需落库接线（api 容器 svn 必败 E230001，「查看 diff/对比」实时拉永远 503）：
+ * api 只读 commit_diffs，未命中入队 commit-diff（宿主 worker 代拉）并回 202——前端必须
+ * 把 202 当「排队中」轮询，而不是当错误弹掉。取数逻辑已从历史列表页搬到 diff 详情页
+ * （CommitDiffView，评审页同款「左文件树 + 右对比」形态）。本组钉四件事：跳转入口存在、
+ * 轮询循环存在、有上限与超时文案、排队期间用户看到的提示来自响应体的 reason。
+ */
+describe('历史 diff 详情页（CommitDiffView）接线', () => {
+  const historySrc = readFileSync(join(__dirname, 'HistoryView.vue'), 'utf8');
+  const diffSrc = readFileSync(join(__dirname, 'CommitDiffView.vue'), 'utf8');
+
+  it('历史页「查看 diff / 对比」跳 diff 详情页（/diff/:slugs + query），不再行内展开', () => {
+    expect(historySrc).toMatch(/\/diff\/\$\{productSlug\.value\}\/\$\{projectSlug\.value\}/);
+    expect(historySrc).toMatch(/function goDiff/);
+    expect(historySrc).toMatch(/function goCompare/);
+    // 单文件历史模式的 path 透传（详情页返回时带回，过滤态不丢）
+    expect(historySrc).toMatch(/function diffQuery/);
+    // 行内展开时代的痕迹必须清除（残留一份必然漂移）
+    expect(historySrc).not.toMatch(/DiffViewer/);
+    expect(historySrc).not.toMatch(/toggleDiff/);
+  });
+
+  it('详情页是评审页同款形态：左文件树（复用 buildFileTree 纯函数）+ 右 DiffViewer', () => {
+    expect(diffSrc).toMatch(/buildFileTree/);
+    expect(diffSrc).toMatch(/flattenFileTree/);
+    expect(diffSrc).toMatch(/diffFilesToItems/);
+    expect(diffSrc).toMatch(/<DiffViewer v-else :files="\[selectedFile\]" \/>/);
+  });
+
+  it('202 分支走轮询：非数组响应（{queued:true}）触发 setTimeout 定时重试，而不是进错误分支', () => {
+    expect(diffSrc).toMatch(/Array\.isArray\(r\.data\)/);
+    expect(diffSrc).toMatch(/setTimeout\(\s*\(\)\s*=>\s*\{[^}]*fetchDiff/s);
+  });
+
+  it('轮询有上限与超时文案（SVN 大 diff 要几十秒，但不能无限转）', () => {
+    expect(diffSrc).toMatch(/PULL_MAX_ATTEMPTS/);
+    expect(diffSrc).toMatch(/拉取超时/);
+  });
+
+  it('排队提示来自响应体 reason；竞态守卫用 loadSeq（重载/卸载后丢弃在飞响应）', () => {
+    expect(diffSrc).toMatch(/pulling/);
+    expect(diffSrc).toMatch(/r\.data\.reason/);
+    expect(diffSrc).toMatch(/seq !== loadSeq/);
+    // 单 rev 与 compare 两个端点都在（区间对比与单修订同页）
+    expect(diffSrc).toMatch(/\/compare/);
+    expect(diffSrc).toMatch(/commits\/\$\{rev\.value\}\/diff/);
+  });
+});

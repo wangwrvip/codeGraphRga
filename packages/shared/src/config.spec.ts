@@ -38,6 +38,7 @@ import {
 } from './constants';
 import {
   aiReviewJobId,
+  commitDiffJobId,
   impactJobId,
   notifyJobId,
   reviewJobId,
@@ -273,6 +274,13 @@ describe('dto：jobId 契约', () => {
     expect(watchJobId(7)).not.toBe(watchNowJobId(7));
     expect(impactJobId(7, 'b1')).not.toBe(impactJobId(7, 'b2'));
     expect(syncJobId(7)).toBe('project:7:sync');
+  });
+
+  it('commitDiffJobId 契约：恰好 3 段冒号（bullmq 自定义 id 限制），rev 与 range、不同区间互不冲突', () => {
+    expect(commitDiffJobId(3, 'rev', 9, 10)).toBe('cdiff:3:rev9-10');
+    expect(commitDiffJobId(3, 'rev', 9, 10).split(':')).toHaveLength(3);
+    expect(commitDiffJobId(3, 'rev', 9, 10)).not.toBe(commitDiffJobId(3, 'range', 9, 10));
+    expect(commitDiffJobId(3, 'rev', 9, 10)).not.toBe(commitDiffJobId(3, 'rev', 9, 11));
   });
 });
 

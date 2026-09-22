@@ -28,4 +28,8 @@ export const routes: RouteRecordRaw[] = [
   // （matched 为空 → 整页空白），而 `:path(.*)*` 会得到数组参数、BrowseView 的 routePath() 会渲染出空路径。
   { path: '/browse/:productSlug/:projectSlug/:path(.*)?', component: () => import('./views/BrowseView.vue') },
   { path: '/history/:productSlug/:projectSlug', component: () => import('./views/HistoryView.vue') },
+  // 历史 diff 详情页（评审页同款「左文件树 + 右对比」）：静态段 diff 打头，与 /history 一样
+  // 不受 /browse 通配影响（vue-router 4 scorer 静态段优先）。query 两种形态：?rev=N（单修订）
+  // 或 ?from=A&to=B（区间对比），由 CommitDiffView 自行校验。
+  { path: '/diff/:productSlug/:projectSlug', component: () => import('./views/CommitDiffView.vue') },
 ];

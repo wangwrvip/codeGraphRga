@@ -6,6 +6,7 @@ import { ImpactWorkerService } from './impact/impact-worker.service';
 import { NotifyWorkerService } from './notify/notify-worker.service';
 import { ReviewWorkerService } from './review/review-worker.service';
 import { AiReviewWorkerService } from './ai/ai-review-worker.service';
+import { CommitDiffWorkerService } from './commitdiff/commit-diff-worker.service';
 
 /**
  * providers 只登记 Nest 能自行构造的服务（构造参数必须是可注入 token）。
@@ -41,6 +42,7 @@ import { AiReviewWorkerService } from './ai/ai-review-worker.service';
     NotifyWorkerService,
     ReviewWorkerService,
     AiReviewWorkerService,
+    CommitDiffWorkerService,
   ],
 })
 export class AppModule {}
