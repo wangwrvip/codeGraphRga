@@ -18,8 +18,10 @@
         <div class="rfp-list">
           <!-- GitHub 提交页 File tree 同款：目录行可展开/收起（▸/▾），文件行只显示文件名
                （title 悬停看全路径）、带 +N/−N 与徽标。树逻辑全部来自 view-model 纯函数
-               （buildFileTree/flattenFileTree），这里只做缩进与点击接线；2059 文件不引虚拟滚动。 -->
-          <div v-for="row in treeRows" :key="`${row.kind}:${row.path}`" class="rfp-row"
+               （buildFileTree/flattenFileTree），这里只做缩进与点击接线。 -->
+          <!-- 分批渲染：评审 8 有 1714 行挤在一个目录下，一次全挂会把主线程冻结秒级——
+               v-for 只吃 visibleRows（配额内），其余由宏任务逐批放行（见 renderQuota）。 -->
+          <div v-for="row in visibleRows" :key="`${row.kind}:${row.path}`" class="rfp-row"
             :class="{ active: row.kind === 'file' && selected?.path === row.path }"
             :style="{ paddingLeft: 8 + row.depth * 14 + 'px' }" :title="row.path" @click="onRowClick(row)">
             <template v-if="row.kind === 'dir'">
@@ -34,11 +36,15 @@
                 <span class="del">-{{ row.file.deletions }}</span>
               </template>
               <span v-for="b in fileRowBadges(row.file)" :key="b" class="badge">{{ b }}</span>
-              <!-- 浏览页是工作副本**现状**，不是评审版本——title 里必须说清，避免被当成 diff 的另一形态 -->
-              <router-link class="browse" :to="browseUrl(row.file.path)"
-                :title="`浏览页查看 ${row.path}（工作副本现状，非评审版本）`" @click.stop>↗</router-link>
+              <!-- 浏览页是工作副本**现状**，不是评审版本——title 里必须说清，避免被当成 diff 的另一形态。
+                   链接用普通 <a> 而不是 router-link：两千行清单里逐行一个组件实例，展开/收起
+                   批量挂载/销毁是大目录卡顿的主因之一；<a> + router.push 行为等价。 -->
+              <a class="browse" :href="browseUrl(row.file.path)"
+                :title="`浏览页查看 ${row.path}（工作副本现状，非评审版本）`"
+                @click.stop.prevent="goBrowse(row.file.path)">↗</a>
             </template>
           </div>
+          <div v-if="visibleRows.length < treeRows.length" class="rfp-more">正在展开剩余 {{ treeRows.length - visibleRows.length }} 行…</div>
           <div v-if="filtered.length === 0" class="rfp-none">没有匹配「{{ filterQuery.trim() }}」的文件</div>
         </div>
 
@@ -61,7 +67,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch, watchEffect } from 'vue';
+import { useRouter } from 'vue-router';
 import {
   fetchReviewFileDiff, fetchReviewFiles,
   type ReviewFileDiffDto, type ReviewFileItem, type ReviewFilesView,
@@ -104,6 +111,28 @@ const visibleDirs = computed(() => {
 });
 /** 树 → 一维可见行（目录行 + 文件行带 depth），模板一个 v-for 渲染，收起的子树不出行 */
 const treeRows = computed(() => flattenFileTree(treeNodes.value, visibleDirs.value));
+
+const router = useRouter();
+
+/**
+ * 分批渲染配额：行集变化时只先挂前 INITIAL 行，剩余的由宏任务每次追加 CHUNK 行
+ * （watchEffect 的 setTimeout 泵）。实测依据：评审 8 有 1714 行挤在 nvram_redis/redis-src
+ * 一个目录下，jsdom 里一次全挂要 ~1.3-1.9s（Chrome 再叠布局/绘制更长），主线程整段冻结；
+ * 分批后每个宏任务只做一小段 patch，展开大目录表现为「渐进补齐」而不是整页卡死。
+ * 清单小于 INITIAL 行时（绝大多数评审）行为与一次性渲染完全一致。
+ */
+const INITIAL_ROW_QUOTA = 200;
+const ROW_CHUNK = 200;
+const renderQuota = ref(INITIAL_ROW_QUOTA);
+watch(treeRows, (rows) => { renderQuota.value = Math.min(INITIAL_ROW_QUOTA, rows.length); });
+watchEffect((onCleanup) => {
+  const total = treeRows.value.length;
+  if (renderQuota.value >= total) return;
+  const t = setTimeout(() => { renderQuota.value = Math.min(total, renderQuota.value + ROW_CHUNK); }, 0);
+  onCleanup(() => clearTimeout(t));
+});
+/** v-for 实际吃的行集：配额内的前缀（key 稳定，追加只 patch 新行） */
+const visibleRows = computed(() => treeRows.value.slice(0, renderQuota.value));
 const listState = computed<'loading' | 'error' | 'empty' | 'ready'>(() => {
   if (listLoading.value) return 'loading';
   if (listError.value) return 'error';
@@ -168,6 +197,11 @@ function onRowClick(row: FileTreeRow): void {
   else void open(row.file);
 }
 
+/** 浏览页跳转（站内 SPA 导航）：与 router-link 等价，但不在两千行里逐行实例化组件 */
+function goBrowse(path: string): void {
+  void router.push(browseUrl(path));
+}
+
 /** 浏览页链接（工作副本现状）：slugs 来自 files 接口响应，前端不另行推导 */
 function browseUrl(path: string): string {
   return buildBrowseUrl({ productSlug: view.value?.productSlug ?? '', projectSlug: view.value?.projectSlug ?? '', path });
@@ -183,7 +217,9 @@ function browseUrl(path: string): string {
 .rfp-body { display: flex; flex-direction: column; gap: 10px; }
 .rfp-list { border: 1px solid #eee; border-radius: 4px; max-height: 40vh; overflow-y: auto; }
 .rfp-row { display: flex; align-items: center; gap: 6px; padding: 3px 10px; cursor: pointer;
-  font-size: 12px; font-family: Menlo, Consolas, monospace; border-bottom: 1px solid #f2f3f5; }
+  font-size: 12px; font-family: Menlo, Consolas, monospace; border-bottom: 1px solid #f2f3f5;
+  /* 视口外的行让浏览器跳过布局/绘制（不支持时自动降级为普通渲染），配额分批只管挂载成本 */
+  content-visibility: auto; contain-intrinsic-size: auto 24px; }
 .rfp-row:last-child { border-bottom: none; }
 .rfp-row:hover { background: #f7f8fa; }
 .rfp-row.active { background: #eaf3ff; }
@@ -194,6 +230,7 @@ function browseUrl(path: string): string {
 .browse { color: #0969da; text-decoration: none; flex-shrink: 0; }
 .rfp-main { flex: 1; min-width: 0; }
 .rfp-none { color: #aaa; font-size: 12px; padding: 10px; }
+.rfp-more { color: #aaa; font-size: 12px; padding: 6px 10px; border-top: 1px solid #f2f3f5; }
 /* 宽屏左右分栏（列表固定 320px、diff 占满余宽）；窄屏上下堆叠、列表 40vh 内滚动 */
 @media (min-width: 1100px) {
   .rfp-body { flex-direction: row; align-items: flex-start; }

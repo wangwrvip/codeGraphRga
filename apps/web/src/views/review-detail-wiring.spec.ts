@@ -69,10 +69,21 @@ describe('评审详情页接线', () => {
     expect(panelSrc).toMatch(/collectDirPaths\s*\(/);
   });
 
-  it('每行有浏览页链接（buildBrowseUrl，站内 router-link），且注明是工作副本现状而非评审版本', () => {
+  it('每行有浏览页链接（buildBrowseUrl + 站内 router.push，不逐行实例化 router-link），且注明是工作副本现状而非评审版本', () => {
+    // 链接是普通 <a>：两千行清单里逐行 router-link 组件实例是大目录展开/收起卡顿的主因之一
     expect(panelSrc).toMatch(/buildBrowseUrl\s*\(/);
-    expect(panelSrc).toMatch(/<router-link[^>]*class="browse"/s);
+    expect(panelSrc).toMatch(/<a[^>]*class="browse"/s);
+    expect(panelSrc).toMatch(/router\.push\s*\(/);
     expect(panelSrc).toMatch(/工作副本现状，非评审版本/);
+  });
+
+  it('大清单分批渲染：v-for 只吃配额内行集，配额由宏任务逐批放行（实测 1714 行挤在一个目录，一次全挂冻结主线程秒级）', () => {
+    expect(panelSrc).toMatch(/v-for="row in visibleRows"/);
+    expect(panelSrc).toMatch(/renderQuota/);
+    // 放行泵：setTimeout 宏任务追加，而不是同一帧里同步挂完全部行
+    expect(panelSrc).toMatch(/setTimeout/);
+    // 配额未放完时有可见提示（用户能看到树还在补齐，不是卡死）
+    expect(panelSrc).toMatch(/正在展开剩余/);
   });
 
   it('状态操作按钮经 canOperateReview 显隐，且注释点明服务端才是权威', () => {
