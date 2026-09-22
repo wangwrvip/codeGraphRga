@@ -101,16 +101,22 @@ export class AiReviewProcessor {
 
   /**
    * 跑一次初审。**不抛业务错误**：引擎故障、diff 取不到、项目没开 AI 都在返回里说明。
+   *
+   * `opts` 是评审页「重新初审」的手动重跑面（缺省即自动路径，行为不变）：
+   * `engine` 指定本次引擎（覆盖项目配置），`force` 绕过 `done` 幂等闸——同一笔评审
+   * 换引擎再跑是用户的明确意志，重跑后该引擎旧意见整组替换（见 `writeComments`）。
    */
-  async run(reviewId: number): Promise<AiReviewResult> {
+  async run(reviewId: number, opts: { engine?: string; force?: boolean } = {}): Promise<AiReviewResult> {
     const row = await this.review(reviewId);
     if (!row) {
       // 评审行不存在（并发清理把它删了）：没有可写的目标，也不是故障，静默收手
       return { state: 'unavailable', findings: 0 };
     }
 
-    // 幂等：重复投递不重复写评论（「没找到问题」也是 done，见下）
-    if (row.ai_state === 'done') return { state: 'done', findings: await this.aiCommentCount(reviewId) };
+    // 幂等：重复投递不重复写评论（「没找到问题」也是 done，见下）。手动重跑（force）例外
+    if (row.ai_state === 'done' && !opts.force) {
+      return { state: 'done', findings: await this.aiCommentCount(reviewId) };
+    }
 
     if (!row.ai_review_enabled) {
       const error = '项目未启用 AI 初审';
@@ -120,8 +126,9 @@ export class AiReviewProcessor {
 
     try {
       // 引擎名按**当前项目配置**落一次：评审建好之后管理员可能改过 ai_engine，
-      // `reviews.ai_engine` 是 T13 建评审时的快照，不能代表这次初审用的是谁
-      const requested = row.ai_engine ?? '';
+      // `reviews.ai_engine` 是 T13 建评审时的快照，不能代表这次初审用的是谁。
+      // 手动重跑（opts.engine）优先——「这次到底用谁」以用户的明确意志为准。
+      const requested = opts.engine ?? row.ai_engine ?? '';
       await this.ds.query(`UPDATE reviews SET ai_engine=$2 WHERE id=$1`, [reviewId, requested]);
 
       const workdir = projectWorkdir(this.cfg.productsRoot, row.product_slug, row.project_slug);
@@ -185,9 +192,15 @@ export class AiReviewProcessor {
    * 很容易写成「拿二元组当行用」；仓储的返回值是显式的写入契约。
    */
   private async writeComments(reviewId: number, engine: string, findings: Finding[]): Promise<number> {
-    if (findings.length === 0) return 0;
-
     await this.ds.transaction(async (mgr) => {
+      // 同引擎整组替换（换引擎对比的配套语义）：重跑同一引擎不再堆叠重复意见；「看过了，
+      // 没问题」（findings 为空）同样要替换——上一轮的 findings 不能冒充这一轮的结论。
+      // **另一引擎**的意见不动：两个引擎的结论在同一笔评审里并存，页面上各自带引擎标签供对比。
+      await mgr.query(
+        `DELETE FROM review_comments WHERE review_id=$1 AND source='ai' AND engine=$2`,
+        [reviewId, engine],
+      );
+      if (findings.length === 0) return;
       const repo = mgr.getRepository(ReviewCommentEntity);
       for (const finding of findings) {
         const anchor = anchorOf(finding);

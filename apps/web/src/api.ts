@@ -146,6 +146,29 @@ export function transitionReview(id: number, to: 'reviewing' | 'approved' | 'rej
 }
 
 // ---------------------------------------------------------------------------
+// AI 初审引擎（llm-rag / claude-headless 对比）
+// ---------------------------------------------------------------------------
+
+/** 平台认得的初审引擎（与服务端 `AI_ENGINES` 同一份词表；运行时选项在视图里硬编码展示文案） */
+export type AiEngineName = 'llm-rag' | 'claude-headless';
+
+/**
+ * 用指定引擎重跑这笔评审的 AI 初审（admin；服务端重置 ai_state 后入队，202）。
+ * worker 会**替换该引擎的旧意见**、保留另一引擎的意见——两份结论并存页面对比。
+ */
+export function rerunAiReview(id: number, engine: AiEngineName): Promise<{ queued: true; jobId: string }> {
+  return api.post(`/reviews/${id}/ai-review`, { engine }).then((r) => r.data);
+}
+
+/** 项目级 AI 初审配置（PATCH /admin/projects/:id 的子集：开关 + 默认引擎） */
+export function updateProjectAiConfig(
+  projectId: number,
+  body: { aiReviewEnabled?: boolean; aiEngine?: AiEngineName },
+): Promise<unknown> {
+  return api.patch(`/admin/projects/${projectId}`, body).then((r) => r.data);
+}
+
+// ---------------------------------------------------------------------------
 // 订阅设置与通知偏好（T10 的端点在服务端已就绪，这里只补前端调用）
 // ---------------------------------------------------------------------------
 

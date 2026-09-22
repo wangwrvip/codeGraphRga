@@ -270,3 +270,63 @@ describe('历史页「加入评审」接线', () => {
     expect(reviewsModuleSrc).toMatch(/providers: \[[\s\S]*CommitReviewQueueService/);
   });
 });
+
+/**
+ * 项目详情页「AI 初审」设置卡的接线（admin）：项目级开关 + 默认引擎走
+ * PATCH /admin/projects/:id。后端早已支持（此前只能手打 curl），这里钉两层：
+ *   ① 页面真的有入口（开关/引擎下拉/保存按钮 + 轮询下只快照一次的防覆盖守卫）；
+ *   ② 重跑链路的服务端三件套（controller 路由 + service 重置 SQL + 队列 3 段 jobId）。
+ */
+describe('项目详情页 AI 初审设置与重跑链路', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ProjectDetailView.vue'), 'utf8');
+  const apiRoot = join(__dirname, '..', '..', '..', 'api', 'src');
+  const workerRoot = join(__dirname, '..', '..', '..', 'worker', 'src');
+  const ctrlSrc = readFileSync(join(apiRoot, 'reviews', 'reviews.controller.ts'), 'utf8');
+  const svcSrc = readFileSync(join(apiRoot, 'reviews', 'reviews.service.ts'), 'utf8');
+  const moduleSrc = readFileSync(join(apiRoot, 'reviews', 'reviews.module.ts'), 'utf8');
+  const queueSrc = readFileSync(join(apiRoot, 'queue', 'ai-review-queue.service.ts'), 'utf8');
+  const processorSrc = readFileSync(join(workerRoot, 'ai', 'ai-review.processor.ts'), 'utf8');
+
+  it('设置卡真的渲染：开关 + 引擎下拉（两个引擎的选项）+ 保存，且 admin 专属', () => {
+    expect(detailSrc).toMatch(/class="ai-settings"/);
+    expect(detailSrc).toMatch(/v-model="aiCfg\.enabled"/);
+    expect(detailSrc).toMatch(/v-model="aiCfg\.engine"/);
+    expect(detailSrc).toMatch(/value="llm-rag"/);
+    expect(detailSrc).toMatch(/value="claude-headless"/);
+    expect(detailSrc).toMatch(/@click="saveAiCfg"/);
+  });
+
+  it('保存真的发起：updateProjectAiConfig 带本项目 id 与开关/引擎两字段', () => {
+    expect(detailSrc).toMatch(/await updateProjectAiConfig\(Number\(id\),\s*\{ aiReviewEnabled: aiCfg\.value\.enabled, aiEngine: aiCfg\.value\.engine \}\)/);
+  });
+
+  it('可编辑副本只在首次拿到项目行时快照（5s 轮询不得覆盖用户编辑中途的状态）', () => {
+    expect(detailSrc).toMatch(/aiCfgInit/);
+    expect(detailSrc).toMatch(/if \(!v \|\| aiCfgInit\) return;/);
+  });
+
+  it('重跑端点：POST /reviews/:id/ai-review，admin 专用（403 文案）+ 引擎词表 DTO', () => {
+    expect(ctrlSrc).toMatch(/@Post\(':id\/ai-review'\)/);
+    expect(ctrlSrc).toMatch(/仅管理员可重新初审/);
+    expect(ctrlSrc).toMatch(/RerunAiReviewDto/);
+  });
+
+  it('service 重置语义：ai_state 回 pending、清 ai_error、落用户选的引擎后再入队', () => {
+    expect(svcSrc).toMatch(/UPDATE reviews SET ai_state='pending', ai_error=NULL, ai_engine=\$2 WHERE id=\$1/);
+    expect(svcSrc).toMatch(/enqueueRerun\(reviewId, engine\)/);
+  });
+
+  it('队列 jobId 是 3 段冒号（bullmq 硬约束：自定义 jobId 含冒号必须恰好 3 段）', () => {
+    expect(queueSrc).toMatch(/ai-rerun:\$\{reviewId\}:go/);
+    expect(queueSrc).toMatch(/force: true/);
+  });
+
+  it('worker 替换语义：force 绕过 done 闸 + 同引擎整组 DELETE（另一引擎意见保留）', () => {
+    expect(processorSrc).toMatch(/ai_state === 'done' && !opts\.force/);
+    expect(processorSrc).toMatch(/DELETE FROM review_comments WHERE review_id=\$1 AND source='ai' AND engine=\$2/);
+  });
+
+  it('DI 装配：AiReviewQueueService 在 ReviewsModule 注册（漏列容器启动即崩，CommitDiff 同款教训）', () => {
+    expect(moduleSrc).toMatch(/providers: \[[\s\S]*AiReviewQueueService/);
+  });
+});

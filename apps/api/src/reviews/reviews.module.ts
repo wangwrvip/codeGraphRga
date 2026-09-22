@@ -12,6 +12,7 @@ import { HistoryService } from '../history/history.service';
 import { SyncQueueService } from '../queue/sync-queue.service';
 import { CommitDiffQueueService } from '../queue/commit-diff-queue.service';
 import { CommitReviewQueueService } from '../queue/commit-review-queue.service';
+import { AiReviewQueueService } from '../queue/ai-review-queue.service';
 import { createTimeoutRemover } from './review-timeout';
 import { REVIEW_RESULT_NOTIFIER, createReviewResultNotifier } from './review-result';
 import { REVIEW_TIMEOUT_REMOVER } from './types';
@@ -169,10 +170,12 @@ function withFailFastRedis<T extends Queue>(
     // CommitReviewQueueService 是第四个（历史页「加入评审」的入队面）——同款自持
     // （review-files 的 diff 回退路径会走到前者）。**漏列任何一个容器启动即 DI 崩**，
     // 宿主单测不过 Nest 容器装配测不出来（CommitDiffQueueService 漏列的实际事故教训）。
+    // AiReviewQueueService 是 ReviewsService 的依赖（评审页「重新初审」的入队面），同款自持。
     HistoryService,
     SyncQueueService,
     CommitDiffQueueService,
     CommitReviewQueueService,
+    AiReviewQueueService,
   ],
   exports: [ReviewsService, REVIEW_TIMEOUT_REMOVER, REVIEW_RESULT_NOTIFIER],
 })

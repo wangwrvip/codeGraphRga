@@ -9,7 +9,7 @@ import { HistoryService } from '../history/history.service';
 import { ReviewsService, type ReviewsPageView } from './reviews.service';
 import { ReviewCommentsService, type ReviewCommentView, type ReviewDetailView } from './review-comments.service';
 import { ReviewFilesService, type ReviewFileDiffView, type ReviewFilesView } from './review-files.service';
-import { CreateReviewCommentDto, ListReviewsQueryDto, TransitionReviewDto } from './types';
+import { CreateReviewCommentDto, ListReviewsQueryDto, RerunAiReviewDto, TransitionReviewDto } from './types';
 
 /**
  * 评审的写入口（**登录可读，不加 `@Roles`**）：谁能流转由 ReviewsService 按
@@ -127,6 +127,24 @@ export class ReviewsController {
   ): Promise<ReviewEntity> {
     const actorId = req.session.userId as number;   // 全局 SessionsGuard 已保证存在
     return this.reviews.transition(id, actorId, await this.actorRoleOf(actorId), dto.to, dto.comment);
+  }
+
+  /**
+   * 用指定引擎重跑 AI 初审（「llm-rag / Claude 哪个评得准」的对比入口）。**admin 专用**：
+   * 重跑要真金白银地调一次 LLM/claude CLI，且会替换该引擎的旧意见——这与「表达意见」的
+   * 评论权限口径不同，收窄到管理员。角色仍只从 session 用户查库得来（与 transition 同源）。
+   * 引擎词表由 `RerunAiReviewDto` 的 `@IsIn(AI_ENGINES)` 把关（400）。
+   */
+  @Post(':id/ai-review')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async rerunAi(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RerunAiReviewDto,
+  ): Promise<{ queued: true; jobId: string }> {
+    const role = await this.actorRoleOf(req.session.userId as number);
+    if (role !== 'admin') throw new HttpException('仅管理员可重新初审', HttpStatus.FORBIDDEN);
+    return this.reviews.rerunAi(id, dto.engine);
   }
 
   /** 角色只从 session 用户查库得来（与 RolesGuard 同源的口径），请求体里的 role 一律不读 */

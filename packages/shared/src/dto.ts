@@ -85,7 +85,18 @@ export interface ReviewJobData {
   /** 手动加入评审（历史页「加入评审」按钮投的批次） */
   manual?: true;
 }
-export interface AiReviewJobData { reviewId: number }
+/**
+ * `engine`/`force` 是评审页「重新初审（换引擎对比）」的**手动重跑**载荷（可选，老载荷逐字
+ * 兼容）：存在时 worker 绕过 `ai_state='done'` 幂等闸、并强制用该引擎（不再读项目配置），
+ * 同引擎的上一轮 AI 评论整组替换——两个引擎的结论得以在同一笔评审里并存供对比。
+ */
+export interface AiReviewJobData {
+  reviewId: number;
+  /** 重跑用的引擎（`AI_ENGINES` 之一） */
+  engine?: AiEngine;
+  /** 强制重跑：`ai_state='done'` 的评审也再跑一次 */
+  force?: true;
+}
 export interface ReviewTimeoutJobData { reviewId: number; escalate: boolean }
 
 /** 禁止作 bullmq jobId（2 段带冒号 → 抛 `Custom Id cannot contain :`）；仅作 upsertJobScheduler 的 schedulerId */

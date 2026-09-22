@@ -4,6 +4,7 @@ import type { DataSource } from 'typeorm';
 import { DATA_SOURCE, ProjectEntity } from '@kb/db';
 import {
   QUEUE_AI_REVIEW,
+  AI_ENGINES,
   assertMasterKeyUsable,
   createCredentialCipher,
   loadPlatformConfig,
@@ -174,9 +175,14 @@ export class AiReviewWorkerService implements OnModuleInit, OnModuleDestroy {
  * 「没有可初审的评审」静默跑完（与 `dispatchReviewJob` / `dispatchNotifyJob` 同口径）。
  */
 export async function dispatchAiReviewJob(processor: AiReviewProcessor, job: { data?: unknown }): Promise<AiReviewResult> {
-  const { reviewId } = (job?.data ?? {}) as Partial<AiReviewJobData>;
+  const { reviewId, engine, force } = (job?.data ?? {}) as Partial<AiReviewJobData>;
   if (typeof reviewId !== 'number') throw new Error(`ai-review job 载荷非法：${JSON.stringify(job?.data)}`);
-  return processor.run(reviewId);
+  // 引擎名在这里挡住（而不是静默落 registry 的「未知名→默认」回退）：重跑载荷带的是用户的
+  // 明确选择，拼错名字悄悄换成别的引擎，对比实验就直接作废了
+  if (engine !== undefined && !AI_ENGINES.includes(engine)) {
+    throw new Error(`ai-review job 载荷非法：未知引擎 ${String(engine)}`);
+  }
+  return processor.run(reviewId, { engine, force: force === true });
 }
 
 /**

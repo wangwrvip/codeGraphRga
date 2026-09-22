@@ -39,6 +39,22 @@
           <el-button size="small" @click="trigger('sync')">同步</el-button>
           <el-button size="small" @click="trigger('reindex')">重建索引</el-button>
         </div>
+        <!-- AI 初审设置（admin）：项目级开关 + 默认引擎。PATCH /admin/projects/:id 后端早已
+             支持（此前只能手打 curl），这里补上管理端入口；对既有评审换引擎重跑在评审页。 -->
+        <div v-if="isAdmin" class="ai-settings">
+          <div class="ai-settings-title">AI 初审</div>
+          <div class="ai-settings-row">
+            <span class="loc">启用</span>
+            <el-switch v-model="aiCfg.enabled" size="small" />
+            <span class="loc">默认引擎</span>
+            <el-select v-model="aiCfg.engine" size="small" style="width: 170px">
+              <el-option label="llm-rag（平台 LLM + 检索）" value="llm-rag" />
+              <el-option label="Claude（claude CLI + codegraph）" value="claude-headless" />
+            </el-select>
+            <el-button size="small" type="primary" :loading="aiSaving" @click="saveAiCfg">保存</el-button>
+          </div>
+          <div class="loc ai-settings-hint">默认引擎只对之后的初审生效；已有评审可在评审页换引擎重新初审对比</div>
+        </div>
         <el-collapse style="margin-top: 12px">
           <el-collapse-item :title="`同步历史（${events.length}）`">
             <SyncEventTimeline :events="events" />
@@ -50,10 +66,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRoute } from 'vue-router';
-import { api, type CommitItem, type CommitsPage } from '../api';
+import { api, updateProjectAiConfig, type AiEngineName, type CommitItem, type CommitsPage } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import StatusBadge from '../components/StatusBadge.vue';
@@ -94,6 +110,33 @@ async function trigger(action: 'sync' | 'reindex') {
   const r = await api.post(`/admin/projects/${id}/${action}`);
   ElMessage.success(`已入队：${r.data.jobId}`);
 }
+
+// —— AI 初审设置（admin）：项目级开关 + 默认引擎，保存走 PATCH /admin/projects/:id ——
+/** 可编辑副本只在**首次**拿到项目行时初始化：refresh() 每 5s 重取 p，直接绑定 p 会在
+ *  用户编辑中途被轮询覆盖（服务端值只在保存成功后才应该回来）。 */
+const aiCfg = ref({ enabled: false, engine: 'llm-rag' as AiEngineName });
+let aiCfgInit = false;
+watch(p, (v) => {
+  if (!v || aiCfgInit) return;
+  aiCfg.value = {
+    enabled: v.aiReviewEnabled,
+    engine: v.aiEngine === 'claude-headless' ? 'claude-headless' : 'llm-rag',
+  };
+  aiCfgInit = true;
+});
+const aiSaving = ref(false);
+
+async function saveAiCfg(): Promise<void> {
+  aiSaving.value = true;
+  try {
+    await updateProjectAiConfig(Number(id), { aiReviewEnabled: aiCfg.value.enabled, aiEngine: aiCfg.value.engine });
+    ElMessage.success('AI 初审配置已保存');
+  } catch {
+    ElMessage.error('保存失败（需要管理员权限）');
+  } finally {
+    aiSaving.value = false;
+  }
+}
 onMounted(async () => {
   isAdmin.value = (await api.get('/auth/me')).data.role === 'admin';
   await refresh();
@@ -120,6 +163,12 @@ onUnmounted(() => clearInterval(timer));
 .latest-commit .loc { flex-shrink: 0; }
 .spacer { flex: 1; }
 .commits-link { color: #0969da; text-decoration: none; font-size: 13px; flex-shrink: 0; }
+/* AI 初审设置卡：右栏的独立小块（浅底横条与页面其它工具条同款视觉） */
+.ai-settings { margin-top: 12px; border: 1px solid #eee; border-radius: 4px; padding: 8px 10px; background: #f7f8fa; }
+.ai-settings-title { font-size: 13px; color: #57606a; margin-bottom: 6px; }
+.ai-settings .loc { color: #999; font-size: 12px; }
+.ai-settings-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-settings-hint { margin-top: 6px; }
 /* 文件树接在 latest 行下面，圆角与横条拼成一块（GitHub 文件列表区同款视觉） */
 .tree-box { border: 1px solid #eee; border-radius: 0 0 4px 4px; padding: 8px; max-height: 72vh; overflow: auto; }
 /* 窄屏：右栏折到下面，避免横向滚动 */

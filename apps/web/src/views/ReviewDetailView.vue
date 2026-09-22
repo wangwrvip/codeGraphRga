@@ -35,6 +35,17 @@
 
       <!-- 行级评论锚点：点「在这一行写评论」打开输入框并带上 {path, line} -->
       <div class="section-title">意见</div>
+      <!-- AI 引擎切换（admin）：「llm-rag / Claude 哪个评得准」的对比入口。重跑会**替换所选
+           引擎**的旧意见、保留另一引擎的意见，两份结论在下方各自带引擎标签并列展示。 -->
+      <div v-if="isAdmin" class="ai-bar">
+        <span class="ai-bar-label">AI 初审引擎</span>
+        <el-radio-group v-model="aiEngine" size="small" :disabled="aiRerunning">
+          <el-radio-button value="llm-rag">llm-rag</el-radio-button>
+          <el-radio-button value="claude-headless">Claude</el-radio-button>
+        </el-radio-group>
+        <el-button size="small" type="primary" :loading="aiRerunning" @click="rerunAi">重新初审</el-button>
+        <span v-if="detail.review.aiEngine" class="loc">上次引擎：{{ detail.review.aiEngine }}</span>
+      </div>
       <div v-if="anchor" class="composer">
         <span class="anchor-hint">{{ anchor.path }}#L{{ anchor.line }}</span>
         <el-input v-model="commentBody" type="textarea" :rows="2" placeholder="对这一行的意见…" />
@@ -52,11 +63,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { ElMessage } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 import {
   addReviewComment, api, fetchCommitImpact, fetchReview, fetchReviewComments,
-  transitionReview, type CommitImpact, type ReviewComment, type ReviewDetail,
+  rerunAiReview, transitionReview, type AiEngineName, type CommitImpact,
+  type ReviewComment, type ReviewDetail,
 } from '../api';
 import ImpactPanel from '../components/ImpactPanel.vue';
 import ReviewCommentList from '../components/ReviewCommentList.vue';
@@ -108,6 +121,48 @@ const aiEmptyText = computed(() => {
 onMounted(async () => {
   await Promise.all([loadDetail(), loadComments(), loadImpact(), loadMe()]);
 });
+
+onUnmounted(() => clearTimeout(aiPollTimer));
+
+// —— AI 引擎切换（admin）：换引擎重跑做准确度对比 ——
+const isAdmin = computed(() => authState.role === 'admin');
+const aiEngine = ref<AiEngineName>('llm-rag');
+const aiRerunning = ref(false);
+let aiPollTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** 默认选中这笔评审上次用的引擎（null——从未跑过——保持 llm-rag） */
+watch(() => detail.value?.review.aiEngine, (e) => {
+  if (e === 'llm-rag' || e === 'claude-headless') aiEngine.value = e;
+});
+
+/**
+ * 重新初审：服务端重置 ai_state 后入队（202）。此后轮询刷新——claude CLI 一次跑几十秒，
+ * 5s 一次、最多 24 次（2 分钟）；ai_state 离开 pending（done/unavailable）即收手。
+ * 到点仍未出结果就停在「按钮可再点」状态，用户手动刷新也能看到（评论列表独立于轮询）。
+ */
+async function rerunAi(): Promise<void> {
+  opError.value = '';
+  try {
+    await rerunAiReview(reviewId, aiEngine.value);
+  } catch (e) {
+    const status = (e as { response?: { status?: number } }).response?.status;
+    opError.value = status === 403 ? '仅管理员可重新初审' : '重新初审提交失败';
+    return;
+  }
+  ElMessage.success(`已提交（${aiEngine.value}），初审进行中，稍候自动刷新`);
+  aiRerunning.value = true;
+  pollAi(24);
+}
+
+function pollAi(attempts: number): void {
+  clearTimeout(aiPollTimer);
+  if (attempts <= 0) { aiRerunning.value = false; return; }
+  aiPollTimer = setTimeout(async () => {
+    await Promise.all([loadDetail(), loadComments()]);
+    if (detail.value?.review.aiState !== 'pending') { aiRerunning.value = false; return; }
+    pollAi(attempts - 1);
+  }, 5_000);
+}
 
 async function loadDetail(): Promise<void> {
   loading.value = true;
@@ -200,6 +255,11 @@ async function doTransition(to: 'reviewing' | 'approved' | 'rejected'): Promise<
 <style scoped>
 .head { display: flex; align-items: center; gap: 10px; }
 .section-title { margin: 14px 0 6px; color: #57606a; font-size: 13px; }
+/* AI 引擎切换条：与下方 AI 意见区同一组的「操作面」，浅底横条与页面其它工具条同款视觉 */
+.ai-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 8px;
+  border: 1px solid #eee; border-radius: 4px; background: #f7f8fa; }
+.ai-bar-label { color: #57606a; font-size: 13px; }
+.loc { color: #999; font-size: 12px; }
 .composer { border: 1px solid #dcdfe6; border-radius: 4px; padding: 8px; margin-bottom: 8px; }
 .anchor-hint { color: #57606a; font-size: 12px; }
 .composer-actions { margin-top: 6px; display: flex; gap: 8px; }

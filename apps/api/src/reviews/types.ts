@@ -1,7 +1,18 @@
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Transform } from 'class-transformer';
 import type { ReviewEntity } from '@kb/db';
+import { AI_ENGINES, type AiEngine } from '@kb/shared';
 import { TRANSITION_TARGETS, type TransitionTarget } from './state-machine';
+
+/**
+ * `POST /reviews/:id/ai-review`（重新初审）的请求体：只声明引擎一个字段。
+ * 引擎词表来自 `@kb/shared` 的 `AI_ENGINES`——平台认得的引擎只在那一份清单上，
+ * 这里再写一份字符串字面量必然漂移。
+ */
+export class RerunAiReviewDto {
+  @IsIn(AI_ENGINES as unknown as string[], { message: 'engine 必须是 llm-rag/claude-headless 之一' })
+  engine!: AiEngine;
+}
 
 /**
  * `POST /reviews/:id/transition` 的请求体。

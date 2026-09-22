@@ -172,3 +172,43 @@ describe('评审详情返回与列表状态保留', () => {
     expect(listSrc).toMatch(/onActivated/);
   });
 });
+
+/**
+ * 「AI 初审引擎」切换条 + 重新初审按钮的接线（admin 对比 llm-rag / claude-headless 的入口）。
+ * 背景：重跑要花钱调 LLM/claude CLI，且会替换所选引擎的旧意见——这条链上任何一环
+ * （前端按钮 → api 端点 → 队列 → worker 的 force/替换语义）掉了都不会有测试变红，
+ * 这里把「评审页真的能换引擎重跑」钉成源码断言（.vue 不做渲染单测，理由见文件头）。
+ */
+describe('评审页 AI 引擎切换与重新初审', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const apiSrc = readFileSync(join(__dirname, '..', 'api.ts'), 'utf8');
+
+  it('引擎条真的渲染：两个引擎的 radio + 重新初审按钮，且 admin 专属（isAdmin 守卫）', () => {
+    expect(detailSrc).toMatch(/v-if="isAdmin" class="ai-bar"/);
+    expect(detailSrc).toMatch(/<el-radio-button value="llm-rag">/);
+    expect(detailSrc).toMatch(/<el-radio-button value="claude-headless">/);
+    expect(detailSrc).toMatch(/@click="rerunAi"/);
+  });
+
+  it('重跑真的发起：rerunAiReview 带本页评审 id 与所选引擎，403 给「仅管理员」文案', () => {
+    expect(detailSrc).toMatch(/await rerunAiReview\(reviewId, aiEngine\.value\)/);
+    expect(detailSrc).toMatch(/仅管理员可重新初审/);
+  });
+
+  it('提交后有界轮询：5s 一次，ai_state 离开 pending 即收手，卸载时清定时器', () => {
+    expect(detailSrc).toMatch(/pollAi\(24\)/);
+    expect(detailSrc).toMatch(/aiState !== 'pending'/);
+    expect(detailSrc).toMatch(/onUnmounted\(\(\) => clearTimeout\(aiPollTimer\)\)/);
+  });
+
+  it('默认选中上次用的引擎（watch detail 的 aiEngine），未跑过保持 llm-rag', () => {
+    expect(detailSrc).toMatch(/watch\(\(\) => detail\.value\?\.review\.aiEngine/);
+  });
+
+  it('api 层真的有这两个函数：重跑 POST /reviews/:id/ai-review，项目配置 PATCH /admin/projects/:id', () => {
+    expect(apiSrc).toMatch(/export function rerunAiReview\(/);
+    expect(apiSrc).toMatch(/\/reviews\/\$\{id\}\/ai-review/);
+    expect(apiSrc).toMatch(/export function updateProjectAiConfig\(/);
+    expect(apiSrc).toMatch(/\/admin\/projects\/\$\{projectId\}/);
+  });
+});

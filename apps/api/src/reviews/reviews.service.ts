@@ -1,8 +1,9 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { ReviewCommentEntity, ReviewEntity } from '@kb/db';
-import type { UserRole } from '@kb/shared';
+import type { AiEngine, UserRole } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import { AiReviewQueueService } from '../queue/ai-review-queue.service';
 import { canTransition, isTerminalTarget, transitionPatch, type TransitionTarget } from './state-machine';
 import { DEFAULT_REVIEW_PAGE_SIZE, MAX_REVIEW_PAGE_SIZE, REVIEW_TIMEOUT_REMOVER, type ReviewTimeoutRemover } from './types';
 import { REVIEW_RESULT_NOTIFIER, type ReviewResultNotifier } from './review-result';
@@ -52,7 +53,29 @@ export class ReviewsService {
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
     @Inject(REVIEW_TIMEOUT_REMOVER) private readonly removeTimeoutJob: ReviewTimeoutRemover,
     @Inject(REVIEW_RESULT_NOTIFIER) private readonly notifyResult: ReviewResultNotifier,
+    private readonly aiQueue: AiReviewQueueService,
   ) {}
+
+  /**
+   * 用指定引擎重跑一笔评审的 AI 初审（评审页「重新初审」，admin 专用——权限在控制器判）。
+   *
+   * 只做三件事：评审存在性、重置 AI 状态、入队。**不在这里碰 status/decided_***（AI 无
+   * 状态变更权）；真正跑引擎、替换该引擎旧评论、落回 `ai_state` 都在 worker 的
+   * `AiReviewProcessor.run(reviewId, { engine, force })` 里。
+   *
+   * 重置成 `pending`（`AI_STATES` 没有 running）：页面据此显示「进行中」口径的空态文案，
+   * 旧的 `ai_error` 一并清掉——重跑就是为了把上一次的失败翻篇。
+   */
+  async rerunAi(reviewId: number, engine: AiEngine): Promise<{ queued: true; jobId: string }> {
+    const rows = (await this.ds.query(`SELECT id FROM reviews WHERE id=$1`, [reviewId])) as Array<{ id: number }>;
+    if (!rows[0]) throw new HttpException('评审不存在', HttpStatus.NOT_FOUND);
+    await this.ds.query(
+      `UPDATE reviews SET ai_state='pending', ai_error=NULL, ai_engine=$2 WHERE id=$1`,
+      [reviewId, engine],
+    );
+    const jobId = await this.aiQueue.enqueueRerun(reviewId, engine);
+    return { queued: true, jobId };
+  }
 
   /**
    * 流转一笔评审。附带 `comment` 时，同一事务里再写一条 `source='human'` 的整体评论
