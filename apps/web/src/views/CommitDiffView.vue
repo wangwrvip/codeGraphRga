@@ -3,6 +3,8 @@
     <div class="head">
       <router-link :to="historyUrl" class="back">← 提交历史</router-link>
       <h2 style="margin: 0">{{ title }}</h2>
+      <!-- 单文件模式（从单文件历史的「查看 diff」带 path 进来）：只看该文件的差异 -->
+      <el-tag v-if="filePath" type="info">文件：{{ filePath }}</el-tag>
       <el-tag v-if="project">{{ project.productSlug }} / {{ project.slug }}</el-tag>
       <StatusBadge v-if="project" :status="project.status" />
     </div>
@@ -55,7 +57,8 @@
         </div>
       </div>
     </template>
-    <el-alert v-else type="info" :closable="false" show-icon title="该区间没有文件差异" />
+    <el-alert v-else type="info" :closable="false" show-icon
+      :title="filePath ? '该文件在此修订没有文本差异（可能是纯属性变更）' : '该区间没有文件差异'" />
   </div>
 </template>
 
@@ -82,12 +85,14 @@ const from = computed(() => numQuery('from'));
 const to = computed(() => numQuery('to'));
 const isRange = computed(() => rev.value === null && from.value !== null && to.value !== null);
 
-/** 从单文件历史点进来时透传的 ?path=：返回历史页时带回，不丢过滤态 */
-const backPath = computed(() => (typeof route.query.path === 'string' ? route.query.path : ''));
+/** 单文件模式：?path=<项目相对路径>（单文件历史的「查看 diff」带入）。双职责：
+ *  ① 请求参数——api 端按它过滤，只回该文件的差异（落库/入队仍是整修订）；
+ *  ② 返回历史页时带回，单文件过滤态不丢。 */
+const filePath = computed(() => (typeof route.query.path === 'string' ? route.query.path : ''));
 
 const historyUrl = computed(() => ({
   path: `/history/${productSlug.value}/${projectSlug.value}`,
-  query: backPath.value ? { path: backPath.value } : {},
+  query: filePath.value ? { path: filePath.value } : {},
 }));
 
 const title = computed(() =>
@@ -174,12 +179,14 @@ async function start(): Promise<void> {
  * （已入队），这里轮询同一端点到落库完成为止；竞态守卫：seq 对不上（已重载/已卸载）即丢弃。
  */
 async function fetchDiff(seq: number, attempt: number): Promise<void> {
+  /** 单文件模式的 path 只过滤响应（api 端落库/入队仍整修订），与轮询三态语义无关 */
+  const params = filePath.value ? { path: filePath.value } : {};
   try {
     const r = isRange.value
       ? await api.get<DiffFileDto[] | { queued: true; reason: string }>(
-        `/projects/${project.value!.id}/compare`, { params: { from: from.value, to: to.value } })
+        `/projects/${project.value!.id}/compare`, { params: { from: from.value, to: to.value, ...params } })
       : await api.get<DiffFileDto[] | { queued: true; reason: string }>(
-        `/projects/${project.value!.id}/commits/${rev.value}/diff`);
+        `/projects/${project.value!.id}/commits/${rev.value}/diff`, { params });
     if (seq !== loadSeq) return;
     if (Array.isArray(r.data)) {
       files.value = r.data;

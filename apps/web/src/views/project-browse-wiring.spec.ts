@@ -117,4 +117,18 @@ describe('历史 diff 详情页（CommitDiffView）接线', () => {
     expect(diffSrc).toMatch(/\/compare/);
     expect(diffSrc).toMatch(/commits\/\$\{rev\.value\}\/diff/);
   });
+
+  it('单文件模式只看该文件：path 随请求发给 api（两个端点都带），空结果给「无文本差异」文案', () => {
+    // 前端把 path 发给 api（api 端按它过滤响应；落库/入队仍是整修订）
+    expect(diffSrc).toMatch(/filePath\.value \? \{ path: filePath\.value \} : \{\}/);
+    expect(diffSrc).toMatch(/from: from\.value, to: to\.value, \.\.\.params/);
+    // 单文件空结果不是「区间没有差异」，是该文件没有文本差异（纯属性变更等）
+    expect(diffSrc).toMatch(/纯属性变更/);
+    // api 侧接线：controller 读 Query('path') 透传 service，service 在响应面按 path 过滤
+    const ctrlSrc = readFileSync(join(__dirname, '..', '..', '..', 'api', 'src', 'history', 'history.controller.ts'), 'utf8');
+    const svcSrc = readFileSync(join(__dirname, '..', '..', '..', 'api', 'src', 'history', 'history.service.ts'), 'utf8');
+    expect(ctrlSrc).toMatch(/commits\/:rev\/diff[\s\S]*@Query\('path'\) path\?: string/);
+    expect(svcSrc).toMatch(/filterByPath\(hit, path\)/);
+    expect(svcSrc).toMatch(/f\.path === path/);
+  });
 });

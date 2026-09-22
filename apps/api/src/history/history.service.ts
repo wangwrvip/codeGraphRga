@@ -87,17 +87,19 @@ export class HistoryService {
     }
   }
 
-  /** 单提交 diff：svn diff -c rev ≡ -r rev-1:rev（不改 svn-client）；LRU(50,60s) 缓存；失败 503 */
-  async commitDiff(projectId: number, rev: number): Promise<DiffFile[]> {
+  /** 单提交 diff：svn diff -c rev ≡ -r rev-1:rev（不改 svn-client）；LRU(50,60s) 缓存；失败 503。
+   *  path 给定时只回该文件的差异（单文件历史模式的「查看 diff」：整修订落库一次，
+   *  不同文件的请求共享同一份落库/缓存，响应时按 path 过滤）。 */
+  async commitDiff(projectId: number, rev: number, path?: string): Promise<DiffFile[]> {
     if (!Number.isInteger(rev) || rev < 1) throw new BadRequestException('revision 必须是正整数');
-    return this.diffViaStore(projectId, 'rev', rev - 1, rev);
+    return this.diffViaStore(projectId, 'rev', rev - 1, rev, path);
   }
 
   /** 任意两 revision 目录级对比 */
-  async compare(projectId: number, from: number, to: number): Promise<DiffFile[]> {
+  async compare(projectId: number, from: number, to: number, path?: string): Promise<DiffFile[]> {
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0) throw new BadRequestException('from/to 必须是非负整数');
     if (from >= to) throw new BadRequestException('from 必须小于 to');
-    return this.diffViaStore(projectId, 'range', from, to);
+    return this.diffViaStore(projectId, 'range', from, to, path);
   }
 
   /**
@@ -107,11 +109,13 @@ export class HistoryService {
    *   - 落库 status=ok → 200 files（内存 LRU 作热点前置）；
    *   - 落库 status=error 且在冷却窗内 → 503（带 worker 记下的失败原因，窗口外自动重新入队）；
    *   - 未落库/冷却窗外 → 入队并抛 202 {queued:true}，前端轮询本端点到落库完成。
+   * path 只过滤响应不过滤落库：入队/落库恒为整修订（jobId 与缓存都以修订区间为键，
+   * 同修订内不同文件的单文件请求才能共享一份落库）。
    */
-  private async diffViaStore(projectId: number, kind: 'rev' | 'range', from: number, to: number): Promise<DiffFile[]> {
+  private async diffViaStore(projectId: number, kind: 'rev' | 'range', from: number, to: number, path?: string): Promise<DiffFile[]> {
     const cacheKey = `${projectId}:${kind}:${from}:${to}`;
     const hit = this.diffCache.get(cacheKey);
-    if (hit) return hit;
+    if (hit) return filterByPath(hit, path);
     await getProjectRow(this.ds, projectId);   // 项目不存在 → 404（与列表同口径）
 
     const rows = await this.ds.query(
@@ -123,7 +127,7 @@ export class HistoryService {
 
     if (row?.status === 'ok') {
       this.diffCache.set(cacheKey, row.files);
-      return row.files;
+      return filterByPath(row.files, path);
     }
     if (row?.status === 'error') {
       const ageMs = Date.now() - row.e * 1000;
@@ -136,4 +140,15 @@ export class HistoryService {
     throw new HttpException({ queued: true, reason: '正在从 SVN 拉取 diff（由同步 worker 代拉，通常几秒到几十秒）' },
       HttpStatus.ACCEPTED);
   }
+}
+
+/**
+ * path 过滤（项目相对路径精确匹配，与 changed_files 后缀反查同坐标系）：
+ * commit_diffs 的 files[].path 已由 worker 归一为项目相对，无需再做后缀匹配。
+ * 命中空（该修订 changed_files 提及但 diff 无 Index 段的纯属性变更）→ 空数组，
+ * 由前端按单文件模式给出「无文本差异」文案。
+ */
+function filterByPath(files: DiffFile[], path: string | undefined): DiffFile[] {
+  if (!path) return files;
+  return files.filter((f) => f.path === path);
 }

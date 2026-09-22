@@ -7,14 +7,20 @@ import { HistoryService } from './history.service';
 export class HistoryController {
   constructor(private readonly history: HistoryService) {}
 
+  /** path（可选，项目相对）：单文件历史模式只回该文件的差异——落库/入队仍是整修订 */
   @Get(':id/commits/:rev/diff')
-  commitDiff(@Param('id', ParseIntPipe) id: number, @Param('rev', ParseIntPipe) rev: number) {
-    return this.history.commitDiff(id, rev);
+  commitDiff(@Param('id', ParseIntPipe) id: number, @Param('rev', ParseIntPipe) rev: number, @Query('path') path?: string) {
+    return this.history.commitDiff(id, rev, path?.trim() || undefined);
   }
 
   @Get(':id/compare')
-  compare(@Param('id', ParseIntPipe) id: number, @Query('from', ParseIntPipe) from: number, @Query('to', ParseIntPipe) to: number) {
-    return this.history.compare(id, from, to);
+  compare(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('from', ParseIntPipe) from: number,
+    @Query('to', ParseIntPipe) to: number,
+    @Query('path') path?: string,
+  ) {
+    return this.history.compare(id, from, to, path?.trim() || undefined);
   }
 
   @Get(':id/commits')
