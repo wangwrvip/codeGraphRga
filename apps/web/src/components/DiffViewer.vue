@@ -1,5 +1,5 @@
 <template>
-  <div class="diff">
+  <div class="diff" ref="rootEl">
     <div v-for="(f, fi) in files" :key="f.path" class="file">
       <div class="file-head" @click="toggle(fi)">
         <b>{{ collapsed.has(fi) ? '▸' : '▾' }} {{ f.path }}</b>
@@ -37,6 +37,9 @@ import { TRUNCATE, contentRowCount, isTruncated, visibleRows } from '../utils/di
 
 const props = defineProps<{ files: DiffFileDto[] }>();
 
+/** 根元素 ref：滚动容器（.diff 自身限高内滚），文件切换时归零滚动位置 */
+const rootEl = ref<HTMLElement>();
+
 const collapsed = ref<Set<number>>(new Set());
 const expandedAll = ref<Set<number>>(new Set());
 
@@ -44,6 +47,9 @@ const expandedAll = ref<Set<number>>(new Set());
 watch(() => props.files, (fs) => {
   collapsed.value = new Set(fs.map((_, i) => i).slice(1));
   expandedAll.value = new Set();
+  // 面板内滚动（本组件限高 70vh）：换文件后沿用上一个文件的滚动偏移会让人以为内容错了位，
+  // 回到顶才是「新的一份内容从第一行开始」的直觉
+  rootEl.value?.scrollTo({ top: 0 });
 }, { immediate: true });
 
 function toggle(i: number): void {
@@ -60,8 +66,14 @@ function expandAll(i: number): void {
 </script>
 
 <style scoped>
+/* 限高内滚：diff 文本可达数千行（显示截断上限 2000 行也不小），不限高会把整页撑到
+   视口好几倍，页脚/操作按钮被推没。70vh 与左右文件列表的限高同口径——列表滚到
+   某文件、内容区滚到同一高度，视线不用在两个滚动节奏间来回适应。 */
+.diff { max-height: 70vh; overflow-y: auto; border: 1px solid #eee; border-radius: 4px; }
 .file { border: 1px solid #eee; border-radius: 4px; margin-bottom: 10px; overflow: hidden; }
-.file-head { padding: 6px 10px; background: #f7f8fa; cursor: pointer; display: flex; gap: 10px; }
+/* 长列表滚动中路径与 ±N 恒可见（sticky 不占额外布局，收起态也随文件头一起停在容器顶） */
+.file-head { padding: 6px 10px; background: #f7f8fa; cursor: pointer; display: flex; gap: 10px;
+  position: sticky; top: 0; z-index: 1; }
 .add { color: #1a7f37; }
 .del { color: #cf222e; }
 .loc { color: #999; font-size: 12px; }

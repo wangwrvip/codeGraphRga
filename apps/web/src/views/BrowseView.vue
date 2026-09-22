@@ -132,8 +132,11 @@ function goHistory(): void {
 .back { color: #0969da; text-decoration: none; font-size: 13px; }
 .layout { display: flex; gap: 16px; align-items: flex-start; }
 .tree-col { width: 320px; flex: none; }
-.pane { flex: 1; min-width: 0; }
-.file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; }
+/* 文件内容限高内滚：几千行的大文件不限高会把整页撑到视口好几倍。70vh 与 diff 面板
+   （DiffViewer）同口径；#L 锚点滚动（scrollToHashLine）在容器内照常工作。 */
+.pane { flex: 1; min-width: 0; max-height: 70vh; overflow-y: auto; }
+.file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; position: sticky; top: 0;
+  background: var(--el-bg-color, #fff); z-index: 1; }
 .code :deep(pre) { margin: 0; padding: 8px 0; overflow-x: auto; background: #fff; border: 1px solid #eee; border-radius: 4px; }
 .code :deep(.line) { display: inline-block; width: 100%; padding-left: 56px; position: relative; min-height: 1.4em; }
 .code :deep(.line::before) { content: attr(data-line); position: absolute; left: 0; width: 48px; text-align: right; color: #aaa; font-size: 12px; user-select: none; }

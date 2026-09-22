@@ -86,6 +86,31 @@ describe('项目详情页 GitHub 化接线', () => {
 });
 
 /**
+ * 文本展示面的**限高内滚**：所有「点文件 → 出文本」的面（浏览页整文件、评审面板与
+ * 历史 diff 页的 diff 文本）文本区可达数千行，不限高会把整页撑到视口好几倍，页面其余
+ * 内容被推没。统一 70vh + 容器内滚动（与左右文件列表的限高同口径）。
+ */
+describe('文本展示面限高内滚', () => {
+  const diffSrc = readFileSync(join(__dirname, '..', 'components', 'DiffViewer.vue'), 'utf8');
+  const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
+
+  it('DiffViewer（评审面板/历史 diff 页共用）限高 70vh 内滚，滚动中文件头 sticky 可见', () => {
+    expect(diffSrc).toMatch(/\.diff \{[^}]*max-height: 70vh;[^}]*overflow-y: auto/s);
+    expect(diffSrc).toMatch(/\.file-head \{[^}]*position: sticky; top: 0/s);
+  });
+
+  it('DiffViewer 换文件归零滚动位置（面板内滚动后沿用上一文件的偏移会让人以为内容错位）', () => {
+    expect(diffSrc).toMatch(/ref="rootEl"/);
+    expect(diffSrc).toMatch(/rootEl\.value\?\.scrollTo\(\{ top: 0 \}\)/);
+  });
+
+  it('浏览页文件内容（.pane）限高 70vh 内滚，文件头 sticky（#L 锚点滚动照常工作）', () => {
+    expect(browseSrc).toMatch(/\.pane \{[^}]*max-height: 70vh;[^}]*overflow-y: auto/s);
+    expect(browseSrc).toMatch(/\.file-head \{[^}]*position: sticky; top: 0/s);
+  });
+});
+
+/**
  * 历史 diff 的按需落库接线（api 容器 svn 必败 E230001，「查看 diff/对比」实时拉永远 503）：
  * api 只读 commit_diffs，未命中入队 commit-diff（宿主 worker 代拉）并回 202——前端必须
  * 把 202 当「排队中」轮询，而不是当错误弹掉。取数逻辑已从历史列表页搬到 diff 详情页
