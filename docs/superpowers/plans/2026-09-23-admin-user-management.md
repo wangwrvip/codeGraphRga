@@ -494,7 +494,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   - `EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/`、`EMAIL_MAX = 256`（user_notify_prefs.address 列宽）
   - `isValidUsername(v: string): boolean` / `isValidPassword(v: string): boolean` / `isValidEmail(v: string): boolean`
 
-- [ ] **Step 1：先写测试**
+- [x] **Step 1：先写测试**
 
 Create `packages/shared/src/user-rules.spec.ts`：
 
@@ -535,12 +535,12 @@ describe('用户字段规则', () => {
 });
 ```
 
-- [ ] **Step 2：跑测试确认失败**
+- [x] **Step 2：跑测试确认失败**
 
 Run: `pnpm vitest run packages/shared/src/user-rules.spec.ts`
 Expected: FAIL——模块不存在（Cannot find module './user-rules'）。
 
-- [ ] **Step 3：实现**
+- [x] **Step 3：实现**
 
 Create `packages/shared/src/user-rules.ts`：
 
@@ -579,12 +579,12 @@ export function isValidEmail(v: string): boolean {
 export * from './user-rules';
 ```
 
-- [ ] **Step 4：跑测试确认通过**
+- [x] **Step 4：跑测试确认通过**
 
 Run: `pnpm vitest run packages/shared/src/user-rules.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 5：Commit**
+- [x] **Step 5：Commit**
 
 ```bash
 git add packages/shared/src/user-rules.ts packages/shared/src/user-rules.spec.ts packages/shared/src/index.ts
