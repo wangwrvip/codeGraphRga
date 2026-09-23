@@ -10,4 +10,7 @@ dist/
 # vite 依赖预打包缓存（机器本地、dev 启动时自动重建）
 .vite/
 .env
+.envbak
+# 本地凭据（渠道脚本等的明文凭据，绝不入库）
+.secrets/
 *.local

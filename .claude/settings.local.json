@@ -3,7 +3,8 @@
     "allow": [
       "Skill(openspec-explore)",
       "Skill(openspec-new-change)",
-      "WebFetch(domain:github.com)"
+      "WebFetch(domain:github.com)",
+      "mcp__codegraph__codegraph_explore"
     ]
   },
   "hooks": {
