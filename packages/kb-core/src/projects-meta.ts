@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm';
 import type { ProjectRow } from './project';
+import type { Viewer } from './project-access';
 
 /**
  * kb_projects 项目元信息工具（T5）：kb_projects 工具（T12）与 kb_explore 的 project 解析共用。
@@ -17,14 +18,27 @@ export interface ProjectMeta {
   lastSyncedRev: number | null;
 }
 
-/** 全部项目的元信息清单（按产品/项目 slug 排序），用作可用项目提示与 kb_projects 返回体。 */
-export async function listProjectMetas(ds: DataSource): Promise<ProjectMeta[]> {
-  const rows = await ds.query(
-    `SELECT pr.id AS product_id, pr.slug AS product_slug, p.id AS project_id, p.slug AS project_slug,
-            p.name AS project_name, p.index_status, p.last_synced_rev
-     FROM projects p JOIN products pr ON pr.id = p.product_id
-     ORDER BY pr.slug, p.slug`,
-  );
+/**
+ * 全部项目的元信息清单（按产品/项目 slug 排序），用作可用项目提示与 kb_projects 返回体。
+ * group-project-access：可选 viewer——user 时 JOIN 白名单只回其可访问项目；
+ * 不传或 admin 时既有全量 SQL（既有调用方零破坏）。
+ */
+export async function listProjectMetas(ds: DataSource, viewer?: Viewer): Promise<ProjectMeta[]> {
+  const rows = viewer && viewer.role === 'user'
+    ? await ds.query(
+      `SELECT pr.id AS product_id, pr.slug AS product_slug, p.id AS project_id, p.slug AS project_slug,
+              p.name AS project_name, p.index_status, p.last_synced_rev
+       FROM projects p JOIN products pr ON pr.id = p.product_id
+       JOIN project_user_access pua ON pua.project_id = p.id AND pua.user_id = $1
+       ORDER BY pr.slug, p.slug`,
+      [viewer.id],
+    )
+    : await ds.query(
+      `SELECT pr.id AS product_id, pr.slug AS product_slug, p.id AS project_id, p.slug AS project_slug,
+              p.name AS project_name, p.index_status, p.last_synced_rev
+       FROM projects p JOIN products pr ON pr.id = p.product_id
+       ORDER BY pr.slug, p.slug`,
+    );
   return (rows as Array<Record<string, unknown>>).map((r) => ({
     productId: Number(r.product_id),
     productSlug: String(r.product_slug),

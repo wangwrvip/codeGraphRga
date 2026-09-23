@@ -10,6 +10,9 @@ export type AuditKind =
   // 而是「impact 对下游做了什么决策」；用别的 kind 会让时间线归因错位。
   // 'qa'/'mcp'：问答与 MCP 访问的事件（ai-qa-and-mcp 追加）。
   | 'svn' | 'index' | 'cred' | 'watch' | 'notify' | 'review' | 'ai' | 'impact' | 'qa' | 'mcp'
+  // 'project-access'：项目可访问用户名单变更（group-project-access）。
+  // detail 白名单 {action, added:[{id,username}], removed:[{id,username}]}——无密码/邮箱/凭据材料。
+  | 'project-access'
   // 'user-admin'：账号管理写操作（create/reset-password/set-email/disable/enable）。
   // detail 白名单 {action, targetUserId, username[, role]}，绝不含密码材料。
   | 'user-admin';

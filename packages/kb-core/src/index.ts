@@ -21,3 +21,5 @@ export { generatePat, hashPat, verifyPat, createPatRow, listPatRows, revokePatRo
 export type { PatGenerated, PatIdentity, PatRowView } from './pat';
 export { listProjectMetas, resolveProject } from './projects-meta';
 export type { ProjectMeta } from './projects-meta';
+export { canAccess, visibleProjectIds } from './project-access';
+export type { Viewer } from './project-access';
