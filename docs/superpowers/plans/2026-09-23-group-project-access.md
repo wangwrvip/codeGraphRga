@@ -2148,7 +2148,7 @@ Expected: exit 0。
 手动（dev 环境）：user 账号（在名单）登录 → 项目列表页能看到按 productSlug 分组的项目行；admin 视图与原先一致。
 Expected: user 侧行可见（此前恒空）。
 
-- [x] **Step 3: 提交**
+- [ ] **Step 3: 提交**
 
 ```bash
 git add apps/web/src/views/ProjectListView.vue
@@ -2265,7 +2265,7 @@ dev 全栈（`pnpm dev:pg && pnpm migrate` + api/worker/mcp/web）+ 浏览器，
 
 Expected: 六项全过。
 
-- [x] **Step 3: 提交**
+- [ ] **Step 3: 提交**
 
 ```bash
 git add docs/kb-platform/project-access-guide.md
