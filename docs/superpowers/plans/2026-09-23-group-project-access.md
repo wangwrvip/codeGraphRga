@@ -786,7 +786,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   - `SubscriptionsService.listMine(userId: number, viewer?: Viewer)` / `add(userId: number, projectId: number, pathPattern?: string, viewer?: Viewer)`。
   - 断言失败一律 `404 {message:'项目不存在'}`（同形承诺）。
 
-- [ ] **Step 1: 写失败集成测试（先覆盖三个面）**
+- [x] **Step 1: 写失败集成测试（先覆盖三个面）**
 
 Create: `apps/api/test/project-access-body.int.spec.ts`（harness 与 Task 3 的 `project-access-list.int.spec.ts` 同款；夹具：产品 `it-pab-p`、项目 `it-pab-proj`（ready/ready、`file:///nonexistent`）、users `it-pab-admin`(admin)/`it-pab-u1`(user, 在名单)/`it-pab-u2`(user, 不在名单)；名单行只给 u1；另建一个评审行：`INSERT INTO reviews (project_id, revision, status, assignee_ids) VALUES ($pid, 1, 'pending', NULL)` 取回 reviewId；u1 建一条 qa 会话（直接 INSERT `qa_sessions (user_id, project_id, title)`）与一条订阅（直接 INSERT `subscriptions`））。用例与断言：
 
@@ -888,12 +888,12 @@ Create: `apps/api/test/project-access-body.int.spec.ts`（harness 与 Task 3 的
 
 （`u2SessionId` 夹具：beforeAll 里 `INSERT INTO qa_sessions (user_id, project_id, title) VALUES (<u2Id>, pid, 'x') RETURNING id`——u2 本人拥有但项目不可见的会话，验证本人会话之上的项目可见性断言。）
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/project-access-body.int.spec.ts --no-file-parallelism`
 Expected: FAIL——u2 的各面当前拿到 200/数据（无任何断言/过滤）。
 
-- [ ] **Step 3: 实现 reviews 面**
+- [x] **Step 3: 实现 reviews 面**
 
 `apps/api/src/reviews/reviews.service.ts`——`list(input)` 的 input 类型追加 `viewer?: Viewer`（import `import { visibleProjectIds, type Viewer } from '@kb/kb-core';`），在 `const cond: string[] = [];` 之前插入：
 
@@ -947,7 +947,7 @@ Expected: FAIL——u2 的各面当前拿到 200/数据（无任何断言/过滤
 
 同法改 `listComments`、`addComment`、`diff`、`files`、`fileDiff`、`transition`、`rerunAi`（每个方法体第一行 `await this.assertReviewVisible(id, req.user as SessionUser);`；`diff` 方法体是先 `const review = await this.comments.detail(id);`——断言插在它之前）。
 
-- [ ] **Step 4: 实现 qa-sessions 面**
+- [x] **Step 4: 实现 qa-sessions 面**
 
 `apps/api/src/qa/qa-session.service.ts`——import 区加：
 
@@ -1040,7 +1040,7 @@ import { In } from 'typeorm';
   }
 ```
 
-- [ ] **Step 5: 实现 subscriptions 面**
+- [x] **Step 5: 实现 subscriptions 面**
 
 `apps/api/src/subscriptions/subscriptions.service.ts`——import 区加 `import { canAccess, type Viewer } from '@kb/kb-core';`。
 
@@ -1100,7 +1100,7 @@ import { In } from 'typeorm';
 
 （`DELETE /subscriptions/:id` 与 `GET /notifications` 不改——Design §2.2 不动面。）
 
-- [ ] **Step 6: 跑测试确认通过**
+- [x] **Step 6: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/project-access-body.int.spec.ts --no-file-parallelism`
 Expected: PASS（全部用例绿）。
@@ -1108,7 +1108,7 @@ Expected: PASS（全部用例绿）。
 Run: `pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 7: 提交**
+- [x] **Step 7: 提交**
 
 ```bash
 git add apps/api/src/reviews/reviews.controller.ts apps/api/src/reviews/reviews.service.ts apps/api/src/qa/qa.controller.ts apps/api/src/qa/qa-session.service.ts apps/api/src/subscriptions/subscriptions.controller.ts apps/api/src/subscriptions/subscriptions.service.ts apps/api/test/project-access-body.int.spec.ts
