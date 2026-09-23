@@ -1872,7 +1872,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 背景（写给实现者）：Task 4/5 上线守卫后，这三个 spec 里 role=user 的夹具用户直连项目级路由会被 404 拦截——这不是测试债，是白名单语义的正确行为；适配 = 在夹具里把该用户加进对应项目的名单。
 
-- [ ] **Step 1: 修改三个 spec 的夹具（各一处 INSERT）**
+- [x] **Step 1: 修改三个 spec 的夹具（各一处 INSERT）**
 
 1. `apps/api/test/sync-trigger.int.spec.ts`——beforeAll 里建完 `pid`（fgv100 夹具项目）与 users `sa`(admin)/`su`(user) 之后（约 `:34-53` 区域，`userCookie = await login('su', 'pw2');` 之前）追加：
 
@@ -1910,7 +1910,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
     );
 ```
 
-- [ ] **Step 2: 逐个跑确认绿**
+- [x] **Step 2: 逐个跑确认绿**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/sync-trigger.int.spec.ts --no-file-parallelism`
 Expected: PASS（既有断言零改动全绿）。
