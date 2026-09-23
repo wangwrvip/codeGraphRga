@@ -1678,7 +1678,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 **Files:**
 - Create: `docs/kb-platform/user-admin-guide.md`
 
-- [ ] **Step 1：写使用说明（zh-CN，面向管理员）**
+- [x] **Step 1：写使用说明（zh-CN，面向管理员）**
 
 文档必含小节（对齐设计文档 §4/§9 与 docs/kb-platform 既有指南风格）：
 
@@ -1689,7 +1689,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 5. **停用/启用**：停用立即生效（登录 401「账号已停用」+ 既有会话 401）；数据、订阅、评审归属全部保留；启用即恢复；不能停用当前登录账号（防自锁）；允许停用其他 admin。
 6. **审计**：所有写操作落 `sync_events`（kind=`user-admin`，平台级、不属于任何项目时间线）；detail 只含 action/targetUserId/username(/role)，不含密码与邮箱明文。
 
-- [ ] **Step 2：Commit**
+- [x] **Step 2：Commit**
 
 ```bash
 git add docs/kb-platform/user-admin-guide.md
