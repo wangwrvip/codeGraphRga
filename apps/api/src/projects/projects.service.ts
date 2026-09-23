@@ -11,6 +11,7 @@ import {
 } from '@kb/shared';
 import type { SvnAuth } from '@kb/svn-client';
 import { parseCredBlob } from '@kb/kb-core';
+import type { Viewer } from '@kb/kb-core';
 import type { ProjectEntity } from '@kb/db';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { maskHookToken } from '../hooks/hook-token';
@@ -134,10 +135,20 @@ export class ProjectsService {
     return createCredentialCipher(cfg.masterKey);
   }
 
-  async list(): Promise<ProjectViewDto[]> {
-    const rows = await this.ds.query(
-      `SELECT p.*, pr.slug AS product_slug FROM projects p JOIN products pr ON pr.id = p.product_id ORDER BY p.id`,
-    );
+  /** group-project-access：viewer 为 user 时只回名单命中项目（design §4.2）；
+   *  不传或 admin 恒全量（admin 控制器调用处不传）。 */
+  async list(viewer?: Viewer): Promise<ProjectViewDto[]> {
+    const rows = viewer && viewer.role === 'user'
+      ? await this.ds.query(
+        `SELECT p.*, pr.slug AS product_slug FROM projects p
+         JOIN products pr ON pr.id = p.product_id
+         JOIN project_user_access pua ON pua.project_id = p.id AND pua.user_id = $1
+         ORDER BY p.id`,
+        [viewer.id],
+      )
+      : await this.ds.query(
+        `SELECT p.*, pr.slug AS product_slug FROM projects p JOIN products pr ON pr.id = p.product_id ORDER BY p.id`,
+      );
     const cfg = loadPlatformConfig(process.cwd());
     return rows.map((r: Record<string, unknown>) => this.toViewRow(r, cfg.productsRoot));
   }
