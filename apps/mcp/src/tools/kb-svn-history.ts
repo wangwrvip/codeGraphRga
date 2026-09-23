@@ -21,10 +21,10 @@ export interface KbSvnHistoryInput {
  * svn 不可达 → isError + 固定中文文案（SvnUnreachableError 不携带内层 stderr，杜绝凭据外泄）。
  */
 export async function kbSvnHistory(deps: ToolDeps, ctx: ToolContext, input: KbSvnHistoryInput): Promise<ToolOutput> {
-  const row = await resolveProject(deps.ds, input.project);
-  if (!row) return projectNotFoundOutput(deps, input.project);
-  // group-project-access：未授权与不存在同文本（design §2.4）；admin 在 canAccess 内短路
   const viewer = toViewer(ctx);
+  const row = await resolveProject(deps.ds, input.project);
+  // group-project-access：未授权与不存在同文本、可用清单同过滤（design §2.4）；admin 在 canAccess 内短路
+  if (!row) return projectNotFoundOutput(deps, input.project, viewer);
   if (!(await canAccess(deps.ds, viewer, row.id))) return projectNotFoundOutput(deps, input.project, viewer);
   const project = `${row.product_slug}/${row.slug}`;
 

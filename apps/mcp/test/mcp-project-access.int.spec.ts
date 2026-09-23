@@ -167,13 +167,25 @@ d('MCP 面项目名单拦截（集成，kb_test + InMemoryTransport）', () => {
     await client.close(); await server.close();
   });
 
-  it('kb_svn_history 未授权项目：isError 同文本（log 动作）', async () => {
+  it('kb_svn_history 未授权项目：isError 同文本（log 动作），availableProjects 只含可访问项目', async () => {
     const { client, server } = await makeClient({ userId: u1Id, role: 'user' });
     const r = (await client.callTool({
       name: 'kb_svn_history', arguments: { project: 'it-mpa-p/it-mpa-hid', action: 'log', limit: 5 },
-    })) as { isError?: boolean; content: Array<{ text: string }> };
+    })) as { isError?: boolean; content: Array<{ text: string }>; structuredContent: { availableProjects: string[] } };
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain('项目不存在');
+    expect(r.structuredContent.availableProjects).toEqual(['it-mpa-p/it-mpa-vis']);
+    await client.close(); await server.close();
+  });
+
+  it('kb_svn_history 真不存在引用：与未授权路径输出不可区分（availableProjects 同为过滤后清单）', async () => {
+    const { client, server } = await makeClient({ userId: u1Id, role: 'user' });
+    const r = (await client.callTool({
+      name: 'kb_svn_history', arguments: { project: 'it-mpa-p/nope', action: 'log', limit: 5 },
+    })) as { isError?: boolean; content: Array<{ text: string }>; structuredContent: { availableProjects: string[] } };
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('项目不存在');
+    expect(r.structuredContent.availableProjects).toEqual(['it-mpa-p/it-mpa-vis']);
     await client.close(); await server.close();
   });
 
