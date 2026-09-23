@@ -9,8 +9,9 @@ import { SvnMtlsCred1760000000004 } from './migrations/1760000000004-SvnMtlsCred
 import { ReviewFiles1760000000005 } from './migrations/1760000000005-ReviewFiles';
 import { CommitDiffs1760000000006 } from './migrations/1760000000006-CommitDiffs';
 import { CommitDiffPath1760000000007 } from './migrations/1760000000007-CommitDiffPath';
+import { UserAdmin1760000000008 } from './migrations/1760000000008-UserAdmin';
 
-export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001, CommitNotifyReview1760000000002, AiQaMcp1760000000003, SvnMtlsCred1760000000004, ReviewFiles1760000000005, CommitDiffs1760000000006, CommitDiffPath1760000000007];
+export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001, CommitNotifyReview1760000000002, AiQaMcp1760000000003, SvnMtlsCred1760000000004, ReviewFiles1760000000005, CommitDiffs1760000000006, CommitDiffPath1760000000007, UserAdmin1760000000008];
 
 export function createDataSource(
   pg: PlatformConfig['pg'],
