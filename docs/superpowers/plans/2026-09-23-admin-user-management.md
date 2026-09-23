@@ -398,7 +398,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Produces: `export type AuditKind = ... | 'user-admin'`；`writeAudit(ds: DataSource | EntityManager, projectId: number | null, kind: AuditKind, status, detail)`。
 - 关键兼容点：第一参放宽为 `DataSource | EntityManager`，使 Task 6/7 能在**事务内**写审计（`this.ds.transaction(async (mgr) => writeAudit(mgr, ...))`），保证「业务写 + 审计」同事务原子。既有 51 个调用方传 `DataSource` 不受影响；`apps/worker/src/sync/audit.ts` 的 re-export 自动继承新签名。
 
-- [ ] **Step 1：先写失败测试**
+- [x] **Step 1：先写失败测试**
 
 `packages/kb-core/src/audit.spec.ts` 的 describe 内追加：
 
@@ -415,12 +415,12 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   });
 ```
 
-- [ ] **Step 2：跑测试确认失败**
+- [x] **Step 2：跑测试确认失败**
 
 Run: `pnpm vitest run packages/kb-core/src/audit.spec.ts`
 Expected: FAIL——TS 编译错误：`number | null` 不能赋给 `number`、`'user-admin'` 不在 kind 联合中（vitest 报 transform/类型错或用例抛错）。
 
-- [ ] **Step 3：改 audit.ts**
+- [x] **Step 3：改 audit.ts**
 
 `packages/kb-core/src/audit.ts` 整文件替换为：
 
@@ -464,12 +464,12 @@ export async function writeAudit(
 export { writeAudit, type AuditKind } from './audit';
 ```
 
-- [ ] **Step 4：跑测试确认通过（含全仓单测回归）**
+- [x] **Step 4：跑测试确认通过（含全仓单测回归）**
 
 Run: `pnpm vitest run packages/kb-core/src/audit.spec.ts && pnpm test:unit`
 Expected: PASS（新用例 + 既有 writeAudit 用例 + 全仓单测无回归——类型只放宽）。
 
-- [ ] **Step 5：Commit**
+- [x] **Step 5：Commit**
 
 ```bash
 git add packages/kb-core/src/audit.ts packages/kb-core/src/index.ts packages/kb-core/src/audit.spec.ts
