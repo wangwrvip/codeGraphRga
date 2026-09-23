@@ -6,6 +6,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
   { path: '/', component: () => import('./views/ProjectListView.vue') },
   { path: '/products', component: () => import('./views/ProductManageView.vue'), meta: { admin: true } },
+  { path: '/users', component: () => import('./views/UserManageView.vue'), meta: { admin: true } },
   { path: '/projects/:id', component: () => import('./views/ProjectDetailView.vue') },
   { path: '/search', component: () => import('./views/SearchView.vue') },
   // 评审页（T15）。放在这里是为了与其它具名页聚在一起——**不是**因为「必须排在 /browse 之前」：

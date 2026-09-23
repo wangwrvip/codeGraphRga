@@ -13,6 +13,7 @@
         <el-badge :value="unread" :hidden="!unread" :max="99" data-test="nav-unread">通知</el-badge>
       </router-link>
       <router-link v-if="isAdmin" to="/products">产品管理</router-link>
+      <router-link v-if="isAdmin" to="/users">用户管理</router-link>
       <span style="flex: 1"></span>
       <el-button link @click="logout">退出</el-button>
     </el-header>
