@@ -117,4 +117,83 @@ d('用户生命周期管理 API（集成）', () => {
       expect(r.status).toBe(400);
     });
   });
+
+  describe('PATCH /admin/users/:id', () => {
+    let aliceId: number;
+    beforeAll(async () => {
+      aliceId = (await ds.query(`SELECT id FROM users WHERE username='it-uadm-alice'`))[0].id;
+    });
+
+    it('重置密码：旧密码 401、新密码 200', async () => {
+      const r = await patch(`/admin/users/${aliceId}`, { password: 'alice-pw-456' }, adminCookie);
+      expect(r.status).toBe(200);
+      expect((await login('it-uadm-alice', 'alice-pw-123')).status).toBe(401);
+      expect((await login('it-uadm-alice', 'alice-pw-456')).status).toBe(200);
+    });
+
+    it('改邮箱 → 与用户自助入口同一条记录（GET /me/notify-prefs 本人视角一致）', async () => {
+      const r = await patch(`/admin/users/${aliceId}`, { email: 'alice-new@example.com' }, adminCookie);
+      expect(r.status).toBe(200);
+      expect(r.body.email).toBe('alice-new@example.com');
+      const aliceCookie = (await login('it-uadm-alice', 'alice-pw-456')).cookie;
+      const prefs = await get('/me/notify-prefs', aliceCookie);
+      expect(prefs.status).toBe(200);
+      const email = (prefs.body as Array<{ kind: string; address: string }>).find((p) => p.kind === 'email');
+      expect(email?.address).toBe('alice-new@example.com');   // 后写覆盖：管理员设置对用户自填是覆盖关系
+    });
+
+    it('停用三连 + 启用恢复：登录 401（文案含停用）/ 既有会话 401 / 数据行仍在', async () => {
+      const aliceCookie = (await login('it-uadm-alice', 'alice-pw-456')).cookie;   // 停用前先拿会话
+      const r = await patch(`/admin/users/${aliceId}`, { disabled: true }, adminCookie);
+      expect(r.status).toBe(200);
+      expect(r.body.disabled).toBe(true);
+      // ① 新登录被拒，文案明示停用
+      const loginR = await login('it-uadm-alice', 'alice-pw-456');
+      expect(loginR.status).toBe(401);
+      expect(JSON.stringify(loginR.body)).toContain('停用');
+      // ② 既有会话立即失效（SessionsGuard 查库，design §3）
+      expect((await get('/subscriptions', aliceCookie)).status).toBe(401);
+      // ③ 停用不删数据：用户行（disabled=true）与邮箱偏好原样
+      const row = (await ds.query(
+        `SELECT u.disabled, p.address FROM users u
+           LEFT JOIN user_notify_prefs p ON p.user_id=u.id AND p.kind='email' WHERE u.id=$1`, [aliceId]))[0];
+      expect(row.disabled).toBe(true);
+      expect(row.address).toBe('alice-new@example.com');
+      // 启用恢复
+      const enableR = await patch(`/admin/users/${aliceId}`, { disabled: false }, adminCookie);
+      expect(enableR.status).toBe(200);
+      expect((await login('it-uadm-alice', 'alice-pw-456')).status).toBe(200);
+    });
+
+    it('停用自身 → 400「不能停用当前登录账号」（防自锁）', async () => {
+      const me = await get('/auth/me', adminCookie);
+      const adminId = (me.body as { id: number }).id;
+      const r = await patch(`/admin/users/${adminId}`, { disabled: true }, adminCookie);
+      expect(r.status).toBe(400);
+      expect(JSON.stringify(r.body)).toContain('不能停用当前登录账号');
+      // 允许停用其他 admin（双管理员交接场景）：bob 是 Task 6 建的 admin
+      const bobId = (await ds.query(`SELECT id FROM users WHERE username='it-uadm-bob'`))[0].id;
+      expect((await patch(`/admin/users/${bobId}`, { disabled: true }, adminCookie)).status).toBe(200);
+      expect((await patch(`/admin/users/${bobId}`, { disabled: false }, adminCookie)).status).toBe(200);
+    });
+
+    it('空 body → 400「无可更新字段」；目标不存在 → 404', async () => {
+      expect((await patch(`/admin/users/${aliceId}`, {}, adminCookie)).status).toBe(400);
+      expect((await patch('/admin/users/99999999', { disabled: true }, adminCookie)).status).toBe(404);
+    });
+
+    it('不提供 username/role 修改：body 带上也被忽略（email 是合法字段，生效）', async () => {
+      const r = await patch(`/admin/users/${aliceId}`, { username: 'it-uadm-renamed', role: 'admin', email: 'ignored@example.com' }, adminCookie);
+      expect(r.status).toBe(200);
+      expect(r.body.username).toBe('it-uadm-alice');   // username 是评审通知 exact-match 键，不改
+      expect(r.body.role).toBe('user');                // 改角色高危且无需求
+      expect(r.body.email).toBe('ignored@example.com');
+    });
+
+    it('非法字段值 → 400（短密码 / 坏邮箱 / disabled 非布尔）', async () => {
+      expect((await patch(`/admin/users/${aliceId}`, { password: '1234567' }, adminCookie)).status).toBe(400);
+      expect((await patch(`/admin/users/${aliceId}`, { email: 'bad@example' }, adminCookie)).status).toBe(400);
+      expect((await patch(`/admin/users/${aliceId}`, { disabled: 'yes' }, adminCookie)).status).toBe(400);
+    });
+  });
 });

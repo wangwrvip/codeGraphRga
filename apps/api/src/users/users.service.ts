@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import type { DataSource } from 'typeorm';
 import type { UserRole } from '@kb/shared';
 import { writeAudit } from '@kb/kb-core';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import type { SessionUser } from '../auth/sessions.guard';
 import { assertEmail, assertPassword, assertRole, assertUsername } from './users.validation';
 
 /** 用户检索的出口形状：**只有这三列**（安全面，见 list 的注释） */
@@ -81,5 +82,66 @@ export class UsersService {
       if ((e as { code?: string }).code === '23505') throw new ConflictException('用户名已存在');
       throw e;
     }
+  }
+
+  /**
+   * PATCH /admin/users/:id：部分更新（与 PATCH /admin/projects/:id 同风格，design §4.2）。
+   * 只动提供的字段；每个实际发生的变更各写一条审计（action/reset-password|set-email|disable|enable）。
+   * - password：bcrypt 重哈希。已知限制：不踢既有会话（session 无版本号；即时失效由停用承担）。
+   * - email：与用户自助入口 PUT /me/notify-prefs/:kind **同一 UPSERT 语义**（同一 SQL 形状，
+   *   subscriptions.service.putPref；注释互指）。「后写覆盖」：管理员设置覆盖用户自填，反之亦然。
+   * - disabled：true 且目标 = 当前登录 admin → 400（防自锁）；允许停用其他 admin。
+   * - username/role **不提供修改**：username 是 commits.author → users.username 评审通知的
+   *   exact-match 键，改名破坏历史映射；改角色高危无需求。body 带上即忽略。
+   */
+  async update(id: number, body: unknown, actor: SessionUser): Promise<UserAdminItem> {
+    if (typeof body !== 'object' || body === null) throw new BadRequestException('请求体必须是对象');
+    const raw = body as Record<string, unknown>;
+
+    const password = 'password' in raw ? assertPassword(raw.password) : null;
+    const email = 'email' in raw ? assertEmail(raw.email) : null;
+    const hasDisabled = 'disabled' in raw;
+    if (hasDisabled && typeof raw.disabled !== 'boolean') throw new BadRequestException('disabled 必须是布尔值');
+    if (password === null && email === null && !hasDisabled) throw new BadRequestException('无可更新字段');
+
+    const targets = (await this.ds.query(`SELECT id, username FROM users WHERE id=$1`, [id])) as Array<{ id: number; username: string }>;
+    const target = targets[0];
+    if (!target) throw new NotFoundException('用户不存在');
+    if (hasDisabled && raw.disabled === true && target.id === actor.id) {
+      throw new BadRequestException('不能停用当前登录账号');
+    }
+
+    await this.ds.transaction(async (mgr) => {
+      if (password !== null) {
+        const hash = await bcrypt.hash(password, 12);
+        await mgr.query(`UPDATE users SET password_hash=$2 WHERE id=$1`, [id, hash]);
+        await writeAudit(mgr, null, 'user-admin', 'ok', { action: 'reset-password', targetUserId: id, username: target.username });
+      }
+      if (email !== null) {
+        await mgr.query(
+          `INSERT INTO user_notify_prefs (user_id, kind, address) VALUES ($1,'email',$2)
+           ON CONFLICT (user_id, kind) DO UPDATE SET address = EXCLUDED.address, updated_at = now()`,
+          [id, email],
+        );
+        await writeAudit(mgr, null, 'user-admin', 'ok', { action: 'set-email', targetUserId: id, username: target.username });
+      }
+      if (hasDisabled) {
+        await mgr.query(`UPDATE users SET disabled=$2 WHERE id=$1`, [id, Boolean(raw.disabled)]);
+        await writeAudit(mgr, null, 'user-admin', 'ok', { action: raw.disabled ? 'disable' : 'enable', targetUserId: id, username: target.username });
+      }
+    });
+    return this.one(id);
+  }
+
+  /** 单行取回（与 list 同一 JOIN 形状），作 PATCH 响应 */
+  private async one(id: number): Promise<UserAdminItem> {
+    const rows = (await this.ds.query(
+      `SELECT u.id, u.username, u.role, u.disabled, p.address AS email
+         FROM users u
+         LEFT JOIN user_notify_prefs p ON p.user_id = u.id AND p.kind = 'email'
+        WHERE u.id = $1`,
+      [id],
+    )) as UserAdminItem[];
+    return rows[0];
   }
 }

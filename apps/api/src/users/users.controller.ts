@@ -1,5 +1,7 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { Roles } from '../auth/roles.decorator';
+import type { SessionUser } from '../auth/sessions.guard';
 import { UsersService, type UserAdminItem } from './users.service';
 
 /**
@@ -22,5 +24,11 @@ export class UsersController {
   @HttpCode(HttpStatus.CREATED)
   create(@Body() dto: unknown): Promise<UserAdminItem> {
     return this.users.create(dto);
+  }
+
+  /** PATCH /admin/users/:id：password/email/disabled 部分更新（design §4.2；停用自身在 service 拦 400） */
+  @Patch(':id')
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: unknown, @Req() req: Request): Promise<UserAdminItem> {
+    return this.users.update(id, dto, req.user as SessionUser);
   }
 }
