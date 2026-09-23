@@ -1359,7 +1359,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: Task 10 的三个 api 函数与 `UserAdminItem`；@kb/shared 的 `isValidEmail/isValidPassword/isValidUsername`（Task 5）；Element Plus（ElMessageBox.confirm 先例：SettingsView/QaView）。
 
-- [ ] **Step 1：routes.ts 加路由**
+- [x] **Step 1：routes.ts 加路由**
 
 `/products` 一行之后追加：
 
@@ -1369,7 +1369,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 （`meta.admin` 与 `/products` 同款：router.beforeEach 里非 admin 直接回 `/`。）
 
-- [ ] **Step 2：App.vue 加导航**
+- [x] **Step 2：App.vue 加导航**
 
 「产品管理」链接行之后追加（同一 `v-if="isAdmin"` 门控，design §6）：
 
@@ -1377,7 +1377,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
       <router-link v-if="isAdmin" to="/users">用户管理</router-link>
 ```
 
-- [ ] **Step 3：写 UserManageView.vue**
+- [x] **Step 3：写 UserManageView.vue**
 
 Create `apps/web/src/views/UserManageView.vue`：
 
@@ -1593,12 +1593,12 @@ onMounted(load);
 </style>
 ```
 
-- [ ] **Step 4：单测回归 + 构建**
+- [x] **Step 4：单测回归 + 构建**
 
 Run: `pnpm test:unit && pnpm --filter @kb/web build`
 Expected: PASS（routes.spec 等既有用例不回归）；vue-tsc + vite build 0 错误。
 
-- [ ] **Step 5：Commit**
+- [x] **Step 5：Commit**
 
 ```bash
 git add apps/web/src/views/UserManageView.vue apps/web/src/routes.ts apps/web/src/App.vue
