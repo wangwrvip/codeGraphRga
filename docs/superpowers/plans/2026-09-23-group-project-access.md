@@ -1948,7 +1948,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   - `putProjectAccess(id: number, userIds: number[]): Promise<{ users: ProjectAccessItem[] }>`
   - ProjectDetailView 名单段：仅 admin 可见（`v-if="isAdmin"`）；el-tag 当前名单（closable 移除）+ 远程搜索 el-select（300ms 防抖）添加 + 保存按钮 PUT 全量；编辑副本独立拉取、独立于 5s 项目轮询（delta spec「名单段操作闭环」）。
 
-- [ ] **Step 1: api.ts 追加（文末「用户管理」段之后）**
+- [x] **Step 1: api.ts 追加（文末「用户管理」段之后）**
 
 ```typescript
 // ---------------------------------------------------------------------------
@@ -1974,7 +1974,7 @@ export function putProjectAccess(id: number, userIds: number[]): Promise<{ users
 }
 ```
 
-- [ ] **Step 2: ProjectDetailView 模板插入（aside 内、AI 初审 `</div>` 之后、`el-collapse` 之前）**
+- [x] **Step 2: ProjectDetailView 模板插入（aside 内、AI 初审 `</div>` 之后、`el-collapse` 之前）**
 
 ```vue
         <!-- 可访问用户白名单（admin）：范式同 AI 初审设置段；保存按整体替换生效（design §6） -->
@@ -1996,7 +1996,7 @@ export function putProjectAccess(id: number, userIds: number[]): Promise<{ users
         </div>
 ```
 
-- [ ] **Step 3: script 补状态与函数**
+- [x] **Step 3: script 补状态与函数**
 
 import 行改为（补 4 个 api 导入；`computed` 已在既有 import 中）：
 
@@ -2087,17 +2087,17 @@ onMounted(async () => {
 });
 ```
 
-- [ ] **Step 4: 构建验证（web 无单测，构建即类型闸）**
+- [x] **Step 4: 构建验证（web 无单测，构建即类型闸）**
 
 Run: `pnpm --filter @kb/web build`
 Expected: exit 0（vite build + vue-tsc 类型检查通过；workspace 运行时值导入的 commonjs include 已在 vite.config 处理，见仓库记档）。
 
-- [ ] **Step 5: 手动冒烟（dev 环境，3 分钟走查）**
+- [x] **Step 5: 手动冒烟（dev 环境，3 分钟走查）**
 
 Run: `pnpm dev:api`（另终端）+ `pnpm dev:web`，浏览器 :5173 以 admin 登录 → 任一项目详情 → 右栏「项目资料」见「可访问用户」卡：搜索添加用户 → 保存 → tag 回显；移除 → 保存 → 消失；user 账号登录 → 无此卡。
 Expected: 闭环可用（delta spec「名单段操作闭环」）。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add apps/web/src/api.ts apps/web/src/views/ProjectDetailView.vue
