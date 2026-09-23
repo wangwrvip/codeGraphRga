@@ -373,7 +373,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 2 的 `Viewer`（`@kb/kb-core`）；既有 `SessionUser`（`apps/api/src/auth/sessions.guard.ts:8-12`，结构上满足 Viewer）。
 - Produces: `ProjectsService.list(viewer?: Viewer): Promise<ProjectViewDto[]>`——viewer 为 user 时只回名单命中项目（无命中 = 空数组）；不传（admin 控制器 `apps/api/src/projects/projects.controller.ts:10` 的 `this.projects.list()`）恒全量，**该调用处不改**。`GET /projects` user 响应收窄（web 全部项目下拉随之自动收窄，Design §4.3）。
 
-- [ ] **Step 1: 写失败集成测试**
+- [x] **Step 1: 写失败集成测试**
 
 `apps/api/test/project-access-list.int.spec.ts`（harness 照抄 `apps/api/test/users-admin.int.spec.ts`：`describe.skipIf(process.env.KB_IT !== '1')`、beforeAll 里 `KB_PG_DB=kb_test` + createDataSource + runMigrations + 建夹具 + NestFactory.create(AppModule) + session 中间件，afterAll 清理）：
 
@@ -506,12 +506,12 @@ d('GET /projects 按请求者过滤（集成）', () => {
 
 （夹具写法允许微调（如改参数顺序/循环样式），断言文案与期望结果不允许。）
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/project-access-list.int.spec.ts --no-file-parallelism`
 Expected: FAIL——user2 用例拿到两个项目（当前 `list()` 无过滤，`/projects` 全量返回）。
 
-- [ ] **Step 3: 实现 service 过滤 + 控制器传 viewer**
+- [x] **Step 3: 实现 service 过滤 + 控制器传 viewer**
 
 `apps/api/src/projects/projects.service.ts`——`list()` 改为（import 区补 `import type { Viewer } from '@kb/kb-core';`）：
 
@@ -555,12 +555,12 @@ export class ProjectsReadController {
 
 （`apps/api/src/projects/projects.controller.ts` 的 `list()` 调用 `this.projects.list()` 不传 viewer——管理端恒全量，Design §4.2。）
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/project-access-list.int.spec.ts --no-file-parallelism`
 Expected: PASS（4 个用例全绿）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/api/src/projects/projects.service.ts apps/api/src/projects/projects.read.controller.ts apps/api/test/project-access-list.int.spec.ts
