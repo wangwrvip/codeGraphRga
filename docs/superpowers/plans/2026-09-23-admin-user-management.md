@@ -1233,7 +1233,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: Task 6/7 产生的 `sync_events` 审计行（`kind='user-admin'`、`project_id IS NULL`）。
 
-- [ ] **Step 1：追加审计断言段**
+- [x] **Step 1：追加审计断言段**
 
 users-admin.int.spec.ts 末尾追加：
 
@@ -1269,12 +1269,12 @@ users-admin.int.spec.ts 末尾追加：
   });
 ```
 
-- [ ] **Step 2：跑通全文件 + auth-matrix 回归**
+- [x] **Step 2：跑通全文件 + auth-matrix 回归**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/users-admin.int.spec.ts apps/api/test/auth-matrix.int.spec.ts --no-file-parallelism`
 Expected: PASS（auth-matrix 既有角色矩阵在 RolesGuard 复用 req.user 后全绿——design §8 的回归要求）。
 
-- [ ] **Step 3：Commit**
+- [x] **Step 3：Commit**
 
 ```bash
 git add apps/api/test/users-admin.int.spec.ts
