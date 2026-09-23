@@ -1251,7 +1251,7 @@ users-admin.int.spec.ts 末尾追加：
         expect(r.project_id).toBeNull();   // 平台级事件不属于任何项目
         // detail 白名单 {action, targetUserId, username}（create 另有 role）：绝不含密码、不含邮箱明文
         const s = JSON.stringify(r.detail);
-        expect(s).not.toContain('password');
+        expect(s).not.toContain('"password"');   // 带引号 token：检「无 password 键」，不误伤 action 枚举值 reset-password
         expect(s).not.toContain('alice-pw-123');
         expect(s).not.toContain('alice-pw-456');
         expect(s).not.toContain('@example.com');
