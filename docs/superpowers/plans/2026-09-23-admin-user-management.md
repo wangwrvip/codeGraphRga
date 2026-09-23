@@ -609,7 +609,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Produces: `create(body: unknown): Promise<UserAdminItem>`——校验失败 400（BadRequestException），重名 409（ConflictException「用户名已存在」）。
 - Produces: `assertUsername/assertPassword/assertEmail/assertRole`（users.validation.ts，Task 7 复用）。
 
-- [ ] **Step 1：先写校验包装**
+- [x] **Step 1：先写校验包装**
 
 Create `apps/api/src/users/users.validation.ts`：
 
@@ -651,7 +651,7 @@ export function assertRole(value: unknown): UserRole {
 }
 ```
 
-- [ ] **Step 2：建集测文件（先写失败的 POST 段）**
+- [x] **Step 2：建集测文件（先写失败的 POST 段）**
 
 Create `apps/api/test/users-admin.int.spec.ts`（骨架仿 subscriptions.int.spec.ts：真实 PG kb_test + 真实 AppModule，全局两 guard 生效）：
 
@@ -778,12 +778,12 @@ d('用户生命周期管理 API（集成）', () => {
 });
 ```
 
-- [ ] **Step 3：跑集测确认失败**
+- [x] **Step 3：跑集测确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/users-admin.int.spec.ts --no-file-parallelism`
 Expected: FAIL——POST /admin/users 404（路由不存在）。
 
-- [ ] **Step 4：实现 service.create + controller**
+- [x] **Step 4：实现 service.create + controller**
 
 `apps/api/src/users/users.service.ts`：顶部 import 区改为（新增 bcrypt、writeAudit、UserRole 已有则不重复）：
 
@@ -883,12 +883,12 @@ export class UsersController {
 
 （`list` 的返回类型注解本步先删掉 `Promise<UserBrief[]>`、改回推断——Task 8 会把 list 统一为 `UserAdminItem[]`；`UserBrief` import 相应从 controller 移除。）
 
-- [ ] **Step 5：跑集测确认通过**
+- [x] **Step 5：跑集测确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/users-admin.int.spec.ts --no-file-parallelism`
 Expected: PASS（POST 段全部用例）。
 
-- [ ] **Step 6：Commit**
+- [x] **Step 6：Commit**
 
 ```bash
 git add apps/api/src/users/users.validation.ts apps/api/src/users/users.service.ts apps/api/src/users/users.controller.ts apps/api/test/users-admin.int.spec.ts

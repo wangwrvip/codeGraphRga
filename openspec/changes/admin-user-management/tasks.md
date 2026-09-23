@@ -8,7 +8,7 @@
 
 ## 2. API：用户生命周期
 
-- [ ] 2.1 `POST /admin/users`：用户名唯一（409）、密码 ≥8（400）、邮箱形状与 ≤256（400）、role 可选默认 user；bcrypt cost 12；创建后可登录
+- [x] 2.1 `POST /admin/users`：用户名唯一（409）、密码 ≥8（400）、邮箱形状与 ≤256（400）、role 可选默认 user；bcrypt cost 12；创建后可登录
 - [ ] 2.2 `PATCH /admin/users/:id`：`password`（重置，旧密码失效）/ `email`（UPSERT user_notify_prefs kind=email）/ `disabled`（停用/启用）部分更新语义；拒绝停用自身（400）
 - [ ] 2.3 `GET /admin/users` 扩展回显 `email`（取 notify-prefs）与 `disabled`；显式列 SELECT 纪律不变（永不回 password_hash）
 - [ ] 2.4 账号管理写操作审计：动作与目标用户记档，不含密码材料（kind 命名按 Design Doc）
