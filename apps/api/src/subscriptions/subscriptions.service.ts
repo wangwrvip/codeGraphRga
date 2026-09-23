@@ -1,6 +1,7 @@
 import { BadRequestException, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { SubscriptionEntity } from '@kb/db';
+import { canAccess, type Viewer } from '@kb/kb-core';
 import { CHANNEL_KINDS, isValidPattern, type ChannelKind } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 
@@ -59,17 +60,29 @@ function isUniqueViolation(e: unknown): boolean {
 export class SubscriptionsService {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
-  async listMine(userId: number): Promise<SubscriptionView[]> {
-    const rows = (await this.ds.query(
-      `SELECT s.id, s.project_id, s.path_pattern,
-              p.slug AS project_slug, p.name AS project_name, pr.slug AS product_slug
+  async listMine(userId: number, viewer?: Viewer): Promise<SubscriptionView[]> {
+    const rows = (await (viewer && viewer.role === 'user'
+      ? this.ds.query(
+        `SELECT s.id, s.project_id, s.path_pattern,
+                p.slug AS project_slug, p.name AS project_name, pr.slug AS product_slug
+         FROM subscriptions s
+         JOIN projects p ON p.id = s.project_id
+         JOIN products pr ON pr.id = p.product_id
+         JOIN project_user_access pua ON pua.project_id = s.project_id AND pua.user_id = $2
+        WHERE s.user_id=$1
+        ORDER BY s.id`,
+        [userId, viewer.id],
+      )
+      : this.ds.query(
+        `SELECT s.id, s.project_id, s.path_pattern,
+                p.slug AS project_slug, p.name AS project_name, pr.slug AS product_slug
          FROM subscriptions s
          JOIN projects p ON p.id = s.project_id
          JOIN products pr ON pr.id = p.product_id
         WHERE s.user_id=$1
         ORDER BY s.id`,
-      [userId],
-    )) as Array<{
+        [userId],
+      ))) as Array<{
       id: number;
       project_id: number;
       path_pattern: string;
@@ -94,7 +107,7 @@ export class SubscriptionsService {
    * 可用性防线：本端点对任何登录用户开放，而通知与评审 worker 都是 `concurrency: 1`，
    * 一条深回溯 pattern 就能让所有人的通知与评审路由停摆。
    */
-  async add(userId: number, projectId: number, pathPattern?: string): Promise<{ id: number }> {
+  async add(userId: number, projectId: number, pathPattern?: string, viewer?: Viewer): Promise<{ id: number }> {
     if (!Number.isInteger(projectId) || projectId <= 0) throw new BadRequestException('缺少或非法的 projectId');
     const pattern = typeof pathPattern === 'string' ? pathPattern.trim() : '';
     if (!isValidPattern(pattern)) {
@@ -103,6 +116,11 @@ export class SubscriptionsService {
       );
     }
     await this.assertProject(projectId);
+
+    // group-project-access：项目不可见与不存在同形 404（硬约束 2）
+    if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, projectId))) {
+      throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
+    }
 
     try {
       const rows = (await this.ds.query(

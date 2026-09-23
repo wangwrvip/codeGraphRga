@@ -4,6 +4,8 @@ import type { DataSource } from 'typeorm';
 import type { DiffFile } from '@kb/shared';
 import type { ReviewEntity } from '@kb/db';
 import type { UserRole } from '@kb/shared';
+import { canAccess } from '@kb/kb-core';
+import type { SessionUser } from '../auth/sessions.guard';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { HistoryService } from '../history/history.service';
 import { ReviewsService, type ReviewsPageView } from './reviews.service';
@@ -45,6 +47,7 @@ export class ReviewsController {
       mine: query.mine,
       page: query.page,
       pageSize: query.pageSize,
+      viewer: req.user as SessionUser,
     });
   }
 
@@ -53,13 +56,15 @@ export class ReviewsController {
    * 登录可读（同 transition 口径：本控制器不加 `@Roles`）。
    */
   @Get(':id')
-  detail(@Param('id', ParseIntPipe) id: number): Promise<ReviewDetailView> {
+  async detail(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<ReviewDetailView> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
     return this.comments.detail(id);
   }
 
   /** 评论列表（按 id 升序，含 AI 与人工混排；AI 的 authorName 为 null）。评审不存在 → 404（服务层判定） */
   @Get(':id/comments')
-  listComments(@Param('id', ParseIntPipe) id: number): Promise<ReviewCommentView[]> {
+  async listComments(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<ReviewCommentView[]> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
     return this.comments.list(id);
   }
 
@@ -72,11 +77,12 @@ export class ReviewsController {
    * **不触发状态流转**：评论是表达意见，流转是行使结论权，两者的权限口径不同（见服务头注释）。
    */
   @Post(':id/comments')
-  addComment(
+  async addComment(
     @Req() req: Request,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateReviewCommentDto,
   ): Promise<ReviewCommentView> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
     const authorId = req.session.userId as number;   // 全局 SessionsGuard 已保证存在
     return this.comments.addHuman(id, authorId, { path: dto.path, line: dto.line, body: dto.body });
   }
@@ -89,7 +95,8 @@ export class ReviewsController {
    * 得到 503——那会把「没有这条评审」误报成「svn 挂了」。
    */
   @Get(':id/diff')
-  async diff(@Param('id', ParseIntPipe) id: number): Promise<DiffFile[]> {
+  async diff(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<DiffFile[]> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
     const review = await this.comments.detail(id);
     return this.history.commitDiff(review.review.projectId, review.review.revision);
   }
@@ -100,7 +107,8 @@ export class ReviewsController {
    * 登录可读；评审不存在 404（服务层判定）。
    */
   @Get(':id/files')
-  files(@Param('id', ParseIntPipe) id: number): Promise<ReviewFilesView> {
+  async files(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<ReviewFilesView> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
     return this.reviewFiles.files(id);
   }
 
@@ -110,12 +118,15 @@ export class ReviewsController {
    */
   @Get(':id/file-diff')
   fileDiff(
+    @Req() req: Request,
     @Param('id', ParseIntPipe) id: number,
     @Query('path') path?: string,
   ): Promise<ReviewFileDiffView> {
-    const p = path?.trim();
-    if (!p) throw new BadRequestException('path 必填（取列表接口返回的 files[].path）');
-    return this.reviewFiles.fileDiff(id, p);
+    return this.assertReviewVisible(id, req.user as SessionUser).then(() => {
+      const p = path?.trim();
+      if (!p) throw new BadRequestException('path 必填（取列表接口返回的 files[].path）');
+      return this.reviewFiles.fileDiff(id, p);
+    });
   }
 
   @Post(':id/transition')
@@ -125,6 +136,7 @@ export class ReviewsController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: TransitionReviewDto,
   ): Promise<ReviewEntity> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
     const actorId = req.session.userId as number;   // 全局 SessionsGuard 已保证存在
     return this.reviews.transition(id, actorId, await this.actorRoleOf(actorId), dto.to, dto.comment);
   }
@@ -142,6 +154,7 @@ export class ReviewsController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RerunAiReviewDto,
   ): Promise<{ queued: true; jobId: string }> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
     const role = await this.actorRoleOf(req.session.userId as number);
     if (role !== 'admin') throw new HttpException('仅管理员可重新初审', HttpStatus.FORBIDDEN);
     return this.reviews.rerunAi(id, dto.engine);
@@ -154,5 +167,16 @@ export class ReviewsController {
     // session 指向一个已不存在的用户（被删号）：当作未登录，而不是降级成普通用户继续走
     if (!role) throw new HttpException('登录用户不存在', HttpStatus.UNAUTHORIZED);
     return role;
+  }
+
+  /** group-project-access：评审行 → 所属项目对请求者可见（404 同形，硬约束 2）。
+   *  admin 直放；评审行不存在时不拦——「评审不存在」的 404 语义留给既有服务层。 */
+  private async assertReviewVisible(reviewId: number, user: SessionUser): Promise<void> {
+    if (user.role === 'admin') return;
+    const rows = (await this.ds.query(`SELECT project_id FROM reviews WHERE id=$1`, [reviewId])) as Array<{ project_id: number }>;
+    if (!rows[0]) return;
+    if (!(await canAccess(this.ds, { id: user.id, role: user.role }, Number(rows[0].project_id)))) {
+      throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
+    }
   }
 }

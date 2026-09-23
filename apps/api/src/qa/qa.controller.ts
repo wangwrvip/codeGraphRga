@@ -6,6 +6,7 @@ import { QaService } from './qa.service';
 import { QaSessionService } from './qa-session.service';
 import { AskQaDto, CreateSessionDto, ListSessionsQueryDto } from './dto';
 import { sseEncode } from './sse-encode';
+import type { SessionUser } from '../auth/sessions.guard';
 
 /**
  * QA 端点族（全部登录态——全局 SessionsGuard 兜 401，不加 @Public/@Roles）。
@@ -53,22 +54,22 @@ export class QaController {
 
   @Get('qa/sessions')
   list(@Req() req: Request, @Query() query: ListSessionsQueryDto) {
-    return this.sessionSvc.list(req.session.userId as number, query.projectId);
+    return this.sessionSvc.list(req.session.userId as number, query.projectId, req.user as SessionUser);
   }
 
   @Post('qa/sessions')
   create(@Req() req: Request, @Body() dto: CreateSessionDto) {
-    return this.sessionSvc.create(req.session.userId as number, dto.projectId);
+    return this.sessionSvc.create(req.session.userId as number, dto.projectId, req.user as SessionUser);
   }
 
   @Get('qa/sessions/:id')
   detail(@Req() req: Request, @Param('id', ParseIntPipe) sessionId: number) {
-    return this.sessionSvc.getWithMessages(req.session.userId as number, sessionId);
+    return this.sessionSvc.getWithMessages(req.session.userId as number, sessionId, req.user as SessionUser);
   }
 
   @Delete('qa/sessions/:id')
   @HttpCode(204)
   async remove(@Req() req: Request, @Param('id', ParseIntPipe) sessionId: number): Promise<void> {
-    await this.sessionSvc.remove(req.session.userId as number, sessionId);
+    await this.sessionSvc.remove(req.session.userId as number, sessionId, req.user as SessionUser);
   }
 }

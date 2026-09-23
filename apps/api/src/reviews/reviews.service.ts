@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { ReviewCommentEntity, ReviewEntity } from '@kb/db';
+import { visibleProjectIds, type Viewer } from '@kb/kb-core';
 import type { AiEngine, UserRole } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { AiReviewQueueService } from '../queue/ai-review-queue.service';
@@ -155,15 +156,29 @@ export class ReviewsService {
     mine?: boolean;
     page?: number;
     pageSize?: number;
+    viewer?: Viewer;
   }): Promise<ReviewsPageView> {
     const page = clampInt(input.page, 1, Number.MAX_SAFE_INTEGER, 1);
     const pageSize = clampInt(input.pageSize, 1, MAX_REVIEW_PAGE_SIZE, DEFAULT_REVIEW_PAGE_SIZE);
+
+    // group-project-access：user 按可见项目集过滤（design §4.2）；可见集空 → 免查库直接空页
+    let visible: number[] | null = null;
+    if (input.viewer && input.viewer.role === 'user') {
+      visible = await visibleProjectIds(this.ds, input.viewer);
+      if (visible !== null && visible.length === 0) {
+        return { total: 0, page, pageSize, items: [] };
+      }
+    }
 
     const cond: string[] = [];
     const params: unknown[] = [];
     if (input.projectId !== undefined) {
       params.push(input.projectId);
       cond.push(`r.project_id = $${params.length}`);
+    }
+    if (visible !== null) {
+      params.push(visible);
+      cond.push(`r.project_id = ANY($${params.length}::int[])`);
     }
     if (input.status) {
       params.push(input.status);

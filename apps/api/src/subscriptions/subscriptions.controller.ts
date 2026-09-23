@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Put, Req } from '@nestjs/common';
 import type { Request } from 'express';
+import type { SessionUser } from '../auth/sessions.guard';
 import { SubscriptionsService, type PrefView, type SubscriptionView } from './subscriptions.service';
 
 /** POST /subscriptions 的 body。`userId` 即便传了也不读（见控制器注释） */
@@ -25,14 +26,14 @@ export class SubscriptionsController {
 
   @Get()
   list(@Req() req: Request): Promise<SubscriptionView[]> {
-    return this.subs.listMine(this.userId(req));
+    return this.subs.listMine(this.userId(req), req.user as SessionUser);
   }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
   add(@Req() req: Request, @Body() dto: AddSubscriptionDto): Promise<{ id: number }> {
     // dto.userId 刻意不读：写入的永远是 session 用户
-    return this.subs.add(this.userId(req), dto?.projectId as number, dto?.pathPattern);
+    return this.subs.add(this.userId(req), dto?.projectId as number, dto?.pathPattern, req.user as SessionUser);
   }
 
   @Delete(':id')

@@ -1,8 +1,9 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { In } from 'typeorm';
 import type { DataSource, Repository } from 'typeorm';
 import type { QaCitation } from '@kb/shared';
 import { QA_SESSION_TITLE_MAX } from '@kb/shared';
-import { getProjectRowCore, ProjectNotFoundError } from '@kb/kb-core';
+import { canAccess, getProjectRowCore, ProjectNotFoundError, visibleProjectIds, type Viewer } from '@kb/kb-core';
 import { QaMessageEntity, QaSessionEntity } from '@kb/db';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import type { QaHistoryTurn } from './assemble-context';
@@ -49,39 +50,59 @@ export class QaSessionService {
     return this.ds.getRepository(QaMessageEntity);
   }
 
-  /** 创建会话（title 初始「新会话」）；项目不存在 → 404（中性错误在 api 边界映射） */
-  async create(userId: number, projectId: number): Promise<{ id: number }> {
+  /** 创建会话；项目不存在**或对 viewer 不可见** → 404「项目不存在」（同形，防枚举） */
+  async create(userId: number, projectId: number, viewer?: Viewer): Promise<{ id: number }> {
     try {
       await getProjectRowCore(this.ds, projectId);
     } catch (e) {
       if (e instanceof ProjectNotFoundError) throw new NotFoundException('项目不存在');
       throw e;
     }
+    if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, projectId))) {
+      throw new NotFoundException('项目不存在');
+    }
     const saved = await this.sessions.insert({ userId, projectId, title: '新会话' });
     return { id: saved.identifiers[0].id as number };
   }
 
-  /** 本人会话列表（projectId 可选过滤），id 倒序 */
-  async list(userId: number, projectId?: number): Promise<QaSessionSummary[]> {
-    const rows = await this.sessions.find({
-      where: projectId === undefined ? { userId } : { userId, projectId },
-      order: { id: 'DESC' },
-    });
+  /** 本人会话列表（projectId 可选过滤），id 倒序；user 追加可见项目集过滤 */
+  async list(userId: number, projectId: number | undefined, viewer?: Viewer): Promise<QaSessionSummary[]> {
+    let visible: number[] | null = null;
+    if (viewer && viewer.role === 'user') {
+      visible = await visibleProjectIds(this.ds, viewer);
+      if (visible !== null) {
+        if (visible.length === 0) return [];
+        if (projectId !== undefined && !visible.includes(projectId)) return [];
+      }
+    }
+    const where = visible
+      ? { userId, projectId: In(visible) }
+      : projectId === undefined
+        ? { userId }
+        : { userId, projectId };
+    const rows = await this.sessions.find({ where, order: { id: 'DESC' } });
     return rows.map(toSummary);
   }
 
-  /** 本人会话 + 全量消息（id 升序）；非本人/不存在 → 404 不区分原因 */
-  async getWithMessages(userId: number, sessionId: number): Promise<{ session: QaSessionSummary; messages: QaMessageView[] }> {
+  /** 本人会话 + 全量消息（id 升序）；非本人/不存在 → 404 不区分原因；本人会话但项目不可见 → 404「项目不存在」 */
+  async getWithMessages(userId: number, sessionId: number, viewer?: Viewer): Promise<{ session: QaSessionSummary; messages: QaMessageView[] }> {
     const session = await this.sessions.findOne({ where: { id: sessionId, userId } });
     if (!session) throw new NotFoundException('会话不存在');
+    if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, session.projectId))) {
+      throw new NotFoundException('项目不存在');
+    }
     const rows = await this.messages.find({ where: { sessionId }, order: { id: 'ASC' } });
     return { session: toSummary(session), messages: rows.map(toMessageView) };
   }
 
-  /** 删除会话：直接删行；qa_cache 不动（§5.7——缓存键含 maxRev/指纹，跨会话命中是特性） */
-  async remove(userId: number, sessionId: number): Promise<void> {
-    const result = await this.sessions.delete({ id: sessionId, userId });
-    if (!result.affected) throw new NotFoundException('会话不存在');
+  /** 删除会话：直接删行；qa_cache 不动（§5.7——缓存键含 maxRev/指纹，跨会话命中是特性）。本人会话但项目不可见 → 404「项目不存在」 */
+  async remove(userId: number, sessionId: number, viewer?: Viewer): Promise<void> {
+    const session = await this.sessions.findOne({ where: { id: sessionId, userId } });
+    if (!session) throw new NotFoundException('会话不存在');
+    if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, session.projectId))) {
+      throw new NotFoundException('项目不存在');
+    }
+    await this.sessions.delete({ id: sessionId, userId });
   }
 
   /** 追加用户消息 */
