@@ -2,6 +2,7 @@
 change: admin-user-management
 design-doc: docs/superpowers/specs/2026-09-23-admin-user-management-design.md
 base-ref: fe4b09ca72392f3958c5402d2a2c36c1efcf7e54
+archived-with: 2026-09-23-admin-user-management
 ---
 
 # 管理员账号生命周期管理 实施计划

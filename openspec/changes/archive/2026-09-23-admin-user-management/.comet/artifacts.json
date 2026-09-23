@@ -1,0 +1,9 @@
+{
+  "openspec_proposal": "openspec/changes/admin-user-management/proposal.md",
+  "openspec_design": "openspec/changes/admin-user-management/design.md",
+  "openspec_tasks": "openspec/changes/admin-user-management/tasks.md",
+  "openspec_delta_spec": "openspec/changes/admin-user-management/specs/kb-auth-credentials/spec.md",
+  "handoff_context": "openspec/changes/admin-user-management/.comet/handoff/design-context.json",
+  "handoff_markdown": "openspec/changes/admin-user-management/.comet/handoff/design-context.md",
+  "archive_directory": "openspec/changes/archive/2026-09-23-admin-user-management"
+}

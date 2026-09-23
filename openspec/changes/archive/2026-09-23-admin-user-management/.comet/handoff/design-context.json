@@ -1,0 +1,15 @@
+{
+  "change": "admin-user-management",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "3507e81ca22eafc6b8d175625b05c79462c1744c485eb9f022c1bf211ebf2586",
+  "files": [
+    { "path": "openspec/changes/admin-user-management/proposal.md", "sha256": "b5750916ed63975746ed0f33bfbe1b503a71960631f888b234ea4a786e0e50c9" },
+    { "path": "openspec/changes/admin-user-management/design.md", "sha256": "9023393f5b254e3cf484fbfc08d7acc84b80b03118c570b75435c0490c5f37cd" },
+    { "path": "openspec/changes/admin-user-management/tasks.md", "sha256": "dc752bbaf10740b951eed2152e9720e363b6bc6921612215ad1ab950db1499be" },
+    { "path": "openspec/changes/admin-user-management/specs/kb-auth-credentials/spec.md", "sha256": "849cba954df852f1b6fd1c0f98774520bfe1b0b5ad8cfc8f2eb6380128a84352" },
+    { "path": "openspec/changes/admin-user-management/specs/kb-user-admin/spec.md", "sha256": "fd89cb3ec3a61003beea6086d7fbfb23dfc921d2ca968bfcea4a56e9a157e3a2" }
+  ]
+}
