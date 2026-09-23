@@ -1298,7 +1298,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   - `createUser(body: { username: string; password: string; email: string; role?: 'admin' | 'user' }): Promise<UserAdminItem>`
   - `updateUser(id: number, body: { password?: string; email?: string; disabled?: boolean }): Promise<UserAdminItem>`
 
-- [ ] **Step 1：api.ts 追加用户管理段**
+- [x] **Step 1：api.ts 追加用户管理段**
 
 在 `apps/web/src/api.ts` 文件末尾（通知中心段之后）追加：
 
@@ -1332,12 +1332,12 @@ export function updateUser(id: number, body: { password?: string; email?: string
 }
 ```
 
-- [ ] **Step 2：类型检查通过**
+- [x] **Step 2：类型检查通过**
 
 Run: `pnpm --filter @kb/web exec vue-tsc --noEmit`
 Expected: 0 错误（纯新增，无既有引用变化）。
 
-- [ ] **Step 3：Commit**
+- [x] **Step 3：Commit**
 
 ```bash
 git add apps/web/src/api.ts
