@@ -2,6 +2,8 @@
 comet_change: group-project-access
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-23-group-project-access
+status: final
 ---
 
 # Design Doc: group-project-access（按项目的用户访问白名单）

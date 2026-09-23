@@ -2,6 +2,7 @@
 change: group-project-access
 design-doc: docs/superpowers/specs/2026-09-23-group-project-access-design.md
 base-ref: 06a97974287951dafcd9ca924fde65b3f33040a7
+archived-with: 2026-09-23-group-project-access
 ---
 
 # 按项目的用户访问白名单（group-project-access）实施计划
@@ -2282,9 +2283,3 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 2. **tasks.md 覆盖**：1.1→T1、1.2→T2、2.1/2.2→T6、2.3→T7、3.1→T3、3.2→T4+T5、3.3→T8、3.4→T9、4.1/4.2→T11、5.1→T14、5.2→T13（前置夹具适配 T10）、5.3→T14；另含 Design §4.3 指定的 ProjectListView 顺手修复（T12）。14/14 全覆盖。
 3. **占位符**：全文无 TBD/TODO/「稍后实现」；所有代码步骤给出完整代码；所有测试步骤给出断言文案与期望结果。
 4. **任务间一致性**：`Viewer`/`canAccess`/`visibleProjectIds`/`parseUserIds`/`ProjectAccessGuard`/`toViewer`/`getProjectAccess`/`putProjectAccess`/`ProjectAccessItem` 在定义任务与消费任务中签名一致；「项目不存在」错误文案在守卫/断言/service 三处逐字一致（硬约束 2）；同文件多处改动均归入同一任务或明确先后（qa.controller.ts：T4 挂守卫 → T5 传 viewer；projects.read.controller.ts：T3 传 viewer → T4 挂守卫）。
-
-
-
-
-
-
