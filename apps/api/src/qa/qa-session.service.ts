@@ -76,7 +76,7 @@ export class QaSessionService {
       }
     }
     const where = visible
-      ? { userId, projectId: In(visible) }
+      ? { userId, projectId: projectId ?? In(visible) }
       : projectId === undefined
         ? { userId }
         : { userId, projectId };
