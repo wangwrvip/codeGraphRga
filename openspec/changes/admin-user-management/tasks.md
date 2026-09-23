@@ -3,8 +3,8 @@
 ## 1. 数据与鉴权基础
 
 - [x] 1.1 migration：`users` 表加列 `disabled boolean NOT NULL DEFAULT false`（含回滚脚本），跑通 `pnpm migrate`
-- [ ] 1.2 鉴权路径停用校验：登录拒绝停用账号；既有会话在账号停用后立即失效（401）——挂载点与 RolesGuard 查库合并按 Design Doc 细化
-- [ ] 1.3 集成测试覆盖：停用登录被拒 / 既有会话失效 / 启用恢复（挂到既有 auth-matrix 集测风格）
+- [x] 1.2 鉴权路径停用校验：登录拒绝停用账号；既有会话在账号停用后立即失效（401）——挂载点与 RolesGuard 查库合并按 Design Doc 细化
+- [x] 1.3 集成测试覆盖：停用登录被拒 / 既有会话失效 / 启用恢复（挂到既有 auth-matrix 集测风格）
 
 ## 2. API：用户生命周期
 

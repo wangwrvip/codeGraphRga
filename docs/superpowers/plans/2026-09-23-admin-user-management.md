@@ -307,7 +307,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 1 的 `users.disabled` 列。
 - Produces: `verify()` 对「密码正确但停用」的账号抛 `401「账号已停用」`（文案只对持正确口令的人可见）；`me()` 对停用用户 401。
 
-- [ ] **Step 1：先写失败测试**
+- [x] **Step 1：先写失败测试**
 
 auth-matrix 末尾追加：
 
@@ -330,12 +330,12 @@ auth-matrix 末尾追加：
   });
 ```
 
-- [ ] **Step 2：跑测试确认失败**
+- [x] **Step 2：跑测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts --no-file-parallelism`
 Expected: FAIL——第一个用例：当前停用账号用正确密码能登录成功（200）。
 
-- [ ] **Step 3：改 AuthService.verify**
+- [x] **Step 3：改 AuthService.verify**
 
 `apps/api/src/auth/auth.service.ts` 的 `verify` 方法替换为（SELECT 加 `disabled`，密码验对后再判停用）：
 
@@ -354,7 +354,7 @@ Expected: FAIL——第一个用例：当前停用账号用正确密码能登录
   }
 ```
 
-- [ ] **Step 4：改 AuthService.me**
+- [x] **Step 4：改 AuthService.me**
 
 `me` 方法替换为（同步校验，防御性双闸——SessionsGuard 已在前面拦掉，这里兜 session 直连场景）：
 
@@ -371,12 +371,12 @@ Expected: FAIL——第一个用例：当前停用账号用正确密码能登录
   }
 ```
 
-- [ ] **Step 5：跑测试确认通过**
+- [x] **Step 5：跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts --no-file-parallelism`
 Expected: PASS（全部用例含 Task 2 的 4 个新用例）。
 
-- [ ] **Step 6：Commit**
+- [x] **Step 6：Commit**
 
 ```bash
 git add apps/api/src/auth/auth.service.ts apps/api/test/auth-matrix.int.spec.ts
