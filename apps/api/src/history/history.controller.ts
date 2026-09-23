@@ -1,9 +1,11 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { clampInt } from '../search/clamp';
+import { ProjectAccessGuard } from '../projects/access.guard';
 import { HistoryService } from './history.service';
 
 /** 登录可读；diff/compare 见 Task 7 */
 @Controller('projects')
+@UseGuards(ProjectAccessGuard)
 export class HistoryController {
   constructor(private readonly history: HistoryService) {}
 

@@ -1,7 +1,8 @@
-import { Controller, Get, Inject, Param, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Inject, Param, ParseIntPipe, UseGuards } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { DATA_SOURCE } from '@kb/db';
 import { getProjectRow } from '../common/project-row';
+import { ProjectAccessGuard } from '../projects/access.guard';
 import { ImpactService } from './impact.service';
 
 /**
@@ -9,6 +10,7 @@ import { ImpactService } from './impact.service';
  * 路径与 HistoryController 同挂 `projects`，但方法级路径不同（`.../impact` 后缀），无冲突。
  */
 @Controller('projects')
+@UseGuards(ProjectAccessGuard)
 export class ImpactController {
   constructor(
     @Inject(DATA_SOURCE) private readonly ds: DataSource,

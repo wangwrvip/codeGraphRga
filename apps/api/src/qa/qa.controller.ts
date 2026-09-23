@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { ProjectAccessGuard } from '../projects/access.guard';
 import { QaConcurrency } from './qa-concurrency';
 import { QaService } from './qa.service';
 import { QaSessionService } from './qa-session.service';
@@ -21,6 +22,8 @@ export class QaController {
   ) {}
 
   @Post('projects/:id/qa')
+  // 仅方法级挂项目守卫：类级会把 qa/sessions/:id 的会话 id 误当项目 id（该族拦截在 Task 5）
+  @UseGuards(ProjectAccessGuard)
   async ask(
     @Param('id', ParseIntPipe) projectId: number,
     @Body() dto: AskQaDto,
