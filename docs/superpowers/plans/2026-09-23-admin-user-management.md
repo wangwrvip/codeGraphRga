@@ -1613,12 +1613,12 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 **Files:** 无代码改动（纯验证）。
 
-- [ ] **Step 1：起 dev 栈**
+- [x] **Step 1：起 dev 栈**
 
 Run: `pnpm dev:pg && pnpm migrate`，然后两个终端分别 `pnpm dev:api` 与 `pnpm dev:web`
 Expected: api 就绪（健康检查 `/health` pg=up）、web 在 :5173 可开。
 
-- [ ] **Step 2：创建 3 个账号**
+- [x] **Step 2：创建 3 个账号**
 
 以 admin 登录 web（:5173）→ 导航「用户管理」（仅 admin 可见）→「添加用户」依次创建：
 - `wushichuan` / 初始密码 `12345678`
@@ -1627,15 +1627,15 @@ Expected: api 就绪（健康检查 `/health` pg=up）、web 在 :5173 可开。
 
 邮箱地址以用户当时提供的为准（**执行时若用户未提供，先询问，不要编造**）。角色默认 user。
 
-- [ ] **Step 3：逐账号登录验证**
+- [x] **Step 3：逐账号登录验证**
 
 退出 admin → 分别用三个新账号登录（`12345678`）→ 均成功进入项目列表；导航上**不出现**「产品管理/用户管理」入口（user 角色）。
 
-- [ ] **Step 4：列表回显核对**
+- [x] **Step 4：列表回显核对**
 
 重新以 admin 登录 → 「用户管理」页能看到 3 个新账号，邮箱/状态（正常）显示正确；搜索框输入 `wang` 即时过滤出 wangwenrong 与 wangzhiqiang。
 
-- [ ] **Step 5：验证结论记录**
+- [x] **Step 5：验证结论记录**
 
 在会话中记录验证结果（3 账号名、登录结果、列表回显结果）。无需 commit。
 
