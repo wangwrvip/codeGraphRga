@@ -1568,7 +1568,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   - kb_explore / kb_svn_history：resolveProject 命中后加 `canAccess` 断言，未授权返回与「项目不存在」**同文本**的 isError 输出（`项目不存在（引用：<ref>）…`，不泄露项目真实存在性）。
   - kb_projects：user 只回可见项目（total 同步收窄）；kb_projects 不写审计边界维持。
 
-- [ ] **Step 1: 写失败集成测试**
+- [x] **Step 1: 写失败集成测试**
 
 `apps/mcp/test/mcp-project-access.int.spec.ts`（harness 照抄 `apps/mcp/test/mcp-tools.int.spec.ts`：`KB_IT=1` gate、createDataSource(kb_test)+runMigrations、夹具产品/项目/`sync_events` 行、InMemoryTransport + `registerTools(server, deps, ctx)`；cg/svn/run 用 fake——本 spec 不触达检索/diff 的成功路径，fake 只需兜底不抛）：
 
@@ -1648,12 +1648,12 @@ it('admin 短路：kb_explore 直连任意项目不做名单判定（canAccess �
 
 （夹具建项目时 `index_status='ready'` 且不建 .codegraph 目录时 kb_explore admin 路径会走索引断言——用例断言的是「不出现项目不存在」，两条分支都满足；如需确定性可照 mcp-tools 先例建假 .codegraph 库。）
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/mcp/test/mcp-project-access.int.spec.ts --no-file-parallelism`
 Expected: FAIL——`registerTools` 的 ctx 类型缺 role（TS 编译错）或 kb_projects 未过滤 total=2。
 
-- [ ] **Step 3: 实现 MCP 拦截**
+- [x] **Step 3: 实现 MCP 拦截**
 
 `apps/mcp/src/tools/types.ts`——import 行改 `import { listProjectMetas, type CliRunner, type Viewer } from '@kb/kb-core';`，接口与函数改为：
 
@@ -1744,7 +1744,7 @@ export async function kbProjects(deps: ToolDeps, ctx: ToolContext): Promise<Tool
 - `apps/mcp/test/mcp-tools.int.spec.ts:170`：`registerTools(server, deps, { userId: 1 });` → `registerTools(server, deps, { userId: 1, role: 'admin' });`（该 spec 的夹具项目不在任何名单里，用 admin 保证既有断言全部不变）。
 - `apps/mcp/test/mcp-smoke.int.spec.ts:139`：同样补 `role: 'admin'`。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/mcp/test/mcp-project-access.int.spec.ts --no-file-parallelism`
 Expected: PASS（5 个用例绿）。
@@ -1755,7 +1755,7 @@ Expected: PASS（既有用例零回归——admin ctx 下行为不变）。
 Run: `pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/mcp/src/tools/types.ts apps/mcp/src/tools/kb-explore.ts apps/mcp/src/tools/kb-svn-history.ts apps/mcp/src/tools/kb-projects.ts apps/mcp/src/tools/register.ts apps/mcp/src/main.ts apps/mcp/test/mcp-tools.int.spec.ts apps/mcp/test/mcp-smoke.int.spec.ts apps/mcp/test/mcp-project-access.int.spec.ts
