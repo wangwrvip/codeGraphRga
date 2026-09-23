@@ -1135,7 +1135,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   - 事务体：读旧名单 → 精确 diff（added/removed）→ 删 removed 行 + 插 added 行 → **级联删 removed 用户对本项目的 subscriptions**（硬约束 4）→ `writeAudit(mgr, projectId, 'project-access', 'ok', { action: 'set', added: [{id, username}], removed: [{id, username}] })`（硬约束 1：detail 白名单只有 id/username）。
   - 导出纯函数 `parseUserIds(raw: unknown): number[]`（供单测直打 400 面）。
 
-- [ ] **Step 1: 写失败单测（纯校验）**
+- [x] **Step 1: 写失败单测（纯校验）**
 
 `apps/api/src/projects/access.service.spec.ts`：
 
@@ -1177,12 +1177,12 @@ describe('parseUserIds（PUT 校验面）', () => {
 });
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm exec vitest run apps/api/src/projects/access.service.spec.ts`
 Expected: FAIL——`Cannot find module './access.service'`。
 
-- [ ] **Step 3: 实现 service + controller + 模块注册**
+- [x] **Step 3: 实现 service + controller + 模块注册**
 
 `apps/api/src/projects/access.service.ts`：
 
@@ -1372,7 +1372,7 @@ import { ProjectsService } from './projects.service';
 export class ProjectsModule {}
 ```
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm exec vitest run apps/api/src/projects/access.service.spec.ts`
 Expected: PASS（4 个用例绿）。
@@ -1380,7 +1380,7 @@ Expected: PASS（4 个用例绿）。
 Run: `pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/api/src/projects/access.service.ts apps/api/src/projects/access.service.spec.ts apps/api/src/projects/access.controller.ts apps/api/src/projects/projects.module.ts
