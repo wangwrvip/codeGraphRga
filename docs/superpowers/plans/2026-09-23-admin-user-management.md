@@ -142,7 +142,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Produces: `req.user: SessionUser`（SessionsGuard 对所有非 `@Public` 已登录请求填充；RolesGuard 只读不再查库）。
 - Consumes: `DATA_SOURCE`（`../bootstrap/data-source.provider`，Nest 注入，auth-matrix 的 TestModule 已提供该 provider）。
 
-- [ ] **Step 1：先写失败测试（auth-matrix 追加停用会话用例）**
+- [x] **Step 1：先写失败测试（auth-matrix 追加停用会话用例）**
 
 `apps/api/test/auth-matrix.int.spec.ts` 的 beforeAll 中，INSERT users 语句改为（新增第三个用户，密码 cost 4 与既有夹具一致）：
 
@@ -182,12 +182,12 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   });
 ```
 
-- [ ] **Step 2：跑测试确认失败**
+- [x] **Step 2：跑测试确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts --no-file-parallelism`（仓库根执行；下同）
 Expected: FAIL——新用例得 200 而非 401（当前 SessionsGuard 不查库，停用/删行不生效）。若 PG 未起，先 `pnpm dev:pg`。
 
-- [ ] **Step 3：重写 SessionsGuard**
+- [x] **Step 3：重写 SessionsGuard**
 
 `apps/api/src/auth/sessions.guard.ts` 整文件替换为：
 
@@ -239,7 +239,7 @@ export class SessionsGuard implements CanActivate {
 }
 ```
 
-- [ ] **Step 4：重写 RolesGuard（删自有查询，复用 req.user）**
+- [x] **Step 4：重写 RolesGuard（删自有查询，复用 req.user）**
 
 `apps/api/src/auth/roles.guard.ts` 整文件替换为：
 
@@ -270,7 +270,7 @@ export class RolesGuard implements CanActivate {
 }
 ```
 
-- [ ] **Step 5：app.module.ts 锁死顺序注释**
+- [x] **Step 5：app.module.ts 锁死顺序注释**
 
 `apps/api/src/app.module.ts` providers 两行改为：
 
@@ -281,12 +281,12 @@ export class RolesGuard implements CanActivate {
     { provide: APP_GUARD, useClass: RolesGuard },       // 非 admin 403
 ```
 
-- [ ] **Step 6：跑测试确认通过**
+- [x] **Step 6：跑测试确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts --no-file-parallelism`
 Expected: PASS（新增 2 例 + 既有矩阵全绿——RolesGuard 改为复用 req.user 后 `user → 403`、`admin → 200` 不变）。
 
-- [ ] **Step 7：Commit**
+- [x] **Step 7：Commit**
 
 ```bash
 git add apps/api/src/auth/sessions.guard.ts apps/api/src/auth/roles.guard.ts apps/api/src/app.module.ts apps/api/test/auth-matrix.int.spec.ts
