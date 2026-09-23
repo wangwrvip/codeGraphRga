@@ -7,13 +7,6 @@ import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import type { SessionUser } from '../auth/sessions.guard';
 import { assertEmail, assertPassword, assertRole, assertUsername } from './users.validation';
 
-/** 用户检索的出口形状：**只有这三列**（安全面，见 list 的注释） */
-export interface UserBrief {
-  id: number;
-  username: string;
-  role: UserRole;
-}
-
 /** 管理端用户条目（design §4.3）：list/create/update 的统一出口形状，**不含 password_hash** */
 export interface UserAdminItem {
   id: number;
@@ -31,23 +24,29 @@ const LIMIT = 50;
 /**
  * 用户检索（管理端选评审人 / 订阅人用）。
  *
- * **响应形状是安全面**：SELECT 显式列出三列，永不 `SELECT *`——`users` 表有 `password_hash`，
+ * **响应形状是安全面**：SELECT 显式列出所需列，永不 `SELECT *`——`users` 表有 `password_hash`，
  * 一次 `*` 就会把 bcrypt 串送进响应体与前端日志。集成用例对这条有逐字段断言。
  */
 @Injectable()
 export class UsersService {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
-  /** 按用户名模糊检索（大小写不敏感）；`q` 为空 → 返回前 LIMIT 个用户 */
-  async list(q?: string): Promise<UserBrief[]> {
+  /**
+   * 按用户名模糊检索（大小写不敏感）；`q` 为空 → 返回前 LIMIT 个用户。
+   * admin-user-management 起 LEFT JOIN 回显 email（user_notify_prefs kind='email'）与 disabled——
+   * 只增字段，既有消费方（选评审人控件）零破坏；显式列 SELECT 纪律不变，永不 SELECT *。
+   */
+  async list(q?: string): Promise<UserAdminItem[]> {
     const keyword = typeof q === 'string' ? q.trim() : '';
     return (await this.ds.query(
-      `SELECT id, username, role FROM users
-        WHERE ($1 = '' OR username ILIKE '%' || $1 || '%')
-        ORDER BY id
+      `SELECT u.id, u.username, u.role, u.disabled, p.address AS email
+         FROM users u
+         LEFT JOIN user_notify_prefs p ON p.user_id = u.id AND p.kind = 'email'
+        WHERE ($1 = '' OR u.username ILIKE '%' || $1 || '%')
+        ORDER BY u.id
         LIMIT ${LIMIT}`,
       [keyword],
-    )) as UserBrief[];
+    )) as UserAdminItem[];
   }
 
   /**

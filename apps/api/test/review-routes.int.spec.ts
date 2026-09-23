@@ -322,7 +322,7 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
   // —— ② 管理端用户检索（安全面） ——
 
   describe('GET /admin/users', () => {
-    it('q 命中 → 返回匹配用户，字段仅 id/username/role（无 password_hash）', async () => {
+    it('q 命中 → 返回匹配用户，字段为 id/username/role/email/disabled（无 password_hash）', async () => {
       const r = await get('/admin/users?q=it-t13x-a', cookieAdmin);
 
       expect(r.status).toBe(200);
@@ -330,9 +330,9 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
       expect(names).toContain('it-t13x-admin');
       expect(names).toContain('it-t13x-author');
       expect(names).not.toContain('it-t13x-plain');
-      // 安全面：响应里不得出现任何密码材料字段（列宽/命名改动都不该把 hash 带出去）
+      // 安全面：响应字段白名单（admin-user-management 扩展 email/disabled 后的完整清单）
       for (const u of r.body as Array<Record<string, unknown>>) {
-        expect(Object.keys(u).sort()).toEqual(['id', 'role', 'username']);
+        expect(Object.keys(u).sort()).toEqual(['disabled', 'email', 'id', 'role', 'username']);
       }
       expect(JSON.stringify(r.body)).not.toContain('password_hash');
       expect(JSON.stringify(r.body)).not.toContain('$2'); // bcrypt hash 的前缀

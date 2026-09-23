@@ -15,7 +15,7 @@ export class UsersController {
 
   /** GET /admin/users?q=<关键词>：模糊检索（email/disabled 扩展见 list） */
   @Get()
-  list(@Query('q') q?: string) {
+  list(@Query('q') q?: string): Promise<UserAdminItem[]> {
     return this.users.list(q);
   }
 

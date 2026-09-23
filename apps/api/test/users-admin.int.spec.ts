@@ -196,4 +196,26 @@ d('用户生命周期管理 API（集成）', () => {
       expect((await patch(`/admin/users/${aliceId}`, { disabled: 'yes' }, adminCookie)).status).toBe(400);
     });
   });
+
+  describe('GET /admin/users（扩展回显）', () => {
+    it('列表带回 email 与 disabled，且与 PATCH 后状态一致', async () => {
+      const r = await get('/admin/users?q=it-uadm-alice', adminCookie);
+      expect(r.status).toBe(200);
+      const alice = (r.body as Array<{ username: string; email: string | null; disabled: boolean }>).find((u) => u.username === 'it-uadm-alice');
+      expect(alice?.email).toBe('ignored@example.com');   // Task 7 最后一次 set-email 的值
+      expect(alice?.disabled).toBe(false);
+    });
+
+    it('未配置邮箱的用户 email=null（LEFT JOIN 不吞行）', async () => {
+      const r = await get('/admin/users?q=it-uadm-user', adminCookie);
+      const u = (r.body as Array<{ username: string; email: string | null }>).find((x) => x.username === 'it-uadm-user');
+      expect(u).toBeDefined();
+      expect(u?.email).toBeNull();
+    });
+
+    it('user 角色 → 403；未登录 → 401', async () => {
+      expect((await get('/admin/users?q=it-uadm', userCookie)).status).toBe(403);
+      expect((await get('/admin/users?q=it-uadm')).status).toBe(401);
+    });
+  });
 });
