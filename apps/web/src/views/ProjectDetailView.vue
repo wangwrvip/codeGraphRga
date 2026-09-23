@@ -55,6 +55,23 @@
           </div>
           <div class="loc ai-settings-hint">默认引擎只对之后的初审生效；已有评审可在评审页换引擎重新初审对比</div>
         </div>
+        <!-- 可访问用户白名单（admin）：范式同 AI 初审设置段；保存按整体替换生效（design §6） -->
+        <div v-if="isAdmin" class="ai-settings">
+          <div class="ai-settings-title">可访问用户</div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <el-tag v-for="u in accessDraft" :key="u.userId" closable size="small" @close="removeAccess(u.userId)">{{ u.username }}</el-tag>
+            <span v-if="accessDraft.length === 0" class="loc">未配置（仅管理员可见）</span>
+          </div>
+          <div class="ai-settings-row" style="margin-top: 6px">
+            <el-select v-model="accessPick" filterable remote :remote-method="searchAccessUsers" :loading="accessSearching"
+              placeholder="搜索用户名添加" size="small" style="width: 170px" clearable>
+              <el-option v-for="u in accessOptions" :key="u.id" :label="u.username" :value="u.id" />
+            </el-select>
+            <el-button size="small" :disabled="!accessPick" @click="addAccess">添加</el-button>
+            <el-button size="small" type="primary" :loading="accessSaving" :disabled="!accessDirty" @click="saveAccess">保存</el-button>
+          </div>
+          <div class="loc ai-settings-hint">保存按整体替换生效：提交的名单即该项目全部可访问用户；移除用户会同时清除其对该项目的订阅</div>
+        </div>
         <el-collapse style="margin-top: 12px">
           <el-collapse-item :title="`同步历史（${events.length}）`">
             <SyncEventTimeline :events="events" />
@@ -69,7 +86,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRoute } from 'vue-router';
-import { api, updateProjectAiConfig, type AiEngineName, type CommitItem, type CommitsPage } from '../api';
+import { api, getProjectAccess, putProjectAccess, searchUsers, updateProjectAiConfig, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem, type UserAdminItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import StatusBadge from '../components/StatusBadge.vue';
@@ -137,8 +154,78 @@ async function saveAiCfg(): Promise<void> {
     aiSaving.value = false;
   }
 }
+
+// —— 可访问用户白名单（admin，group-project-access）：编辑副本独立拉取一次，
+//    独立于 5s 项目轮询（同 aiCfg 防覆盖口径——服务端值只在保存成功后才回来）——
+const accessItems = ref<ProjectAccessItem[]>([]);   // 服务端现状（dirty 判定基准）
+const accessDraft = ref<ProjectAccessItem[]>([]);   // 本地编辑副本（tag 增删作用于此）
+let accessInit = false;
+const accessPick = ref<number | null>(null);
+const accessOptions = ref<UserAdminItem[]>([]);
+const accessSearching = ref(false);
+const accessSaving = ref(false);
+let accessSearchTimer: ReturnType<typeof setTimeout> | null = null;
+
+const accessDirty = computed(() =>
+  accessDraft.value.map((u) => u.userId).join(',') !== accessItems.value.map((u) => u.userId).join(','));
+
+async function loadAccess(): Promise<void> {
+  try {
+    const r = await getProjectAccess(Number(id));
+    accessItems.value = r.users;
+    if (!accessInit) {
+      accessDraft.value = r.users.map((u) => ({ ...u }));
+      accessInit = true;
+    }
+  } catch {
+    // 非 admin（403）或项目已删：名单段本就 v-if="isAdmin"，空态即可，不打扰页面
+  }
+}
+
+/** 选人远程搜索（300ms 防抖，复用 GET /admin/users?q=——UserManageView 同款范式） */
+function searchAccessUsers(q: string): void {
+  if (accessSearchTimer) clearTimeout(accessSearchTimer);
+  accessSearchTimer = setTimeout(async () => {
+    accessSearching.value = true;
+    try {
+      accessOptions.value = await searchUsers(q.trim());
+    } finally {
+      accessSearching.value = false;
+    }
+  }, 300);
+}
+
+function addAccess(): void {
+  const u = accessOptions.value.find((x) => x.id === accessPick.value);
+  if (u && !accessDraft.value.some((d) => d.userId === u.id)) {
+    accessDraft.value = [...accessDraft.value, { userId: u.id, username: u.username, addedAt: '' }];
+  }
+  accessPick.value = null;
+}
+
+function removeAccess(userId: number): void {
+  accessDraft.value = accessDraft.value.filter((u) => u.userId !== userId);
+}
+
+/** 保存 = PUT 全量替换（服务端事务：精确增删 + 级联删订阅 + 审计）；成功后以服务端回显覆盖两份本地态 */
+async function saveAccess(): Promise<void> {
+  accessSaving.value = true;
+  try {
+    const r = await putProjectAccess(Number(id), accessDraft.value.map((u) => u.userId));
+    accessItems.value = r.users;
+    accessDraft.value = r.users.map((u) => ({ ...u }));
+    ElMessage.success('可访问用户名单已保存');
+  } catch (e) {
+    const msg = (e as { response?: { data?: { message?: string } } }).response?.data?.message;
+    ElMessage.error(msg || '保存失败（需要管理员权限）');
+  } finally {
+    accessSaving.value = false;
+  }
+}
+
 onMounted(async () => {
   isAdmin.value = (await api.get('/auth/me')).data.role === 'admin';
+  if (isAdmin.value) await loadAccess();
   await refresh();
   timer = setInterval(refresh, 5000);
 });

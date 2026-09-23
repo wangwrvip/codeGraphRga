@@ -381,3 +381,25 @@ export function createUser(body: { username: string; password: string; email: st
 export function updateUser(id: number, body: { password?: string; email?: string; disabled?: boolean }): Promise<UserAdminItem> {
   return api.patch<UserAdminItem>(`/admin/users/${id}`, body).then((r) => r.data);
 }
+
+// ---------------------------------------------------------------------------
+// 项目访问白名单（group-project-access；端点是 /admin/projects/:id/access 读写两件套）
+// ---------------------------------------------------------------------------
+
+/** 名单一行：userId/username/加入时间——服务端 JOIN users 回显，无任何敏感字段 */
+export interface ProjectAccessItem {
+  userId: number;
+  username: string;
+  addedAt: string;
+}
+
+/** 当前名单（admin；ORDER BY userId）。项目不存在 → 404 */
+export function getProjectAccess(id: number): Promise<{ users: ProjectAccessItem[] }> {
+  return api.get<{ users: ProjectAccessItem[] }>(`/admin/projects/${id}/access`).then((r) => r.data);
+}
+
+/** 全量替换：userIds 即该项目替换后的完整名单（空数组 = 清空 → 收紧为仅 admin）。
+ *  校验/级联（移除用户连带删其订阅）都在服务端事务内，前端只提交完整数组。 */
+export function putProjectAccess(id: number, userIds: number[]): Promise<{ users: ProjectAccessItem[] }> {
+  return api.put<{ users: ProjectAccessItem[] }>(`/admin/projects/${id}/access`, { userIds }).then((r) => r.data);
+}
