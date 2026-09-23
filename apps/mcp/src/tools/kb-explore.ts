@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import {
+  canAccess,
   FtsUnavailableError,
   IndexNotReadyError,
   Retrieval,
@@ -9,7 +10,7 @@ import {
   workdirOf,
   type HitDtoLike,
 } from '@kb/kb-core';
-import { absoluteUrl, clampLimit, projectNotFoundOutput, type ToolContext, type ToolDeps, type ToolOutput } from './types';
+import { absoluteUrl, clampLimit, projectNotFoundOutput, toViewer, type ToolContext, type ToolDeps, type ToolOutput } from './types';
 
 /** kb_explore 入参（契约见 change 设计 §6.3）：symbol/full 走检索面，refs/impact 走 callers/callees/impact */
 export interface KbExploreInput {
@@ -39,9 +40,12 @@ type RawHit = { name: string; kind: string; path: string; line: number };
  * 错误一律转 isError + 中文文本（不崩进程、不 5xx）：
  * 项目不存在 → 附可用清单；索引未就绪 → 提示 index_status；索引库不可读 → 提示索引缺失。
  */
-export async function kbExplore(deps: ToolDeps, _ctx: ToolContext, input: KbExploreInput): Promise<ToolOutput> {
+export async function kbExplore(deps: ToolDeps, ctx: ToolContext, input: KbExploreInput): Promise<ToolOutput> {
+  const viewer = toViewer(ctx);
   const row = await resolveProject(deps.ds, input.project);
-  if (!row) return projectNotFoundOutput(deps, input.project);
+  if (!row) return projectNotFoundOutput(deps, input.project, viewer);
+  // group-project-access：未授权与不存在同文本（design §2.4）；admin 在 canAccess 内短路
+  if (!(await canAccess(deps.ds, viewer, row.id))) return projectNotFoundOutput(deps, input.project, viewer);
 
   try {
     assertIndexReady(row);

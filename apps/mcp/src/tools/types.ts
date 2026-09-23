@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm';
 import type { CodegraphQueryClient } from '@kb/codegraph-client';
 import type { SvnClient } from '@kb/svn-client';
-import { listProjectMetas, type CliRunner } from '@kb/kb-core';
+import { listProjectMetas, type CliRunner, type Viewer } from '@kb/kb-core';
 import type { PlatformConfig } from '@kb/shared';
 
 /**
@@ -9,9 +9,16 @@ import type { PlatformConfig } from '@kb/shared';
  * 依赖全部走注入（ds/cg/svn/cfg/run/audit）：生产由 main.ts 组装，测试用 fake 逐项替换。
  */
 
-/** 鉴权身份（每请求新建 server 时由 registerTools 闭包注入）；userId 只来自 PAT 鉴权，绝不取请求体 */
+/** 鉴权身份（每请求新建 server 时由 registerTools 闭包注入）；userId/role 只来自 PAT 鉴权，绝不取请求体 */
 export interface ToolContext {
   userId: number;
+  /** 'admin' | 'user'（verifyPat 的 users.role 原样透传）；非 'admin' 一律按 user 收敛 */
+  role: string;
+}
+
+/** ToolContext → kb-core Viewer（group-project-access：MCP 与 REST 同源判定） */
+export function toViewer(ctx: ToolContext): Viewer {
+  return { id: ctx.userId, role: ctx.role === 'admin' ? 'admin' : 'user' };
 }
 
 export interface ToolDeps {
@@ -42,9 +49,10 @@ export function clampLimit(raw: number | undefined, def: number, max: number): n
   return Math.max(1, Math.min(max, Math.trunc(raw)));
 }
 
-/** 构造「项目不存在」输出：附可用项目清单（产品/项目 slug），帮助调用方自查引用写法 */
-export async function projectNotFoundOutput(deps: ToolDeps, ref: string | number): Promise<ToolOutput> {
-  const metas = await listProjectMetas(deps.ds);
+/** 构造「项目不存在」输出：附可用项目清单（产品/项目 slug），帮助调用方自查引用写法。
+ * group-project-access：viewer 为 user 时可用清单只含其可访问项目（否则拒绝信息本身泄露全量项目清单）。 */
+export async function projectNotFoundOutput(deps: ToolDeps, ref: string | number, viewer?: Viewer): Promise<ToolOutput> {
+  const metas = await listProjectMetas(deps.ds, viewer);
   const available = metas.map((m) => `${m.productSlug}/${m.projectSlug}`);
   return {
     isError: true,

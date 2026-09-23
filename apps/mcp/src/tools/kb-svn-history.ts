@@ -1,5 +1,5 @@
-import { TRUNCATION_MARK, flattenDiff, queryAsOf, queryCommitsPage, resolveProject, SvnUnreachableError, svnDiffParsed } from '@kb/kb-core';
-import { clampLimit, projectNotFoundOutput, type ToolContext, type ToolDeps, type ToolOutput } from './types';
+import { TRUNCATION_MARK, canAccess, flattenDiff, queryAsOf, queryCommitsPage, resolveProject, SvnUnreachableError, svnDiffParsed } from '@kb/kb-core';
+import { clampLimit, projectNotFoundOutput, toViewer, type ToolContext, type ToolDeps, type ToolOutput } from './types';
 
 /** kb_svn_history 入参：action=log（limit/q）或 action=diff（rev 单提交 / from+to 区间） */
 export interface KbSvnHistoryInput {
@@ -20,9 +20,12 @@ export interface KbSvnHistoryInput {
  *   文本超 KB_MCP_DIFF_MAX_CHARS 截断并标注（flattenDiff 的预算纪律）。
  * svn 不可达 → isError + 固定中文文案（SvnUnreachableError 不携带内层 stderr，杜绝凭据外泄）。
  */
-export async function kbSvnHistory(deps: ToolDeps, _ctx: ToolContext, input: KbSvnHistoryInput): Promise<ToolOutput> {
+export async function kbSvnHistory(deps: ToolDeps, ctx: ToolContext, input: KbSvnHistoryInput): Promise<ToolOutput> {
   const row = await resolveProject(deps.ds, input.project);
   if (!row) return projectNotFoundOutput(deps, input.project);
+  // group-project-access：未授权与不存在同文本（design §2.4）；admin 在 canAccess 内短路
+  const viewer = toViewer(ctx);
+  if (!(await canAccess(deps.ds, viewer, row.id))) return projectNotFoundOutput(deps, input.project, viewer);
   const project = `${row.product_slug}/${row.slug}`;
 
   if (input.action === 'log') {

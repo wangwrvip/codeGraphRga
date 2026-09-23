@@ -39,7 +39,7 @@ async function main(): Promise<void> {
   };
   const makeServer = (identity: PatIdentity): McpServer => {
     const server = new McpServer({ name: 'kb', version: '0.1.0' });
-    registerTools(server, deps, { userId: identity.userId });
+    registerTools(server, deps, { userId: identity.userId, role: identity.role });
     return server;
   };
   createServer(createMcpApp({ ds, makeServer, limiter })).listen(cfg.mcp.port, () => {

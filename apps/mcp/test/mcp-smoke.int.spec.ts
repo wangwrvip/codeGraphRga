@@ -136,7 +136,7 @@ d('MCP 三工具真实冒烟（真 DB + 真 workdir，dev 库 kb）', () => {
       },
     };
     server = new McpServer({ name: 'kb-mcp-smoke', version: '0.0.0' });
-    registerTools(server, deps, { userId });
+    registerTools(server, deps, { userId, role: 'admin' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
     client = new Client({ name: 'mcp-smoke-client', version: '0.0.0' });

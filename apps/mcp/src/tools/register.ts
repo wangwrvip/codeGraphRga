@@ -111,5 +111,5 @@ export function registerTools(server: McpServer, deps: ToolDeps, ctx: ToolContex
   server.registerTool('kb_projects', {
     title: '项目清单',
     description: '列出知识库全部项目：项目引用（产品/项目 slug）、索引状态与最近同步版本，用于确定其他工具的 project 参数。（只读）',
-  }, () => runWithAudit(deps, ctx, 'kb_projects', () => kbProjects(deps)));
+  }, () => runWithAudit(deps, ctx, 'kb_projects', () => kbProjects(deps, ctx)));
 }

@@ -167,7 +167,7 @@ d('MCP 三工具（集成，kb_test + InMemoryTransport）', () => {
       },
     };
     server = new McpServer({ name: 'kb-mcp-test', version: '0.0.0' });
-    registerTools(server, deps, { userId: 1 });
+    registerTools(server, deps, { userId: 1, role: 'admin' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
     client = new Client({ name: 'vitest-client', version: '0.0.0' });
