@@ -3,6 +3,13 @@ import vue from '@vitejs/plugin-vue';
 
 export default defineConfig({
   plugins: [vue()],
+  optimizeDeps: {
+    // 与 build.commonjsOptions.include 是同一问题的两面：dev 预打包默认排除
+    // workspace symlink 包，CJS dist 经 /@fs 直出，浏览器 ESM 具名导入在链接期
+    // 失败（懒加载 chunk 中止，/users 点击无反应）。强制纳入 esbuild 预打包，
+    // CJS→ESM 转换在预打包里完成。
+    include: ['@kb/shared'],
+  },
   build: {
     commonjsOptions: {
       // pnpm workspace 的 @kb/shared 经 symlink 解析后的真实路径在 packages/shared，
