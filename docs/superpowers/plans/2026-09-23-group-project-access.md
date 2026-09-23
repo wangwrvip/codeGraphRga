@@ -2119,7 +2119,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 缺陷（写给实现者）：现状 `groups` 恒 map `products.value`，而 user 分支的 `refresh()` 从不填 `products`（user 调 `/admin/products` 是 403）⇒ user 恒空分组、渲染不出任何行——白名单收窄列表后这就是 user 的主视图，必须修。
 
-- [ ] **Step 1: 改 `groups` computed**
+- [x] **Step 1: 改 `groups` computed**
 
 ```typescript
 /** 分组：admin 用产品接口的完整清单（含空产品）；user 不拉 /admin/products（403），
@@ -2140,7 +2140,7 @@ const groups = computed(() => {
 
 （`ProductViewDto` 的类型断言 `as ProductViewDto` 是刻意的：模板只读 `product.name/slug` 两字段，user 分支构造的瘦身对象满足该使用面。）
 
-- [ ] **Step 2: 构建验证 + 手动走查**
+- [x] **Step 2: 构建验证 + 手动走查**
 
 Run: `pnpm --filter @kb/web build`
 Expected: exit 0。
@@ -2148,7 +2148,7 @@ Expected: exit 0。
 手动（dev 环境）：user 账号（在名单）登录 → 项目列表页能看到按 productSlug 分组的项目行；admin 视图与原先一致。
 Expected: user 侧行可见（此前恒空）。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add apps/web/src/views/ProjectListView.vue
