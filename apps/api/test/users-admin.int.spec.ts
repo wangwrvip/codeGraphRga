@@ -218,4 +218,34 @@ d('用户生命周期管理 API（集成）', () => {
       expect((await get('/admin/users?q=it-uadm')).status).toBe(401);
     });
   });
+
+  describe('审计（kind=user-admin，design §8）', () => {
+    it('create/reset-password/set-email/disable/enable 各有一行；project_id IS NULL；detail 无密码与邮箱明文', async () => {
+      const rows = (await ds.query(
+        `SELECT detail, project_id FROM sync_events WHERE kind='user-admin' AND detail->>'username'='it-uadm-alice' ORDER BY id`,
+      )) as Array<{ detail: Record<string, unknown>; project_id: number | null }>;
+      const actions = rows.map((r) => (r.detail as { action: string }).action);
+      for (const a of ['create', 'reset-password', 'set-email', 'disable', 'enable']) {
+        expect(actions).toContain(a);
+      }
+      for (const r of rows) {
+        expect(r.project_id).toBeNull();   // 平台级事件不属于任何项目
+        // detail 白名单 {action, targetUserId, username}（create 另有 role）：绝不含密码、不含邮箱明文
+        const s = JSON.stringify(r.detail);
+        expect(s).not.toContain('"password"');   // 带引号 token：检「无 password 键」，不误伤 action 枚举值 reset-password
+        expect(s).not.toContain('alice-pw-123');
+        expect(s).not.toContain('alice-pw-456');
+        expect(s).not.toContain('@example.com');
+      }
+    });
+
+    it('管理员写操作对非 admin 一律 403、未登录一律 401（POST/PATCH/GET 全覆盖）', async () => {
+      const body = { username: 'it-uadm-nope3', password: 'long-enough-pw', email: 'n3@example.com' };
+      expect((await post('/admin/users', body, userCookie)).status).toBe(403);
+      expect((await post('/admin/users', body)).status).toBe(401);
+      const aliceId = (await ds.query(`SELECT id FROM users WHERE username='it-uadm-alice'`))[0].id;
+      expect((await patch(`/admin/users/${aliceId}`, { disabled: true }, userCookie)).status).toBe(403);
+      expect((await req().patch(`/admin/users/${aliceId}`).send({ disabled: true })).status).toBe(401);
+    });
+  });
 });
