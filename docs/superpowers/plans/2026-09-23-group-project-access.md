@@ -589,7 +589,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 守卫 DI 说明（写给实现者）：类级 `@UseGuards(ProjectAccessGuard)` 的守卫实例由**宿主模块**解析——projects/history/search/browse/impact/qa 六个模块都已 import `DbModule`（其 export `DATA_SOURCE`），无需改任何 module 文件。
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测**
 
 `apps/api/src/projects/access.guard.spec.ts`（fake ExecutionContext，不拉 Nest 测试模块——守卫是纯逻辑 + 注入 ds）：
 
@@ -660,12 +660,12 @@ describe('ProjectAccessGuard', () => {
 });
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm exec vitest run apps/api/src/projects/access.guard.spec.ts`
 Expected: FAIL——`Cannot find module './access.guard'`。
 
-- [ ] **Step 3: 实现守卫**
+- [x] **Step 3: 实现守卫**
 
 `apps/api/src/projects/access.guard.ts`：
 
@@ -708,12 +708,12 @@ export class ProjectAccessGuard implements CanActivate {
 }
 ```
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
 Run: `pnpm exec vitest run apps/api/src/projects/access.guard.spec.ts`
 Expected: PASS（6 个用例全绿）。
 
-- [ ] **Step 5: 挂载到 6 个控制器**
+- [x] **Step 5: 挂载到 6 个控制器**
 
 每个文件改法一致（import 区加两行，控制器类上加装饰器）：
 
@@ -746,7 +746,7 @@ export class ProjectsReadController { ... }
 ```
 import 区同样加 `UseGuards` 与 `ProjectAccessGuard` 两行。其余 4 个方法（qa/sessions 族）**不挂**——它们的拦截在 Task 5。
 
-- [ ] **Step 6: 单测 + 相关集成回归**
+- [x] **Step 6: 单测 + 相关集成回归**
 
 Run: `pnpm test:unit`
 Expected: 全绿。
@@ -756,7 +756,7 @@ Expected: PASS（Task 3 用例不回归；其用例未触达 :id 路由，守卫
 
 （注：既有 sync-trigger / subscriptions / qa 三个集成 spec 此刻会红——user 直连项目级路由被守卫 404。这是预期中间态，Task 10 统一适配夹具；本任务不跑它们。）
 
-- [ ] **Step 7: 提交**
+- [x] **Step 7: 提交**
 
 ```bash
 git add apps/api/src/projects/access.guard.ts apps/api/src/projects/access.guard.spec.ts apps/api/src/projects/projects.read.controller.ts apps/api/src/history/history.controller.ts apps/api/src/search/search.controller.ts apps/api/src/browse/browse.controller.ts apps/api/src/impact/impact.controller.ts apps/api/src/qa/qa.controller.ts
