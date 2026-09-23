@@ -1,14 +1,26 @@
-import type { DataSource } from 'typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
 
-/** sync_events：全程审计单一事实源。detail 一律不落明文密码/完整证书。 */
-export async function writeAudit(
-  ds: DataSource,
-  projectId: number,
+/**
+ * sync_events.kind 的合法取值（写侧收口）。'user-admin'：管理员账号生命周期事件
+ * （admin-user-management）——平台级、无项目归属（projectId 传 null）。
+ */
+export type AuditKind =
   // 'impact'：影响面编排自己的事件（如下游 notify/review 的投递重放/去重）。
   // 为什么不用 'watch'/'notify'/'review'：那条审计描述的既不是代码同步也不是某一条链路的产物，
   // 而是「impact 对下游做了什么决策」；用别的 kind 会让时间线归因错位。
-  // 'qa'/'mcp'：问答与 MCP 访问的事件（ai-qa-and-mcp 追加；本迁入唯一的类型面扩展）。
-  kind: 'svn' | 'index' | 'cred' | 'watch' | 'notify' | 'review' | 'ai' | 'impact' | 'qa' | 'mcp',
+  // 'qa'/'mcp'：问答与 MCP 访问的事件（ai-qa-and-mcp 追加）。
+  | 'svn' | 'index' | 'cred' | 'watch' | 'notify' | 'review' | 'ai' | 'impact' | 'qa' | 'mcp'
+  // 'user-admin'：账号管理写操作（create/reset-password/set-email/disable/enable）。
+  // detail 白名单 {action, targetUserId, username[, role]}，绝不含密码材料。
+  | 'user-admin';
+
+/** sync_events：全程审计单一事实源。detail 一律不落明文密码/完整证书。 */
+export async function writeAudit(
+  // DataSource | EntityManager：事务内的调用方传 mgr（业务写与审计同事务原子），传 DataSource 照旧
+  ds: DataSource | EntityManager,
+  // null = 平台级事件（无项目归属；依赖 sync_events.project_id 可空迁移 1760000000008）
+  projectId: number | null,
+  kind: AuditKind,
   status: 'ok' | 'error' | 'info',
   detail: Record<string, unknown>,
 ): Promise<void> {

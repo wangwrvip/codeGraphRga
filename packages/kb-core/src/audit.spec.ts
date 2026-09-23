@@ -47,4 +47,15 @@ describe('writeAudit：sync_events 审计写入', () => {
     expect(typeof params[3]).toBe('string');
     expect(params[3]).toBe(JSON.stringify(detail));
   });
+
+  it("projectId=null 被接受：平台级审计（kind='user-admin'）落 NULL 行", async () => {
+    const { ds, query } = makeDs();
+
+    await writeAudit(ds, null, 'user-admin', 'ok', { action: 'create', targetUserId: 3, username: 'a', role: 'user' });
+
+    expect(query).toHaveBeenCalledWith(
+      'INSERT INTO sync_events (project_id, kind, status, detail) VALUES ($1,$2,$3,$4)',
+      [null, 'user-admin', 'ok', JSON.stringify({ action: 'create', targetUserId: 3, username: 'a', role: 'user' })],
+    );
+  });
 });

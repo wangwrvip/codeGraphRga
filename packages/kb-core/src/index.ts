@@ -9,7 +9,7 @@ export { CredentialUnavailableError, decryptProjectAuth, parseCredBlob } from '.
 export { codegraphNodeArgs, parseCodegraphNodeOutput, UnparsableCodegraphOutputError, codegraphNode, spawnCliRunner } from './source';
 export type { CliRunner } from './source';
 export { TRUNCATION_MARK, pickContext, flattenDiff, formatImpact } from './budget';
-export { writeAudit } from './audit';
+export { writeAudit, type AuditKind } from './audit';
 export { Semaphore, createProjectSemaphores } from './semaphore';
 export { FtsUnavailableError, sanitizeFtsQuery, searchFullText } from './fts';
 export type { FtsRow } from './fts';
