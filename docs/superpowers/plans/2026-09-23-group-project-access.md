@@ -2168,12 +2168,12 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 1-12 全部交付物。
 - Produces: tasks.md 5.2 的证据（单测全绿 + 相关集成全绿 + 冒烟 PASS）。
 
-- [ ] **Step 1: 全量单测（硬约束 6）**
+- [x] **Step 1: 全量单测（硬约束 6）**
 
 Run: `pnpm test:unit`（仓根）
 Expected: 全绿（基线 996 + 本 change 新增：kb-core 8 + guard 6 + access.service 4 ≈ 1018 上下；零回归）。
 
-- [ ] **Step 2: 本 change 全部集成测试**
+- [x] **Step 2: 本 change 全部集成测试**
 
 Run（逐个，串行）:
 
@@ -2191,16 +2191,16 @@ KB_IT=1 pnpm exec vitest run apps/api/test/qa.int.spec.ts --no-file-parallelism
 
 Expected: 全部 PASS。
 
-- [ ] **Step 3: 冒烟**
+- [x] **Step 3: 冒烟**
 
 Run: `API_URL=http://127.0.0.1:3100 pnpm smoke`（dev 全栈在跑：`pnpm dev:pg && pnpm migrate`，api/worker/mcp/web 各 dev 进程）
 Expected: health + queue 检查全 PASS。
 
-- [ ] **Step 4: 集成面差异核对（测试债对照）**
+- [x] **Step 4: 集成面差异核对（测试债对照）**
 
 跑一次 `KB_IT=1 pnpm test:int` 全集，对照 base-ref `06a97974287951dafcd9ca924fde65b3f33040a7` 上已实证的 11 例 main 既有失败清单：除那 11 例外**不得新增失败**（硬约束 6）；若新增，回对应任务修。
 
-- [ ] **Step 5: 提交（证据记录进 commit message）**
+- [x] **Step 5: 提交（证据记录进 commit message）**
 
 ```bash
 git commit --allow-empty -m "chore(comet): 全量回归通过（单测全绿 + 集成零新增失败 + 冒烟 PASS）
