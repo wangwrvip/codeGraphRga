@@ -141,4 +141,21 @@ d('守卫矩阵（集成：真实 PG kb_test）', () => {
     expect(r.status).toBe(401);
     expect(JSON.stringify(r.body)).toContain('未登录');
   });
+
+  it('停用账号登录：密码正确 → 401 文案含「停用」；密码错误 → 通用文案（枚举面收敛在验密之后）', async () => {
+    const ok = await request(app.getHttpServer()).post('/auth/login').send({ username: 'it-disabled', password: 'pw-disabled' });
+    expect(ok.status).toBe(401);
+    expect(JSON.stringify(ok.body)).toContain('停用');
+    const bad = await request(app.getHttpServer()).post('/auth/login').send({ username: 'it-disabled', password: 'wrong-pw' });
+    expect(bad.status).toBe(401);
+    expect(JSON.stringify(bad.body)).not.toContain('停用');   // 密码不对时仍是统一文案，不泄露账号状态
+  });
+
+  it('/auth/me 对停用账号 → 401（防御性双闸：SessionsGuard 已拦，me 自身再校验）', async () => {
+    const c = (await request(app.getHttpServer()).post('/auth/login').send({ username: 'it-user', password: 'pw-user' })).headers['set-cookie'][0].split(';')[0];
+    await ds.query(`UPDATE users SET disabled=true WHERE username='it-user'`);
+    expect((await request(app.getHttpServer()).get('/auth/me').set('Cookie', c)).status).toBe(401);
+    await ds.query(`UPDATE users SET disabled=false WHERE username='it-user'`);
+    expect((await request(app.getHttpServer()).get('/auth/me').set('Cookie', c)).status).toBe(200);
+  });
 });
