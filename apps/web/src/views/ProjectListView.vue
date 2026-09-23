@@ -35,9 +35,20 @@ const projects = ref<ProjectViewDto[]>([]);
 const isAdmin = ref(false);
 let timer: ReturnType<typeof setInterval> | undefined;
 
-const groups = computed(() =>
-  products.value.map((p) => ({ product: p, projects: projects.value.filter((x) => x.productSlug === p.slug) })),
-);
+/** 分组：admin 用产品接口的完整清单（含空产品）；user 不拉 /admin/products（403），
+ *  由项目行 productSlug 自分组（产品名展示退化为 slug——user 侧本就只见名单内项目）。 */
+const groups = computed(() => {
+  if (isAdmin.value) {
+    return products.value.map((p) => ({ product: p, projects: projects.value.filter((x) => x.productSlug === p.slug) }));
+  }
+  const bySlug = new Map<string, ProjectViewDto[]>();
+  for (const proj of projects.value) {
+    const list = bySlug.get(proj.productSlug) ?? [];
+    list.push(proj);
+    bySlug.set(proj.productSlug, list);
+  }
+  return [...bySlug.entries()].map(([slug, ps]) => ({ product: { slug, name: slug } as ProductViewDto, projects: ps }));
+});
 
 async function refresh() {
   // admin 走管理端接口（含产品列表）；user 走只读接口按 productSlug 分组
