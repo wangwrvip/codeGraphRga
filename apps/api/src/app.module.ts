@@ -41,7 +41,9 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
   imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule, HooksModule, ImpactModule, NotificationsModule, QaModule, SubscriptionsModule, ReviewsModule, TokensModule, UsersModule],
   providers: [
     BootstrapLifeCycle,
-    { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录 401
+    { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录/停用/删号 401（必须先于 RolesGuard：见下）
+    // 顺序不变量：RolesGuard 复用 SessionsGuard 写入的 req.user，不自行查库——
+    // 调换顺序会让 RolesGuard 面对空 req.user 而全线 401（防御性失败关闭）。
     { provide: APP_GUARD, useClass: RolesGuard },       // 非 admin 403
   ],
   controllers: [HealthController],

@@ -1,29 +1,24 @@
-import { CanActivate, ExecutionContext, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { DataSource } from 'typeorm';
-import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { ROLES_KEY } from './roles.decorator';
+import type { SessionUser } from './sessions.guard';
 
+/**
+ * 角色闸：只读 SessionsGuard 挂上的 req.user（design §3），不再自行查库。
+ * 防御性：req.user 缺失理论上不可达（SessionsGuard 先注册且必写 req.user 或抛 401），
+ * 但若 guard 顺序被后人改坏，这里按未登录 401 失败关闭，而不是放行。
+ */
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(
-    private readonly reflector: Reflector,
-    @Inject(DATA_SOURCE) private readonly ds: DataSource,
-  ) {}
+  constructor(private readonly reflector: Reflector) {}
 
-  async canActivate(ctx: ExecutionContext): Promise<boolean> {
+  canActivate(ctx: ExecutionContext): boolean {
     const required = this.reflector.getAllAndOverride<Array<'admin' | 'user'>>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (!required?.length) return true;
     const req = ctx.switchToHttp().getRequest();
-    const rows: Array<{ id: number; role: 'admin' | 'user'; username: string }> = await this.ds.query(
-      'SELECT id, username, role FROM users WHERE id=$1',
-      [req.session.userId],
-    );
-    const user = rows[0];
-    if (!user || !required.includes(user.role)) {
-      throw new HttpException('需要管理员权限', HttpStatus.FORBIDDEN);
-    }
-    req.user = user;
+    const user = req.user as SessionUser | undefined;
+    if (!user) throw new HttpException('未登录', HttpStatus.UNAUTHORIZED);
+    if (!required.includes(user.role)) throw new HttpException('需要管理员权限', HttpStatus.FORBIDDEN);
     return true;
   }
 }

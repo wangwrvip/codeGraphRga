@@ -40,9 +40,9 @@ d('守卫矩阵（集成：真实 PG kb_test）', () => {
     await ds.query('DELETE FROM sessions');
     await ds.query('DELETE FROM users');
     const bcrypt = (await import('bcryptjs')).default;
-    await ds.query(`INSERT INTO users (username, password_hash, role) VALUES
-      ('it-admin', $1, 'admin'), ('it-user', $2, 'user')`,
-      [await bcrypt.hash('pw-admin', 4), await bcrypt.hash('pw-user', 4)]);
+    await ds.query(`INSERT INTO users (username, password_hash, role, disabled) VALUES
+      ('it-admin', $1, 'admin', false), ('it-user', $2, 'user', false), ('it-disabled', $3, 'user', true)`,
+      [await bcrypt.hash('pw-admin', 4), await bcrypt.hash('pw-user', 4), await bcrypt.hash('pw-disabled', 4)]);
 
     @Module({
       providers: [
@@ -111,5 +111,34 @@ d('守卫矩阵（集成：真实 PG kb_test）', () => {
   it('过期 session 行被 store 判为未登录', async () => {
     await ds.query(`UPDATE sessions SET expires_at = now() - interval '1 minute'`);
     expect((await request(app.getHttpServer()).get('/matrix/user').set('Cookie', adminCookie)).status).toBe(401);
+  });
+  it('停用账号的既有会话 → 401「账号已停用」；启用后同一会话恢复', async () => {
+    // 上一用例把全表 sessions 置为已过期（PgSessionStore.get 对过期行直接删行）——先救活会话行，
+    // 保证本用例检验的是「停用」而非「过期」；userCookie 仍是 beforeAll 里登录拿到的那个。
+    await ds.query(`UPDATE sessions SET expires_at = now() + interval '1 day'`);
+    // 停用前先拿 it-user 的会话（userCookie 是 beforeAll 里登录拿到的）
+    expect((await request(app.getHttpServer()).get('/matrix/user').set('Cookie', userCookie)).status).toBe(200);
+    await ds.query(`UPDATE users SET disabled=true WHERE username='it-user'`);
+    const r = await request(app.getHttpServer()).get('/matrix/user').set('Cookie', userCookie);
+    expect(r.status).toBe(401);
+    expect(JSON.stringify(r.body)).toContain('停用');
+    // @Roles 路由同样被拦（RolesGuard 复用 req.user，SessionsGuard 已 401 则不到 RolesGuard）
+    expect((await request(app.getHttpServer()).post('/matrix/admin-only').set('Cookie', userCookie)).status).toBe(401);
+    // 启用恢复：同一 cookie（session 行未被销毁）重新可用
+    await ds.query(`UPDATE users SET disabled=false WHERE username='it-user'`);
+    expect((await request(app.getHttpServer()).get('/matrix/user').set('Cookie', userCookie)).status).toBe(200);
+  });
+
+  it('用户行被删 → 既有会话 401（级联删 session 后按未登录处理）', async () => {
+    // 说明：登录拒绝停用用户（it-disabled）属 AuthService 的改造范围（后续任务交付），此处不测；
+    // sessions.user_id 对 users 为 ON DELETE CASCADE——删用户行会级联删 session 行，
+    // 之后请求走「无会话 → 未登录」分支；SessionsGuard 的「登录已失效」是对悬挂 session 的防御分支。
+    const bcrypt = (await import('bcryptjs')).default;
+    await ds.query(`INSERT INTO users (username, password_hash, role) VALUES ('it-temp', $1, 'user')`, [await bcrypt.hash('pw-temp', 4)]);
+    const c = (await request(app.getHttpServer()).post('/auth/login').send({ username: 'it-temp', password: 'pw-temp' })).headers['set-cookie'][0].split(';')[0];
+    await ds.query(`DELETE FROM users WHERE username='it-temp'`);
+    const r = await request(app.getHttpServer()).get('/matrix/user').set('Cookie', c);
+    expect(r.status).toBe(401);
+    expect(JSON.stringify(r.body)).toContain('未登录');
   });
 });
