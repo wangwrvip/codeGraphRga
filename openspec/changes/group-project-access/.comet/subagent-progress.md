@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-- stage: final-review（14/14 任务完成勾选闭环，2907fd3；最终轻量审查派发中，范围 06a9797..HEAD）
+- stage: build-exit（最终审查 0C/0M/3MINOR + 修复轮 7b20f5c 复审 PASS；运行 build guard 退出闸）
 - 已完成: Task 1-12；Task 12（05d4fa0/勾选 679fa3f，无风险信号免 reviewer，无 tasks.md 复选框）
 - 已完成: Task 1-7；Task 7（c0141f8/勾选并 amend，复审双 PASS 0 发现）
 - 注: T7/T9 同文案 Step 2 导致 task-checkoff 唯一性冲突——已将 T7 标题改为「Step 2: 跑测试（Task 7）」消歧（后续任务勾选注意用唯一 canonical）
