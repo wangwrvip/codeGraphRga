@@ -23,5 +23,5 @@
 ## 4. 验证与收尾
 
 - [x] 4.1 用新功能创建 3 个账号（wushichuan/wangwenrong/wangzhiqiang，初始密码 12345678，邮箱按用户提供）并登录验证
-- [ ] 4.2 `pnpm test:unit` 与相关集成测试全绿；`pnpm smoke` 通过
+- [x] 4.2 `pnpm test:unit` 与相关集成测试全绿；`pnpm smoke` 通过
 - [ ] 4.3 文档：`docs/kb-platform/` 补账号管理使用说明（含「管理员改邮箱后写覆盖」语义）

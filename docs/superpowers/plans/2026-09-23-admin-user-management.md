@@ -1645,24 +1645,24 @@ Expected: api 就绪（健康检查 `/health` pg=up）、web 在 :5173 可开。
 
 **Files:** 无新增（如回归暴露问题，修复随所属文件提交）。
 
-- [ ] **Step 1：单测全量**
+- [x] **Step 1：单测全量**
 
 Run: `pnpm test:unit`
 Expected: 全绿（含 kb-core audit、shared user-rules、web 既有 specs）。
 
-- [ ] **Step 2：集成测试全量**
+- [x] **Step 2：集成测试全量**
 
 前置：`pnpm dev:pg`（PG 含 kb_test 库）。
 Run: `KB_IT=1 pnpm test:int`
 Expected: 全绿（重点：users-admin、auth-matrix、review-routes、subscriptions、tokens）。
 
-- [ ] **Step 3：冒烟**
+- [x] **Step 3：冒烟**
 
 前置：全栈已起（`docker compose --env-file .env -f ops/docker-compose.yml --profile full up -d --build`，或 dev 栈等价物 + worker 已连队列）。
 Run: `API_URL=http://127.0.0.1:<KB_API_PORT> pnpm smoke`（端口取 .env 的 `KB_API_PORT`）
 Expected: `[smoke] PASS`（本 change 不新增端点到冒烟面，回归性质）。
 
-- [ ] **Step 4：如有修复则提交**
+- [x] **Step 4：如有修复则提交**
 
 ```bash
 git add <修复文件>
