@@ -9,7 +9,7 @@ import type { SessionUser } from '../auth/sessions.guard';
  *
  * - 全局 SessionsGuard 先行（APP_GUARD 顺序），req.user 已就位——每请求恰好一次用户查询的总账不破；
  * - admin 直接放行（短路在判定函数内，不查库）；无 :id 参数（列表路由）直通，过滤在 service；
- * - id 非正整数 → 404（守卫先于 ParseIntPipe 运行，同形语义不受管道异常形状影响）；
+ * - id 非正整数或超 int4 上界 → 404（守卫先于 ParseIntPipe 运行，同形语义不受管道异常形状影响）；
  * - 未授权 → 404 {message:'项目不存在'}——与 ProjectsService.get（projects.service.ts:149）
  *   逐字一致，未授权与不存在同形（防枚举）。
  * 约定：路径参数名恒为 id（6 个控制器实证一致；新控制器若改参数名需显式断言，design §9）。
@@ -27,7 +27,9 @@ export class ProjectAccessGuard implements CanActivate {
     const id = req.params?.id;
     if (id === undefined) return true; // 列表路由（无 :id）直通
     const n = Number(id);
-    if (!Number.isInteger(n) || n <= 0) throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
+    // 超 int4 上界的 id（projects.id 是 int4）库里不可能存在：放行会打到 PG 报 22P02/22003
+    // 变 500——按既有「无效 id」同一路径同形 404（最终审查 F3）。
+    if (!Number.isInteger(n) || n <= 0 || n > 2147483647) throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
     if (!(await canAccess(this.ds, { id: user.id, role: user.role }, n))) {
       throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
     }

@@ -4,7 +4,6 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import session from 'express-session';
-import bcrypt from 'bcryptjs';
 import type { DataSource } from 'typeorm';
 import { SESSION_TTL_MS } from '@kb/shared';
 import { createDataSource } from '@kb/db';

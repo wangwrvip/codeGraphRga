@@ -48,6 +48,19 @@ describe('ProjectAccessGuard', () => {
     }
   });
 
+  it('id 超 int4 上界 → 404「项目不存在」且不查库（防 PG 22P02/22003 变 500，最终审查 F3）', async () => {
+    const { guard, query } = makeGuard();
+    // 1e20（Number 解析后失精但仍为整数）、int4 上界 +1、3e9：库里都不可能有对应行，
+    // 放行只会让 canAccess 的查询打到 PG 报超出整型范围 → 500，必须按无效 id 同形 404
+    for (const bad of ['99999999999999999999', '2147483648', '3000000000']) {
+      await expect(guard.canActivate(makeCtx({ id: bad }, user))).rejects.toMatchObject({
+        status: HttpStatus.NOT_FOUND,
+        message: '项目不存在',
+      });
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it('user 名单命中 → 放行（查库一次，参数 [42, 7]）', async () => {
     const { guard, query } = makeGuard([{ ok: 1 }]);
     await expect(guard.canActivate(makeCtx({ id: '42' }, user))).resolves.toBe(true);

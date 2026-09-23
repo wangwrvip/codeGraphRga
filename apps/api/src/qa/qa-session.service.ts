@@ -102,7 +102,10 @@ export class QaSessionService {
     if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, session.projectId))) {
       throw new NotFoundException('项目不存在');
     }
-    await this.sessions.delete({ id: sessionId, userId });
+    const result = await this.sessions.delete({ id: sessionId, userId });
+    // 并发双删竞态（最终审查 F1）：findOne 命中后行被并发请求删掉 → delete 影响 0 行，
+    // 资源已不存在——与 findOne 未命中同形 404，不回假成功。
+    if ((result.affected ?? 0) === 0) throw new NotFoundException('会话不存在');
   }
 
   /** 追加用户消息 */
