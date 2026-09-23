@@ -69,6 +69,12 @@ d('订阅与通知偏好 API（集成）', () => {
        ON CONFLICT DO NOTHING`,
     );
     pid = (await ds.query(`SELECT id FROM projects WHERE slug='it-sub-proj'`))[0].id;
+    // group-project-access：POST /subscriptions（body projectId）要求项目可见——把两个 user 加进名单
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username IN ('it-sub-u1', 'it-sub-u2') ON CONFLICT DO NOTHING`,
+      [pid],
+    );
 
     app = await NestFactory.create(AppModule, { logger: false });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));

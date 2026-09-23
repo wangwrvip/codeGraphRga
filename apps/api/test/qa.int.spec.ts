@@ -129,6 +129,13 @@ d('QA 编排与 SSE 端点（集成）', () => {
       [productSlug, slug],
     );
     const id = (await ds.query(`SELECT id FROM projects WHERE slug=$1`, [slug]))[0].id as number;
+    // group-project-access：POST /qa/sessions 与 POST projects/:id/qa 要求项目可见——
+    // 本 spec 两个 user（it-t9-a / it-t9-b）都要能建会话/问答
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username IN ('it-t9-a', 'it-t9-b') ON CONFLICT DO NOTHING`,
+      [id],
+    );
     const workdir = join(tmp, productSlug, slug);
     mkdirSync(join(workdir, '.codegraph'), { recursive: true });
     writeFileSync(join(workdir, '.codegraph', 'codegraph.db'), 'fake');

@@ -37,6 +37,12 @@ d('同步触发与查询（集成）', () => {
     await ds.query(`INSERT INTO products (slug, name) VALUES ('it-products2', 'x') ON CONFLICT DO NOTHING`);
     await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status) SELECT id, 'it-trig', 't', 'https://svn.example/t', 'ready' FROM products WHERE slug='it-products2'`);
     pid = (await ds.query(`SELECT id FROM projects WHERE slug='it-trig'`))[0].id;
+    // group-project-access：'su' 是 user 角色，直连 GET /projects/:id 与项目级接口须在名单内
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username='su' ON CONFLICT DO NOTHING`,
+      [pid],
+    );
 
     app = await NestFactory.create(AppModule, { logger: false });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
