@@ -78,7 +78,7 @@ base-ref: 06a97974287951dafcd9ca924fde65b3f33040a7
 - Consumes: 无（首个任务）。
 - Produces: 表 `project_user_access(id BIGSERIAL PK, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(project_id, user_id))` + 索引 `idx_project_user_access_user(user_id)`；迁移类名 `ProjectUserAccess1760000000009`（Task 2 起的全部 SQL 依赖此表）。
 
-- [ ] **Step 1: 创建迁移文件**
+- [x] **Step 1: 创建迁移文件**
 
 `packages/db/src/migrations/1760000000009-ProjectUserAccess.ts`（格式照抄 `1760000000001-ProjectsSlugComposite.ts` 先例）：
 
@@ -110,7 +110,7 @@ export class ProjectUserAccess1760000000009 implements MigrationInterface {
 }
 ```
 
-- [ ] **Step 2: 注册到 migrations 数组**
+- [x] **Step 2: 注册到 migrations 数组**
 
 `packages/db/src/data-source.ts`：在 `import { UserAdmin1760000000008 } ...` 之后追加一行 import，并把类名追加到 `migrations` 数组末尾：
 
@@ -120,17 +120,17 @@ import { ProjectUserAccess1760000000009 } from './migrations/1760000000009-Proje
 export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001, CommitNotifyReview1760000000002, AiQaMcp1760000000003, SvnMtlsCred1760000000004, ReviewFiles1760000000005, CommitDiffs1760000000006, CommitDiffPath1760000000007, UserAdmin1760000000008, ProjectUserAccess1760000000009];
 ```
 
-- [ ] **Step 3: 执行迁移并验证**
+- [x] **Step 3: 执行迁移并验证**
 
 Run: `pnpm migrate`（仓根；等价 `pnpm --filter @kb/db migration:run`，需要 dev PG 在跑，先 `pnpm dev:pg`）
 Expected: 输出包含 `ProjectUserAccess1760000000009` 且 exit 0；重复执行报 "already executed" 类提示（幂等）。
 
-- [ ] **Step 4: 验证可回滚（硬约束 5）**
+- [x] **Step 4: 验证可回滚（硬约束 5）**
 
 Run: `pnpm --filter @kb/db migration:revert && pnpm migrate`
 Expected: revert 输出 `ProjectUserAccess1760000000009` reverted（DROP TABLE 成功）；随后再次 migrate 重建成功。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add packages/db/src/migrations/1760000000009-ProjectUserAccess.ts packages/db/src/data-source.ts
