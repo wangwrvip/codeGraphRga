@@ -2219,7 +2219,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Design §7（迁移与上线）；delta spec 全部场景。
 - Produces: tasks.md 5.3 文档 + 5.1 验收走查记录。
 
-- [ ] **Step 1: 写使用说明文档**
+- [x] **Step 1: 写使用说明文档**
 
 `docs/kb-platform/project-access-guide.md`（章节与要点写死如下，正文按要点展开成文）：
 
@@ -2252,7 +2252,7 @@ REST：项目列表/详情、提交历史、diff/对比、检索（符号/全文
 5. 已知边界：被移除用户的历史站内信与已指派给他的评审不自动清理（评审无法打开/流转会得到 404，滞留至既有超时升级处理）。
 ```
 
-- [ ] **Step 2: 浏览器验收走查（tasks.md 5.1，3 测试账号）**
+- [x] **Step 2: 浏览器验收走查（tasks.md 5.1，3 测试账号）**
 
 dev 全栈（`pnpm dev:pg && pnpm migrate` + api/worker/mcp/web）+ 浏览器，逐项核对并在 commit message 里记录结果：
 
@@ -2265,7 +2265,7 @@ dev 全栈（`pnpm dev:pg && pnpm migrate` + api/worker/mcp/web）+ 浏览器，
 
 Expected: 六项全过。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add docs/kb-platform/project-access-guide.md
