@@ -1402,7 +1402,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 夹具设计（beforeAll，harness 同 Task 3）：产品 `it-paa-p`、项目 `it-paa-proj`（ready/ready）；users `it-paa-admin`(admin)、`it-paa-a`/`it-paa-b`/`it-paa-c`(user)。cookies：admin/a/b。beforeAll 末尾**不做任何名单配置**（首用例从未配置态开始）。
 
-- [ ] **Step 1: 写集成测试**
+- [x] **Step 1: 写集成测试**
 
 `apps/api/test/project-access-admin.int.spec.ts` 用例全集（每个用例的断言策略写死）：
 
@@ -1530,12 +1530,12 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 afterAll 清理：删 users（`it-paa-%` 前缀）、项目、产品；`DELETE FROM sync_events WHERE project_id = <pid> AND kind='project-access'`（项目删除会级联，但显式删保险）。
 
-- [ ] **Step 2: 跑测试**
+- [x] **Step 2: 跑测试（Task 7）**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/project-access-admin.int.spec.ts --no-file-parallelism`
 Expected: PASS（11 个用例全绿——Task 6 实现已合入；若有红，属 Task 6 回归，回 Task 6 修实现而非改断言，断言已对齐 delta spec 场景）。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add apps/api/test/project-access-admin.int.spec.ts
