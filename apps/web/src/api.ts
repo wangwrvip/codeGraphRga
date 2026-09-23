@@ -353,3 +353,31 @@ export async function askQuestion(
   // 冲出解码器里残余的多字节字符（stream:true 会把半个 UTF-8 序列留到下一次）
   for (const e of parser.push(decoder.decode())) onEvent(e);
 }
+
+// ---------------------------------------------------------------------------
+// 用户管理（admin-user-management）
+// ---------------------------------------------------------------------------
+
+/** 管理端用户列表项：GET /admin/users 返回形状（服务端 UserAdminItem 的 web 镜像，字段同源） */
+export interface UserAdminItem {
+  id: number; username: string; role: 'admin' | 'user';
+  /** 投递邮箱（user_notify_prefs kind='email'）；未配置 → null */
+  email: string | null;
+  /** 停用位：true = 登录与既有会话都被 401 */
+  disabled: boolean;
+}
+
+/** 用户检索（渐进搜索）：q 为空 → 前 50 个 */
+export function searchUsers(q: string): Promise<UserAdminItem[]> {
+  return api.get<UserAdminItem[]>('/admin/users', { params: q ? { q } : {} }).then((r) => r.data);
+}
+
+/** 创建账号：校验在服务端（400 中文错误直出），前端仅做即时反馈 */
+export function createUser(body: { username: string; password: string; email: string; role?: 'admin' | 'user' }): Promise<UserAdminItem> {
+  return api.post<UserAdminItem>('/admin/users', body).then((r) => r.data);
+}
+
+/** 部分更新：只送要改的字段（password/email/disabled）；username/role 服务端不接受 */
+export function updateUser(id: number, body: { password?: string; email?: string; disabled?: boolean }): Promise<UserAdminItem> {
+  return api.patch<UserAdminItem>(`/admin/users/${id}`, body).then((r) => r.data);
+}
