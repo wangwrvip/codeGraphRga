@@ -87,6 +87,14 @@ d('impact 查询 API（集成）', () => {
     );
     pid = (await ds.query(`SELECT id FROM projects WHERE slug = 'it-t7-proj'`))[0].id;
 
+    // group-project-access：impact 挂在 HistoryController（类级 ProjectAccessGuard）——
+    // 「普通 user 角色可读（登录可读）」的收紧前行为以 user 在名单内为前置
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username='it-t7-user' ON CONFLICT DO NOTHING`,
+      [pid],
+    );
+
     // 同一项目下三条 revision，覆盖 impact 的三种形态
     for (const [rev, impact] of [
       [REV_FULL, JSON.stringify(fullImpact)],

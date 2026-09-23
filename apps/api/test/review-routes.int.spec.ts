@@ -156,6 +156,14 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
     );
     projectId = (await ds.query(`SELECT id FROM projects WHERE slug='it-t13x-main'`))[0].id;
 
+    // group-project-access：结果回流/终态取消用例以 it-t13x-ra（user 角色）走 transition，
+    // 须先在项目名单内，内层指派人/回流语义才回到原 200（admin 路由不受名单限制）
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username='it-t13x-ra' ON CONFLICT DO NOTHING`,
+      [projectId],
+    );
+
     // 两条评审：501 的提交人可映射，502 的提交人不在平台
     await ds.query(`DELETE FROM reviews WHERE project_id=$1`, [projectId]);
     await ds.query(

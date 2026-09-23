@@ -585,6 +585,15 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
       idOf[key] = (await ds.query(`SELECT id FROM users WHERE username=$1`, [username]))[0].id;
     }
 
+    // group-project-access：经 HTTP 打项目级路由的操作 user 要在名单内——
+    // rvb（权限矩阵/结果回流的指派流转）与 u1（影响面详情、行级评论、非指派人 403 的操作者）；
+    // 进名单后守卫放行，内层「仅被指派评审人可操作」等原语义恢复（admin 不受名单限制）
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username IN ($2, $3) ON CONFLICT DO NOTHING`,
+      [projectId, users.rvb, users.u1],
+    );
+
     // 订阅：u1 = 整个项目；u2 = 只订阅 src/other/**；u3 = 只订阅 src/util.c（正例）
     await ds.query(`DELETE FROM subscriptions WHERE user_id = ANY($1)`, [Object.values(idOf)]);
     await ds.query(

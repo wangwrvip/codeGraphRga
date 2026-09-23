@@ -115,6 +115,14 @@ d('行级评论 API 与评审详情（集成，svnadmin 临时仓库）', () => 
       SELECT id, 'it-t14-p', '评审详情项目', $1, 'ready', 'ready' FROM products WHERE slug='it-t14'`, [repoUrl()]);
     projectId = (await ds.query(`SELECT id FROM projects WHERE slug='it-t14-p'`))[0].id;
 
+    // group-project-access：评审详情/评论/列表走项目级路由，守卫要求操作 user 在项目名单内——
+    // 本 spec 两个 user（it-t14-ra / it-t14-rb）都要能读详情与评论
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username IN ('it-t14-ra', 'it-t14-rb') ON CONFLICT DO NOTHING`,
+      [projectId],
+    );
+
     pendingId = await seedReview(2);     // 修订 2 有真实 diff 可用
     otherId = await seedReview(801);     // 另一条评审：断言 GET 的响应体确实按 id 取的是「这一条」
 

@@ -83,6 +83,14 @@ d('评审状态流转 POST /reviews/:id/transition（权限矩阵，集成）', 
       ON CONFLICT DO NOTHING`);
     const projectId = (await ds.query(`SELECT id FROM projects WHERE slug='it-t12-p'`))[0].id;
 
+    // group-project-access：transition 走项目级守卫——两个 user（it-t12-ra / it-t12-rb）先进名单，
+    // 内层「仅被指派评审人可操作」等角色/冲突语义才回到原 403/409（admin 不受名单限制）
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username IN ('it-t12-ra', 'it-t12-rb') ON CONFLICT DO NOTHING`,
+      [projectId],
+    );
+
     // 三条评审一次建好（(project_id, revision) 唯一），每次用例前由 beforeEach 复位到初始态
     await ds.query(`DELETE FROM reviews WHERE project_id=$1`, [projectId]);
     for (const [revision, status] of [[101, 'pending'], [102, 'reviewing'], [103, 'approved']] as const) {

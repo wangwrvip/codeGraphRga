@@ -97,6 +97,14 @@ d('评审变更文件 API（集成，svnadmin 临时仓库）', () => {
       SELECT id, 'it-rf-p', '评审文件项目', $1, 'ready', 'ready' FROM products WHERE slug='it-rf'`, [repoUrl()]);
     projectId = (await ds.query(`SELECT id FROM projects WHERE slug='it-rf-p'`))[0].id;
 
+    // group-project-access：files/file-diff 端点有 assertReviewVisible 项目可见性断言——
+    // 操作 user（it-rf-ra）先进名单，内层读取/回退/DTO 语义才回到原 200/404/400
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id)
+       SELECT $1, id FROM users WHERE username='it-rf-ra' ON CONFLICT DO NOTHING`,
+      [projectId],
+    );
+
     await seed();
 
     app = await NestFactory.create(AppModule, { logger: false });
