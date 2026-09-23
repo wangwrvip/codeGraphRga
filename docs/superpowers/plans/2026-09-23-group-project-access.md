@@ -1775,7 +1775,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 3-6 的全部拦截面（守卫 + 断言 + 过滤）。
 - Produces: tasks.md 3.4 的矩阵证据（每端点族一枚用例，防「新增路由无防线」的固有权衡，Design §9）。
 
-- [ ] **Step 1: 写矩阵集成测试**
+- [x] **Step 1: 写矩阵集成测试**
 
 夹具（harness 同 Task 3/5）：产品 `it-pmx-p`、项目 `it-pmx-proj`（`ready`/`ready`）；`it-pmx-admin`(admin)/`it-pmx-u1`(user, 在名单)/`it-pmx-u2`(user, 不在名单)；名单行只给 u1；插一条评审行（取 reviewId）与一条 u1 的 qa 会话（取 sessionId，直接 INSERT）。核心断言器与路由表（写死在测试里）：
 
@@ -1843,12 +1843,12 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 afterAll：删 `it-pmx-%` users、`it-pmx-p` 产品下项目、产品行（qa 会话/评审/名单随项目级联删）。
 
-- [ ] **Step 2: 跑测试**
+- [x] **Step 2: 跑测试（Task 9）**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/project-access-matrix.int.spec.ts --no-file-parallelism`
 Expected: PASS（19 枚矩阵用例 + 3 枚补充用例全绿；若某族失败即对应任务实现缺口——回该任务修实现，不改矩阵断言）。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add apps/api/test/project-access-matrix.int.spec.ts
@@ -1923,7 +1923,7 @@ Expected: PASS。
 
 （若还有其它集成 spec 因夹具 user 直连项目级路由变红：同法在该 spec 夹具补名单行——判定标准就是「断言写的是收紧前的全量可见行为且用户是 role=user」。main 既有 11 例集成失败清单里的用例**不在**此列（它们在 base-ref 06a9797 上就红，属已实证测试债，硬约束 6），不得借本任务清偿。）
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add apps/api/test/sync-trigger.int.spec.ts apps/api/test/subscriptions.int.spec.ts apps/api/test/qa.int.spec.ts
@@ -2148,7 +2148,7 @@ Expected: exit 0。
 手动（dev 环境）：user 账号（在名单）登录 → 项目列表页能看到按 productSlug 分组的项目行；admin 视图与原先一致。
 Expected: user 侧行可见（此前恒空）。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add apps/web/src/views/ProjectListView.vue
@@ -2265,7 +2265,7 @@ dev 全栈（`pnpm dev:pg && pnpm migrate` + api/worker/mcp/web）+ 浏览器，
 
 Expected: 六项全过。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add docs/kb-platform/project-access-guide.md
