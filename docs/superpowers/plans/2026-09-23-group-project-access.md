@@ -159,7 +159,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   - `listProjectMetas(ds: DataSource, viewer?: Viewer): Promise<ProjectMeta[]>` —— user 时 JOIN 白名单收窄；不传/admin 全量（既有调用方零破坏）。
   - `AuditKind` 追加 `'project-access'`（Task 6 审计用）。
 
-- [ ] **Step 1: 写失败单测**
+- [x] **Step 1: 写失败单测**
 
 `packages/kb-core/src/project-access.spec.ts`（fake DataSource 模式照抄 `packages/kb-core/src/pat.spec.ts` 的 `makeDs`：`query` 为 `vi.fn()`，按调用顺序 queue 返回值）：
 
@@ -237,12 +237,12 @@ describe('listProjectMetas(ds, viewer?)', () => {
 });
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm exec vitest run packages/kb-core/src/project-access.spec.ts`
 Expected: FAIL——`Failed to resolve import "./project-access"`（模块不存在）。
 
-- [ ] **Step 3: 实现判定核心**
+- [x] **Step 3: 实现判定核心**
 
 `packages/kb-core/src/project-access.ts`：
 
@@ -341,17 +341,17 @@ export { canAccess, visibleProjectIds } from './project-access';
 export type { Viewer } from './project-access';
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `pnpm exec vitest run packages/kb-core/src/project-access.spec.ts`
 Expected: PASS（8 个用例全绿）。
 
-- [ ] **Step 5: 全量单测零回归（硬约束 6）**
+- [x] **Step 5: 全量单测零回归（硬约束 6）**
 
 Run: `pnpm test:unit`
 Expected: 全绿（基线 996 + 本任务新增 8）。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add packages/kb-core/src/project-access.ts packages/kb-core/src/project-access.spec.ts packages/kb-core/src/projects-meta.ts packages/kb-core/src/audit.ts packages/kb-core/src/index.ts

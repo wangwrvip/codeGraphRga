@@ -6,7 +6,7 @@
 ## 1. 数据模型
 
 - [x] 1.1 migration：`project_user_access`（project_id/user_id 外键 + 唯一约束 + 时间戳），含回滚脚本，`pnpm migrate` 通过
-- [ ] 1.2 可见性判定查询/纯函数：项目对请求者可见 ⇔ admin 或名单命中；单测覆盖命中/未命中/admin 短路
+- [x] 1.2 可见性判定查询/纯函数：项目对请求者可见 ⇔ admin 或名单命中；单测覆盖命中/未命中/admin 短路
 
 ## 2. API：名单管理
 
