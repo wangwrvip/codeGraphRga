@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "goal": "管理员账号与组别管理：添加/修改用户（初始密码、邮箱、停用启用）、组别（单组）、按组的产品/项目两级访问授权（默认封闭，admin 不受限）。原始动机：为评审人员配置提供账号基础。",
+  "created_at": "2026-09-23",
+  "items": [
+    {
+      "name": "admin-user-management",
+      "status": "selected",
+      "goal": "管理员账号管理：添加用户（用户名+初始密码+邮箱地址）、重置密码、改邮箱、停用/启用账号，配套管理端页面。",
+      "scope": "apps/api users 模块：POST /admin/users、PATCH /admin/users/:id（重置密码/改邮箱/停用启用），GET /admin/users 扩展回显邮箱与停用状态；apps/web 用户管理页；数据库 migration（停用字段、邮箱落点按 design 决策）。",
+      "non_goals": "组别（属后续 change group-project-access）；角色体系扩展（仍 admin/user）；强制首次登录改密；用户自助改密入口。",
+      "acceptance": [
+        "admin 添加用户（用户名/初始密码/邮箱）→ 新用户可登录，用户列表可见",
+        "admin 重置密码 → 旧密码失效、新密码可登录",
+        "admin 改邮箱 → 用户侧 notify-prefs 回显一致（投递地址事实源不分裂）",
+        "admin 停用用户 → 登录被拒、其订阅/评审历史保留；启用后恢复",
+        "非 admin 调用管理端点 → 403；用户名冲突 → 409；密码/邮箱形状非法 → 400"
+      ]
+    },
+    {
+      "name": "group-project-access",
+      "status": "selected",
+      "requirement_revision": {
+        "revised_at": "2026-09-23",
+        "applied_at": "2026-09-23",
+        "source": "用户在 admin-user-management build 期间的直接修订指令",
+        "note": "修订已按记录重写 4 件 openspec 产物（proposal/design/tasks/delta spec 更名 kb-project-access），design handoff 已重生成；用户对重写产物的确认并入 design 阶段 brainstorming 确认闸。修订原文：「group-project-access的需求我想做下修改，用户就直接按用户管理的分组就好了:用户、管理员 ,项目的权限，在项目详情中添加可访问的用户。」"
+      },
+      "goal": "按角色分组的项目访问控制（白名单制）：分组直接复用 users.role（user/admin），不建独立组别；在项目详情中维护「可访问的用户」名单，被列入的 user 才可见/可访问该项目，admin 恒全量。上线时存量项目一并收紧为仅管理员可见（用户裁定），需逐项目显式添加用户。",
+      "scope": "项目级可访问用户名单（project_user_access 类授权表 + API）；UI 落点：项目详情页（ProjectDetailView）右侧「项目资料」aside 内白名单管理段（admin 操作，范式同 AI 初审设置段，选人复用 GET /admin/users?q=）；GET /projects 及项目级端点、QA/MCP 检索面的白名单过滤与拦截。",
+      "non_goals": "独立组别实体（groups 表/组管理页——2026-09-23 用户修订砍掉）；用户 CRUD（admin-user-management 已交付）；项目内操作级权限区分（读写都可见即可访问）；多名单并集/嵌套授权。",
+      "acceptance": [
+        "项目未配置名单 → 仅 admin 可见，user 项目列表不含它",
+        "项目详情添加用户 → 该用户立即可见并可进入该项目",
+        "user 直连未授权项目 id 的接口 → 404/403",
+        "admin 恒见全部项目且不受名单影响",
+        "上线迁移：存量项目全部收紧为仅 admin 可见（用户裁定「存量也收紧」）",
+        "移除名单用户 → 立即失去可见性与访问"
+      ]
+    }
+  ]
+}

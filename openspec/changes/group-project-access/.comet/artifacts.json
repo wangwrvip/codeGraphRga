@@ -1,0 +1,8 @@
+{
+  "openspec_proposal": "openspec/changes/group-project-access/proposal.md",
+  "openspec_design": "openspec/changes/group-project-access/design.md",
+  "openspec_tasks": "openspec/changes/group-project-access/tasks.md",
+  "openspec_delta_spec": "openspec/changes/group-project-access/specs/kb-group-access/spec.md",
+  "handoff_context": "openspec/changes/group-project-access/.comet/handoff/design-context.json",
+  "handoff_markdown": "openspec/changes/group-project-access/.comet/handoff/design-context.md"
+}
