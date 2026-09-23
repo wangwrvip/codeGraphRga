@@ -1123,7 +1123,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 **Interfaces:**
 - Produces: `GET /admin/users?q=` 返回 `UserAdminItem[]`（含 `email: string | null`、`disabled: boolean`）；显式列 SELECT 纪律不变，既有消费方（选评审人控件）只增字段零破坏。
 
-- [ ] **Step 1：先改既有断言 + 写新失败用例**
+- [x] **Step 1：先改既有断言 + 写新失败用例**
 
 `apps/api/test/review-routes.int.spec.ts` 中「字段仅 id/username/role」用例改为（只放宽白名单，安全断言保留）：
 
@@ -1171,12 +1171,12 @@ users-admin.int.spec.ts 末尾（PATCH 段之后）追加：
   });
 ```
 
-- [ ] **Step 2：跑集测确认失败**
+- [x] **Step 2：跑集测确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/review-routes.int.spec.ts apps/api/test/users-admin.int.spec.ts --no-file-parallelism`
 Expected: FAIL——review-routes 的字段白名单（当前实际回 `['id','role','username']`）；users-admin 新段拿不到 email/disabled 字段。
 
-- [ ] **Step 3：实现 list 扩展**
+- [x] **Step 3：实现 list 扩展**
 
 `apps/api/src/users/users.service.ts`：删除 `UserBrief` 接口（其唯一消费方 controller 已在 Task 6/7 改为 `UserAdminItem`），`list` 方法替换为：
 
@@ -1209,12 +1209,12 @@ Expected: FAIL——review-routes 的字段白名单（当前实际回 `['id','r
   }
 ```
 
-- [ ] **Step 4：跑集测确认通过**
+- [x] **Step 4：跑集测确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/review-routes.int.spec.ts apps/api/test/users-admin.int.spec.ts --no-file-parallelism`
 Expected: PASS（review-routes 回归 + users-admin 全段）。
 
-- [ ] **Step 5：Commit**
+- [x] **Step 5：Commit**
 
 ```bash
 git add apps/api/src/users/users.service.ts apps/api/src/users/users.controller.ts apps/api/test/review-routes.int.spec.ts apps/api/test/users-admin.int.spec.ts
