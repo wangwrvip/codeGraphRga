@@ -910,7 +910,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 2 的 `SessionUser`（controller 从 `req.user` 取 actor）；Task 6 的 `assertPassword/assertEmail`、`writeAudit`、`UserAdminItem`。
 - Produces: `update(id: number, body: unknown, actor: SessionUser): Promise<UserAdminItem>`——password/email/disabled 部分更新；空 body 400「无可更新字段」；停用自身 400；目标不存在 404「用户不存在」；**不接受 username/role 修改**（body 里带也忽略）。审计 action ∈ `reset-password | set-email | disable | enable`。
 
-- [ ] **Step 1：先写失败的 PATCH 集测段**
+- [x] **Step 1：先写失败的 PATCH 集测段**
 
 users-admin.int.spec.ts 中、`describe('POST /admin/users', ...)` 之后追加：
 
@@ -995,12 +995,12 @@ users-admin.int.spec.ts 中、`describe('POST /admin/users', ...)` 之后追加�
   });
 ```
 
-- [ ] **Step 2：跑集测确认失败**
+- [x] **Step 2：跑集测确认失败**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/users-admin.int.spec.ts --no-file-parallelism`
 Expected: FAIL——PATCH 路由 404。
 
-- [ ] **Step 3：实现 service.update**
+- [x] **Step 3：实现 service.update**
 
 `apps/api/src/users/users.service.ts`：import 区追加 `NotFoundException`（合并进 `@nestjs/common` 那行）与 SessionUser：
 
@@ -1074,7 +1074,7 @@ import type { SessionUser } from '../auth/sessions.guard';
   }
 ```
 
-- [ ] **Step 4：controller 加 @Patch**
+- [x] **Step 4：controller 加 @Patch**
 
 `apps/api/src/users/users.controller.ts`：import 区改为
 
@@ -1096,12 +1096,12 @@ import { UsersService, type UserAdminItem } from './users.service';
   }
 ```
 
-- [ ] **Step 5：跑集测确认通过**
+- [x] **Step 5：跑集测确认通过**
 
 Run: `KB_IT=1 pnpm vitest run apps/api/test/users-admin.int.spec.ts --no-file-parallelism`
 Expected: PASS（POST + PATCH 两段全绿）。
 
-- [ ] **Step 6：Commit**
+- [x] **Step 6：Commit**
 
 ```bash
 git add apps/api/src/users/users.service.ts apps/api/src/users/users.controller.ts apps/api/test/users-admin.int.spec.ts
