@@ -1,5 +1,7 @@
 <template>
   <div class="cdv">
+    <ProjectNotFound v-if="notFound" />
+    <template v-else>
     <div class="head">
       <router-link :to="historyUrl" class="back">← 提交历史</router-link>
       <h2 style="margin: 0">{{ title }}</h2>
@@ -61,6 +63,7 @@
     </template>
     <el-alert v-else type="info" :closable="false" show-icon
       :title="filePath ? '该文件在此修订没有文本差异（可能是纯属性变更）' : '该区间没有文件差异'" />
+    </template>
   </div>
 </template>
 
@@ -69,6 +72,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'v
 import { useRoute, useRouter } from 'vue-router';
 import { api, type DiffFileDto, type ProjectView } from '../api';
 import DiffViewer from '../components/DiffViewer.vue';
+import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import TreeIcon from '../components/TreeIcon.vue';
 import { buildBrowseUrl } from '../utils/linkify';
@@ -81,6 +85,8 @@ const router = useRouter();
 const productSlug = computed(() => String(route.params.productSlug));
 const projectSlug = computed(() => String(route.params.projectSlug));
 const project = ref<ProjectView | null>(null);
+/** 名单过滤后 find 不到（slug 对不上或不在名单）：渲染统一「项目不存在」空态，不渲染半空布局 */
+const notFound = ref(false);
 
 /** 单修订：?rev=N（与 r{N-1} 比）；区间：?from=A&to=B。两者都缺 = 参数不完整 */
 const rev = computed(() => numQuery('rev'));
@@ -148,6 +154,7 @@ const selectedFile = computed(() => files.value.find((f) => f.path === selectedP
 onMounted(async () => {
   const list: ProjectView[] = (await api.get('/projects')).data;
   project.value = list.find((p) => p.productSlug === productSlug.value && p.slug === projectSlug.value) ?? null;
+  notFound.value = project.value === null;
   await start();
 });
 

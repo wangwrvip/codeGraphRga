@@ -1,0 +1,87 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * 普通用户项目入口接线（web-project-entry-404）：
+ *   ① 项目列表「详情」按钮对全员开放（导入/同步保持 admin-only）——此前整列 v-if="isAdmin"
+ *      收窄，授权用户看得到项目行却点不进详情页；
+ *   ② 直连越权/不存在项目的 4 类 URL 呈现统一「项目不存在」空态（ProjectNotFound），
+ *      文案与 REST 守卫 404 同形——不在前端区分「真不存在」与「无权访问」（防枚举）。
+ * 本仓 .vue 不做渲染单测（vue-tsc 是模板类型唯一防线），接线纪律由本文件把守
+ * （理由与先例见 review-detail-wiring.spec.ts / project-browse-wiring.spec.ts 文件头）。
+ */
+describe('项目列表详情入口（全员）', () => {
+  const listSrc = readFileSync(join(__dirname, 'ProjectListView.vue'), 'utf8');
+
+  it('「操作」列对全员渲染（不再是整列 v-if="isAdmin"——详情是只读页，授权用户可进）', () => {
+    expect(listSrc).not.toMatch(/<el-table-column v-if="isAdmin" label="操作"/);
+    expect(listSrc).toMatch(/<el-table-column label="操作" width="220">/);
+  });
+
+  it('导入/同步按钮保持 admin-only（管理动作只对管理员渲染）', () => {
+    expect(listSrc).toMatch(/<template v-if="isAdmin">\s*\n\s*<el-button size="small" @click="trigger\(row, 'import'\)">导入<\/el-button>/);
+    expect(listSrc).toMatch(/trigger\(row, 'sync'\)/);
+  });
+
+  it('「详情」按钮在 admin 门控之外（无条件渲染，跳 /projects/:id）', () => {
+    expect(listSrc).toMatch(/<\/template>\s*\n\s*<el-button size="small" text type="primary" @click="router\.push\(`\/projects\/\$\{row\.id\}`\)">详情<\/el-button>/);
+  });
+});
+
+describe('统一「项目不存在」空态组件', () => {
+  const nfSrc = readFileSync(join(__dirname, '..', 'components', 'ProjectNotFound.vue'), 'utf8');
+
+  it('文案与服务端 404 同形：标题「项目不存在」，绝不出现「无权访问/没有权限」字样（防枚举）', () => {
+    expect(nfSrc).toMatch(/title="项目不存在"/);
+    expect(nfSrc).not.toMatch(/无权访问|没有权限|权限不足/);
+  });
+
+  it('带返回出口：回项目列表（/）', () => {
+    expect(nfSrc).toMatch(/返回项目列表/);
+    expect(nfSrc).toMatch(/router\.push\('\/'\)/);
+  });
+});
+
+describe('详情页 404 态（GET /projects/:id 直连）', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ProjectDetailView.vue'), 'utf8');
+
+  it('refresh 捕获 404：置 notFound、清空项目行、停 5s 轮询；其它错误维持既有抛出（网络错误不误报）', () => {
+    expect(detailSrc).toMatch(/\.response\?\.status === 404/);
+    expect(detailSrc).toMatch(/notFound\.value = true;\s*\n\s*p\.value = undefined;\s*\n\s*clearInterval\(timer\);\s*\n\s*timer = undefined;\s*\n\s*return;/);
+    expect(detailSrc).toMatch(/throw e;/);
+    // 成功路径要复位（轮询周期内项目先在后又 404 之外的顺序不残留错误态）
+    expect(detailSrc).toMatch(/notFound\.value = false;/);
+  });
+
+  it('轮询只在项目存在时启动（首拉即 404 不再起 5s 定时器）', () => {
+    expect(detailSrc).toMatch(/if \(!notFound\.value\) timer = setInterval\(refresh, 5000\)/);
+  });
+
+  it('模板在 notFound 态渲染统一空态（替代此前的空白页）', () => {
+    expect(detailSrc).toMatch(/<ProjectNotFound v-else-if="notFound" \/>/);
+  });
+});
+
+describe('三个 slug 直连页 find 不到 → 404 态（/history /browse /diff）', () => {
+  const historySrc = readFileSync(join(__dirname, 'HistoryView.vue'), 'utf8');
+  const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
+  const diffSrc = readFileSync(join(__dirname, 'CommitDiffView.vue'), 'utf8');
+
+  it.each([
+    ['HistoryView', historySrc],
+    ['BrowseView', browseSrc],
+    ['CommitDiffView', diffSrc],
+  ] as const)('%s：名单过滤后 find 不到置 notFound，模板渲染统一空态（不渲染半空布局）', (_name, src) => {
+    expect(src).toMatch(/notFound\.value = project\.value === null;/);
+    expect(src).toMatch(/<ProjectNotFound v-if="notFound" \/>/);
+    expect(src).toMatch(/import ProjectNotFound from '\.\.\/components\/ProjectNotFound\.vue';/);
+  });
+
+  it('历史页两处项目解析（onMounted + watch fullPath）收敛到同一 resolveProject，find-null 判定不漂移', () => {
+    expect(historySrc).toMatch(/async function resolveProject\(\): Promise<void> \{/);
+    expect(historySrc).toMatch(/notFound\.value = project\.value === null;/);
+    // watch 内不再残留第二份裸 find（留一份必然与 resolveProject 漂移）
+    expect(historySrc).not.toMatch(/watch\(\(\) => route\.fullPath[\s\S]*?list\.find\(/);
+  });
+});

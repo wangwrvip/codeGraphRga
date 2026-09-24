@@ -1,5 +1,7 @@
 <template>
   <div>
+    <ProjectNotFound v-if="notFound" />
+    <template v-else>
     <div class="head">
       <h2 style="margin: 0">代码浏览</h2>
       <template v-if="project">
@@ -38,6 +40,7 @@
         <el-empty v-else description="左侧选择文件" />
       </div>
     </div>
+    </template>
   </div>
 </template>
 
@@ -47,11 +50,14 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, type FileResp, type ProjectView } from '../api';
 import { getHighlighter, langOf } from '../shiki';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
+import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 
 const route = useRoute();
 const router = useRouter();
 const project = ref<ProjectView | null>(null);
+/** 名单过滤后 find 不到（slug 对不上或不在名单）：渲染统一「项目不存在」空态，不渲染半空布局 */
+const notFound = ref(false);
 const codeEl = ref<HTMLElement>();
 const html = ref('');
 const fileErr = ref('');
@@ -64,6 +70,7 @@ const routePath = () => (typeof route.params.path === 'string' ? route.params.pa
 onMounted(async () => {
   const list: ProjectView[] = (await api.get('/projects')).data;
   project.value = list.find((p) => p.productSlug === productSlug() && p.slug === projectSlug()) ?? null;
+  notFound.value = project.value === null;
   await openFromRoute();
 });
 

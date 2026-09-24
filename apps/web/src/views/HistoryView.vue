@@ -1,5 +1,7 @@
 <template>
   <div>
+    <ProjectNotFound v-if="notFound" />
+    <template v-else>
     <div class="head">
       <h2 style="margin: 0">提交历史</h2>
       <template v-if="project">
@@ -55,6 +57,7 @@
 
     <el-pagination v-model:current-page="page" :page-size="pageSize" :total="data?.total ?? 0"
       layout="prev, pager, next, total" style="margin-top: 10px" @current-change="load" />
+    </template>
   </div>
 </template>
 
@@ -64,12 +67,15 @@ import { useRoute, useRouter, type LocationQueryValueRaw } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, requestCommitReview, type CommitsPage, type ProjectView } from '../api';
 import StatusBadge from '../components/StatusBadge.vue';
+import ProjectNotFound from '../components/ProjectNotFound.vue';
 
 const route = useRoute();
 const router = useRouter();
 const productSlug = computed(() => String(route.params.productSlug));
 const projectSlug = computed(() => String(route.params.projectSlug));
 const project = ref<ProjectView | null>(null);
+/** 名单过滤后 find 不到（slug 对不上或不在名单）：渲染统一「项目不存在」空态，不渲染半空布局 */
+const notFound = ref(false);
 /** 单文件历史：?path=<项目相对路径>（文件浏览页 History 按钮带入；服务端按 changed_files 后缀反查） */
 const filePath = computed(() => (typeof route.query.path === 'string' ? route.query.path : ''));
 
@@ -85,9 +91,15 @@ let timer: ReturnType<typeof setInterval> | null = null;
 const cmpFrom = ref(1);
 const cmpTo = ref(2);
 
-onMounted(async () => {
+/** 名单过滤后的 /projects 里 find 不到 → notFound 态（与服务端 404 同形口径） */
+async function resolveProject(): Promise<void> {
   const list: ProjectView[] = (await api.get('/projects')).data;
   project.value = list.find((p) => p.productSlug === productSlug.value && p.slug === projectSlug.value) ?? null;
+  notFound.value = project.value === null;
+}
+
+onMounted(async () => {
+  await resolveProject();
   await load();
 });
 
@@ -98,8 +110,7 @@ onBeforeUnmount(() => {
 });
 
 watch(() => route.fullPath, async () => {
-  const list: ProjectView[] = (await api.get('/projects')).data;
-  project.value = list.find((p) => p.productSlug === productSlug.value && p.slug === projectSlug.value) ?? null;
+  await resolveProject();
   page.value = 1;
   await load();
 });
