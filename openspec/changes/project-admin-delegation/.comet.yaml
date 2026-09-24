@@ -1,6 +1,6 @@
 workflow: full
 language: zh-CN
-phase: archive
+phase: verify
 context_compression: off
 build_mode: subagent-driven-development
 build_pause: null
@@ -13,13 +13,13 @@ auto_transition: true
 base_ref: 994dd6e2fbf6931a24b85e73d3273519448e0fec
 design_doc: docs/superpowers/specs/2026-09-24-project-admin-delegation-design.md
 plan: docs/superpowers/plans/2026-09-24-project-admin-delegation.md
-verify_result: pass
-verify_failures: 0
+verify_result: pending
+verify_failures: 1
 verification_report: docs/superpowers/reports/2026-09-24-project-admin-delegation-verify.md
 branch_status: pending
 created_at: 2026-09-24
-verified_at: 2026-09-24
-archive_confirmation: pending
+verified_at: null
+archive_confirmation: null
 archived: false
 bound_branch: main
 direct_override: null

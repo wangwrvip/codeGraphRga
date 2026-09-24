@@ -1,0 +1,6 @@
+{
+  "id": "classic-archive:project-admin-delegation",
+  "stepId": "full.archive.execute",
+  "type": "checkpoint",
+  "ref": "project-admin-delegation"
+}

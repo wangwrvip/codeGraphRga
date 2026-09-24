@@ -52,9 +52,16 @@
 | 项目管理员移除自己 | 2.3 IT 自移出立即失权 404 同形 + 级联删订阅 |
 | 项目管理员受限选人 | 2.4 单测字段收敛（Object.keys===[id,username]）；4.2 矩阵行仅 id/username 键 |
 | 名单外用户调用名单端点 | 2.3 IT 404 同形且名单未变；4.2 矩阵 |
+| 非管理员调用（随迁，语义更新） | 主 spec 既有场景按归档工具防丢拦截随迁（c604bca）；新语义=名单内受理/名单外 404 同形——2.3 IT（项目管理员 PUT 200 + 名单外 404）+ 4.2 矩阵双格实证，旧「user 一律 403」语义随委托模型废止 |
 | 整体替换/添加/移除即时生效/停用保留（既有） | 既有用例不动 + 全量 int 零清单外新增 |
 | web 名单段操作（admin 与项目管理员） | 3.1/3.2 wiring pins（canManage 卡片 + searchAccessUsers）；4.2 走查 |
 
 ## 四、结论
 
 七项检查全 PASS，无 CRITICAL/IMPORTANT 问题。WARNING/SUGGESTION 级：无新增（延后项已由最终审查终裁接受归档）。**验证通过**，可进入 archive。
+
+## 五、归档闸修补记录（首轮归档被拦截后）
+
+- 首轮 `comet archive` 被 OpenSpec 防丢场景拦截：kb-project-access MODIFIED 块缺主 spec 既有场景「非管理员调用」，零文件改动安全中止。
+- 处置：archive-reopen → verify-fail（verify_failures 0→1，<3 自动路径）→ build 阶段 Spec 增量更新（小规模直接编辑）随迁该场景并按已交付语义更新（c604bca，零代码改动）→ build 守卫重 PASS → 本报告场景表补行 → verify 守卫重跑。
+- 验证结论不变：随迁场景的语义（名单内受理/名单外 404 同形）在首轮即有 2.3 IT + 4.2 矩阵双格实证，本轮仅补齐 spec 文本随迁，实现与测试零变更。
