@@ -764,7 +764,7 @@ EOF
 - Consumes: Task 1.1 的 `review_verdicts` 表。
 - Produces: `ReviewVerdictView { userId: number; username: string | null; verdict: 'approved' | 'rejected'; decidedAt: string }`、`ReviewAssigneeView { id: number; username: string }`；`detail()` 返回对象新增 `verdicts: ReviewVerdictView[]` 与 `assignees: ReviewAssigneeView[]`。Task 4.1 的 web `api.ts` 按此形状镜像。
 
-- [ ] **Step 1: 新增 review-comments.service.spec.ts（红）**
+- [x] **Step 1: 新增 review-comments.service.spec.ts（红）**
 
 ```ts
 // apps/api/src/reviews/review-comments.service.spec.ts（新建）
@@ -824,7 +824,7 @@ describe('detail() 逐人表态（task 1.3）', () => {
 Run: `pnpm exec vitest run apps/api/src/reviews/review-comments.service.spec.ts`
 Expected: FAIL（detail 尚无 verdicts/assignees 字段）
 
-- [ ] **Step 2: 实现 detail() 两查询与接口（绿）**
+- [x] **Step 2: 实现 detail() 两查询与接口（绿）**
 
 `apps/api/src/reviews/review-comments.service.ts`：文件顶部加接口并扩展 detail 返回类型：
 
@@ -869,7 +869,7 @@ return 对象追加两个字段：
 Run: `pnpm exec vitest run apps/api/src/reviews/review-comments.service.spec.ts`
 Expected: PASS
 
-- [ ] **Step 3: 追加 IT 用例 ⑮ 并运行**
+- [x] **Step 3: 追加 IT 用例 ⑮ 并运行**
 
 ```ts
 // reviews-state.int.spec.ts 追加：
@@ -889,12 +889,12 @@ it('⑮ 详情读面：verdicts 逐人表态 + assignees 名单', async () => {
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/reviews-state.int.spec.ts --no-file-parallelism`
 Expected: PASS（15 用例全绿）
 
-- [ ] **Step 4: 全量单测回归**
+- [x] **Step 4: 全量单测回归**
 
 Run: `pnpm test:unit`
 Expected: 全绿
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/api/src/reviews/review-comments.service.ts apps/api/src/reviews/review-comments.service.spec.ts apps/api/test/reviews-state.int.spec.ts
