@@ -111,6 +111,14 @@ d('评审逐人表态聚合 POST /reviews/:id/transition（多票共识，集成
     ID102 = await insertReview(102, [raId], 'pending');
     ID103 = await insertReview(103, [raId], 'approved', rbId);
 
+    // 详情读面（GET /reviews/:id）要求 commits 行存在：缺失时 detail() 抛 500「该评审对应的提交记录不存在」。
+    // 只补用例 ⑮ 实际读的 rev101；projects 行删除时该行随 ON DELETE CASCADE 一并清掉
+    await ds.query(
+      `INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+       VALUES ($1, 101, 'alice', now(), 'it-mrc r101', $2) ON CONFLICT (project_id, revision) DO NOTHING`,
+      [projectId, JSON.stringify(['a.c'])],
+    );
+
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       // 终态后移除超时提醒 job 的注入点：记录调用供终态副作用断言（真实现由 review-timeout 队列绑定）
       .overrideProvider(REVIEW_TIMEOUT_REMOVER)
@@ -256,5 +264,16 @@ d('评审逐人表态聚合 POST /reviews/:id/transition（多票共识，集成
 
     await transition(ID101, { to: 'approved' }, cookieOf('it-mrc-rb'));   // rb 末票 → approved
     expect(timeoutRemoved.filter((id) => id === ID101)).toEqual([ID101]);
+  });
+  it("⑮ 详情读面：verdicts 逐人表态 + assignees 名单", async () => {
+    await transition(ID101, { to: 'approved' });                       // ra 首票
+    const r = await request(app.getHttpServer()).get(`/reviews/${ID101}`).set('cookie', cookieOf('it-mrc-admin'));
+    expect(r.status).toBe(200);
+    expect(r.body.verdicts).toEqual([
+      { userId: raId, username: 'it-mrc-ra', verdict: 'approved', decidedAt: expect.any(String) },
+    ]);
+    expect(r.body.assignees).toEqual([
+      { id: raId, username: 'it-mrc-ra' }, { id: rbId, username: 'it-mrc-rb' },
+    ]);
   });
 });

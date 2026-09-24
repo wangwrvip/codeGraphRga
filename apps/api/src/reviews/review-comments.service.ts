@@ -25,6 +25,20 @@ export interface ReviewCommentView {
 }
 
 /**
+ * 评审详情的逐人表态视图（多票共识，task 1.3）：一行 = 一个评审人的已落票结论。
+ * `username` 经 LEFT JOIN users 得来（用户被删号时为 null，表态行本身仍要透出）。
+ */
+export interface ReviewVerdictView {
+  userId: number;
+  username: string | null;
+  verdict: 'approved' | 'rejected';
+  decidedAt: string;
+}
+
+/** 评审详情的指派名单视图：assignee_ids 原序，JOIN users 补用户名（Task 4.1 web api.ts 按此镜像） */
+export interface ReviewAssigneeView { id: number; username: string }
+
+/**
  * 评审详情（评审页首屏一次拿全，省掉前端三次往返）。
  *
  * `changedFiles` 取自 `commits.changed_files`，`impact` 取自 `commits.impact`——
@@ -56,6 +70,10 @@ export interface ReviewDetailView {
    * （`packages/shared/src/impact.ts`，`/impact` 接口已在用同一类型）。
    */
   impact: CommitImpact | null;
+  /** 逐人表态进度（review_verdicts，created_at 升序）：评审页「谁已表态、什么结论」 */
+  verdicts: ReviewVerdictView[];
+  /** 当前指派名单（assignee_ids 原序，补用户名） */
+  assignees: ReviewAssigneeView[];
 }
 
 /**
@@ -190,6 +208,19 @@ export class ReviewCommentsService {
     if (!commit) {
       throw new HttpException('该评审对应的提交记录不存在', HttpStatus.INTERNAL_SERVER_ERROR);
     }
+    // 逐人表态（多票共识）：按 created_at 升序（同刻按 id 稳定排序），整张表原样透出，聚合判定留给前端
+    const verdictRows = (await this.ds.query(
+      `SELECT v.user_id, v.verdict, v.created_at, u.username
+       FROM review_verdicts v LEFT JOIN users u ON u.id = v.user_id
+       WHERE v.review_id = $1 ORDER BY v.created_at, v.id`,
+      [reviewId],
+    )) as Array<{ user_id: number; verdict: 'approved' | 'rejected'; created_at: string; username: string | null }>;
+    const assigneeIds = ((review.assignee_ids ?? []) as number[]);
+    const assigneeRows = (
+      assigneeIds.length
+        ? ((await this.ds.query(`SELECT id, username FROM users WHERE id = ANY($1) ORDER BY id`, [assigneeIds])) as Array<{ id: number; username: string }>)
+        : []
+    );
     return {
       review: {
         id: review.id as number,
@@ -208,6 +239,13 @@ export class ReviewCommentsService {
       changedFiles: (commit.changed_files ?? []) as string[],
       // 未计算即 null（**不**套 /impact 那层 unavailable 合成，见 ReviewDetailView 注释）
       impact: commit.impact ?? null,
+      verdicts: verdictRows.map((r) => ({
+        userId: r.user_id,
+        username: r.username ?? null,
+        verdict: r.verdict,
+        decidedAt: new Date(r.created_at).toISOString(),
+      })),
+      assignees: assigneeRows.map((r) => ({ id: r.id, username: r.username })),
     };
   }
 
