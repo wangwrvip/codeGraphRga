@@ -693,7 +693,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 - Consumes: `SessionUser`；`writeAudit`（kb-core，detail 会 `JSON.stringify` 进 params[3]——单测据此断言）。
 - Produces: `AccessService.replace(projectId: number, rawUserIds: unknown, actor: SessionUser): Promise<AccessView>`（第三参必填；唯一调用方是控制器）；审计 detail 白名单 `{action, actor: {id, username, role}, added, removed}`。
 
-- [ ] **Step 1: 写失败单测**——`apps/api/src/projects/access.service.spec.ts` 顶部 import 区改为：
+- [x] **Step 1: 写失败单测**——`apps/api/src/projects/access.service.spec.ts` 顶部 import 区改为：
   ```ts
   import 'reflect-metadata';
   import { BadRequestException } from '@nestjs/common';
@@ -743,12 +743,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
   Run: `pnpm vitest run apps/api/src/projects/access.service.spec.ts`
   Expected: FAIL——replace 现收两参（第三参 actor 报 arity/undefined 读取错误）。
 
-- [ ] **Step 3: 实现 service**——`apps/api/src/projects/access.service.ts`：
+- [x] **Step 3: 实现 service**——`apps/api/src/projects/access.service.ts`：
 
   3a. import 区加：`import type { SessionUser } from '../auth/sessions.guard';`
 
@@ -776,7 +776,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   // detail 白名单 {action, actor:{id,username,role}, added:[{id,username}], removed:[{id,username}]}——无密码/邮箱/凭据材料。
   ```
 
-- [ ] **Step 4: 实现控制器**——`apps/api/src/projects/access.controller.ts` 整体替换为：
+- [x] **Step 4: 实现控制器**——`apps/api/src/projects/access.controller.ts` 整体替换为：
   ```ts
   import { Body, Controller, Get, Param, ParseIntPipe, Put, Req, UseGuards } from '@nestjs/common';
   import type { Request } from 'express';
@@ -818,12 +818,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   ```
   （2.4 会在同一文件加 `listUsers`。）
 
-- [ ] **Step 5: 跑单测确认通过**
+- [x] **Step 5: 跑单测确认通过**
 
   Run: `pnpm vitest run apps/api/src/projects/access.service.spec.ts`
   Expected: PASS（parseUserIds 既有用例 + 新 actor 用例）。
 
-- [ ] **Step 6: 修正既有断言**——`apps/api/test/project-access-admin.int.spec.ts` 第 103-110 行（该时点名单为空，userA 名单外）：
+- [x] **Step 6: 修正既有断言**——`apps/api/test/project-access-admin.int.spec.ts` 第 103-110 行（该时点名单为空，userA 名单外）：
   ```ts
   it('名单外用户调用 → 404 与「项目不存在」同形且不产生任何副作用（delta spec「名单外用户调用」）', async () => {
     const g = await req().get(`/admin/projects/${pid}/access`).set('Cookie', userACookie);
@@ -837,7 +837,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 7: 追加项目管理员场景**——同一文件 describe 末尾（「PUT 空数组 → 清空名单」用例之后）追加：
+- [x] **Step 7: 追加项目管理员场景**——同一文件 describe 末尾（「PUT 空数组 → 清空名单」用例之后）追加：
   ```ts
   // —— project-admin-delegation：项目管理员维护名单（delta spec「项目管理员维护名单/移除自己」）——
   it('A（项目管理员）PUT {B,C} → 语义与 admin 一致；审计 actor=A；A 自移出后立即失权、订阅级联清除', async () => {
@@ -864,7 +864,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   ```
   注意：既有用例「审计行：detail 白名单只有 id/username」在第 153 行对**当时已产生的**审计行断言白名单，追加用例在其后执行，互不影响。
 
-- [ ] **Step 8: delegation describe 追加**（2.2 用例之后）：
+- [x] **Step 8: delegation describe 追加**（2.2 用例之后）：
   ```ts
   // —— 2.3：名单面开放 ——
   it.each([
@@ -883,12 +883,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 9: 跑集成确认通过**
+- [x] **Step 9: 跑集成确认通过**
 
   Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts apps/api/test/project-access-admin.int.spec.ts apps/api/test/project-access-body.int.spec.ts --no-file-parallelism`
   Expected: PASS。
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
   ```bash
   git add apps/api/src/projects/access.controller.ts apps/api/src/projects/access.service.ts \
