@@ -16,6 +16,7 @@ import type { ProjectEntity } from '@kb/db';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { maskHookToken } from '../hooks/hook-token';
 import { toProjectView } from './projects.view';
+import { sameIdSet, syncReviewerSubscriptionsSafe } from './reviewer-subscriptions';
 import { clampWatchIntervalSec, type CreateProjectDto, type SvnCredentialsDto, type UpdateProjectDto } from './dto';
 import type { SessionUser } from '../auth/sessions.guard';
 
@@ -262,8 +263,17 @@ export class ProjectsService {
 
     if (!sets.length) throw new BadRequestException('无可更新字段');
     params.push(id);
+    // 记录旧名单（仅当本请求带 defaultReviewerIds）：null 与 [] 语义不同，读原列而非 DTO 缺省
+    const oldIds = dto.defaultReviewerIds !== undefined
+      ? ((((await this.ds.query(`SELECT default_reviewer_ids FROM projects WHERE id=$1`, [id]))[0] ??
+          {}) as { default_reviewer_ids?: number[] | null }).default_reviewer_ids ?? null)
+      : undefined;
     const r = await this.ds.query(`UPDATE projects SET ${sets.join(', ')} WHERE id=$${params.length} RETURNING id`, params);
     if (!r[0]) throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
+    if (oldIds !== undefined && dto.defaultReviewerIds !== undefined && !sameIdSet(oldIds, dto.defaultReviewerIds)) {
+      // null（清除名单）与 [] 对订阅的净效果一致：目标集为空 ⇒ 传 []，仅变更检测用 sameIdSet 区分
+      await syncReviewerSubscriptionsSafe(this.ds, id, dto.defaultReviewerIds ?? [], 'list');
+    }
     return this.get(id);
   }
 

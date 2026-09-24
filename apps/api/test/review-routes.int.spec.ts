@@ -250,6 +250,9 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
       `UPDATE reviews SET status='reviewing', assignee_ids=$2, decided_at=NULL, decided_by=NULL WHERE id=$1`,
       [unmappedId, [ra]],
     );
+    // 路由保存现在会带出评审人自动订阅副作用（task 2.2），用例间要隔离
+    await ds.query(`DELETE FROM reviewer_subscription_links WHERE project_id=$1`, [projectId]);
+    await ds.query(`DELETE FROM subscriptions WHERE project_id=$1 AND path_pattern=''`, [projectId]);
   });
 
   // —— ① 路由规则管理端 CRUD ——

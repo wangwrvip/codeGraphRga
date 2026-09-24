@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import type { DataSource } from 'typeorm';
 import { isValidPattern } from '@kb/shared';
 import { writeAudit } from '@kb/kb-core';
+import { syncReviewerSubscriptionsSafe } from '../projects/reviewer-subscriptions';
 import type { SessionUser } from '../auth/sessions.guard';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 
@@ -71,6 +72,8 @@ export class ReviewRoutesService {
         removed: removed.map((r) => ({ pattern: r.pattern, reviewerIds: r.reviewerIds, priority: r.priority })),
       });
     });
+    // 评审人自动订阅同步（事务外；失败只 warn 不阻塞保存，也不影响路由本身的落库结果）
+    await syncReviewerSubscriptionsSafe(this.ds, projectId, inputs.flatMap((r) => r.reviewerIds), 'route');
     return this.list(projectId);
   }
 
