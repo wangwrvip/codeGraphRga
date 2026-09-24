@@ -1179,7 +1179,7 @@ EOF
   - `syncReviewerSubscriptions(ds, projectId, reviewerIds, source): Promise<void>`
   - `syncReviewerSubscriptionsSafe(...)`（try/catch console.warn，不抛）
 
-- [ ] **Step 1: 新增 reviewer-subscriptions.spec.ts（红）**
+- [x] **Step 1: 新增 reviewer-subscriptions.spec.ts（红）**
 
 ```ts
 // apps/api/src/projects/reviewer-subscriptions.spec.ts（新建）
@@ -1276,7 +1276,7 @@ describe('syncReviewerSubscriptions（内存 fake）', () => {
 Run: `pnpm exec vitest run apps/api/src/projects/reviewer-subscriptions.spec.ts`
 Expected: FAIL（模块不存在）
 
-- [ ] **Step 2: 实现 reviewer-subscriptions.ts（绿）**
+- [x] **Step 2: 实现 reviewer-subscriptions.ts（绿）**
 
 ```ts
 // apps/api/src/projects/reviewer-subscriptions.ts（新建）
@@ -1376,7 +1376,7 @@ export async function syncReviewerSubscriptionsSafe(
 Run: `pnpm exec vitest run apps/api/src/projects/reviewer-subscriptions.spec.ts`
 Expected: PASS
 
-- [ ] **Step 3: 接线两个写入口**
+- [x] **Step 3: 接线两个写入口**
 
 `apps/api/src/projects/projects.service.ts`：import `{ sameIdSet, syncReviewerSubscriptionsSafe } from './reviewer-subscriptions';`，`update()` 尾部（`if (!sets.length) throw new BadRequestException('无可更新字段');` 之后）改为：
 
@@ -1406,7 +1406,7 @@ Expected: PASS
 Run: `pnpm exec vitest run apps/api/src/projects/ apps/api/src/notifications/review-routes.service.spec.ts`
 Expected: PASS
 
-- [ ] **Step 4: 新增 reviewer-subscriptions.int.spec.ts 并运行**
+- [x] **Step 4: 新增 reviewer-subscriptions.int.spec.ts 并运行**
 
 ```ts
 // apps/api/test/reviewer-subscriptions.int.spec.ts（新建；service 级直打真 PG，不需要 Nest app；
@@ -1457,7 +1457,7 @@ it('list 与 route 先后写：source 后写胜出（单行映射），订阅恒
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/reviewer-subscriptions.int.spec.ts --no-file-parallelism`
 Expected: PASS
 
-- [ ] **Step 5: review-routes.int.spec.ts 补清理**
+- [x] **Step 5: review-routes.int.spec.ts 补清理**
 
 beforeEach 追加（路由保存现在会带出订阅副作用，用例间要隔离）：
 
@@ -1469,7 +1469,7 @@ beforeEach 追加（路由保存现在会带出订阅副作用，用例间要隔
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/review-routes.int.spec.ts --no-file-parallelism`
 Expected: PASS
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add apps/api/src/projects/reviewer-subscriptions.ts apps/api/src/projects/reviewer-subscriptions.spec.ts apps/api/src/projects/projects.service.ts apps/api/src/notifications/review-routes.service.ts apps/api/test/reviewer-subscriptions.int.spec.ts apps/api/test/review-routes.int.spec.ts

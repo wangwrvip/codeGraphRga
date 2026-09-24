@@ -5,14 +5,23 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：Task 2.2（订阅同步：replace 成功后事务外同步 reviewer_subscription_links）
+## 当前任务：Task 2.3（三账号矩阵 IT：reviewer-settings-matrix.int.spec.ts）
 
-- 阶段：brief 提取与 implementer 派发中
-- OpenSpec 映射：`- [ ] 2.2` 评审人订阅同步
-- 接入点（2.1 已预留）：review-routes.service.ts replace 的 `return this.list(projectId);` 之前（订阅同步在事务外）；SessionUser 源 `../auth/sessions.guard`
-- 顺序依赖：2.1 审计挂载已完成（勿动）；2.3 三账号矩阵依赖本任务生效
+- 阶段：准备派发 implementer（BASE=进度提交后 HEAD；计划步骤行 1493/1558/1563/1568）
+- 任务面：断言 2.1 权限面（admin/项目管理员可设、普通成员/名单外 404 同形）+ 2.2 订阅生效（保存后订阅/映射落库）三账号端到端
+- 前置齐备：2.1 权限面 @ 9889824、2.2 订阅同步 @ 0c79215；project-access Ruling 归 3.1，与本任务无关
+- OpenSpec 映射：`- [ ] 2.3` 评审人设置三账号矩阵
+- 审查分档预告：纯 IT 断言面（无生产码变更预期）→ 命中风险信号后定档，倾向 sonnet
 
 ## 已完成任务
+
+### Task 2.2 ✅（2026-09-24）
+- 提交：0c79215（单笔 6 文件 +306：reviewer-subscriptions.ts/.spec.ts/.int.spec.ts 三新文件 290 行 + projects.service/review-routes.service 接线 +16）
+- 审查：风险①②⑥⑦命中 → sonnet 任务级审查 **APPROVED**（0 CRITICAL/IMPORTANT；偏差②③ brief 内部矛盾独立推演证实；安全红线四层保障核过；4 偏差全采纳）
+- 证据：RED（模块不存在）→ GREEN 8/8 + 接线 61/61 + IT 3/3+15/15 + 全量 1082 绿 + build 过
+- 全量 IT 对账（14 = 基线 11 同集 + full-loop 1 预告 + project-access 2 计划漏预告 → Ruling 归 3.1，verify 前须恢复绿）
+- 遗留：MINOR-1 幂等例名（收尾顺带）；MINOR-2 ownsOf 重复/（外观）；MINOR-3 oldIds 读位（记录）
+- 勾选验证：task-checkoff 5 项 PASS + Step 6 行号直检（×11 通用名，memory 1c）；进度提交见 git log
 
 ### Task 2.1 ✅（2026-09-24）
 - 提交：9889824（单笔 5 文件 +153/−14：kb-core AuditKind + service/controller/spec + IT）
