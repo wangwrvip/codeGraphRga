@@ -51,6 +51,9 @@ describe('syncReviewerSubscriptions（内存 fake）', () => {
       if (sql.includes('FROM subscriptions WHERE project_id')) {
         return [...subs].map((user_id) => ({ user_id }));
       }
+      // 并集口径（5.1）新增的两个收敛输入：单面场景夹具恒为「无路由、名单未配置」⇒ 并集=本面
+      if (sql.includes('FROM review_routes WHERE project_id')) return [];
+      if (sql.includes('FROM projects WHERE id=$1')) return [{ default_reviewer_ids: null }];
       if (sql.startsWith('INSERT INTO subscriptions')) { subs.add(params[0] as number); log.push(`sub+${params[0]}`); return; }
       if (sql.startsWith('DELETE FROM subscriptions')) { subs.delete(params[0] as number); log.push(`sub-${params[0]}`); return; }
       if (sql.includes('ON CONFLICT (project_id, user_id) DO UPDATE')) {
@@ -67,7 +70,7 @@ describe('syncReviewerSubscriptions（内存 fake）', () => {
     return { ds, log, snapshot };
   }
 
-  it('幂等：同一名单连跑两次，第二次零写动作', async () => {
+  it('幂等：同一名单连跑两次，第二次状态快照不变（断言只钉状态，不钉写动作次数）', async () => {
     const f = makeFake({ links: [], selfSubs: [] });
     await syncReviewerSubscriptions(f.ds as never, 1, [7, 8], 'list');
     const s1 = f.snapshot();

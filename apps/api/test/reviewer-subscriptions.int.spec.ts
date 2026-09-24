@@ -72,6 +72,9 @@ d('评审人自动订阅同步 syncReviewerSubscriptions（集成）', () => {
   beforeEach(async () => {
     await ds.query(`DELETE FROM reviewer_subscription_links WHERE project_id=$1`, [projectId]);
     await ds.query(`DELETE FROM subscriptions WHERE project_id=$1 AND path_pattern=''`, [projectId]);
+    // 跨面用例（5.1 并集口径）的夹具复位：路由成员与默认名单也是收敛判定的输入，一并复位
+    await ds.query(`DELETE FROM review_routes WHERE project_id=$1`, [projectId]);
+    await ds.query(`UPDATE projects SET default_reviewer_ids=NULL WHERE id=$1`, [projectId]);
   });
 
   it('名单写入 → 订阅 + owns=true；移出 → 两者皆删；留任者不受影响', async () => {
@@ -99,5 +102,47 @@ d('评审人自动订阅同步 syncReviewerSubscriptions（集成）', () => {
     expect(await linkOf(ua)).toMatchObject({ source: 'route' });
     const n = (await ds.query(`SELECT count(*)::int AS n FROM subscriptions WHERE project_id=$1 AND user_id=$2 AND path_pattern=''`, [projectId, ua]))[0];
     expect(n.n).toBe(1);
+  });
+
+  // 5.1 审查 IMPORTANT 回归：订阅不变式 = 在「默认名单 ∪ 任一现存路由成员」。
+  // 任一面保存不得把「仅在另一面」的成员当移出者，连订阅带映射误删。
+  it('跨面回归①：名单面建 A 代建订阅后，保存不含 A 的路由 → A 订阅与映射仍在', async () => {
+    // A 仅在默认名单：名单保存建立代建订阅（owns=true）
+    await ds.query(`UPDATE projects SET default_reviewer_ids=$2 WHERE id=$1`, [projectId, [ua]]);
+    await syncReviewerSubscriptions(ds as never, projectId, [ua], 'list');
+    expect(await subOf(ua)).toBeTruthy();
+    expect(await linkOf(ua)).toMatchObject({ source: 'list', owns_subscription: true });
+    // 路由保存（先落库）只含 B——A 不得被当移出者误删
+    await ds.query(
+      `INSERT INTO review_routes (project_id, pattern, reviewer_ids, priority) VALUES ($1,'app/**',$2,100)`,
+      [projectId, [ub]],
+    );
+    await syncReviewerSubscriptions(ds as never, projectId, [ub], 'route');
+    expect(await subOf(ua)).toBeTruthy();
+    // 另一面成员的映射行不动：不删、不改 source、owns 沿用
+    expect(await linkOf(ua)).toMatchObject({ source: 'list', owns_subscription: true });
+    // 本面新成员照常代建
+    expect(await subOf(ub)).toBeTruthy();
+    expect(await linkOf(ub)).toMatchObject({ source: 'route', owns_subscription: true });
+  });
+
+  it('跨面回归②：路由面建 B 代建订阅后，保存不含 B 的名单 → B 订阅与映射仍在', async () => {
+    // B 仅在路由规则：路由保存建立代建订阅（owns=true）
+    await ds.query(
+      `INSERT INTO review_routes (project_id, pattern, reviewer_ids, priority) VALUES ($1,'app/**',$2,100)`,
+      [projectId, [ub]],
+    );
+    await syncReviewerSubscriptions(ds as never, projectId, [ub], 'route');
+    expect(await subOf(ub)).toBeTruthy();
+    expect(await linkOf(ub)).toMatchObject({ source: 'route', owns_subscription: true });
+    // 名单保存不含 B——B 不得被当移出者误删
+    await ds.query(`UPDATE projects SET default_reviewer_ids=$2 WHERE id=$1`, [projectId, [ua]]);
+    await syncReviewerSubscriptions(ds as never, projectId, [ua], 'list');
+    expect(await subOf(ub)).toBeTruthy();
+    // 另一面成员的映射行不动：不删、不改 source、owns 沿用
+    expect(await linkOf(ub)).toMatchObject({ source: 'route', owns_subscription: true });
+    // 本面新成员照常代建
+    expect(await subOf(ua)).toBeTruthy();
+    expect(await linkOf(ua)).toMatchObject({ source: 'list' });
   });
 });

@@ -34,11 +34,39 @@ export function sameIdSet(a: number[] | null | undefined, b: number[] | null | u
   return sa.size === sb.size && [...sa].every((x) => sb.has(x));
 }
 
+/** 现存路由规则成员并集（路由保存先落库，这里读到的即保存后状态）。 */
+async function routeMembersOf(
+  mgr: { query: (sql: string, params?: unknown[]) => Promise<unknown> }, projectId: number,
+): Promise<number[]> {
+  const rows = (await mgr.query(
+    `SELECT reviewer_ids FROM review_routes WHERE project_id=$1`, [projectId],
+  )) as Array<{ reviewer_ids: number[] | null }>;
+  return rows.flatMap((r) => r.reviewer_ids ?? []);
+}
+
+/** 项目当前默认评审名单（未配置 → 空集）。 */
+async function defaultListOf(
+  mgr: { query: (sql: string, params?: unknown[]) => Promise<unknown> }, projectId: number,
+): Promise<number[]> {
+  const rows = (await mgr.query(
+    `SELECT default_reviewer_ids FROM projects WHERE id=$1`, [projectId],
+  )) as Array<{ default_reviewer_ids: number[] | null }>;
+  return rows[0]?.default_reviewer_ids ?? [];
+}
+
 export async function syncReviewerSubscriptions(
   ds: DataSource, projectId: number, reviewerIds: number[], source: ReviewerSource,
 ): Promise<void> {
-  const targets = [...new Set(reviewerIds)];
+  // 本面集合（本次保存面）：source 刷新只作用于它；删留判定用两面并集（见下）。
+  const face = [...new Set(reviewerIds)];
   await ds.transaction(async (mgr) => {
+    // 不变式（5.1 审查 IMPORTANT）：被自动订阅 ⇔ 在「默认名单 ∪ 任一现存路由规则成员」。
+    // 四象限的删留判定必须取两面并集——只看本面会把「仅在另一面」的成员当移出者，
+    // 连订阅带映射误删（保存路由删掉仅在默认名单者的订阅，反向同理）：
+    // - source='list'：并上全部现存路由成员（PUT 路由先落库，此处读到的即保存后状态）；
+    // - source='route'：并上项目当前 default_reviewer_ids。
+    const other = source === 'list' ? await routeMembersOf(mgr, projectId) : await defaultListOf(mgr, projectId);
+    const targets = [...new Set([...face, ...other])];
     const linkRows = (await mgr.query(
       `SELECT user_id, owns_subscription FROM reviewer_subscription_links WHERE project_id=$1`, [projectId],
     )) as Array<{ user_id: number; owns_subscription: boolean }>;
@@ -55,10 +83,11 @@ export async function syncReviewerSubscriptions(
       await upsertLink(mgr, projectId, uid, source, true);
     }
     for (const uid of plan.toLinkOnly) await upsertLink(mgr, projectId, uid, source, false);
-    // 留任者（映射行已在且仍在名单）：四象限不涉及、订阅状态一律不动，仅刷新 source（后写胜出）。
+    // 留任者（映射行已在且仍在**本面**）：四象限不涉及、订阅状态一律不动，仅刷新 source（后写胜出）。
+    // 只遍历本面集合——来自另一面的成员映射行保持原样（不删、不改 source、不动订阅）。
     // owns_subscription 沿用存量——自建订阅者恒保持 false，之后被移出才只会删映射、不误删订阅。
     const ownsOf = new Map(links.map((l) => [l.userId, l.ownsSubscription]));
-    for (const uid of targets) {
+    for (const uid of face) {
       const own = ownsOf.get(uid);
       if (own !== undefined) await upsertLink(mgr, projectId, uid, source, own);
     }

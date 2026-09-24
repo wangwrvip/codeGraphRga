@@ -170,6 +170,9 @@ d('三账号评审人设置集成矩阵（admin / 项目管理员 / 名单外）
   });
 
   it('② 名单保存：项目管理员与 admin 落库回显一致，且自动订阅生效', async () => {
+    // 5.1 并集口径：名单保存的收敛判定并入现存路由成员——① 留下的路由会让 rvb 也获得订阅。
+    // 本用例钉的是「名单面」单面语义，先清路由隔离（与 beforeEach 清 links/subs 同理）。
+    await ds.query(`DELETE FROM review_routes WHERE project_id=$1`, [projectId]);
     const put = await patchList(mgrCk, { defaultReviewerIds: [rvaId] });
     expect(put.status).toBe(200);
     expect(put.body.defaultReviewerIds).toEqual([rvaId]);
