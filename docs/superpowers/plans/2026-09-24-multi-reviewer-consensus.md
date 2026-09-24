@@ -306,7 +306,7 @@ EOF
 - Consumes: Task 1.1 的 `ReviewVerdictEntity`（`@kb/db` 导出）。
 - Produces: `TRANSITION_TARGETS: readonly ['approved','rejected']`、`type TransitionTarget`、`isDecided(status: ReviewStatus): boolean`、`aggregate(input: AggregateInput): AggregateResult`（`{status, decided}`）；`ReviewsService.transition(reviewId: number, actorId: number, to: TransitionTarget, comment?: string): Promise<ReviewEntity>`（**去掉 actorRole 参数**）。Task 3.1 的 full-loop 适配与 Task 4.1 的 web `transitionReview` 依赖此签名。
 
-- [ ] **Step 1: 重写 state-machine.spec.ts（红）**
+- [x] **Step 1: 重写 state-machine.spec.ts（红）**
 
 ```ts
 // apps/api/src/reviews/state-machine.spec.ts（整文件替换）
@@ -363,12 +363,12 @@ describe('aggregate', () => {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `pnpm exec vitest run apps/api/src/reviews/state-machine.spec.ts`
 Expected: FAIL（旧 `state-machine.ts` 无 `isDecided`/`aggregate` 导出，且旧 `TRANSITION_TARGETS` 断言不过）
 
-- [ ] **Step 3: 重写 state-machine.ts，运行转绿**
+- [x] **Step 3: 重写 state-machine.ts，运行转绿**
 
 ```ts
 // apps/api/src/reviews/state-machine.ts（整文件替换；canTransition/isTerminalTarget/transitionPatch 一并删除——
@@ -407,7 +407,7 @@ export function aggregate(input: AggregateInput): AggregateResult {
 Run: `pnpm exec vitest run apps/api/src/reviews/state-machine.spec.ts`
 Expected: PASS（此时 `reviews.service.ts` 尚 import 旧函数——先只跑本 spec；service 重写在 Step 5）
 
-- [ ] **Step 4: 新增 reviews.service.spec.ts（红）**
+- [x] **Step 4: 新增 reviews.service.spec.ts（红）**
 
 ```ts
 // apps/api/src/reviews/reviews.service.spec.ts（新建）
@@ -533,7 +533,7 @@ describe('ReviewsService.transition（多票共识）', () => {
 Run: `pnpm exec vitest run apps/api/src/reviews/reviews.service.spec.ts`
 Expected: FAIL（transition 还是旧签名/旧语义：accepts actorRole 参数、无行锁）
 
-- [ ] **Step 5: 重写 transition（service + controller + types），单测全绿**
+- [x] **Step 5: 重写 transition（service + controller + types），单测全绿**
 
 `apps/api/src/reviews/reviews.service.ts`：
 - import 调整：删除 `canTransition, isTerminalTarget, transitionPatch`，改为 `import { aggregate, isDecided, type TransitionTarget } from './state-machine';`；`@kb/db` 的 import 加入 `ReviewVerdictEntity`（`ReviewCommentEntity`/`ReviewEntity` 已有）；`UserRole` import **保留**（`actorRoleOf` 仍在用）。
@@ -602,7 +602,7 @@ Run: `pnpm exec vitest run apps/api/src/reviews/`
 Expected: PASS（state-machine + reviews.service 两个 spec 全绿）
 
 
-- [ ] **Step 6: 重写 reviews-state.int.spec.ts 并运行（红→绿后为绿）**
+- [x] **Step 6: 重写 reviews-state.int.spec.ts 并运行（红→绿后为绿）**
 
 `apps/api/test/reviews-state.int.spec.ts` 整文件重写。骨架（beforeAll 环境准备、Nest app 装配、cookie 登录 helper）复制原文件；夹具改为多票语义：
 
@@ -734,7 +734,7 @@ it('⑭ 首票不撤超时任务；终态恰好撤销一次（对 review-timeout
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/reviews-state.int.spec.ts --no-file-parallelism`
 Expected: PASS（14 用例全绿；若 ③⑭ 之外的用例红，回到 Step 5 修实现而非改用例）
 
-- [ ] **Step 7: 提交（两笔）**
+- [x] **Step 7: 提交（两笔）**
 
 ```bash
 git add apps/api/src/reviews/state-machine.ts apps/api/src/reviews/state-machine.spec.ts apps/api/src/reviews/reviews.service.ts apps/api/src/reviews/reviews.service.spec.ts apps/api/src/reviews/reviews.controller.ts apps/api/src/reviews/types.ts
