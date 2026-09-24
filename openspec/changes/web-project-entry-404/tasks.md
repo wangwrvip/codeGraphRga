@@ -12,5 +12,5 @@
 
 ## 3. 验证
 
-- [ ] 3.1 `pnpm --filter @kb/web build` 通过 + 相关 vitest spec 全绿
+- [x] 3.1 `pnpm --filter @kb/web build` 通过 + 相关 vitest spec 全绿
 - [ ] 3.2 手动走查：user 账号列表见「详情」并可进入授权项目详情；直连未授权/不存在项目的 4 类 URL 均得「项目不存在」反馈；admin 视图无回归
