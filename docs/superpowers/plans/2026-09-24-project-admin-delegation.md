@@ -439,7 +439,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   - `export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken'] as const;`（projects.service.ts 模块级导出，单一来源；单测直接 import）
   - `ProjectsService.update(id: number, dto: UpdateProjectDto, actor: SessionUser): Promise<ProjectViewDto>`（第三参必填；唯一调用方是控制器）
 
-- [ ] **Step 1: 写失败单测**——新建 `apps/api/src/projects/projects-delegation.spec.ts`：
+- [x] **Step 1: 写失败单测**——新建 `apps/api/src/projects/projects-delegation.spec.ts`：
   ```ts
   import 'reflect-metadata';
   import { BadRequestException, HttpException } from '@nestjs/common';
@@ -536,12 +536,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
   Run: `pnpm vitest run apps/api/src/projects/projects-delegation.spec.ts`
   Expected: FAIL——`INFRA_FIELDS` 未导出（import 报错）或 update 仍收两参。
 
-- [ ] **Step 3: 实现 service**——`apps/api/src/projects/projects.service.ts`：
+- [x] **Step 3: 实现 service**——`apps/api/src/projects/projects.service.ts`：
 
   3a. import 区（第 19 行 clamp/dto import 之后）新增：
   ```ts
@@ -571,7 +571,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
     ...(以下一字不动)
   ```
 
-- [ ] **Step 4: 实现控制器**——`apps/api/src/projects/projects.controller.ts` 整体替换为：
+- [x] **Step 4: 实现控制器**——`apps/api/src/projects/projects.controller.ts` 整体替换为：
   ```ts
   import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
   import type { Request } from 'express';
@@ -599,12 +599,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   }
   ```
 
-- [ ] **Step 5: 跑单测确认通过**
+- [x] **Step 5: 跑单测确认通过**
 
   Run: `pnpm vitest run apps/api/src/projects/projects-delegation.spec.ts`
   Expected: PASS 全绿。
 
-- [ ] **Step 6: 写集成用例**——delegation describe 追加（2.1 用例之后）：
+- [x] **Step 6: 写集成用例**——delegation describe 追加（2.1 用例之后）：
   ```ts
   // —— 2.2：PATCH 字段分级 ——
   it('u1 PATCH 仅配置字段（watchIntervalSec=5, autoReview=true）→ 200；回显钳位到 10，DB 落真值', async () => {
@@ -645,7 +645,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 7: 修正既有断言**——`apps/api/test/projects-config.int.spec.ts` 第 299-307 行（夹具用户 `pu9` 不在名单）：
+- [x] **Step 7: 修正既有断言**——`apps/api/test/projects-config.int.spec.ts` 第 299-307 行（夹具用户 `pu9` 不在名单）：
   ```ts
   it('user 角色 PATCH（名单外）→ 404 与「项目不存在」同形且无副作用（project-admin-delegation）', async () => {
     const before = (await row()).watch_interval_sec;
@@ -659,12 +659,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 8: 跑集成确认通过**
+- [x] **Step 8: 跑集成确认通过**
 
   Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts apps/api/test/projects-config.int.spec.ts apps/api/test/projects-api.int.spec.ts --no-file-parallelism`
   Expected: PASS（projects-api 的「user POST /admin/projects → 403」不受影响——create 仍类级 admin-only）。
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
   ```bash
   git add apps/api/src/projects/projects.service.ts apps/api/src/projects/projects.controller.ts \
