@@ -5,15 +5,14 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：fix-dispatch-union（5.1 审查 IMPORTANT Ruling 执行）→ 最终轻量审查 → 收尾验证
+## 当前任务：最终 whole-branch 轻量审查 → 收尾验证五步 → kb_test 清理 → build guard
 
-- 阶段：11/11 任务全勾（240806b 后）；派最终修复 → scoped re-review → whole-branch 终审 → 收尾验证五步 → build guard
-- **fix-dispatch-union 内容**（两笔提交）：
-  1. 代码：`reviewer-subscriptions.ts` wrapper 层并集目标集（source='list' ∪ 路由成员 / source='route' ∪ 默认名单，按保存后状态）；source 只由保存面成员刷新、另一面映射行不动；跨面双向回归 IT（reviewer-subscriptions.int.spec.ts +2 例）；顺带 2.2 MINOR-1 幂等例改名
-  2. 文档：software-manual.md:27/:244、user-guide.md:81-83 失实表述收口（锁定值与 5.1 同源）
-- 纪律不变：planReviewerSync 纯函数与 8 单测不动；owns=false 永不删订阅；sameIdSet 双守卫；Safe 吞错；文档 §2.3 零改动（修复后即一致）
-- 收尾清理清单（fix 后执行）：kb_test 残留 products 行 it-mrc-sub-p（id=412）删除
-- 审查分档：scoped re-review sonnet；whole-branch 终审最高档（review_mode=standard 的最终轻量审查）
+- 阶段：11/11 任务全勾 + fix-dispatch-union 修复审查 **APPROVED**（b3bea16 + b5d3a39）；HEAD=b5d3a39，工作区 clean
+- **fix-dispatch-union ✅（2026-09-24）**：契约六条全过（wrapper 层并集=名单∪路由、source 只由保存面刷新、跨面双向回归 IT×2、planReviewerSync 纯函数与断言体零改动、owns/sameIdSet/Safe 纪律不动、文档十处收口）；顺带修复 PUT 空路由不再清空全部订阅；两授权外偏差（单测 fake 补分支 / matrix ② 清路由隔离）采纳；3 INFO 留档（INFO-1 并发双面 sync 竞态=过度保留自愈无误删可能，入平台债）；2.2 MINOR-1 幂等例改名兑现
+- **最终轻量审查**（review_mode=standard 终审）：最高档模型，范围 ebbd4f0..HEAD 全量 diff，聚焦跨任务一致性/安全面/正确性/边界；CRITICAL 必修，非 CRITICAL 可记理由接受
+- **收尾验证五步**（plan 尾部）：① pnpm test:unit 全绿（1103）② pnpm --filter @kb/web build 绿 ③ 相关 IT 文件逐个全绿（reviewer-consensus-schema / reviews-state / review-routes / reviewer-subscriptions 9/9 / reviewer-settings-matrix / review.int + full-loop 13/13）④ KB_IT=1 pnpm test:int 基线 11 例对账（失败集不得扩大）⑤ git log ebbd4f0..HEAD 核对提交序列
+- 收尾清理：kb_test 残留 products 行 it-mrc-sub-p（id=412）psql 删除
+- 然后：comet guard multi-reviewer-consensus build --apply → verify 阶段（任务数>3 必 full 模式）
 
 ## 已完成任务
 
