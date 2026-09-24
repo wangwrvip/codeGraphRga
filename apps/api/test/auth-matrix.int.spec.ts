@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { Controller, Get, HttpCode, Module, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, Module, Post, UseGuards } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { NestFactory } from '@nestjs/core';
 import session from 'express-session';
@@ -15,6 +15,7 @@ import { AuthController } from '../src/auth/auth.controller';
 import { AuthService } from '../src/auth/auth.service';
 import { Public } from '../src/auth/public.decorator';
 import { Roles } from '../src/auth/roles.decorator';
+import { ProjectAccessGuard } from '../src/projects/access.guard';
 
 const RUN = process.env.KB_IT === '1';
 const d = describe.skipIf(!RUN);
@@ -25,6 +26,13 @@ class MatrixController {
   @Public() @Get('open') open(): string { return 'ok'; }
   @Get('user') user(): string { return 'user-ok'; }
   @Roles('admin') @Post('admin-only') @HttpCode(200) adminOnly(): string { return 'admin-ok'; }
+
+  /** delegation 挂法样例（project-admin-delegation design §2）：方法级 @Roles('admin','user')
+   *  先放过 RolesGuard，路由级 ProjectAccessGuard 再做真正授权（admin 短路 ∨ 名单命中 ∨ 404 同形）。 */
+  @Roles('admin', 'user')
+  @UseGuards(ProjectAccessGuard)
+  @Get('delegated/:id')
+  delegated(): string { return 'delegated-ok'; }
 }
 
 d('守卫矩阵（集成：真实 PG kb_test）', () => {
@@ -33,6 +41,8 @@ d('守卫矩阵（集成：真实 PG kb_test）', () => {
   let app: INestApplication;
   let adminCookie: string;
   let userCookie: string;
+  let user2Cookie: string;
+  let dlgPid: number;
 
   beforeAll(async () => {
     await ds.initialize();
@@ -43,6 +53,20 @@ d('守卫矩阵（集成：真实 PG kb_test）', () => {
     await ds.query(`INSERT INTO users (username, password_hash, role, disabled) VALUES
       ('it-admin', $1, 'admin', false), ('it-user', $2, 'user', false), ('it-disabled', $3, 'user', true)`,
       [await bcrypt.hash('pw-admin', 4), await bcrypt.hash('pw-user', 4), await bcrypt.hash('pw-disabled', 4)]);
+
+    // delegation 夹具（project-admin-delegation）：一个项目 + 名单只含 it-user（it-user2 名单外）
+    await ds.query(`INSERT INTO users (username, password_hash, role, disabled) VALUES ('it-user2', $1, 'user', false)`,
+      [await bcrypt.hash('pw-user2', 4)]);
+    await ds.query(`INSERT INTO products (slug, name) VALUES ('it-mtx', '守卫矩阵产品') ON CONFLICT DO NOTHING`);
+    await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
+      SELECT id, 'it-mtx-proj', '守卫矩阵项目', 'file:///nonexistent', 'ready', 'ready' FROM products WHERE slug='it-mtx'
+      ON CONFLICT DO NOTHING`);
+    await ds.query(`INSERT INTO project_user_access (project_id, user_id)
+      SELECT p.id, u.id FROM projects p JOIN users u ON u.username='it-user' WHERE p.slug='it-mtx-proj'
+      ON CONFLICT DO NOTHING`);
+    dlgPid = Number(((await ds.query(
+      `SELECT p.id FROM projects p JOIN products pr ON pr.id=p.product_id WHERE pr.slug='it-mtx' AND p.slug='it-mtx-proj'`,
+    )) as Array<{ id: number }>)[0].id);
 
     @Module({
       providers: [
@@ -67,9 +91,15 @@ d('守卫矩阵（集成：真实 PG kb_test）', () => {
       request(app.getHttpServer()).post('/auth/login').send({ username: u, password: p });
     adminCookie = (await login('it-admin', 'pw-admin')).headers['set-cookie'][0].split(';')[0];
     userCookie = (await login('it-user', 'pw-user')).headers['set-cookie'][0].split(';')[0];
+    user2Cookie = (await login('it-user2', 'pw-user2')).headers['set-cookie'][0].split(';')[0];
   });
 
-  afterAll(async () => { await app?.close(); await ds.destroy(); });
+  afterAll(async () => {
+    await ds?.query(`DELETE FROM projects p USING products pr WHERE p.product_id=pr.id AND pr.slug='it-mtx'`).catch(() => undefined);
+    await ds?.query(`DELETE FROM products WHERE slug='it-mtx'`).catch(() => undefined);
+    await app?.close();
+    await ds.destroy();
+  });
 
   it('公开接口免登录', async () => {
     expect((await request(app.getHttpServer()).get('/matrix/open')).status).toBe(200);
@@ -157,5 +187,33 @@ d('守卫矩阵（集成：真实 PG kb_test）', () => {
     expect((await request(app.getHttpServer()).get('/auth/me').set('Cookie', c)).status).toBe(401);
     await ds.query(`UPDATE users SET disabled=false WHERE username='it-user'`);
     expect((await request(app.getHttpServer()).get('/auth/me').set('Cookie', c)).status).toBe(200);
+  });
+
+  it('delegation 挂法（方法级双装饰器）：未登录 → 401', async () => {
+    expect((await request(app.getHttpServer()).get(`/matrix/delegated/${dlgPid}`)).status).toBe(401);
+  });
+  it('delegation 挂法：名单内 user → 200（守卫放行）', async () => {
+    const r = await request(app.getHttpServer()).get(`/matrix/delegated/${dlgPid}`).set('Cookie', userCookie);
+    expect(r.status).toBe(200);
+    expect(r.text).toBe('delegated-ok');
+  });
+  it('delegation 挂法：名单外 user → 404 与「项目不存在」逐字同形（防枚举）', async () => {
+    const r = await request(app.getHttpServer()).get(`/matrix/delegated/${dlgPid}`).set('Cookie', user2Cookie);
+    expect(r.status).toBe(404);
+    expect(r.body).toEqual({ statusCode: 404, message: '项目不存在' });
+  });
+  it('delegation 挂法：admin → 200（守卫内 admin 短路，不查名单）', async () => {
+    // 前序「过期 session」用例已令 store 删掉 admin 的会话行（PgSessionStore.get 对过期行直接删行），
+    // beforeAll 登录的 adminCookie 此处必 401——按文件内既有模式在用例内重新登录拿新会话。
+    const freshAdmin = (await request(app.getHttpServer()).post('/auth/login').send({ username: 'it-admin', password: 'pw-admin' }))
+      .headers['set-cookie'][0].split(';')[0];
+    const r = await request(app.getHttpServer()).get(`/matrix/delegated/${dlgPid}`).set('Cookie', freshAdmin);
+    expect(r.status).toBe(200);
+    expect(r.text).toBe('delegated-ok');
+  });
+  it('delegation 挂法：非法 id（user）→ 守卫先于管道 404 同形', async () => {
+    const r = await request(app.getHttpServer()).get('/matrix/delegated/abc').set('Cookie', user2Cookie);
+    expect(r.status).toBe(404);
+    expect(r.body).toEqual({ statusCode: 404, message: '项目不存在' });
   });
 });
