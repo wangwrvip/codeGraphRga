@@ -1809,7 +1809,7 @@ EOF
   - `voteAvailability(input): { canVote: boolean; reason: string }`
   - api.ts：`ReviewVerdictView`/`ReviewAssigneeView` 接口；`transitionReview(id: number, to: 'approved' | 'rejected', comment?: string)`。
 
-- [ ] **Step 1: 更新 review-view-model.spec.ts（红）**
+- [x] **Step 1: 更新 review-view-model.spec.ts（红）**
 
 删除 `canOperateReview` 全部用例，新增三组（文件顶部 import 同步）：
 
@@ -1869,7 +1869,7 @@ describe('voteAvailability', () => {
 Run: `pnpm exec vitest run apps/web/src/views/review-view-model.spec.ts`
 Expected: FAIL（新函数不存在；canOperateReview 用例已删）
 
-- [ ] **Step 2: 实现 view-model 三函数（绿）**
+- [x] **Step 2: 实现 view-model 三函数（绿）**
 
 `apps/web/src/views/review-view-model.ts`：删除 `canOperateReview`，新增：
 
@@ -1908,7 +1908,7 @@ export function voteAvailability(input: {
 Run: `pnpm exec vitest run apps/web/src/views/review-view-model.spec.ts`
 Expected: PASS
 
-- [ ] **Step 3: api.ts 类型与函数签名**
+- [x] **Step 3: api.ts 类型与函数签名**
 
 `apps/web/src/api.ts`：
 
@@ -1931,7 +1931,7 @@ export function transitionReview(id: number, to: 'approved' | 'rejected', commen
 }
 ```
 
-- [ ] **Step 4: 改造 ReviewDetailView.vue**
+- [x] **Step 4: 改造 ReviewDetailView.vue**
 
 模板（详情头操作区）：
 - 删除「开始评审」按钮与 `canOperate`/`doTransition`（`to:'reviewing'` 语义废止）。
@@ -1999,7 +1999,7 @@ async function doVote(to: 'approved' | 'rejected'): Promise<void> {
 
 错误文案口径：403 展示服务端「仅被指派评审人可操作」、409 展示服务端「已表态过，不可重复表态」/「状态不允许该流转」（均走 `response.data.message` 回显，无本地二次文案）。终态后进度区只读（buttons 由 `vote.canVote=false` 自然消失）。`meId` 用组件内既有的当前用户 id 来源（文件已有 me/auth 读取则复用，否则 `api.get('/auth/me')` 取 `id`，与既有isAdmin 读取同处）。
 
-- [ ] **Step 5: 更新 review-detail-wiring.spec.ts 并运行**
+- [x] **Step 5: 更新 review-detail-wiring.spec.ts 并运行**
 
 - 既有「状态操作按钮经 canOperateReview 显隐」用例改写为 canVoteReview + voteAvailability 版本（pin `canVoteReview` 出现在 SFC script、`vote.canVote` 出现在模板门控）。
 - 新增 describe（源文本断言 pins，readFileSync + 正则，仓内既有 wiring 范式）：
@@ -2029,12 +2029,12 @@ describe('评审页逐人表态（multi-reviewer-consensus）', () => {
 Run: `pnpm exec vitest run apps/web/src/views/review-detail-wiring.spec.ts apps/web/src/views/review-view-model.spec.ts`
 Expected: PASS
 
-- [ ] **Step 6: 构建验证**
+- [x] **Step 6: 构建验证**
 
 Run: `pnpm --filter @kb/web build`
 Expected: 绿（vue-tsc 类型检查通过：ReviewDetail 新字段、transitionReview 新签名在 SFC 内一致）
 
-- [ ] **Step 7: 提交**
+- [x] **Step 7: 提交**
 
 ```bash
 git add apps/web/src/api.ts apps/web/src/views/review-view-model.ts apps/web/src/views/review-view-model.spec.ts apps/web/src/views/ReviewDetailView.vue apps/web/src/views/review-detail-wiring.spec.ts

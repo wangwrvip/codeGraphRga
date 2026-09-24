@@ -5,24 +5,23 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：Task 4.1（web 评审页逐人进度与表态交互）
+## 当前任务：Task 4.2（web 项目详情评审人设置卡片）
 
 - 阶段：准备派发 implementer（BASE=进度提交后 HEAD）
-- 任务面：web transitionReview 词表收敛 'approved'|'rejected' + verdicts/assignees 镜像展示 + 逐人表态交互
-- **派发必带指针**：① 1.3 MINOR-1——review-comments.service.ts「assignee_ids 原序」注释与行为不符（实现 ORDER BY id 升序），修注释为「按用户 id 升序」或按原序重排（避免 4.1 按错误注释定 UI 顺序契约）；② 3.1 风险信号1——apps/web/src/api.ts:144 transitionReview 词表仍含 'reviewing'、ReviewDetailView.vue:14/:242 doTransition('reviewing')，1.2 后 API 必 400，本任务收敛
-- 前置齐备：1.2 transition 语义（首票非终态/末票定稿）、1.3 读面契约 ReviewVerdictView/ReviewAssigneeView（review-comments.service.ts 顶部导出）
-- OpenSpec 映射：`- [ ] 4.1` web 评审页
-- 审查分档预告：web 交互面 + 词表收敛（风险⑤候选）→ 命中后定档
+- 任务面：ProjectDetailView 评审人设置卡片（简单名单 + 可选路由），消费 review-routes GET/PUT（2.1 后 admin+项目管理员可操作）与 PATCH defaultReviewerIds（2.2 后保存自动订阅）
+- 前置齐备：canManage 判定（isAdmin||!!p.value，前置 change 交付）；planReviewerSync 语义（2.2）；4.1 已交付 web 三纯函数范式与 wiring pins 范式
+- OpenSpec 映射：`- [ ] 4.2` web 评审人设置卡片
+- 审查分档预告：web 表单面（风险⑤候选）→ 命中后定档
 
 ## 已完成任务
 
-### Task 3.1 ✅（2026-09-24）
-- 提交：0e210bc（主体四文件）+ 9d6eaf1（裁定并入 project-access 两行词表）
-- 审查：生产码 + DWNC + 预期红恢复面 → opus 任务级审查 **APPROVED**（0 C/I；5 偏差全认可含机械复现；⑦ 断言链逐条自洽；escalate 零 diff）
-- 证据：RED 6F→GREEN 8/8 + review.int 16/16 + full-loop 13/13（三轮迭代）+ project-access 39/39 + 全量 1090（1082+8）
-- **预期红对账缺口清零**（full-loop 1 + project-access 2 恢复绿，IT 失败面回到基线 11 债）
-- 遗留：MINOR 根 config 无 hookTimeout（平台债）；INFO 窄竞态属既有类收窄
-- 勾选验证：task-checkoff 5 项 PASS（Step 1-5）+ 行号直检 1 项（Step 6 ×4，memory 1c）；进度提交见 git log
+### Task 4.1 ✅（2026-09-24）
+- 提交：013d615（主体五文件 +201/−43）+ 2bbd009（附带：1.3 MINOR-1 注释修正纯注释零行为）
+- 审查：web 交互面 + 10 偏差 → sonnet 任务级审查 **APPROVED**（0 C/I/M；doVote 专项全过；pin 变异双翻红；1097 复算自洽；R2 与服务端交集口径一致）
+- 证据：RED 7F→GREEN 39/39 + wiring 69 + web build 绿 + 全量 1097（1090−5+7+5）+ api spec 3/3
+- 3.1 风险信号1 兑现：web 词表收敛（api.ts + ReviewDetailView 'reviewing' 残留清零）
+- 遗留：4 条 INFO 无动作（访客 reason 文案/pin 单独弱/文案漂移/RED 历史不可复跑）
+- 勾选验证：task-checkoff 7 项 PASS（全部唯一文本）；进度提交见 git log
 
 ### Task 2.3 ✅（2026-09-24）
 - 提交：8dd0bd1（单文件 +201：reviewer-settings-matrix.int.spec.ts，零生产码变更）
