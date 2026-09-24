@@ -403,3 +403,15 @@ export function getProjectAccess(id: number): Promise<{ users: ProjectAccessItem
 export function putProjectAccess(id: number, userIds: number[]): Promise<{ users: ProjectAccessItem[] }> {
   return api.put<{ users: ProjectAccessItem[] }>(`/admin/projects/${id}/access`, { userIds }).then((r) => r.data);
 }
+
+/** 受限选人条目：GET /admin/projects/:id/access/users 返回形状（服务端 UserPickerItem 的 web 镜像） */
+export interface AccessUserOption {
+  id: number;
+  username: string;
+}
+
+/** 受限选人（project-admin-delegation）：名单卡选人走这里（字段收敛：只回 id/username，
+ *  项目管理员可用）；既有 searchUsers（GET /admin/users）保留给其它 admin 选人消费方。 */
+export function searchAccessUsers(projectId: number, q: string): Promise<AccessUserOption[]> {
+  return api.get<AccessUserOption[]>(`/admin/projects/${projectId}/access/users`, { params: q ? { q } : {} }).then((r) => r.data);
+}

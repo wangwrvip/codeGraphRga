@@ -11,13 +11,12 @@
         <template #default="{ row }">{{ row.hasCredentials ? `已配置 ${row.usernameMasked ?? ''}` : '匿名' }}{{ row.hasCert ? ' · CA证书' : '' }}{{ row.hasClientCert ? ' · mTLS' : '' }}</template>
       </el-table-column>
       <!-- 列对全员渲染：详情入口是只读页（服务端已按名单过滤），授权用户可进；
-           导入/同步是管理动作，保持 admin-only。 -->
+           导入是管理动作保持 admin-only；同步对登录用户全员开放（用户行=名单内项目=项目管理员，
+           服务端已过滤，project-admin-delegation）。 -->
       <el-table-column label="操作" width="220">
         <template #default="{ row }">
-          <template v-if="isAdmin">
-            <el-button size="small" @click="trigger(row, 'import')">导入</el-button>
-            <el-button size="small" @click="trigger(row, 'sync')">同步</el-button>
-          </template>
+          <el-button v-if="isAdmin" size="small" @click="trigger(row, 'import')">导入</el-button>
+          <el-button size="small" @click="trigger(row, 'sync')">同步</el-button>
           <el-button size="small" text type="primary" @click="router.push(`/projects/${row.id}`)">详情</el-button>
         </template>
       </el-table-column>

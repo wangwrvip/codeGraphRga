@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * 普通用户项目入口接线（web-project-entry-404）：
- *   ① 项目列表「详情」按钮对全员开放（导入/同步保持 admin-only）——此前整列 v-if="isAdmin"
- *      收窄，授权用户看得到项目行却点不进详情页；
+ *   ① 项目列表「详情」「同步」按钮对全员开放（导入保持 admin-only）——此前整列 v-if="isAdmin"
+ *      收窄，授权用户看得到项目行却点不进详情页（project-admin-delegation：用户行=名单内项目）；
  *   ② 直连越权/不存在项目的 4 类 URL 呈现统一「项目不存在」空态（ProjectNotFound），
  *      文案与 REST 守卫 404 同形——不在前端区分「真不存在」与「无权访问」（防枚举）。
  * 本仓 .vue 不做渲染单测（vue-tsc 是模板类型唯一防线），接线纪律由本文件把守
@@ -19,13 +19,16 @@ describe('项目列表详情入口（全员）', () => {
     expect(listSrc).toMatch(/<el-table-column label="操作" width="220">/);
   });
 
-  it('导入/同步按钮保持 admin-only（管理动作只对管理员渲染）', () => {
-    expect(listSrc).toMatch(/<template v-if="isAdmin">\s*\n\s*<el-button size="small" @click="trigger\(row, 'import'\)">导入<\/el-button>/);
-    expect(listSrc).toMatch(/trigger\(row, 'sync'\)/);
+  it('导入保持 admin-only；同步对全员渲染（project-admin-delegation：用户行=名单内项目）', () => {
+    expect(listSrc).toMatch(/<el-button v-if="isAdmin" size="small" @click="trigger\(row, 'import'\)">导入<\/el-button>/);
+    expect(listSrc).toMatch(/<el-button size="small" @click="trigger\(row, 'sync'\)">同步<\/el-button>/);
+    expect(listSrc).not.toMatch(/<template v-if="isAdmin">/);   // 不再整组包裹（同步不随导入收窄）
   });
 
   it('「详情」按钮在 admin 门控之外（无条件渲染，跳 /projects/:id）', () => {
-    expect(listSrc).toMatch(/<\/template>\s*\n\s*<el-button size="small" text type="primary" @click="router\.push\(`\/projects\/\$\{row\.id\}`\)">详情<\/el-button>/);
+    // 整组 <template v-if="isAdmin"> 已不存在（上一用例钉住）；此处钉详情按钮 tag 本身不带 v-if
+    expect(listSrc).toMatch(/<el-button size="small" text type="primary" @click="router\.push\(`\/projects\/\$\{row\.id\}`\)">详情<\/el-button>/);
+    expect(listSrc).not.toMatch(/<el-button v-if="isAdmin"[^>]*>详情/);
   });
 });
 

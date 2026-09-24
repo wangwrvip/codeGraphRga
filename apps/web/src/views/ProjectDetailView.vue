@@ -63,7 +63,7 @@
             <span v-if="accessDraft.length === 0" class="loc">未配置（仅管理员可见）</span>
           </div>
           <div class="ai-settings-row" style="margin-top: 6px">
-            <el-select v-model="accessPick" filterable remote :remote-method="searchAccessUsers" :loading="accessSearching"
+            <el-select v-model="accessPick" filterable remote :remote-method="onSearchAccessUsers" :loading="accessSearching"
               placeholder="搜索用户名添加" size="small" style="width: 170px" clearable>
               <el-option v-for="u in accessOptions" :key="u.id" :label="u.username" :value="u.id" />
             </el-select>
@@ -88,7 +88,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRoute } from 'vue-router';
-import { api, getProjectAccess, putProjectAccess, searchUsers, updateProjectAiConfig, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem, type UserAdminItem } from '../api';
+import { api, getProjectAccess, putProjectAccess, searchAccessUsers, updateProjectAiConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
@@ -182,7 +182,7 @@ const accessItems = ref<ProjectAccessItem[]>([]);   // 服务端现状（dirty �
 const accessDraft = ref<ProjectAccessItem[]>([]);   // 本地编辑副本（tag 增删作用于此）
 let accessInit = false;
 const accessPick = ref<number | null>(null);
-const accessOptions = ref<UserAdminItem[]>([]);
+const accessOptions = ref<AccessUserOption[]>([]);
 const accessSearching = ref(false);
 const accessSaving = ref(false);
 let accessSearchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -203,13 +203,14 @@ async function loadAccess(): Promise<void> {
   }
 }
 
-/** 选人远程搜索（300ms 防抖，复用 GET /admin/users?q=——UserManageView 同款范式） */
-function searchAccessUsers(q: string): void {
+/** 选人远程搜索（300ms 防抖，走受限选人端点 GET /admin/projects/:id/access/users——
+ *  字段收敛形态，项目管理员可用；UserManageView 的 /admin/users 是另一回事） */
+function onSearchAccessUsers(q: string): void {
   if (accessSearchTimer) clearTimeout(accessSearchTimer);
   accessSearchTimer = setTimeout(async () => {
     accessSearching.value = true;
     try {
-      accessOptions.value = await searchUsers(q.trim());
+      accessOptions.value = await searchAccessUsers(Number(id), q.trim());
     } finally {
       accessSearching.value = false;
     }
