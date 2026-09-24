@@ -35,13 +35,13 @@
           <el-descriptions-item label="凭据">{{ p.hasCredentials ? `已配置 ${p.usernameMasked ?? ''}` : '匿名' }}{{ p.hasCert ? ' · CA证书' : '' }}{{ p.hasClientCert ? ' · mTLS客户端证书' : '' }}</el-descriptions-item>
         </el-descriptions>
         <el-alert v-if="p.errorMsg" type="error" :title="p.errorMsg" style="margin-top: 12px" :closable="false" />
-        <div v-if="isAdmin" style="margin-top: 12px">
+        <div v-if="canManage" style="margin-top: 12px">
           <el-button size="small" @click="trigger('sync')">同步</el-button>
           <el-button size="small" @click="trigger('reindex')">重建索引</el-button>
         </div>
-        <!-- AI 初审设置（admin）：项目级开关 + 默认引擎。PATCH /admin/projects/:id 后端早已
+        <!-- AI 初审设置（admin 与项目管理员）：项目级开关 + 默认引擎。PATCH /admin/projects/:id 后端早已
              支持（此前只能手打 curl），这里补上管理端入口；对既有评审换引擎重跑在评审页。 -->
-        <div v-if="isAdmin" class="ai-settings">
+        <div v-if="canManage" class="ai-settings">
           <div class="ai-settings-title">AI 初审</div>
           <div class="ai-settings-row">
             <span class="loc">启用</span>
@@ -55,8 +55,8 @@
           </div>
           <div class="loc ai-settings-hint">默认引擎只对之后的初审生效；已有评审可在评审页换引擎重新初审对比</div>
         </div>
-        <!-- 可访问用户白名单（admin）：范式同 AI 初审设置段；保存按整体替换生效（design §6） -->
-        <div v-if="isAdmin" class="ai-settings">
+        <!-- 可访问用户白名单（admin 与项目管理员）：范式同 AI 初审设置段；保存按整体替换生效（design §6） -->
+        <div v-if="canManage" class="ai-settings">
           <div class="ai-settings-title">可访问用户</div>
           <div style="display: flex; flex-wrap: wrap; gap: 6px">
             <el-tag v-for="u in accessDraft" :key="u.userId" closable size="small" @close="removeAccess(u.userId)">{{ u.username }}</el-tag>
@@ -102,6 +102,9 @@ const p = ref<ProjectViewDto>();
 const notFound = ref(false);
 const events = ref<SyncEventViewDto[]>([]);
 const isAdmin = ref(false);
+/** 项目管理员判定（project-admin-delegation design §6）：admin ∨ 项目可加载。
+ *  p 加载成功 ⇔ GET /projects/:id 过守卫 ⇔ admin ∨ 名单内；404 态 p=undefined 自然无卡。 */
+const canManage = computed(() => isAdmin.value || !!p.value);
 /** 最新一条提交（commits 第一页第一条）与全量计数——latest commit 行的数据源 */
 const latest = ref<CommitItem | null>(null);
 const commitTotal = ref(0);
@@ -125,7 +128,7 @@ async function refresh() {
     throw e;
   }
   notFound.value = false;
-  if (isAdmin.value) events.value = (await api.get(`/admin/projects/${id}/events`)).data;
+  if (canManage.value) events.value = (await api.get(`/admin/projects/${id}/events`)).data;
   // 同步后最新提交可能前进：随 5s 轮询一起刷新（一页一条，开销可忽略）
   const page = (await api.get<CommitsPage>(`/projects/${id}/commits`, { params: { page: 1, pageSize: 1 } })).data;
   commitTotal.value = page.total;
@@ -146,7 +149,7 @@ async function trigger(action: 'sync' | 'reindex') {
   ElMessage.success(`已入队：${r.data.jobId}`);
 }
 
-// —— AI 初审设置（admin）：项目级开关 + 默认引擎，保存走 PATCH /admin/projects/:id ——
+// —— AI 初审设置（admin 与项目管理员）：项目级开关 + 默认引擎，保存走 PATCH /admin/projects/:id ——
 /** 可编辑副本只在**首次**拿到项目行时初始化：refresh() 每 5s 重取 p，直接绑定 p 会在
  *  用户编辑中途被轮询覆盖（服务端值只在保存成功后才应该回来）。 */
 const aiCfg = ref({ enabled: false, engine: 'llm-rag' as AiEngineName });
@@ -173,7 +176,7 @@ async function saveAiCfg(): Promise<void> {
   }
 }
 
-// —— 可访问用户白名单（admin，group-project-access）：编辑副本独立拉取一次，
+// —— 可访问用户白名单（admin 与项目管理员，group-project-access）：编辑副本独立拉取一次，
 //    独立于 5s 项目轮询（同 aiCfg 防覆盖口径——服务端值只在保存成功后才回来）——
 const accessItems = ref<ProjectAccessItem[]>([]);   // 服务端现状（dirty 判定基准）
 const accessDraft = ref<ProjectAccessItem[]>([]);   // 本地编辑副本（tag 增删作用于此）
@@ -196,7 +199,7 @@ async function loadAccess(): Promise<void> {
       accessInit = true;
     }
   } catch {
-    // 非 admin（403）或项目已删：名单段本就 v-if="isAdmin"，空态即可，不打扰页面
+    // 项目已删（404）等异常：名单段本就 v-if="canManage"，空态即可，不打扰页面
   }
 }
 
@@ -243,8 +246,8 @@ async function saveAccess(): Promise<void> {
 
 onMounted(async () => {
   isAdmin.value = (await api.get('/auth/me')).data.role === 'admin';
-  if (isAdmin.value) await loadAccess();
-  await refresh();
+  await refresh();   // 先取项目行：canManage 的「项目可加载」半边依赖 p（404 态 → 无管理卡、不拉名单）
+  if (canManage.value) await loadAccess();
   if (!notFound.value) timer = setInterval(refresh, 5000);   // 项目不存在时不再轮询
 });
 onUnmounted(() => clearInterval(timer));
