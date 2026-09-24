@@ -22,7 +22,7 @@ export class RerunAiReviewDto {
  * 会先把未声明字段剥掉，声明之外的字段也没有任何代码去读）。
  */
 export class TransitionReviewDto {
-  @IsIn(TRANSITION_TARGETS, { message: 'to 必须是 reviewing/approved/rejected 之一' })
+  @IsIn(TRANSITION_TARGETS, { message: 'to 必须是 approved/rejected 之一' })
   to!: TransitionTarget;
 
   /** 整体评论（可选）：与本次流转同事务写入，不带行级锚点 */

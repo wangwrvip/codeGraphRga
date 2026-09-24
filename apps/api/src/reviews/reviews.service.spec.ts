@@ -1,0 +1,118 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ReviewsService } from './reviews.service';
+import type { ReviewEntity } from '@kb/db';
+
+const rowOf = (): ReviewEntity =>
+  ({ id: 11, status: 'pending', assigneeIds: [7, 8], projectId: 1, revision: 100 }) as unknown as ReviewEntity;
+
+/** HttpException 断言 helper（仓内先例：getStatus() + message） */
+async function httpError(p: Promise<unknown>): Promise<{ status: number; message: string }> {
+  try {
+    await p;
+    throw new Error('should have thrown');
+  } catch (e) {
+    if (typeof (e as { getStatus?: unknown }).getStatus !== 'function') throw e;
+    return {
+      status: (e as { getStatus: () => number }).getStatus(),
+      message: (e as { message: string }).message,
+    };
+  }
+}
+
+/** 事务内 fake mgr（typeorm EntityManager 形态：findOne/insert/update 首参都是 target）：
+ *  findOne（行锁读/回读同源）、insert（可注入 23505；按有无 body 区分表态/评论）、
+ *  update（记录 patch 并回写 readBack）、query（聚合表态行） */
+function makeDs(opts: {
+  row?: ReviewEntity | null;           // undefined=默认 pending 行；null=评审不存在
+  duplicate?: boolean;                 // insert 抛 23505
+  verdicts?: Array<{ user_id: number; verdict: 'approved' | 'rejected' }>; // 聚合查询返回
+} = {}) {
+  const row = opts.row === undefined ? rowOf() : opts.row;
+  let readBack: ReviewEntity | null = row ? ({ ...row } as ReviewEntity) : null;
+  const verdictInserts: Array<Record<string, unknown>> = [];
+  const patches: Array<Partial<ReviewEntity>> = [];
+  const commentInserts: Array<Record<string, unknown>> = [];
+  const removeTimeout = vi.fn(async () => undefined);
+  const publishResult = vi.fn(async () => undefined);
+  const mgr = {
+    findOne: vi.fn(async () => (readBack ? { ...readBack } : null)),
+    insert: vi.fn(async (_e: unknown, data: Record<string, unknown>) => {
+      if ('body' in data) { commentInserts.push(data); return; }
+      if (opts.duplicate) {
+        throw Object.assign(
+          new Error('duplicate key value violates unique constraint "ux_review_verdicts_review_user"'),
+          { code: '23505' },
+        );
+      }
+      verdictInserts.push(data);
+    }),
+    update: vi.fn(async (_e: unknown, _q: unknown, patch: Partial<ReviewEntity>) => {
+      patches.push(patch);
+      readBack = { ...(readBack as ReviewEntity), ...patch };
+    }),
+    query: vi.fn(async () => opts.verdicts ?? [{ user_id: 7, verdict: 'approved' }]),
+  };
+  const ds = { transaction: vi.fn(async (fn: (m: typeof mgr) => Promise<unknown>) => fn(mgr)) };
+  return { ds, mgr, verdictInserts, patches, commentInserts, removeTimeout, publishResult };
+}
+
+const makeService = (d: ReturnType<typeof makeDs>) =>
+  new ReviewsService(d.ds as never, d.removeTimeout as never, d.publishResult as never, {} as never);
+
+describe('ReviewsService.transition（多票共识）', () => {
+  it('终态先于 assignee 校验：已 approved 任何人都 409「状态不允许该流转」，无表态落库', async () => {
+    const d = makeDs({ row: { ...rowOf(), status: 'approved' } });
+    expect(await httpError(makeService(d).transition(11, 7, 'approved')))
+      .toEqual({ status: 409, message: '状态不允许该流转' });
+    expect(d.verdictInserts).toHaveLength(0);
+  });
+  it('非指派 → 403「仅被指派评审人可操作」，无表态落库', async () => {
+    const d = makeDs();
+    expect(await httpError(makeService(d).transition(11, 99, 'approved')))
+      .toEqual({ status: 403, message: '仅被指派评审人可操作' });
+    expect(d.verdictInserts).toHaveLength(0);
+  });
+  it('评审不存在 → 404「评审不存在」', async () => {
+    const d = makeDs({ row: null });
+    expect(await httpError(makeService(d).transition(11, 7, 'approved')))
+      .toEqual({ status: 404, message: '评审不存在' });
+  });
+  it('唯一约束 23505 → 409「已表态过，不可重复表态」', async () => {
+    const d = makeDs({ duplicate: true, verdicts: [{ user_id: 7, verdict: 'approved' }] });
+    expect(await httpError(makeService(d).transition(11, 7, 'approved')))
+      .toEqual({ status: 409, message: '已表态过，不可重复表态' });
+  });
+  it('首票：patch 只置 reviewing，不落 decided_*，终态副作用不触发', async () => {
+    const d = makeDs({ verdicts: [{ user_id: 7, verdict: 'approved' }] });
+    const r = await makeService(d).transition(11, 7, 'approved');
+    expect(d.patches[0]).toStrictEqual({ status: 'reviewing' });
+    expect(d.removeTimeout).not.toHaveBeenCalled();
+    expect(d.publishResult).not.toHaveBeenCalled();
+    expect(r.status).toBe('reviewing');
+  });
+  it('末票（全票）→ approved + decidedBy=表态人 + decidedAt，副作用各恰一次', async () => {
+    const d = makeDs({ verdicts: [{ user_id: 7, verdict: 'approved' }, { user_id: 8, verdict: 'approved' }] });
+    await makeService(d).transition(11, 8, 'approved');
+    expect(d.patches[0]).toMatchObject({ status: 'approved', decidedBy: 8 });
+    expect(d.patches[0].decidedAt).toBeInstanceOf(Date);
+    expect(d.removeTimeout).toHaveBeenCalledTimes(1);
+    expect(d.publishResult).toHaveBeenCalledTimes(1);
+  });
+  it('行锁读：findOne 带 pessimistic_write 锁参数', async () => {
+    const d = makeDs();
+    await makeService(d).transition(11, 7, 'approved');
+    // EntityManager.findOne 是 (target, options) 形态：断言第 2 参（options）带行锁
+    expect(d.mgr.findOne.mock.calls[0][1]).toMatchObject({
+      where: { id: 11 },
+      lock: { mode: 'pessimistic_write' },
+    });
+  });
+  it('comment：trim 后非空才写 review_comments（source=human）', async () => {
+    const d1 = makeDs();
+    await makeService(d1).transition(11, 7, 'approved', '  LGTM  ');
+    expect(d1.commentInserts).toEqual([{ reviewId: 11, body: 'LGTM', authorId: 7, source: 'human' }]);
+    const d2 = makeDs();
+    await makeService(d2).transition(11, 7, 'approved', '   ');
+    expect(d2.commentInserts).toHaveLength(0);
+  });
+});

@@ -1,64 +1,42 @@
-import type { ReviewEntity } from '@kb/db';
 import type { ReviewStatus } from '@kb/shared';
 
 /**
  * 评审状态机的**纯函数**部分：不碰 IO，也不做权限判断（权限在 ReviewsService）。
  *
- * 状态图（design：pending → reviewing → approved/rejected，且 pending 可**直接终审**）：
- *
- *     pending ──▶ reviewing ──▶ approved
- *        │            └──────▶ rejected
- *        └────────────────────▶ approved / rejected
- *
- * `approved` / `rejected` 是终态：终态不再接受任何流转（重复提交由服务层映射成 409）。
+ * 多票共识（Design §3）：定稿不再由单次流转决定，而是「逐人表态 + 全票聚合」——
+ * 每个被指派评审人各投一票（approved/rejected），聚合规则见 `aggregate`。
+ * `pending` / `reviewing` 是中间态，`approved` / `rejected` 是终态（`isDecided`）。
  */
 
-/** 可流转到的目标值：运行时白名单与类型同源，避免 DTO 校验与类型两处硬编码漂移 */
-export const TRANSITION_TARGETS = ['reviewing', 'approved', 'rejected'] as const;
+/** 可流转到的目标值（= 个人表态值）：运行时白名单与类型同源，避免 DTO 校验与类型两处硬编码漂移 */
+export const TRANSITION_TARGETS = ['approved', 'rejected'] as const;
 
 export type TransitionTarget = (typeof TRANSITION_TARGETS)[number];
 
-/** 终态：`decided_at` / `decided_by` 只在到达终态时落库 */
-const TERMINAL_TARGETS: readonly TransitionTarget[] = ['approved', 'rejected'];
+/** 个人表态值：与 TransitionTarget 同词表（一次表态即投一票） */
+export type ReviewVerdict = 'approved' | 'rejected';
 
-/** 状态 → 允许的目标集合。表里没有的（即终态）一律拒绝 */
-const ALLOWED: Record<ReviewStatus, readonly TransitionTarget[]> = {
-  pending: TRANSITION_TARGETS,
-  reviewing: ['approved', 'rejected'],
-  approved: [],
-  rejected: [],
-};
-
-/** 允许的流转：pending→reviewing|approved|rejected；reviewing→approved|rejected；终态→任何（拒绝） */
-export function canTransition(from: ReviewStatus, to: TransitionTarget): boolean {
-  return ALLOWED[from]?.includes(to) ?? false;
+/** 终态判定：`decided_at` / `decided_by` 只在聚合出终态时落库 */
+export function isDecided(status: ReviewStatus): boolean {
+  return status === 'approved' || status === 'rejected';
 }
 
-/** 目标是否为终审 */
-export function isTerminalTarget(to: TransitionTarget): boolean {
-  return TERMINAL_TARGETS.includes(to);
+export interface AggregateInput {
+  status: ReviewStatus;
+  assigneeIds: number[];
+  verdicts: Array<{ userId: number; verdict: ReviewVerdict }>;
 }
+export interface AggregateResult { status: ReviewStatus; decided: boolean; }
 
-/**
- * 依次落 status/decided_at/decided_by 的补丁（纯函数）。
- *
- * 未终审（`to === 'reviewing'`）**不写** `decided_at`/`decided_by`：那是「谁在何时定的稿」，
- * 中间态还没有这个语义；提前落值会让「已评审中」看起来像已经有人拍板。
- *
- * `from` 参与签名是为了与 `canTransition` 的调用点成对（读起来是「从哪到哪」），
- * 补丁内容只取决于 `to`：非法组合由 `canTransition` 挡在调用点之前。
- */
-export function transitionPatch(
-  from: ReviewStatus,
-  to: TransitionTarget,
-  actorId: number,
-  at: Date,
-): Partial<ReviewEntity> {
-  void from;
-  const patch: Partial<ReviewEntity> = { status: to };
-  if (isTerminalTarget(to)) {
-    patch.decidedAt = at;
-    patch.decidedBy = actorId;
+/** 聚合口径（Design §3）：任一驳回 → 立即 rejected；assignee 全员已表态且全 approved → approved；
+ *  一票未到 → pending 首表态升 reviewing、reviewing 保持；表态按与 assignee_ids 的交集计。 */
+export function aggregate(input: AggregateInput): AggregateResult {
+  const assigneeSet = new Set(input.assigneeIds);
+  const votes = input.verdicts.filter((v) => assigneeSet.has(v.userId));
+  if (votes.some((v) => v.verdict === 'rejected')) return { status: 'rejected', decided: true };
+  if (input.assigneeIds.length > 0 && votes.length === input.assigneeIds.length) {
+    return { status: 'approved', decided: true };
   }
-  return patch;
+  if (input.status === 'pending') return { status: 'reviewing', decided: false };
+  return { status: input.status, decided: false };
 }

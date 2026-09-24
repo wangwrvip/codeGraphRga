@@ -1,11 +1,11 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
-import { ReviewCommentEntity, ReviewEntity } from '@kb/db';
+import { ReviewCommentEntity, ReviewEntity, ReviewVerdictEntity } from '@kb/db';
 import { visibleProjectIds, type Viewer } from '@kb/kb-core';
-import type { AiEngine, UserRole } from '@kb/shared';
+import type { AiEngine } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { AiReviewQueueService } from '../queue/ai-review-queue.service';
-import { canTransition, isTerminalTarget, transitionPatch, type TransitionTarget } from './state-machine';
+import { aggregate, isDecided, type TransitionTarget } from './state-machine';
 import { DEFAULT_REVIEW_PAGE_SIZE, MAX_REVIEW_PAGE_SIZE, REVIEW_TIMEOUT_REMOVER, type ReviewTimeoutRemover } from './types';
 import { REVIEW_RESULT_NOTIFIER, type ReviewResultNotifier } from './review-result';
 
@@ -79,56 +79,65 @@ export class ReviewsService {
   }
 
   /**
-   * 流转一笔评审。附带 `comment` 时，同一事务里再写一条 `source='human'` 的整体评论
+   * 多票共识流转（Design §3）：行锁串行化 → 固定次序校验（404→终态409→403→23505→409）→ 聚合 →
+   * 同事务写表态/评论；终态副作用（撤超时 + 结果回流）在提交后、失败只告警。
+   *
+   * 权限收敛为「仅被指派评审人」：admin 不再有越权定稿权（与普通非指派同文案 403，不泄露角色差异）。
+   * 附带 `comment` 时，同一事务里再写一条 `source='human'` 的整体评论
    * （无行级锚点：path/line 均为 NULL，满足 ck_review_comments_anchor）。
    */
-  async transition(
-    reviewId: number,
-    actorId: number,
-    actorRole: UserRole,
-    to: TransitionTarget,
-    comment?: string,
-  ): Promise<ReviewEntity> {
-    const decidedAt = new Date();
+  async transition(reviewId: number, actorId: number, to: TransitionTarget, comment?: string): Promise<ReviewEntity> {
+    let decided = false;
     const review = await this.ds.transaction(async (mgr) => {
-      const repo = mgr.getRepository(ReviewEntity);
-      const row = await repo.findOne({ where: { id: reviewId } });
+      // 行锁读：并发双击在同一条评审上串行化，23505（同人重复表态）由唯一约束兜底
+      const row = await mgr.findOne(ReviewEntity, {
+        where: { id: reviewId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!row) throw new HttpException('评审不存在', HttpStatus.NOT_FOUND);
-      // 权限先于状态：非指派人看到的一律是「不给你操作」，不泄露该评审当前处于什么状态
-      if (actorRole !== 'admin' && !row.assigneeIds.includes(actorId)) {
-        throw new HttpException('仅被指派评审人可操作', HttpStatus.FORBIDDEN);
+      // 终态先于 assignee 校验：对已定稿的评审，任何人都只看到「状态不允许」（无表态落库）
+      if (isDecided(row.status)) throw new HttpException('状态不允许该流转', HttpStatus.CONFLICT);
+      const assigneeIds: number[] = row.assigneeIds ?? [];
+      if (!assigneeIds.includes(actorId)) throw new HttpException('仅被指派评审人可操作', HttpStatus.FORBIDDEN);
+      try {
+        await mgr.insert(ReviewVerdictEntity, { reviewId, userId: actorId, verdict: to });
+      } catch (e) {
+        // 唯一约束冲突：typeorm 会包一层 QueryFailedError，code 可能在自身或 driverError 上（与 subscriptions 同款）
+        const err = e as { code?: string; driverError?: { code?: string } };
+        if (err.code === '23505' || err.driverError?.code === '23505') {
+          throw new HttpException('已表态过，不可重复表态', HttpStatus.CONFLICT);
+        }
+        throw e;
       }
-      if (!canTransition(row.status, to)) {
-        throw new HttpException('状态不允许该流转', HttpStatus.CONFLICT);
+      // 聚合口径（state-machine.aggregate）：表态按与 assignee_ids 的交集计，防指派变动后的口径漂移
+      const verdictRows = (await mgr.query(
+        `SELECT user_id, verdict FROM review_verdicts WHERE review_id = $1 AND user_id = ANY($2)`,
+        [reviewId, assigneeIds],
+      )) as Array<{ user_id: number; verdict: 'approved' | 'rejected' }>;
+      const agg = aggregate({
+        status: row.status,
+        assigneeIds,
+        verdicts: verdictRows.map((v) => ({ userId: v.user_id, verdict: v.verdict })),
+      });
+      const patch: Partial<ReviewEntity> = { status: agg.status };
+      if (agg.decided) {
+        patch.decidedAt = new Date();
+        patch.decidedBy = actorId;
       }
-
-      // 条件更新：把读到的 status 写进 WHERE，谁先提交谁生效，后者 affected=0。
-      // 用 repository 的 affected 而不是裸 query()：裸 query 对 UPDATE 一律回 [rows, rowCount]
-      // 二元组（与有无 RETURNING 无关），`!r[0]` 恒为 false（空数组也为真）、按 .length 判更是恒真。
-      const updated = await repo.update(
-        { id: reviewId, status: row.status },
-        transitionPatch(row.status, to, actorId, decidedAt),
-      );
-      if (!updated.affected) {
-        throw new HttpException('状态不允许该流转', HttpStatus.CONFLICT);
-      }
-
+      await mgr.update(ReviewEntity, { id: reviewId }, patch);
+      decided = agg.decided;
       const body = comment?.trim();
       if (body) {
-        await mgr.getRepository(ReviewCommentEntity).insert({
-          reviewId, body, authorId: actorId, source: 'human',
-        });
+        await mgr.insert(ReviewCommentEntity, { reviewId, body, authorId: actorId, source: 'human' });
       }
-
       // 回读一次再返回：响应体是 DB 的真实终态（也保证形状是 camelCase 的实体而非裸行）
-      const after = await repo.findOne({ where: { id: reviewId } });
-      return after as ReviewEntity;
+      return (await mgr.findOne(ReviewEntity, { where: { id: reviewId } })) as ReviewEntity;
     });
 
-    // 到达终态即撤销超时提醒（T13 绑定真实队列；本任务默认 no-op）。
-    // 放在事务提交之后：这是外部副作用，不该占着行锁；失败也不能回滚已经成立的评审结论
-    // （否则调用方收到 5xx 却已落库，重试还会撞 409），只告警。
-    if (isTerminalTarget(to)) {
+    // 到达终态才做副作用：撤超时提醒 + 结果回流。放在事务提交之后：这是外部副作用，
+    // 不该占着行锁；失败也不能回滚已经成立的评审结论（否则调用方收到 5xx 却已落库，
+    // 重试还会撞 409），removeTimeout/publishResult 内部各自 warn-only。
+    if (decided) {
       await this.removeTimeout(review);
       await this.publishResult(review);
     }

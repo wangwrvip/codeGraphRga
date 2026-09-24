@@ -15,8 +15,8 @@ import { CreateReviewCommentDto, ListReviewsQueryDto, RerunAiReviewDto, Transiti
 
 /**
  * 评审的写入口（**登录可读，不加 `@Roles`**）：谁能流转由 ReviewsService 按
- * 「指派人 or admin」逐笔判定——同一路由对不同评审的答案不同，不是「整类接口的准入」，
- * 所以不能用 RolesGuard 表达（未登录仍是全局 SessionsGuard 拦下的 401）。
+ * 「是否被指派评审人」逐笔判定（admin 无越权定稿权）——同一路由对不同评审的答案不同，
+ * 不是「整类接口的准入」，所以不能用 RolesGuard 表达（未登录仍是全局 SessionsGuard 拦下的 401）。
  *
  * 越权面收口：actor 的 id 只取自 `req.session.userId`，角色由该 id 查 `users` 表得到。
  * 请求体里没有 role/userId 的读处——接口上不存在「以他人的管理员身份流转」的表达能力。
@@ -138,7 +138,7 @@ export class ReviewsController {
   ): Promise<ReviewEntity> {
     await this.assertReviewVisible(id, req.user as SessionUser);
     const actorId = req.session.userId as number;   // 全局 SessionsGuard 已保证存在
-    return this.reviews.transition(id, actorId, await this.actorRoleOf(actorId), dto.to, dto.comment);
+    return this.reviews.transition(id, actorId, dto.to, dto.comment);
   }
 
   /**
