@@ -1336,22 +1336,22 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 - Consumes: 前 9 个任务的全部交付物。
 - Produces: 验证证据（命令输出 + 走查矩阵结果）。
 
-- [ ] **Step 1: 全量单测**
+- [x] **Step 1: 全量单测**
 
   Run: `pnpm test:unit`（仓库根）
   Expected: 全绿（含新增 projects-delegation / users.picker / access.service 扩展 / wiring 扩展）。
 
-- [ ] **Step 2: web 构建（模板类型唯一防线）**
+- [x] **Step 2: web 构建（模板类型唯一防线）**
 
   Run: `pnpm --filter @kb/web build`
   Expected: vue-tsc 0 错误 + vite build 成功。
 
-- [ ] **Step 3: 全量集成**
+- [x] **Step 3: 全量集成**
 
   Run: `pnpm dev:pg` 确认 PG/Redis 起着 → `pnpm test:int`
   Expected: 全绿——重点确认被本 change 改写行为的三处既有面（auth-matrix delegation、projects-config「user PATCH→404 同形」、project-access-admin「名单外 404 同形」+ A 自管场景）与其余 int spec 无连锁反应。
 
-- [ ] **Step 4: HTTP 级三账号走查矩阵**（Design Doc §7.4）
+- [x] **Step 4: HTTP 级三账号走查矩阵**（Design Doc §7.4）
 
   环境准备：
   ```bash
@@ -1381,7 +1381,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   额外逐字校验：名单外用户的三类 404 响应体与「真不存在项目 id（如 99999999）」的响应体完全一致（保存两份 body 做 diff）。
   收尾：admin 删除测试项目；`redis-cli` 可选清理挂起 job（`redis-cli --scan --pattern 'bull:svn-sync:*'`）。
 
-- [ ] **Step 5: Commit**（无代码改动则跳过；若走查暴露修复，修复随对应任务重走 TDD 后单独提交）
+- [x] **Step 5: Commit**（无代码改动则跳过；若走查暴露修复，修复随对应任务重走 TDD 后单独提交）
 
 **完成判据：** 三命令全绿；走查矩阵逐格符合上表；404 同形 diff 为空；审计 actor 可见。
 

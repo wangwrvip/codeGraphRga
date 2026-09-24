@@ -6,13 +6,13 @@
 
 ## 当前任务
 
-- plan task: Task 4.2: 全量验证（单测+web 构建+集成+HTTP 三账号走查）
-- OpenSpec task 映射: tasks.md「4.2 验证：全量 `pnpm test:unit` + `pnpm --filter @kb/web build` + HTTP 级三账号走查矩阵（admin/名单内/名单外 × sync/PATCH/access/选人/404 同形）」
+- plan task: Task 4.3: docs/kb-platform/project-access-guide.md 权限口径更新
+- OpenSpec task 映射: tasks.md「4.3 docs/kb-platform/project-access-guide.md 权限口径更新（项目管理员语义、开放面清单、基础设施字段边界）」
 - 阶段: implementing（已派发，后台运行中）
-- BASE: <待 4.1 勾选提交后记录>
+- BASE: <待 4.2 勾选提交后记录>
 - 派发时间: 2026-09-24
-- brief: .superpowers/sdd/2026-09-24-project-admin-delegation/task-4.2-brief.md
-- implementer agent: 后台运行中（验证型任务：跑命令+写验证记录，预期无生产代码）
+- brief: .superpowers/sdd/2026-09-24-project-admin-delegation/task-4.3-brief.md
+- implementer agent: 后台运行中（纯文档任务）
 
 ## 已完成任务
 
@@ -24,4 +24,5 @@
 - Task 2.4: complete（commit d1d3e6b；风险任务级 review 通过 0 findings；勾选验证 PASS；进度提交 0a29b37；2.x api 开放面全部完成）
 - Task 3.1: complete（commit 59880c1；风险任务级 review 通过 0 findings（reviewer 独立复跑构建）；勾选验证 PASS；进度提交 6d06dcb）
 - Task 3.2: complete（commit b236ab6；风险任务级 review 通过（brief 缺陷 #5 ruling + 1 minor 延后见台账）；勾选验证 PASS；进度提交 0fec9f2；3.x web 面全部完成）
-- Task 4.1: complete（commit 8e0639e；DONE_WITH_CONCERNS 信号过 review（brief 缺陷 #6 ruling + 2 minor 延后见台账）；勾选验证 PASS；进度提交待记）
+- Task 4.1: complete（commit 8e0639e；DONE_WITH_CONCERNS 信号过 review（brief 缺陷 #6 ruling + 2 minor 延后见台账）；勾选验证 PASS；进度提交 13a0d79）
+- Task 4.2: complete（验证型零提交；无风险信号协调者直检直勾；单测 1048/1048+构建绿+int 零清单外新增+HTTP 矩阵 27/27+404 同形 8/8+审计 actor 实证；3 条 Ruling 见 SDD 台账；进度提交待记）
