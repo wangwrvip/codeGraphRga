@@ -15,7 +15,7 @@
 | 检索 / 浏览 / SVN 历史 | 顶部导航「检索」`/search`；浏览 `/browse/…`；历史 `/history/…` | 所有登录用户 | [`user-guide-search-browse.md`](./user-guide-search-browse.md) |
 | 代码问答 | 顶部导航「问答」`/qa` | 所有登录用户 | [`qa-guide.md`](./qa-guide.md) |
 | 提交通知 / 订阅 | 「订阅设置」`/settings/subscriptions`；「通知」`/notifications` | 用户配订阅；管理员配渠道 | [`notify-channels-setup.md`](./notify-channels-setup.md) |
-| 评审工作流 | 「评审」`/reviews` 与 `/reviews/:id` | 任何人可看可评论；指派人/admin 流转 | [`review-workflow-guide.md`](./review-workflow-guide.md) |
+| 评审工作流 | 「评审」`/reviews` 与 `/reviews/:id` | 任何人可看可评论；仅被指派评审人表态流转 | [`review-workflow-guide.md`](./review-workflow-guide.md) |
 | AI 评审初审 | 评审详情页（AI 评论与 ai_state 标注） | 管理员配引擎；人人可读意见 | [`ai-engine-setup.md`](./ai-engine-setup.md) |
 | PAT 与 MCP 接入 | 「个人设置」`/settings` + MCP 客户端 | 所有登录用户 | [`pat-management.md`](./pat-management.md) / [`mcp-access-setup.md`](./mcp-access-setup.md) |
 | 产品 / 项目 / 同步管理 | 「项目」`/`；「产品管理」`/products`（仅 admin）；`/projects/:id` | 管理员 | [`deploy.md`](./deploy.md) |
@@ -78,9 +78,9 @@
 ### 3.4 评审工作流
 
 - 项目开启 `autoReview`（admin REST）后，每笔新提交**自动建评审**——一次提交最多一笔（数据库唯一约束保证），并按路由规则指派评审人；路由不命中时回落项目默认评审人。
-- 路由规则按 pattern 指派（与订阅同一套匹配语义，同样按项目相对路径写），配置走 `PUT /admin/projects/:id/review-routes`，**没有管理端 UI**。
-- 状态机 `pending → reviewing → approved | rejected`；**流转仅被指派评审人与 admin 可操作**；任何登录用户都能看评审、写评论（支持「文件 + 行号」的行级评论）。
-- 超时自动提醒被指派人（默认 24 小时），再超时**升级**给全部 admin（alert 级）；超时只催办、不自动改状态。
+- 路由规则按 pattern 指派（与订阅同一套匹配语义，同样按项目相对路径写）；配置入口为**项目详情右侧「评审人设置」卡片**（默认名单与路由规则在同一卡片维护），REST 形态为 `PUT /admin/projects/:id/review-routes`。
+- 状态机 `pending → reviewing → approved | rejected`：首位评审人表态自动推进到「评审中」，全票通过或任一驳回即终态（一人一票）；**表态仅被指派评审人可操作**（admin 非指派同样 403，无一票定稿权）；任何登录用户都能看评审、写评论（支持「文件 + 行号」的行级评论）。
+- 超时自动提醒**尚未表态**的被指派评审人（差集催办，已表态者不再被催；默认 24 小时），再超时**升级**给全部 admin（alert 级）；超时只催办、不自动改状态。
 - 定稿后结果通知提交人：SVN 用户名与平台账号**大小写敏感**精确匹配，映射不到时给全部 admin 写站内信兜底。
 
 详见 [`review-workflow-guide.md`](./review-workflow-guide.md)。
@@ -112,7 +112,7 @@
 
 - 「产品管理」（`/products`，仅 admin 可见）：新增产品、建项目（SVN 地址 + 用户名/密码/证书 PEM）、停用/启用产品。
 - 「项目」（`/`）：按产品分组展示各项目 SVN/索引状态、最新 revision、失败原因与凭据形态；admin 行内有「导入/同步」，详情页 `/projects/:id` 可看同步事件时间线并触发「同步」「重建索引」。
-- 项目级设置（渠道凭据、评审路由、AI 引擎、静默时段、watch 间隔、hook token 等）统一走 `PATCH /admin/projects/:id` 等 admin REST——**这些配置目前都没有管理端 UI**，需带管理员会话用 HTTP 客户端操作。
+- 项目级设置（渠道凭据、AI 引擎、静默时段、watch 间隔、hook token 等）统一走 `PATCH /admin/projects/:id` 等 admin REST——**这些配置目前都没有管理端 UI**，需带管理员会话用 HTTP 客户端操作（例外：默认评审名单与评审路由已在项目详情「评审人设置」卡片开放，见 3.4）。
 - 用户面较薄：用户清单检索走 `GET /admin/users`（只回 id/用户名/角色）；除部署时自动创建的首个管理员外，**暂无注册页或建号接口**。
 
 ---
