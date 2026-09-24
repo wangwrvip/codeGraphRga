@@ -159,7 +159,7 @@ d('reviews / qa-sessions / subscriptions 项目可见性断言与过滤（集成
   });
 
   it('POST /reviews/:id/transition：u2 → 404 同形（且评审状态不变）', async () => {
-    const r = await req().post(`/reviews/${reviewId}/transition`).set('Cookie', user2Cookie).send({ to: 'reviewing' });
+    const r = await req().post(`/reviews/${reviewId}/transition`).set('Cookie', user2Cookie).send({ to: 'approved' });
     expect(r.status).toBe(404);
     expect(r.body).toMatchObject({ message: '项目不存在' });
     const row = (await ds.query(`SELECT status FROM reviews WHERE id=$1`, [reviewId])) as Array<{ status: string }>;

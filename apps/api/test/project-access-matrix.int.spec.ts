@@ -175,7 +175,7 @@ d('项目访问拦截矩阵（集成）：逐端点族 × 未授权 404 同形 /
     ['POST /reviews/:id/comments', (c: string) => req().post(`/reviews/${reviewId}/comments`).set('Cookie', c).send({ body: 'x' })],
     ['GET /reviews/:id/diff', (c: string) => req().get(`/reviews/${reviewId}/diff`).set('Cookie', c)],
     ['GET /reviews/:id/files', (c: string) => req().get(`/reviews/${reviewId}/files`).set('Cookie', c)],
-    ['POST /reviews/:id/transition', (c: string) => req().post(`/reviews/${reviewId}/transition`).set('Cookie', c).send({ to: 'reviewing' })],
+    ['POST /reviews/:id/transition', (c: string) => req().post(`/reviews/${reviewId}/transition`).set('Cookie', c).send({ to: 'approved' })],
     ['POST /qa/sessions', (c: string) => req().post('/qa/sessions').set('Cookie', c).send({ projectId: pid })],
   ] as Array<[string, (c: string) => request.Test]>)('%s：u2 404 同形 / u1 与 admin 放行', async (_name, doReq) => {
     await assertFace(doReq);
