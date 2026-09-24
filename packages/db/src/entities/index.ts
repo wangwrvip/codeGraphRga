@@ -12,6 +12,8 @@ import { ReviewCommentEntity } from './review-comment.entity';
 import { ReviewFileEntity } from './review-file.entity';
 import { ReviewRouteEntity } from './review-route.entity';
 import { ReviewEntity } from './review.entity';
+import { ReviewVerdictEntity } from './review-verdict.entity';
+import { ReviewerSubscriptionLinkEntity } from './reviewer-subscription-link.entity';
 import { SessionEntity } from './session.entity';
 import { SubscriptionEntity } from './subscription.entity';
 import { SyncEventEntity } from './sync-event.entity';
@@ -38,6 +40,8 @@ export const entities = [
   QaMessageEntity,
   QaCacheEntity,
   PersonalAccessTokenEntity,
+  ReviewVerdictEntity,
+  ReviewerSubscriptionLinkEntity,
 ];
 export {
   CommitDiffEntity,
@@ -54,6 +58,8 @@ export {
   ReviewEntity,
   ReviewFileEntity,
   ReviewRouteEntity,
+  ReviewVerdictEntity,
+  ReviewerSubscriptionLinkEntity,
   SessionEntity,
   SubscriptionEntity,
   SyncEventEntity,
