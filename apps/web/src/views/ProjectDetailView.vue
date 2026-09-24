@@ -72,6 +72,38 @@
           </div>
           <div class="loc ai-settings-hint">保存按整体替换生效：提交的名单即该项目全部可访问用户；移除用户会同时清除其对该项目的订阅</div>
         </div>
+        <!-- 评审人设置（admin 与项目管理员，multi-reviewer-consensus）：上半默认名单整体保存，
+             下半路由规则整体替换；服务端中文校验错误直接展示 -->
+        <div v-if="canManage" class="ai-settings">
+          <div class="ai-settings-title">评审人设置</div>
+          <div class="loc">默认评审人（新评审未命中路由时回落到这份名单）</div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <el-tag v-for="u in reviewerDraft" :key="u.id" closable size="small" @close="removeReviewer(u.id)">{{ usernameOf(u.id) }}</el-tag>
+            <span v-if="reviewerDraft.length === 0" class="loc">未配置</span>
+          </div>
+          <div class="ai-settings-row" style="margin-top: 6px">
+            <el-select v-model="reviewerPick" filterable remote :remote-method="onSearchAccessUsers" :loading="accessSearching"
+              placeholder="搜索用户名添加" size="small" style="width: 170px" clearable>
+              <el-option v-for="u in reviewerOptions" :key="u.id" :label="u.username" :value="u.id" />
+            </el-select>
+            <el-button size="small" :disabled="!reviewerPick" @click="addReviewer">添加</el-button>
+            <el-button size="small" type="primary" :loading="reviewerSaving" :disabled="!reviewerDirty" @click="saveReviewers">保存名单</el-button>
+          </div>
+          <div class="loc" style="margin-top: 8px">路由规则（可选；priority 越小越优先，首条命中全员指派）</div>
+          <div v-for="(r, i) in routeDraft" :key="i" class="ai-settings-row" style="margin-top: 4px">
+            <el-input v-model="r.pattern" placeholder="app/video/**" size="small" style="width: 200px" />
+            <el-select v-model="r.ids" multiple filterable placeholder="评审人" size="small" style="width: 220px">
+              <el-option v-for="u in reviewerOptions" :key="u.id" :label="u.username" :value="u.id" />
+            </el-select>
+            <el-input-number v-model="r.priority" :min="1" size="small" controls-position="right" style="width: 90px" />
+            <el-button size="small" text type="danger" @click="routeDraft.splice(i, 1)">删除</el-button>
+          </div>
+          <div class="ai-settings-row" style="margin-top: 4px">
+            <el-button size="small" @click="routeDraft.push({ pattern: '', ids: [], priority: 100 })">加规则</el-button>
+            <el-button size="small" type="primary" :loading="routesSaving" @click="saveRoutes">保存路由（整体替换）</el-button>
+          </div>
+          <div class="loc ai-settings-hint">保存后名单/路由里的评审人自动订阅本项目动态；用户自建的订阅不会被移除</div>
+        </div>
         <el-collapse style="margin-top: 12px">
           <el-collapse-item :title="`同步历史（${events.length}）`">
             <SyncEventTimeline :events="events" />
@@ -88,7 +120,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRoute } from 'vue-router';
-import { api, getProjectAccess, putProjectAccess, searchAccessUsers, updateProjectAiConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
+import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, updateProjectAiConfig, updateProjectDefaultReviewers, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem, type ReviewRouteItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
@@ -211,6 +243,7 @@ function onSearchAccessUsers(q: string): void {
     accessSearching.value = true;
     try {
       accessOptions.value = await searchAccessUsers(Number(id), q.trim());
+      reviewerOptions.value = accessOptions.value;   // 评审人卡选人共用同一次受限搜索结果（brief 二选一：改动更小的落法）
     } finally {
       accessSearching.value = false;
     }
@@ -245,10 +278,99 @@ async function saveAccess(): Promise<void> {
   }
 }
 
+// —— 默认评审人名单 ——
+interface ReviewerDraftItem { id: number }
+// username 可选（brief 原文为必有）：reviewerBase 的两条写入路径（initReviewerDraft/saveReviewers）都只落 {id}，
+// usernameOf 对它本就走 ?.username 缺失即回落 accessItems——收紧成必有反而过不了 vue-tsc strict。
+const reviewerBase = ref<Array<{ id: number; username?: string }>>([]);   // 现状（dirty 基准 + usernameOf 来源）
+const reviewerDraft = ref<ReviewerDraftItem[]>([]);
+const reviewerPick = ref<number | null>(null);
+const reviewerOptions = ref<Array<{ id: number; username: string }>>([]);
+const reviewerSaving = ref(false);
+const reviewerDirty = computed(() =>
+  reviewerDraft.value.map((u) => u.id).join(',') !== reviewerBase.value.map((u) => u.id).join(','));
+
+function initReviewerDraft(): void {
+  const ids: number[] = (p.value?.defaultReviewerIds as number[] | null | undefined) ?? [];
+  if (reviewerDraft.value.length === 0 && reviewerBase.value.length === 0 && ids.length > 0) {
+    reviewerDraft.value = ids.map((id) => ({ id }));
+    reviewerBase.value = ids.map((id) => ({ id }));
+  }
+}
+function addReviewer(): void {
+  const u = reviewerOptions.value.find((x) => x.id === reviewerPick.value);
+  if (u && !reviewerDraft.value.some((d) => d.id === u.id)) reviewerDraft.value = [...reviewerDraft.value, { id: u.id }];
+  reviewerPick.value = null;
+}
+function removeReviewer(id: number): void {
+  reviewerDraft.value = reviewerDraft.value.filter((u) => u.id !== id);
+}
+async function saveReviewers(): Promise<void> {
+  reviewerSaving.value = true;
+  try {
+    await updateProjectDefaultReviewers(Number(id), reviewerDraft.value.map((u) => u.id));
+    reviewerBase.value = reviewerDraft.value.map((u) => ({ ...u }));
+    ElMessage.success('默认评审人名单已保存');
+  } catch (e) {
+    ElMessage.error(errMsg(e, '保存失败（需要项目管理员权限）'));
+  } finally {
+    reviewerSaving.value = false;
+  }
+}
+
+// —— 路由规则 ——
+interface RouteDraftRow { pattern: string; ids: number[]; priority: number }
+const routeDraft = ref<RouteDraftRow[]>([]);
+const routesSaving = ref(false);
+
+async function loadRoutes(): Promise<void> {
+  try {
+    const routes = await getReviewRoutes(Number(id));
+    routeDraft.value = routes.map((r) => ({ pattern: r.pattern, ids: [...r.reviewerIds], priority: r.priority }));
+    // 已在规则里的成员并入选人池与 username 基准（受限选人只按搜索拉取，覆盖不了存量 id）
+    for (const r of routes) {
+      for (const uid of r.reviewerIds) {
+        if (!reviewerBase.value.some((u) => u.id === uid)) reviewerBase.value = [...reviewerBase.value, { id: uid, username: `#${uid}` }];
+        if (!reviewerOptions.value.some((u) => u.id === uid)) reviewerOptions.value = [...reviewerOptions.value, { id: uid, username: `#${uid}` }];
+      }
+    }
+  } catch { /* 路由读不到（异常态）不影响名单段 */ }
+}
+async function saveRoutes(): Promise<void> {
+  routesSaving.value = true;
+  try {
+    const saved = await putReviewRoutes(Number(id), routeDraft.value
+      .filter((r) => r.pattern.trim() !== '' && r.ids.length > 0)
+      .map((r) => ({ pattern: r.pattern.trim(), reviewerIds: [...new Set(r.ids)], priority: r.priority })));
+    routeDraft.value = saved.map((r) => ({ pattern: r.pattern, ids: [...r.reviewerIds], priority: r.priority }));
+    ElMessage.success('路由规则已保存（整体替换）');
+  } catch (e) {
+    ElMessage.error(errMsg(e, '保存失败（pattern 校验/评审人存在性未通过）'));
+  } finally {
+    routesSaving.value = false;
+  }
+}
+
+const usernameOf = (uid: number): string =>
+  reviewerOptions.value.find((u) => u.id === uid)?.username
+  ?? reviewerBase.value.find((u) => u.id === uid)?.username
+  ?? accessItems.value.find((u) => u.userId === uid)?.username
+  ?? `#${uid}`;
+
+/** 服务端中文错误统一取 response.data.message（仓内 saveAccess 同款） */
+function errMsg(e: unknown, fallback: string): string {
+  return (e as { response?: { data?: { message?: string } } }).response?.data?.message || fallback;
+}
+
 onMounted(async () => {
   isAdmin.value = (await api.get('/auth/me')).data.role === 'admin';
   await refresh();   // 先取项目行：canManage 的「项目可加载」半边依赖 p（404 态 → 无管理卡、不拉名单）
   if (canManage.value) await loadAccess();
+  if (canManage.value) {
+    initReviewerDraft();      // p 已就绪，从回显初始化名单
+    reviewerOptions.value = accessDraft.value.map((u) => ({ id: u.userId, username: u.username }));
+    await loadRoutes();
+  }
   if (!notFound.value) timer = setInterval(refresh, 5000);   // 项目不存在时不再轮询
 });
 onUnmounted(() => clearInterval(timer));

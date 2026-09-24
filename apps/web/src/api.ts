@@ -432,3 +432,23 @@ export interface AccessUserOption {
 export function searchAccessUsers(projectId: number, q: string): Promise<AccessUserOption[]> {
   return api.get<AccessUserOption[]>(`/admin/projects/${projectId}/access/users`, { params: q ? { q } : {} }).then((r) => r.data);
 }
+
+// ---------------------------------------------------------------------------
+// 评审人设置（multi-reviewer-consensus，task 4.2）：默认评审人名单 + 可选路由规则
+// ---------------------------------------------------------------------------
+
+/** 路由规则一行：pattern 命中 app/**（项目相对）即按 reviewerIds 全员指派；priority 越小越优先 */
+export interface ReviewRouteItem { pattern: string; reviewerIds: number[]; priority: number }
+
+export function getReviewRoutes(projectId: number): Promise<ReviewRouteItem[]> {
+  return api.get<ReviewRouteItem[]>(`/admin/projects/${projectId}/review-routes`).then((r) => r.data);
+}
+
+/** 整体替换（与后端 PUT 语义一致：提交的规则列表即全部规则） */
+export function putReviewRoutes(projectId: number, routes: ReviewRouteItem[]): Promise<ReviewRouteItem[]> {
+  return api.put<ReviewRouteItem[]>(`/admin/projects/${projectId}/review-routes`, { routes }).then((r) => r.data);
+}
+
+export function updateProjectDefaultReviewers(projectId: number, defaultReviewerIds: number[]): Promise<unknown> {
+  return api.patch(`/admin/projects/${projectId}`, { defaultReviewerIds }).then((r) => r.data);
+}

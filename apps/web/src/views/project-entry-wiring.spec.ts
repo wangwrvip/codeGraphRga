@@ -99,9 +99,11 @@ describe('管理面委托接线（project-admin-delegation）', () => {
     expect(detailSrc).not.toMatch(/v-if="isAdmin"/);
   });
 
-  it('四处门控一致：同步/重建、AI 初审卡、名单卡（模板 3 处）+ events 拉取与 loadAccess（script 2 处）', () => {
-    // 锚定元素标签（<tag v-if="canManage"）计数，模板恰好 3 处；script 注释里的字样（refresh 404 分支旁）不算门控
-    expect(detailSrc.match(/<[a-z-]+ v-if="canManage"/g)?.length).toBe(3);
+  it('五处门控一致：同步/重建、AI 初审卡、名单卡、评审人设置卡（模板 4 处）+ events 拉取与 loadAccess（script 2 处）', () => {
+    // 锚定元素标签（<tag v-if="canManage"）计数，模板恰好 4 处；script 注释里的字样（refresh 404 分支旁）不算门控。
+    // 4.2 的评审人设置卡是第 4 张 canManage 门控管理卡（multi-reviewer-consensus），精确计数随交付物同步更新——
+    // 丢掉任何一张卡都会让计数变小而变红，钉力不变。
+    expect(detailSrc.match(/<[a-z-]+ v-if="canManage"/g)?.length).toBe(4);
     expect(detailSrc).toMatch(/if \(canManage\.value\) events\.value/);
     expect(detailSrc).toMatch(/if \(canManage\.value\) await loadAccess\(\);/);
   });
