@@ -5,14 +5,11 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：最终 whole-branch 轻量审查 → 收尾验证五步 → kb_test 清理 → build guard
+## 当前任务：build guard → verify 阶段
 
-- 阶段：11/11 任务全勾 + fix-dispatch-union 修复审查 **APPROVED**（b3bea16 + b5d3a39）；HEAD=b5d3a39，工作区 clean
-- **fix-dispatch-union ✅（2026-09-24）**：契约六条全过（wrapper 层并集=名单∪路由、source 只由保存面刷新、跨面双向回归 IT×2、planReviewerSync 纯函数与断言体零改动、owns/sameIdSet/Safe 纪律不动、文档十处收口）；顺带修复 PUT 空路由不再清空全部订阅；两授权外偏差（单测 fake 补分支 / matrix ② 清路由隔离）采纳；3 INFO 留档（INFO-1 并发双面 sync 竞态=过度保留自愈无误删可能，入平台债）；2.2 MINOR-1 幂等例改名兑现
-- **最终轻量审查**（review_mode=standard 终审）：最高档模型，范围 ebbd4f0..HEAD 全量 diff，聚焦跨任务一致性/安全面/正确性/边界；CRITICAL 必修，非 CRITICAL 可记理由接受
-- **收尾验证五步**（plan 尾部）：① pnpm test:unit 全绿（1103）② pnpm --filter @kb/web build 绿 ③ 相关 IT 文件逐个全绿（reviewer-consensus-schema / reviews-state / review-routes / reviewer-subscriptions 9/9 / reviewer-settings-matrix / review.int + full-loop 13/13）④ KB_IT=1 pnpm test:int 基线 11 例对账（失败集不得扩大）⑤ git log ebbd4f0..HEAD 核对提交序列
-- 收尾清理：kb_test 残留 products 行 it-mrc-sub-p（id=412）psql 删除
-- 然后：comet guard multi-reviewer-consensus build --apply → verify 阶段（任务数>3 必 full 模式）
+- 阶段：11/11 任务 + fix-dispatch-union + **最终 whole-branch 轻量审查 APPROVED**（0 C/I/4M，四条 Minor 全裁定接受留档）+ 收尾验证五步全过（1103 单测 / build 绿 / 相关 IT 58+13 全绿 / 基线 11 例逐例同集 / 31 commits 序列核对）+ kb_test 清理完成（it-mrc-sub-p 删、全库零残留零孤儿）
+- 终审四 Minor 裁定：M-1 幽灵评审人放大→并入写侧去重跟进 change；M-3 owns 误标竞态→与 INFO-1 同族平台债；spec:54 测试名残留→顺带改；#4 存量空 assignee 无出口→后续 change 候选（受限 admin 逃生口）；全部入 verify 报告延后清单
+- 下一步：`comet guard multi-reviewer-consensus build --apply` → verify（任务数>3 必 full 模式）→ verify 报告落 docs/superpowers/reports/
 
 ## 已完成任务
 
