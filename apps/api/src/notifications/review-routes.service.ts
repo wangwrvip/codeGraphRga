@@ -1,6 +1,8 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { isValidPattern } from '@kb/shared';
+import { writeAudit } from '@kb/kb-core';
+import type { SessionUser } from '../auth/sessions.guard';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 
 /** 单条规则：读写同形（来自请求时必须逐字段校验，见 parse） */
@@ -39,11 +41,20 @@ export class ReviewRoutesService {
     return rows.map((r) => ({ pattern: r.pattern, reviewerIds: r.reviewer_ids ?? [], priority: r.priority }));
   }
 
-  /** 整体替换：先全校验（含用户存在性），再在一个事务里 DELETE + INSERT */
-  async replace(projectId: number, routes: unknown): Promise<RouteInput[]> {
+  /** 整体替换：先全校验（含用户存在性），再在一个事务里 DELETE + INSERT + 审计 */
+  async replace(projectId: number, routes: unknown, actor: SessionUser): Promise<RouteInput[]> {
     await this.requireProject(projectId);
     const inputs = this.parse(routes);
     await this.requireUsers(inputs.flatMap((r) => r.reviewerIds));
+
+    // 行级 diff（按「pattern|去重排序 reviewerIds|priority」整行键），只进白名单字段
+    const rowKey = (r: RouteInput): string =>
+      `${r.pattern}|${[...new Set(r.reviewerIds)].sort((a, b) => a - b).join(',')}|${r.priority}`;
+    const before = await this.list(projectId);
+    const beforeKeys = new Set(before.map(rowKey));
+    const afterKeys = new Set(inputs.map(rowKey));
+    const added = inputs.filter((r) => !beforeKeys.has(rowKey(r)));
+    const removed = before.filter((r) => !afterKeys.has(rowKey(r)));
 
     await this.ds.transaction(async (mgr) => {
       await mgr.query(`DELETE FROM review_routes WHERE project_id=$1`, [projectId]);
@@ -53,6 +64,12 @@ export class ReviewRoutesService {
           [projectId, r.pattern, r.reviewerIds, r.priority],
         );
       }
+      await writeAudit(mgr, projectId, 'review-routes', 'ok', {
+        action: 'replace',
+        actor: { id: actor.id, username: actor.username, role: actor.role },
+        added: added.map((r) => ({ pattern: r.pattern, reviewerIds: r.reviewerIds, priority: r.priority })),
+        removed: removed.map((r) => ({ pattern: r.pattern, reviewerIds: r.reviewerIds, priority: r.priority })),
+      });
     });
     return this.list(projectId);
   }

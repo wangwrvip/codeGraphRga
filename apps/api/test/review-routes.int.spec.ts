@@ -238,6 +238,9 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
     await ds.query(`DELETE FROM review_routes WHERE project_id=$1`, [projectId]);
     await ds.query(`DELETE FROM sync_events WHERE project_id=$1`, [projectId]);
     await ds.query(`DELETE FROM notifications WHERE user_id = ANY($1)`, [[ra, plain, admin, author]]);
+    // 多票共识（task 1.2 语义）：复位 reviews 行**不会**清表态行，残留的 UNIQUE(review_id,user_id)
+    // 会让下一用例的 repeat 表态撞 23505→409——先清再复位
+    await ds.query(`DELETE FROM review_verdicts WHERE review_id = ANY($1)`, [[mappedId, unmappedId]]);
     // 复位两条评审到初始态与初始指派人
     await ds.query(
       `UPDATE reviews SET status='pending', assignee_ids=$2, decided_at=NULL, decided_by=NULL WHERE id=$1`,
@@ -320,10 +323,42 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
       expect(await ds.query(`SELECT id FROM review_routes WHERE project_id=$1`, [projectId])).toHaveLength(0);
     });
 
-    it('非 admin → 403（PUT 与 GET 都拦）', async () => {
-      expect((await put({ routes: [] }, cookiePlain)).status).toBe(403);
-      expect((await get(`/admin/projects/${projectId}/review-routes`, cookiePlain)).status).toBe(403);
+    it('名单外普通用户 → 404 同形「项目不存在」（PUT 与 GET 都拦）', async () => {
+      // it-t13x-plain 不在 project_user_access 名单内：方法级 @Roles('admin','user') 放行角色，
+      // ProjectAccessGuard 执行真正授权——未授权与不存在同形 404（防枚举，读写一致）
+      const deniedPut = await put({ routes: [] }, cookiePlain);
+      expect(deniedPut.status).toBe(404);
+      expect(deniedPut.body.message).toBe('项目不存在');
+      const deniedGet = await get(`/admin/projects/${projectId}/review-routes`, cookiePlain);
+      expect(deniedGet.status).toBe(404);
+      expect(deniedGet.body).toStrictEqual(deniedPut.body);   // 同形：读写一致
+      // 未登录仍由全局 SessionsGuard 兜 401（开放面只对「名单内项目管理员」，不对匿名）
       expect((await get(`/admin/projects/${projectId}/review-routes`)).status).toBe(401);
+    });
+
+    it('项目管理员（名单内 ra）GET/PUT 与 admin 一致', async () => {
+      const got = await get(`/admin/projects/${projectId}/review-routes`, cookieRa);
+      expect(got.status).toBe(200);
+
+      const putByRa = await put({ routes: [{ pattern: 'pm/**', reviewerIds: [ra], priority: 1 }] }, cookieRa);
+      expect(putByRa.status).toBe(200);
+      expect(putByRa.body).toEqual([{ pattern: 'pm/**', reviewerIds: [ra], priority: 1 }]);
+    });
+
+    it('PUT 写审计行：kind=review-routes，白名单 detail，无敏感字样', async () => {
+      await put({ routes: [{ pattern: 'aud/**', reviewerIds: [ra], priority: 3 }] }, cookieAdmin);
+      const rows = (await ds.query(
+        `SELECT kind, status, detail FROM sync_events WHERE project_id=$1 AND kind='review-routes'`,
+        [projectId],
+      )) as Array<{ kind: string; status: string; detail: Record<string, unknown> }>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0].status).toBe('ok');
+      expect(rows[0].detail).toMatchObject({
+        action: 'replace',
+        actor: { id: admin, username: 'it-t13x-admin', role: 'admin' },
+        added: [{ pattern: 'aud/**', reviewerIds: [ra], priority: 3 }],
+      });
+      expect(JSON.stringify(rows[0].detail)).not.toMatch(/password|token|cred/i);
     });
   });
 
@@ -396,12 +431,15 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
     });
 
     it('中间态（pending → reviewing）不触发结果回流：没有 notify job、没有站内信、没有审计', async () => {
+      // 加宽被指派：ra 一票只占半数 ⇒ 首票把 pending 升 reviewing，不聚合出终态（多票共识）
+      await ds.query(`UPDATE reviews SET assignee_ids=$2 WHERE id=$1`, [mappedId, [ra, plain]]);
       const r = await request(app.getHttpServer())
         .post(`/reviews/${mappedId}/transition`)
         .set('Cookie', cookieRa)
-        .send({ to: 'reviewing' });
+        .send({ to: 'approved' });
 
       expect(r.status).toBe(200);
+      expect(r.body.status).toBe('reviewing');
       expect(await directJobs()).toHaveLength(0);
       expect(await inboxOf(author)).toHaveLength(0);
       expect(await inboxOf(admin)).toHaveLength(0);
@@ -440,12 +478,15 @@ d('评审路由规则与结果回流（集成：真实 PG + Redis）', () => {
       await timeoutQueue.add('timeout', { reviewId: mappedId, escalate: false }, { jobId: remindId, delay: 3600e3 });
       await timeoutQueue.add('timeout', { reviewId: mappedId, escalate: true }, { jobId: escalateId, delay: 7200e3 });
 
+      // 加宽被指派：ra 一票只升 reviewing（非终态），remover 不得碰队列
+      await ds.query(`UPDATE reviews SET assignee_ids=$2 WHERE id=$1`, [mappedId, [ra, plain]]);
       const r = await request(app.getHttpServer())
         .post(`/reviews/${mappedId}/transition`)
         .set('Cookie', cookieRa)
-        .send({ to: 'reviewing' });
+        .send({ to: 'approved' });
 
       expect(r.status).toBe(200);
+      expect(r.body.status).toBe('reviewing');
       expect(await timeoutQueue.getJob(remindId)).toBeDefined();
       expect(await timeoutQueue.getJob(escalateId)).toBeDefined();
     });

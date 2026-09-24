@@ -15,7 +15,10 @@ export type AuditKind =
   | 'project-access'
   // 'user-admin'：账号管理写操作（create/reset-password/set-email/disable/enable）。
   // detail 白名单 {action, targetUserId, username[, role]}，绝不含密码材料。
-  | 'user-admin';
+  | 'user-admin'
+  // 'review-routes'：评审人路由整体替换（multi-reviewer-consensus）。detail 白名单
+  // {action:'replace', actor:{id,username,role}, added:[{pattern,reviewerIds,priority}], removed:[...]}——无敏感材料。
+  | 'review-routes';
 
 /** sync_events：全程审计单一事实源。detail 一律不落明文密码/完整证书。 */
 export async function writeAudit(
