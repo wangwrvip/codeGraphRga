@@ -3,7 +3,7 @@
 ## 1. api 守卫与判定核心
 
 - [x] 1.1 守卫判定落地（按 Design Doc §2 复用 ProjectAccessGuard，方法级挂载：开放路由 `@Roles('admin','user')` + `@UseGuards(ProjectAccessGuard)`，零新守卫、仅更新守卫文件头注释）及单测（名单内/名单外/admin/未登录 × 404 同形断言）
-- [ ] 1.2 挂载组合验证：类级 @Roles('admin') 兜底面不受影响——import 路由回归断言（user 一律 403，名单内外同码）
+- [x] 1.2 挂载组合验证：类级 @Roles('admin') 兜底面不受影响——import 路由回归断言（user 一律 403，名单内外同码）
 
 ## 2. api 端点开放
 

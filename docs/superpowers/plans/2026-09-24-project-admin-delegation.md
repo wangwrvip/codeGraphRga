@@ -202,7 +202,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 
 **背景：** 现有 sync.controller 对 user 一律 403（类级 `@Roles('admin')`）。本任务先建全量矩阵夹具并钉住「import 兜底不受后续挂载影响」——此时写下的用例应直接通过（回归钉），2.x 挂真实路由后再往里追加行为用例。
 
-- [ ] **Step 1: 文件末尾追加 delegation describe（夹具 + 2 条回归用例）**
+- [x] **Step 1: 文件末尾追加 delegation describe（夹具 + 2 条回归用例）**
 
   import 区追加（文件头部）：
   ```ts
@@ -310,12 +310,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 2: 跑测试确认通过**（当前代码上 import 本就 403、未登录本就 401——回归钉应直接绿）
+- [x] **Step 2: 跑测试确认通过**（当前代码上 import 本就 403、未登录本就 401——回归钉应直接绿）
 
   Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts --no-file-parallelism`
   Expected: PASS（既有 describe + 新 describe 全绿）。
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
   ```bash
   git add apps/api/test/auth-matrix.int.spec.ts
