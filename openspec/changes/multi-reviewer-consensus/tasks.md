@@ -24,4 +24,4 @@
 
 ## 5. 文档
 
-- [ ] 5.1 更新 `docs/kb-platform/review-workflow-guide.md`（多票共识语义、评审人设置操作路径、自动订阅说明）与 `docs/kb-platform/project-access-guide.md`（速查表：review-routes 从仅 admin 移入项目管理员开放面、更新尾注）
+- [x] 5.1 更新 `docs/kb-platform/review-workflow-guide.md`（多票共识语义、评审人设置操作路径、自动订阅说明）与 `docs/kb-platform/project-access-guide.md`（速查表：review-routes 从仅 admin 移入项目管理员开放面、更新尾注）

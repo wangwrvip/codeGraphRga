@@ -5,16 +5,24 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：Task 5.1（文档）
+## 当前任务：fix-dispatch-union（5.1 审查 IMPORTANT Ruling 执行）→ 最终轻量审查 → 收尾验证
 
-- 阶段：准备派发 implementer（BASE=进度提交后 HEAD）
-- 任务面：review-workflow-guide.md 七处锚点更新 + project-access-guide.md 两处 + 文档自检（grep 旧表述残留/reviewing 新语义核对）
-- brief 已生成（task-5.1-brief.md，57 行，含逐字文案与锁定接口值）
-- 前置齐备：1.1–4.3 全部合入；文案「锁定接口值」见 plan/brief（403/409/400 五条）
-- OpenSpec 映射：`- [ ] 5.1` 更新评审流程与项目访问指南
-- 审查分档预告：纯文档面 → sonnet（文案与实现一致性核对）
+- 阶段：11/11 任务全勾（240806b 后）；派最终修复 → scoped re-review → whole-branch 终审 → 收尾验证五步 → build guard
+- **fix-dispatch-union 内容**（两笔提交）：
+  1. 代码：`reviewer-subscriptions.ts` wrapper 层并集目标集（source='list' ∪ 路由成员 / source='route' ∪ 默认名单，按保存后状态）；source 只由保存面成员刷新、另一面映射行不动；跨面双向回归 IT（reviewer-subscriptions.int.spec.ts +2 例）；顺带 2.2 MINOR-1 幂等例改名
+  2. 文档：software-manual.md:27/:244、user-guide.md:81-83 失实表述收口（锁定值与 5.1 同源）
+- 纪律不变：planReviewerSync 纯函数与 8 单测不动；owns=false 永不删订阅；sameIdSet 双守卫；Safe 吞错；文档 §2.3 零改动（修复后即一致）
+- 收尾清理清单（fix 后执行）：kb_test 残留 products 行 it-mrc-sub-p（id=412）删除
+- 审查分档：scoped re-review sonnet；whole-branch 终审最高档（review_mode=standard 的最终轻量审查）
 
 ## 已完成任务
+
+### Task 5.1 ✅（2026-09-24）
+- 提交：240806b（两文档 +49/−18）
+- 审查：DONE_WITH_CONCERNS → sonnet 任务级审查 **APPROVED**（七+两处逐字落地、连带 3 处自洽强制、自检三 grep 独立复跑一致；1 IMPORTANT 移交 Ruling + doc 债 INFO）
+- 证据：自检三条全过；五锁定值逐字（三处与代码逐字一致）
+- **IMPORTANT Ruling**：自动订阅跨面覆盖（保存路由删仅名单成员代建订阅）→ 修实现不改文档（并集=用户需求原义），fix-dispatch-union 执行
+- 勾选验证：task-checkoff 3 项 PASS + Step 4 行号直检 + tasks.md 5.1（行27）；**11/11 全勾**
 
 ### Task 4.3 ✅（2026-09-24）
 - 提交：6e89065（恰 2 文件：SFC +2/−3 F1 假脏修复+撤 unused import；wiring spec +5 假脏守卫 pin）

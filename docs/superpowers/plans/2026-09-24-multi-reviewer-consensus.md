@@ -2326,7 +2326,7 @@ EOF
 - Consumes: 本 change 全部落地行为（文案以「锁定接口值」为准）。
 - Produces: 用户侧文档与实现一致（无新接口）。
 
-- [ ] **Step 1: 更新 review-workflow-guide.md（七处，按锚点定位）**
+- [x] **Step 1: 更新 review-workflow-guide.md（七处，按锚点定位）**
 
 1. §2.3（评审人路由）：删除「整类 `@Roles('admin')`。**没有管理端 UI**……」表述，改为：review-routes GET/PUT 对 **admin 与该项目名单内项目管理员**开放（名单外 404 同形「项目不存在」）；管理端入口为项目详情右侧「评审人设置」卡片；REST 形态不变（PUT 整体替换、pattern 同源校验、用户存在性、上限 100）；PUT 成功写 `sync_events` 审计（`kind='review-routes'`，actor + 增删规则摘要，无敏感材料）。
 2. §2.2 之后补「评审人自动订阅」小节：进入默认名单或任一路由规则的评审人自动获得该项目的空 pattern 订阅；映射表 `reviewer_subscription_links` 记 `owns_subscription`——`true` 表示订阅行由设置面代建（移出名单/路由时随之删除），`false` 表示用户自建（只记映射，**永不误删**）；同步失败只告警、不阻塞设置保存。
@@ -2336,16 +2336,16 @@ EOF
 6. §5.1 超时提醒的收件人表述改为：**仅提醒尚未表态的被指派评审人**（已表态者不再被催；全员已表态但状态未及更新的竞态窗口静默跳过）；escalate 仍发全平台 admin、每评审最多一次，不变。
 7. §八「边界与取舍」追加条目：admin 无定稿权——评审卡死的兜底是 escalate + 调整名单/路由（对新评审生效）；表态不可撤回（防聚合抖动），错票经他人否决或调整名单后新评审纠正；回滚 = 代码回滚即回单评审人语义，新表留库无害。
 
-- [ ] **Step 2: 更新 project-access-guide.md（两处）**
+- [x] **Step 2: 更新 project-access-guide.md（两处）**
 
 1. §六 速查表：review-routes 一行从「仅 admin」列移入「admin + 项目管理员」开放列（描述列补「整体替换 + PUT 审计」）。
 2. 尾注替换为：「注：review-routes 已随 multi-reviewer-consensus 对项目管理员开放并有管理端入口（项目详情『评审人设置』）；多数决（2/3 等）、表态撤回、评审重开属后续独立 change。」
 
-- [ ] **Step 3: 文档自检**
+- [x] **Step 3: 文档自检**
 
 核对：两份文档中出现的文案与「锁定接口值」逐字一致（403/409/400 五条）；无残留「没有管理端 UI」「admin 一步终审」「remind 发全体」旧表述；`grep -n "reviewing" docs/kb-platform/review-workflow-guide.md` 仅剩「首表态进入 reviewing」的新语义表述。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add docs/kb-platform/review-workflow-guide.md docs/kb-platform/project-access-guide.md
