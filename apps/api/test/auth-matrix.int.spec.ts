@@ -312,6 +312,30 @@ d('delegation 矩阵（集成）：管理面委托 × admin/名单内/名单外�
     }
   });
 
+  // —— 2.1：sync/reindex/events 开放（名单内=项目管理员）——
+  it('u1（项目管理员）POST sync → 202 且 jobId 幂等；reindex 同 jobId（单飞行合并）', async () => {
+    const r1 = await req().post(`/admin/projects/${pid}/sync`).set('Cookie', u1Cookie);
+    expect(r1.status).toBe(202);
+    expect(r1.body.jobId).toBe(syncJobId(pid));
+    const r2 = await req().post(`/admin/projects/${pid}/reindex`).set('Cookie', u1Cookie);
+    expect(r2.status).toBe(202);
+    expect(r2.body.jobId).toBe(syncJobId(pid));
+  });
+
+  it.each([
+    ['POST :id/sync', (c: string) => req().post(`/admin/projects/${pid}/sync`).set('Cookie', c)],
+    ['POST :id/reindex', (c: string) => req().post(`/admin/projects/${pid}/reindex`).set('Cookie', c)],
+    ['GET :id/events', (c: string) => req().get(`/admin/projects/${pid}/events`).set('Cookie', c)],
+  ] as Array<[string, (c: string) => request.Test]>)('%s：u2（名单外）→ 404 与「项目不存在」逐字同形', async (_n, doReq) => {
+    assertNotFound(await doReq(u2Cookie));
+  });
+
+  it('u1 GET :id/events → 200（数组形状；夹具无事件时空数组合法）', async () => {
+    const r = await req().get(`/admin/projects/${pid}/events?limit=5`).set('Cookie', u1Cookie);
+    expect(r.status).toBe(200);
+    expect(Array.isArray(r.body)).toBe(true);
+  });
+
   it('未登录触发 sync → 401（SessionsGuard 先行）', async () => {
     expect((await req().post(`/admin/projects/${pid}/sync`)).status).toBe(401);
   });

@@ -1,7 +1,8 @@
-import { Controller, Get, HttpCode, HttpStatus, Inject, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Inject, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import type { SyncEventViewDto } from '@kb/shared';
 import { Roles } from '../auth/roles.decorator';
+import { ProjectAccessGuard } from '../projects/access.guard';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { SyncQueueService } from '../queue/sync-queue.service';
 
@@ -20,18 +21,24 @@ export class SyncController {
   }
 
   @Post(':id/sync')
+  @Roles('admin', 'user')
+  @UseGuards(ProjectAccessGuard)
   @HttpCode(HttpStatus.ACCEPTED)
   async sync(@Param('id', ParseIntPipe) id: number) {
     return { jobId: await this.queue.enqueueSync(id, 'auto') };
   }
 
   @Post(':id/reindex')
+  @Roles('admin', 'user')
+  @UseGuards(ProjectAccessGuard)
   @HttpCode(HttpStatus.ACCEPTED)
   async reindex(@Param('id', ParseIntPipe) id: number) {
     return { jobId: await this.queue.enqueueSync(id, 'reindex') };
   }
 
   @Get(':id/events')
+  @Roles('admin', 'user')
+  @UseGuards(ProjectAccessGuard)
   async events(@Param('id', ParseIntPipe) id: number, @Query('limit') limit = '100'): Promise<SyncEventViewDto[]> {
     const n = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));   // M-2：钳位 [1,500]，负数/小数不再 500
     const rows = await this.ds.query(
