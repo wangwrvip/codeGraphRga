@@ -5,15 +5,22 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：Task 2.3（三账号矩阵 IT：reviewer-settings-matrix.int.spec.ts）
+## 当前任务：Task 3.1（worker 超时口径：remind 差集只催未表态者 + full-loop 适配）
 
-- 阶段：准备派发 implementer（BASE=进度提交后 HEAD；计划步骤行 1493/1558/1563/1568）
-- 任务面：断言 2.1 权限面（admin/项目管理员可设、普通成员/名单外 404 同形）+ 2.2 订阅生效（保存后订阅/映射落库）三账号端到端
-- 前置齐备：2.1 权限面 @ 9889824、2.2 订阅同步 @ 0c79215；project-access Ruling 归 3.1，与本任务无关
-- OpenSpec 映射：`- [ ] 2.3` 评审人设置三账号矩阵
-- 审查分档预告：纯 IT 断言面（无生产码变更预期）→ 命中风险信号后定档，倾向 sonnet
+- 阶段：准备派发 implementer（BASE=进度提交后 HEAD）
+- 任务面：review-timeout worker 读 review_verdicts（1.1 表）差集催办；full-loop.int.spec.ts 用例⑦ admin 200 断言适配（中间态预期红恢复绿）；**裁定并入：project-access-matrix:178 / project-access-body:162 两行 body 词表 'reviewing'→'approved'（verify 前必须恢复绿）**
+- 前置齐备：1.1 表 @ c1b99f5、1.2 transition 聚合 @ ac3566d、2.1/2.2 已合入
+- OpenSpec 映射：`- [ ] 3.1` worker 超时口径
+- 审查分档预告：worker 并发队列面 + 预期红恢复（风险②⑤候选）→ 倾向 opus 任务级审查
 
 ## 已完成任务
+
+### Task 2.3 ✅（2026-09-24）
+- 提交：8dd0bd1（单文件 +201：reviewer-settings-matrix.int.spec.ts，零生产码变更）
+- 审查：风险⑦边界 + 偏差①brief 缺陷修正 → sonnet 任务级审查 **APPROVED**（0 C/I/M；5 偏差全接受；断言有效性四用例核过；独立复跑 4/4+1082+零残留证实）
+- 证据：矩阵 IT 4/4 到达即绿（复跑幂等）+ 全量 1082 基线一致 + kb_test 自身夹具零残留
+- INFO-2 转记 2.2 账：kb_test 残留 it-mrc-sub-p 产品行（id=412）收尾清理
+- 勾选验证：task-checkoff 3 项 PASS（Step 1/2/3）+ 行号直检 1 项（Step 4 ×2，memory 1c）；进度提交见 git log
 
 ### Task 2.2 ✅（2026-09-24）
 - 提交：0c79215（单笔 6 文件 +306：reviewer-subscriptions.ts/.spec.ts/.int.spec.ts 三新文件 290 行 + projects.service/review-routes.service 接线 +16）

@@ -1490,7 +1490,7 @@ EOF
 - Consumes: Task 2.1 的开放面（GET/PUT review-routes + 审计）、Task 2.2 的订阅同步（PATCH defaultReviewerIds 生效）、`ProjectAccessGuard` 404 同形。
 - Produces: 三账号 × 三动作的行为矩阵 IT 文件（验收场景，无新接口）。
 
-- [ ] **Step 1: 新增 reviewer-settings-matrix.int.spec.ts**
+- [x] **Step 1: 新增 reviewer-settings-matrix.int.spec.ts**
 
 ```ts
 // apps/api/test/reviewer-settings-matrix.int.spec.ts（新建）
@@ -1555,17 +1555,17 @@ it('④ 未登录一律 401', async () => {
 });
 ```
 
-- [ ] **Step 2: 运行并对账**
+- [x] **Step 2: 运行并对账**
 
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/reviewer-settings-matrix.int.spec.ts --no-file-parallelism`
 Expected: 全绿。本任务为**验收矩阵**：2.1/2.2 已交付能力，用例到达即应绿；若出现红，即 2.1/2.2 存在回归——先修被测实现，**不得**为凑绿放宽断言（尤其 ③ 的 `toStrictEqual` 同形与 ① 的审计行数）。
 
-- [ ] **Step 3: 全量单测回归**
+- [x] **Step 3: 全量单测回归**
 
 Run: `pnpm test:unit`
 Expected: 全绿
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add apps/api/test/reviewer-settings-matrix.int.spec.ts
