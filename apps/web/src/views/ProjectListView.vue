@@ -10,10 +10,14 @@
       <el-table-column label="凭据" width="140">
         <template #default="{ row }">{{ row.hasCredentials ? `已配置 ${row.usernameMasked ?? ''}` : '匿名' }}{{ row.hasCert ? ' · CA证书' : '' }}{{ row.hasClientCert ? ' · mTLS' : '' }}</template>
       </el-table-column>
-      <el-table-column v-if="isAdmin" label="操作" width="220">
+      <!-- 列对全员渲染：详情入口是只读页（服务端已按名单过滤），授权用户可进；
+           导入/同步是管理动作，保持 admin-only。 -->
+      <el-table-column label="操作" width="220">
         <template #default="{ row }">
-          <el-button size="small" @click="trigger(row, 'import')">导入</el-button>
-          <el-button size="small" @click="trigger(row, 'sync')">同步</el-button>
+          <template v-if="isAdmin">
+            <el-button size="small" @click="trigger(row, 'import')">导入</el-button>
+            <el-button size="small" @click="trigger(row, 'sync')">同步</el-button>
+          </template>
           <el-button size="small" text type="primary" @click="router.push(`/projects/${row.id}`)">详情</el-button>
         </template>
       </el-table-column>
