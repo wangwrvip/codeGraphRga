@@ -393,4 +393,23 @@ d('delegation 矩阵（集成）：管理面委托 × admin/名单内/名单外�
     expect(r.status).toBe(200);
     expect((r.body.users as Array<{ username: string }>).map((u) => u.username)).toEqual(['it-dlg-u1']);
   });
+
+  // —— 2.4：受限选人 ——
+  it('u1 GET :id/access/users?q=it-dlg → 200；行形状收敛为 {id, username}（无 role/email/disabled）', async () => {
+    const r = await req().get(`/admin/projects/${pid}/access/users`).set('Cookie', u1Cookie).query({ q: 'it-dlg' });
+    expect(r.status).toBe(200);
+    expect(r.body.length).toBeGreaterThanOrEqual(3); // it-dlg-admin/u1/u2 都命中
+    for (const row of r.body as Array<Record<string, unknown>>) {
+      expect(Object.keys(row).sort()).toEqual(['id', 'username']);
+    }
+  });
+
+  it('u2 GET :id/access/users → 404 逐字同形', async () => {
+    assertNotFound(await req().get(`/admin/projects/${pid}/access/users`).set('Cookie', u2Cookie));
+  });
+
+  it('admin GET :id/access/users → 200（admin 同面可用）', async () => {
+    const r = await req().get(`/admin/projects/${pid}/access/users`).set('Cookie', adminCookie);
+    expect(r.status).toBe(200);
+  });
 });

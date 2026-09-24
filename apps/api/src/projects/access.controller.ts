@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { Roles } from '../auth/roles.decorator';
 import type { SessionUser } from '../auth/sessions.guard';
+import { UsersService, type UserPickerItem } from '../users/users.service';
 import { ProjectAccessGuard } from './access.guard';
 import { AccessService, type AccessView } from './access.service';
 
@@ -19,7 +20,10 @@ interface PutAccessDto {
 @Controller('admin/projects')
 @Roles('admin')
 export class AccessController {
-  constructor(private readonly access: AccessService) {}
+  constructor(
+    private readonly access: AccessService,
+    private readonly users: UsersService,
+  ) {}
 
   @Get(':id/access')
   @Roles('admin', 'user')
@@ -33,5 +37,14 @@ export class AccessController {
   @UseGuards(ProjectAccessGuard)
   replace(@Param('id', ParseIntPipe) id: number, @Body() dto: PutAccessDto, @Req() req: Request): Promise<AccessView> {
     return this.access.replace(id, dto?.userIds, req.user as SessionUser);
+  }
+
+  /** 受限选人（design §4）：字段收敛的选人面（只回 id/username），admin 与项目管理员共用；
+   *  守卫同名单面（名单外 404 同形）。既有 /admin/users?q= 保留给其它 admin 消费方。 */
+  @Get(':id/access/users')
+  @Roles('admin', 'user')
+  @UseGuards(ProjectAccessGuard)
+  listUsers(@Param('id', ParseIntPipe) id: number, @Query('q') q?: string): Promise<UserPickerItem[]> {
+    return this.users.listForPicker(q);
   }
 }

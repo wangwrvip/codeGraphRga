@@ -18,6 +18,13 @@ export interface UserAdminItem {
   disabled: boolean;
 }
 
+/** 受限选人条目（project-admin-delegation design §4）：只有选人所需的 id/username——
+ *  不含 email（PII）/role/disabled（全局管理面字段），更无 password_hash。 */
+export interface UserPickerItem {
+  id: number;
+  username: string;
+}
+
 /** 检索结果上限：管理端的「选人」控件是渐进搜索，不需要一次拉全表 */
 const LIMIT = 50;
 
@@ -47,6 +54,23 @@ export class UsersService {
         LIMIT ${LIMIT}`,
       [keyword],
     )) as UserAdminItem[];
+  }
+
+  /**
+   * 受限选人（GET /admin/projects/:id/access/users）：项目管理员的选人面。
+   * 与 list() 同检索范式（trim + ILIKE + ORDER BY id + LIMIT），但显式列只选 id/username——
+   * 字段收敛即权限收敛：这个出口上不存在 email/role/disabled 可泄露。
+   * 停用用户照常返回（名单允许停用用户、停用可逆，design §4）。
+   */
+  async listForPicker(q?: string): Promise<UserPickerItem[]> {
+    const keyword = typeof q === 'string' ? q.trim() : '';
+    return (await this.ds.query(
+      `SELECT u.id, u.username FROM users u
+        WHERE ($1 = '' OR u.username ILIKE '%' || $1 || '%')
+        ORDER BY u.id
+        LIMIT ${LIMIT}`,
+      [keyword],
+    )) as UserPickerItem[];
   }
 
   /**
