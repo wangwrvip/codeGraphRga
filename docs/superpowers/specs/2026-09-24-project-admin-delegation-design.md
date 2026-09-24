@@ -2,6 +2,8 @@
 comet_change: project-admin-delegation
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-24-project-admin-delegation
+status: final
 ---
 
 # project-admin-delegation 技术设计

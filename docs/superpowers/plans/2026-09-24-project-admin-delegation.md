@@ -2,6 +2,7 @@
 change: project-admin-delegation
 design-doc: docs/superpowers/specs/2026-09-24-project-admin-delegation-design.md
 base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
+archived-with: 2026-09-24-project-admin-delegation
 ---
 
 # project-admin-delegation 实施计划
@@ -1447,8 +1448,3 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 3. **类型一致性**：`SessionUser` 三处签名一致（projects.service.update / access.service.replace / 控制器 `req.user as SessionUser`）；`UserPickerItem`（api）与 `AccessUserOption`（web 镜像）字段同为 `{id, username}`；`INFRA_FIELDS` 四字段与 DTO 字段名逐一对应。
 4. **既有测试的三处行为改写均已入计划**：`project-access-admin.int.spec.ts:103`（403→404 同形）、`projects-config.int.spec.ts:299`（同）、`project-entry-wiring.spec.ts:22`（导入/同步 pin 拆分）。不受影响面已核对：`sync-trigger.int.spec.ts`（打的是 import，仍 403）、`projects-api.int.spec.ts`（create 仍 403）、`users-admin.int.spec.ts`（/admin/users 不动）。
 5. **无占位符**：每个代码步骤都有完整代码；每条验证都有命令与期望。
-
-
-
-
-

@@ -4,11 +4,15 @@
 TBD - created by archiving change group-project-access. Update Purpose after archive.
 ## Requirements
 ### Requirement: 项目可访问用户名单管理
-系统 SHALL 提供项目级「可访问用户」名单管理（仅 admin）：名单为用户粒度的白名单，管理员 SHALL 可对项目添加/移除名单用户；名单变更 SHALL 即时生效（添加后该用户立即可见并可访问该项目，移除后立即失去可见性与访问）。名单管理端点与项目存在性校验 SHALL 遵循既有管理端错误语义（非 admin 403、目标不存在 404、入参非法 400）。名单管理 SHALL 采用整体替换语义（提交完整名单全量生效，保存即生效）。
+系统 SHALL 提供项目级「可访问用户」名单管理：名单为用户粒度的白名单，admin 与该项目名单内的项目管理员 SHALL 可对项目添加/移除名单用户；名单变更 SHALL 即时生效（添加后该用户立即可见并可访问该项目，移除后立即失去可见性与访问）。名单管理 SHALL 采用整体替换语义（提交完整名单全量生效，保存即生效），移除用户 SHALL 连带清除其对该项目的订阅。名单变更 SHALL 写入审计（含操作者标识）。选人辅助面：admin SHALL 可用既有用户搜索；项目管理员 SHALL 可用字段收敛的受限选人查询（仅返回选人所需字段，不含全局用户管理面），不支持则不阻塞名单管理的其它路径。错误语义：不在名单中的普通用户调用名单端点 SHALL 与项目不存在同形返回（404，不泄露存在性）；入参非法（如含不存在的用户 id）返回 400。
 
 #### Scenario: 整体替换一次性生效
 - **WHEN** admin 对原名单为 {wushichuan, wangzhiqiang} 的项目提交只含 {wushichuan, wangwenrong} 的新名单
 - **THEN** wangzhiqiang 被移除、wangwenrong 被添加，一次性生效
+
+#### Scenario: 项目管理员维护名单
+- **WHEN** 项目管理员（名单内用户）对该项目提交新名单
+- **THEN** 整体替换生效，语义与 admin 操作一致，审计记录操作者为该项目管理员
 
 #### Scenario: 添加用户即时生效
 - **WHEN** admin 在项目 fgv100 的名单中添加用户 wushichuan
@@ -18,13 +22,25 @@ TBD - created by archiving change group-project-access. Update Purpose after arc
 - **WHEN** admin 将用户 wushichuan 从项目 fgv100 名单移除
 - **THEN** wushichuan 立即不再可见 fgv100，项目级接口访问被拒；其对该项目的订阅一并清除，不再收到该项目后续动态推送
 
+#### Scenario: 项目管理员移除自己
+- **WHEN** 项目管理员在新名单中不包含自己并保存
+- **THEN** 其立即失去该项目可见性与访问（语义与移除他人一致），级联清除其该项目订阅
+
+#### Scenario: 项目管理员受限选人
+- **WHEN** 项目管理员在名单管理中搜索用户
+- **THEN** 受限选人查询返回匹配用户的选人必需信息（id/用户名等），不暴露全局管理面字段
+
 #### Scenario: 停用用户保留名单
 - **WHEN** 名单中的用户账号被停用后重新启用
 - **THEN** 无需重新添加名单，该用户即恢复对该项目的可见性与访问
 
+#### Scenario: 名单外用户调用
+- **WHEN** 不在名单中的普通用户调用名单管理端点
+- **THEN** 返回与项目不存在一致的响应（404），不产生任何副作用
+
 #### Scenario: 非管理员调用
 - **WHEN** user 角色调用名单管理端点
-- **THEN** 返回 403，不产生任何副作用
+- **THEN** 该项目名单内用户（项目管理员）正常受理；名单外用户返回与项目不存在一致的 404，不产生任何副作用（旧「user 一律 403」语义随本 change 委托模型废止）
 
 ### Requirement: 白名单制默认封闭的可见性
 项目 SHALL 默认仅对 admin 可见：未配置名单或用户不在名单中的普通用户 SHALL 不可见该项目（`GET /projects` 列表不含它）；admin SHALL 恒可见全部项目且管理端接口不受名单影响。
@@ -60,9 +76,13 @@ TBD - created by archiving change group-project-access. Update Purpose after arc
 - **THEN** 普通用户不可见任何存量项目，直至被加入对应项目名单
 
 ### Requirement: 项目详情白名单管理界面
-web 管理端 SHALL 在项目详情页右侧「项目资料」区提供白名单管理段（仅 admin 可见可操作）：展示当前名单并支持添加/移除用户，选人 SHALL 复用既有用户搜索能力。
+web 管理端 SHALL 在项目详情页右侧「项目资料」区提供白名单管理段：admin 与项目管理员（该项目名单内用户）可见可操作；展示当前名单并支持添加/移除用户。admin 的选人 SHALL 复用既有用户搜索能力，项目管理员的选人 SHALL 走受限选人查询。
 
 #### Scenario: 名单段操作闭环
 - **WHEN** admin 在项目详情「项目资料」区添加用户并保存
 - **THEN** 名单段即时回显新成员，该用户的项目可见性随之生效
+
+#### Scenario: 项目管理员名单段操作
+- **WHEN** 项目管理员在项目详情「项目资料」区维护名单并保存
+- **THEN** 名单段即时回显新名单，权限与订阅级联即时生效
 
