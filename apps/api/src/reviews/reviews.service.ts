@@ -35,15 +35,19 @@ export interface ReviewsPageView {
 }
 
 /**
- * 评审状态流转的**唯一出口**（T13 自动建评审、T14 行级评论、T15 前端都从这里走）。
+ * 评审状态流转的**唯一出口**（T13 自动建评审、T14 行级评论、T15 前端都从这里走；
+ * worker 的超时/通知/AI 链路均不推进 status）。
  *
  * 三件事必须在这一层收口，不能下放给控制器或前端：
- * 1. **权限**：actor 的角色与身份由控制器从 `req.session.userId` 查库传入，本服务不接受任何
- *    请求体维度；非指派人且非 admin → 403。
- * 2. **状态合法性**：`canTransition`（纯函数）判状态图，非法 → 409。
- * 3. **并发**：读到的状态只用来「算补丁」，真正落地走**条件更新**（`WHERE id AND status`），
- *    `affected === 0` 即视为「该行已被他人流转」→ 409。先读后写会让两个并发请求各自成功、
- *    后写覆盖先写（TOCTOU）。
+ * 1. **权限**：actor 的身份由控制器从 `req.session.userId` 查库传入，本服务不接受任何
+ *    请求体维度；收敛为「仅被指派评审人」→ 403（admin 不再有越权定稿权，与非指派同文案，
+ *    不泄露角色差异）。
+ * 2. **状态合法性与并发**：事务内先**行锁读**（`pessimistic_write`，并发双击在同一条评审上
+ *    串行化），再按**固定次序**校验——404（不存在）→ 终态 409（`isDecided`，先于 assignee
+ *    校验，已定稿对任何人都只报「状态不允许」）→ 403（非指派）→ 23505（同人重复表态，
+ *    唯一约束兜底）→ 聚合。
+ * 3. **聚合**：多票共识（`state-machine.aggregate` 纯函数）——逐人一票，任一驳回立即 rejected；
+ *    assignee 去重全员 approved 才 approved；表态按与 assignee_ids 的交集计。
  *
  * 副作用纪律：`status` 与 `ai_state` 互不相干——本服务只写 status/decided_at/decided_by，
  * AI 侧（ai_state/ai_engine/ai_error）由 AI 初审链路自己维护。

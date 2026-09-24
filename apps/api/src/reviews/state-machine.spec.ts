@@ -48,4 +48,9 @@ describe('aggregate', () => {
     expect(aggregate({ status: 'reviewing', assigneeIds: [1], verdicts: [v(1, 'approved'), v(9, 'rejected')] }))
       .toEqual({ status: 'approved', decided: true });
   });
+  it('重复指派 id：全票按去重人数计（UNIQUE(review_id,user_id) 下 votes 上限=去重人数）', () => {
+    // 写侧不拒绝重复指派（review-routes/projects PATCH 可落 [7,7]）；按未去重基数会永久卡 reviewing
+    expect(aggregate({ status: 'reviewing', assigneeIds: [7, 7], verdicts: [v(7, 'approved')] }))
+      .toEqual({ status: 'approved', decided: true });
+  });
 });

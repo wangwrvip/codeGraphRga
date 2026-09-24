@@ -28,13 +28,15 @@ export interface AggregateInput {
 }
 export interface AggregateResult { status: ReviewStatus; decided: boolean; }
 
-/** 聚合口径（Design §3）：任一驳回 → 立即 rejected；assignee 全员已表态且全 approved → approved；
+/** 聚合口径（Design §3）：任一驳回 → 立即 rejected；assignee 去重全员已表态且全 approved → approved；
  *  一票未到 → pending 首表态升 reviewing、reviewing 保持；表态按与 assignee_ids 的交集计。 */
 export function aggregate(input: AggregateInput): AggregateResult {
   const assigneeSet = new Set(input.assigneeIds);
   const votes = input.verdicts.filter((v) => assigneeSet.has(v.userId));
   if (votes.some((v) => v.verdict === 'rejected')) return { status: 'rejected', decided: true };
-  if (input.assigneeIds.length > 0 && votes.length === input.assigneeIds.length) {
+  // 全票基数用去重人数：review_verdicts 有 UNIQUE(review_id,user_id)，votes 上限=去重人数；
+  // 写侧不拒绝重复指派 id（如 [7,7]），按未去重基数比对会让该评审永久卡在 reviewing 无法终态
+  if (assigneeSet.size > 0 && votes.length === assigneeSet.size) {
     return { status: 'approved', decided: true };
   }
   if (input.status === 'pending') return { status: 'reviewing', decided: false };

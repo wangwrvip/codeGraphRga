@@ -66,6 +66,13 @@ describe('ReviewsService.transition（多票共识）', () => {
       .toEqual({ status: 409, message: '状态不允许该流转' });
     expect(d.verdictInserts).toHaveLength(0);
   });
+  it('次序钉子：终态行 + 非指派 actor 也是 409「状态不允许该流转」而非 403（终态校验先于 assignee 校验）', async () => {
+    // actor=99 不在 [7,8] 里：若校验次序颠倒，这里会先命中 403 而非 409
+    const d = makeDs({ row: { ...rowOf(), status: 'approved' } });
+    expect(await httpError(makeService(d).transition(11, 99, 'approved')))
+      .toEqual({ status: 409, message: '状态不允许该流转' });
+    expect(d.verdictInserts).toHaveLength(0);
+  });
   it('非指派 → 403「仅被指派评审人可操作」，无表态落库', async () => {
     const d = makeDs();
     expect(await httpError(makeService(d).transition(11, 99, 'approved')))
