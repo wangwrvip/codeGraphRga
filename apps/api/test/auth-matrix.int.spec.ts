@@ -6,8 +6,11 @@ import { Controller, Get, HttpCode, Module, Post, UseGuards } from '@nestjs/comm
 import { APP_GUARD } from '@nestjs/core';
 import { NestFactory } from '@nestjs/core';
 import session from 'express-session';
+import type { DataSource } from 'typeorm';
+import { Queue } from 'bullmq';
 import { createDataSource, DATA_SOURCE } from '@kb/db';
-import { SESSION_TTL_MS, loadPlatformConfig } from '@kb/shared';
+import { QUEUE_SVN_SYNC, SESSION_TTL_MS, loadPlatformConfig, syncJobId } from '@kb/shared';
+import { AppModule } from '../src/app.module';
 import { PgSessionStore } from '../src/auth/pg-session.store';
 import { SessionsGuard } from '../src/auth/sessions.guard';
 import { RolesGuard } from '../src/auth/roles.guard';
@@ -215,5 +218,101 @@ d('守卫矩阵（集成：真实 PG kb_test）', () => {
     const r = await request(app.getHttpServer()).get('/matrix/delegated/abc').set('Cookie', user2Cookie);
     expect(r.status).toBe(404);
     expect(r.body).toEqual({ statusCode: 404, message: '项目不存在' });
+  });
+});
+
+d('delegation 矩阵（集成）：管理面委托 × admin/名单内/名单外（project-admin-delegation）', () => {
+  let app: INestApplication;
+  let ds: DataSource;
+  let adminCookie: string;
+  let u1Cookie: string; // 名单内 = 项目管理员
+  let u2Cookie: string; // 名单外
+  let pid: number;
+
+  const req = () => request(app.getHttpServer());
+  const login = async (u: string, p: string): Promise<string> =>
+    (await req().post('/auth/login').send({ username: u, password: p })).headers['set-cookie'][0].split(';')[0];
+
+  /** 名单外 u2 的 404 必须与「项目不存在」逐字同形（管理动作同样不泄露存在性） */
+  const assertNotFound = (r: request.Response) => {
+    expect(r.status).toBe(404);
+    expect(r.body).toEqual({ statusCode: 404, message: '项目不存在' });
+  };
+
+  beforeAll(async () => {
+    process.env.KB_PG_DB = 'kb_test';
+    process.env.KB_MASTER_KEY ||= Buffer.alloc(32, 7).toString('base64');
+    process.env.KB_SESSION_SECRET ||= 'it-secret';
+    const cfg = loadPlatformConfig(process.cwd());
+    ds = createDataSource(cfg.pg, { database: 'kb_test' });
+    await ds.initialize();
+    await ds.runMigrations();
+    const bcrypt = (await import('bcryptjs')).default;
+    const hash = await bcrypt.hash('pw-dlg', 4);
+    await ds.query(
+      `INSERT INTO users (username, password_hash, role) VALUES
+        ('it-dlg-admin', $1, 'admin'), ('it-dlg-u1', $1, 'user'), ('it-dlg-u2', $1, 'user')
+       ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
+      [hash],
+    );
+    const ids = (await ds.query(
+      `SELECT id, username FROM users WHERE username IN ('it-dlg-admin','it-dlg-u1','it-dlg-u2')`,
+    )) as Array<{ id: number; username: string }>;
+    const idOf = (u: string) => Number(ids.find((r) => r.username === u)!.id);
+    await ds.query(`INSERT INTO products (slug, name) VALUES ('it-dlg-p', '委托矩阵产品') ON CONFLICT DO NOTHING`);
+    await ds.query(
+      `INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
+       SELECT id, 'it-dlg-proj', '委托矩阵项目', 'file:///nonexistent', 'ready', 'ready' FROM products WHERE slug='it-dlg-p'
+       ON CONFLICT DO NOTHING`,
+    );
+    pid = Number(((await ds.query(
+      `SELECT p.id FROM projects p JOIN products pr ON pr.id=p.product_id WHERE pr.slug='it-dlg-p' AND p.slug='it-dlg-proj'`,
+    )) as Array<{ id: number }>)[0].id);
+    // 名单只给 u1（u1 = 项目管理员；u2 名单外）
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [pid, idOf('it-dlg-u1')],
+    );
+
+    app = await NestFactory.create(AppModule, { logger: false });
+    app.useGlobalPipes(new (await import('@nestjs/common')).ValidationPipe({ whitelist: true, transform: true }));
+    app.use(session({
+      name: 'kbsid', secret: 'it-secret', resave: false, saveUninitialized: false, rolling: true,
+      store: new PgSessionStore(app.get<DataSource>(DATA_SOURCE)),
+      cookie: { httpOnly: true, sameSite: 'lax', secure: false, maxAge: SESSION_TTL_MS },
+    }));
+    await app.init();
+    adminCookie = await login('it-dlg-admin', 'pw-dlg');
+    u1Cookie = await login('it-dlg-u1', 'pw-dlg');
+    u2Cookie = await login('it-dlg-u2', 'pw-dlg');
+  }, 120_000);
+
+  afterAll(async () => {
+    // 清理本 describe 触发产生的同步 job（IT 不启 worker，job 只挂起；sync-trigger 同款清理）
+    try {
+      const cfg = loadPlatformConfig(process.cwd());
+      const q = new Queue(QUEUE_SVN_SYNC, { connection: { host: cfg.redis.host, port: cfg.redis.port } });
+      const job = await q.getJob(syncJobId(pid)).catch(() => null);
+      if (job) await job.remove().catch(() => undefined);
+      await q.close();
+    } catch { /* redis 不可达时跳过清理 */ }
+    await ds?.query(`DELETE FROM users WHERE username LIKE 'it-dlg-%'`).catch(() => undefined);
+    await ds?.query(`DELETE FROM projects p USING products pr WHERE p.product_id=pr.id AND pr.slug='it-dlg-p'`).catch(() => undefined);
+    await ds?.query(`DELETE FROM products WHERE slug='it-dlg-p'`).catch(() => undefined);
+    await app?.close();
+    await ds?.destroy();
+  });
+
+  // —— 1.2：类级 @Roles('admin') 兜底面不受影响（import 不动）——
+  it('import 兜底：u1（名单内）与 u2（名单外）一律 403「需要管理员权限」，同码同文案（RolesGuard 先行于守卫）', async () => {
+    for (const c of [u1Cookie, u2Cookie]) {
+      const r = await req().post(`/admin/projects/${pid}/import`).set('Cookie', c);
+      expect(r.status).toBe(403);
+      expect(r.body).toEqual({ statusCode: 403, message: '需要管理员权限' });
+    }
+  });
+
+  it('未登录触发 sync → 401（SessionsGuard 先行）', async () => {
+    expect((await req().post(`/admin/projects/${pid}/sync`)).status).toBe(401);
   });
 });
