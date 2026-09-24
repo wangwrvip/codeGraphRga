@@ -1272,7 +1272,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 
 **说明：** wiring spec 是 source-text 回归 pin（仓内先例：写于实现之后、把守未来重构），预期写完即绿——这不是 TDD 失败先行，而是接线纪律钉子。
 
-- [ ] **Step 1: 文件末尾追加**：
+- [x] **Step 1: 文件末尾追加**：
   ```ts
   describe('管理面委托接线（project-admin-delegation）', () => {
     const detailSrc = readFileSync(join(__dirname, 'ProjectDetailView.vue'), 'utf8');
@@ -1309,12 +1309,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 2: 跑 wiring spec**
+- [x] **Step 2: 跑 wiring spec**
 
   Run: `pnpm vitest run apps/web/src/views/project-entry-wiring.spec.ts`
   Expected: PASS（新增 5 条 + 既有全部）。
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**（task 4.1 交付提交：8e0639e）
 
   ```bash
   git add apps/web/src/views/project-entry-wiring.spec.ts

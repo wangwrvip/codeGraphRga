@@ -19,6 +19,6 @@
 
 ## 4. 测试与文档
 
-- [ ] 4.1 web wiring spec 扩展：pin 五处接线点（详情四点 + 列表同步按钮）与新判定，沿用 source-text spec 先例
+- [x] 4.1 web wiring spec 扩展：pin 五处接线点（详情四点 + 列表同步按钮）与新判定，沿用 source-text spec 先例
 - [ ] 4.2 验证：全量 `pnpm test:unit` + `pnpm --filter @kb/web build` + HTTP 级三账号走查矩阵（admin/名单内/名单外 × sync/PATCH/access/选人/404 同形）
 - [ ] 4.3 docs/kb-platform/project-access-guide.md 权限口径更新（项目管理员语义、开放面清单、基础设施字段边界）
