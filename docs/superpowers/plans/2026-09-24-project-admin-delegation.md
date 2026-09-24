@@ -338,7 +338,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 - Consumes: `ProjectAccessGuard`（1.1 验证过的挂法）；delegation 夹具（1.2）。
 - Produces: `POST /admin/projects/:id/sync`、`POST :id/reindex`、`GET :id/events` 对「admin ∨ 名单内」开放；`GET :id/events` 响应形状不变（`SyncEventViewDto[]`）。
 
-- [ ] **Step 1: 写失败测试**——delegation describe 内、`import 兜底`用例之后追加：
+- [x] **Step 1: 写失败测试**——delegation describe 内、`import 兜底`用例之后追加：
   ```ts
   // —— 2.1：sync/reindex/events 开放（名单内=项目管理员）——
   it('u1（项目管理员）POST sync → 202 且 jobId 幂等；reindex 同 jobId（单飞行合并）', async () => {
@@ -365,12 +365,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
   Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts --no-file-parallelism`
   Expected: 新用例 FAIL——u1 得 403（类级 @Roles('admin') 仍在拒 user），u2 得 403 而非 404。
 
-- [ ] **Step 3: 实现**——`apps/api/src/sync/sync.controller.ts`：
+- [x] **Step 3: 实现**——`apps/api/src/sync/sync.controller.ts`：
 
   3a. import 改两行：
   ```ts
@@ -406,12 +406,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   ```
   （方法体全部不变。）
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
   Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts apps/api/test/sync-trigger.int.spec.ts --no-file-parallelism`
   Expected: PASS——delegation 用例全绿；sync-trigger 既有用例不受影响（其「user 触发 → 403」打的是 **import**，本任务未动）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
   ```bash
   git add apps/api/src/sync/sync.controller.ts apps/api/test/auth-matrix.int.spec.ts

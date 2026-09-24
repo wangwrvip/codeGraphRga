@@ -7,7 +7,7 @@
 
 ## 2. api 端点开放
 
-- [ ] 2.1 sync.controller：sync / reindex / events 三路由挂新守卫（import 保持 admin-only）+ 单测（项目管理员触发 202、名单外 404 同形、项目管理员 import 403）
+- [x] 2.1 sync.controller：sync / reindex / events 三路由挂新守卫（import 保持 admin-only）+ 单测（项目管理员触发 202、名单外 404 同形、项目管理员 import 403）
 - [ ] 2.2 projects.controller PATCH 字段分级：基础设施字段常量清单（name/svnUrl/credentials/hookToken），非 admin 操作者提交即整体拒绝（403、零部分落库），9 个配置字段对项目管理员开放且钳位/合并语义不变 + 单测
 - [ ] 2.3 access.controller：GET/PUT 挂新守卫；审计 detail 补操作者标识（白名单字段，不含敏感材料）+ 单测（项目管理员整体替换、移除级联删订阅、自移出、名单外 404 同形）
 - [ ] 2.4 受限选人端点 GET /projects/:id/access/users?q=（守卫同名单面，返回收敛字段）+ 单测（项目管理员可用、字段收敛断言、名单外 404 同形）
