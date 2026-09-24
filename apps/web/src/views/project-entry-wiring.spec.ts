@@ -88,3 +88,38 @@ describe('三个 slug 直连页 find 不到 → 404 态（/history /browse /diff
     expect(historySrc).not.toMatch(/watch\(\(\) => route\.fullPath[\s\S]*?list\.find\(/);
   });
 });
+
+describe('管理面委托接线（project-admin-delegation）', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ProjectDetailView.vue'), 'utf8');
+  const listSrc = readFileSync(join(__dirname, 'ProjectListView.vue'), 'utf8');
+  const apiSrc = readFileSync(join(__dirname, '..', 'api.ts'), 'utf8');
+
+  it('详情页判定收敛到 canManage（admin ∨ 项目可加载），模板不再有 v-if="isAdmin"', () => {
+    expect(detailSrc).toMatch(/const canManage = computed\(\(\) => isAdmin\.value \|\| !!p\.value\);/);
+    expect(detailSrc).not.toMatch(/v-if="isAdmin"/);
+  });
+
+  it('四处门控一致：同步/重建、AI 初审卡、名单卡（模板 3 处）+ events 拉取与 loadAccess（script 2 处）', () => {
+    // 锚定元素标签（<tag v-if="canManage"）计数，模板恰好 3 处；script 注释里的字样（refresh 404 分支旁）不算门控
+    expect(detailSrc.match(/<[a-z-]+ v-if="canManage"/g)?.length).toBe(3);
+    expect(detailSrc).toMatch(/if \(canManage\.value\) events\.value/);
+    expect(detailSrc).toMatch(/if \(canManage\.value\) await loadAccess\(\);/);
+  });
+
+  it('名单卡选人切到受限选人端点（api.searchAccessUsers(Number(id), q)），本文件不再直调全局用户检索', () => {
+    expect(detailSrc).toMatch(/:remote-method="onSearchAccessUsers"/);
+    expect(detailSrc).toMatch(/await searchAccessUsers\(Number\(id\), q\.trim\(\)\)/);
+    expect(detailSrc).not.toMatch(/[^s]searchUsers\(/);   // 不残留对 /admin/users 选人的直调
+  });
+
+  it('api.ts 新增受限选人 helper（GET /admin/projects/:id/access/users）且既有 searchUsers 保留', () => {
+    expect(apiSrc).toMatch(/export function searchAccessUsers\(projectId: number, q: string\): Promise<AccessUserOption\[\]>/);
+    expect(apiSrc).toMatch(/\/admin\/projects\/\$\{projectId\}\/access\/users/);
+    expect(apiSrc).toMatch(/export function searchUsers\(q: string\): Promise<UserAdminItem\[\]>/);
+  });
+
+  it('列表：同步按钮全员渲染、导入保持 isAdmin（防回退到整组 isAdmin 包裹）', () => {
+    expect(listSrc).toMatch(/<el-button v-if="isAdmin" size="small" @click="trigger\(row, 'import'\)">导入<\/el-button>/);
+    expect(listSrc).not.toMatch(/<template v-if="isAdmin">/);
+  });
+});
