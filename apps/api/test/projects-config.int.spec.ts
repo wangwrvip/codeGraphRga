@@ -296,12 +296,13 @@ d('管理端：项目级配置读写（PATCH /admin/projects/:id，集成）', (
     expect(after.auto_review).toBe(false);
   });
 
-  it('user 角色 PATCH → 403 且无副作用', async () => {
+  it('user 角色 PATCH（名单外）→ 404 与「项目不存在」同形且无副作用（project-admin-delegation）', async () => {
     const before = (await row()).watch_interval_sec;
     expect(before).toBe(30);   // 夹具非空
     const r = await request(app.getHttpServer()).patch(`/admin/projects/${pid}`)
       .set('Cookie', userCookie).send({ watchIntervalSec: 999, autoReview: true });
-    expect(r.status).toBe(403);
+    expect(r.status).toBe(404);
+    expect(r.body).toEqual({ statusCode: 404, message: '项目不存在' });
     expect((await row()).watch_interval_sec).toBe(30);
     expect((await row()).auto_review).toBe(false);
   });

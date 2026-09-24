@@ -339,4 +339,42 @@ d('delegation 矩阵（集成）：管理面委托 × admin/名单内/名单外�
   it('未登录触发 sync → 401（SessionsGuard 先行）', async () => {
     expect((await req().post(`/admin/projects/${pid}/sync`)).status).toBe(401);
   });
+
+  // —— 2.2：PATCH 字段分级 ——
+  it('u1 PATCH 仅配置字段（watchIntervalSec=5, autoReview=true）→ 200；回显钳位到 10，DB 落真值', async () => {
+    const r = await req().patch(`/admin/projects/${pid}`).set('Cookie', u1Cookie).send({ watchIntervalSec: 5, autoReview: true });
+    expect(r.status).toBe(200);
+    expect(r.body.watchIntervalSec).toBe(10);
+    expect(r.body.autoReview).toBe(true);
+    const row = (await ds.query(`SELECT watch_interval_sec, auto_review FROM projects WHERE id=$1`, [pid]))[0];
+    expect(row.watch_interval_sec).toBe(10);
+    expect(row.auto_review).toBe(true);
+  });
+
+  it('u1 PATCH 基础设施字段（name）→ 403「需要管理员权限」且零落库', async () => {
+    const before = (await ds.query(`SELECT name, watch_interval_sec FROM projects WHERE id=$1`, [pid]))[0];
+    const r = await req().patch(`/admin/projects/${pid}`).set('Cookie', u1Cookie).send({ name: '越权改名' });
+    expect(r.status).toBe(403);
+    expect(r.body).toEqual({ statusCode: 403, message: '需要管理员权限' });
+    expect((await ds.query(`SELECT name, watch_interval_sec FROM projects WHERE id=$1`, [pid]))[0]).toEqual(before);
+  });
+
+  it('u1 PATCH 混合提交（hookToken + autoReview）→ 403 整体拒绝（配置字段一并不落）', async () => {
+    const r = await req().patch(`/admin/projects/${pid}`).set('Cookie', u1Cookie)
+      .send({ hookToken: 'a'.repeat(20), autoReview: false });
+    expect(r.status).toBe(403);
+    const row = (await ds.query(`SELECT auto_review, hook_token_enc FROM projects WHERE id=$1`, [pid]))[0];
+    expect(row.auto_review).toBe(true);        // 上一用例写入的值未被本次动过
+    expect(row.hook_token_enc).toBeNull();
+  });
+
+  it('u2 PATCH 任意字段 → 404 与「项目不存在」逐字同形', async () => {
+    assertNotFound(await req().patch(`/admin/projects/${pid}`).set('Cookie', u2Cookie).send({ autoReview: true }));
+  });
+
+  it('admin PATCH name → 200（admin 全字段通行，既有面不变）', async () => {
+    const r = await req().patch(`/admin/projects/${pid}`).set('Cookie', adminCookie).send({ name: '委托矩阵项目（admin 改名）' });
+    expect(r.status).toBe(200);
+    expect(r.body.name).toBe('委托矩阵项目（admin 改名）');
+  });
 });

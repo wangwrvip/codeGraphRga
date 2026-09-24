@@ -17,6 +17,7 @@ import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { maskHookToken } from '../hooks/hook-token';
 import { toProjectView } from './projects.view';
 import { clampWatchIntervalSec, type CreateProjectDto, type SvnCredentialsDto, type UpdateProjectDto } from './dto';
+import type { SessionUser } from '../auth/sessions.guard';
 
 /** update 路径读回的既有凭据存储（含旧存储形态的独立证书三元组） */
 interface ExistingCredRow {
@@ -31,6 +32,13 @@ interface PreparedCred {
   hasCert: boolean;
   hasClientCert: boolean;
 }
+
+/**
+ * 基础设施字段（project-admin-delegation design §3）：仅 admin 可改，集中常量单一来源。
+ * **向前兼容规则**：未来 PATCH 新增管理字段默认进本清单，显式委托才移出——
+ * 防止新字段自动向项目管理员开放。
+ */
+export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken'] as const;
 
 @Injectable()
 export class ProjectsService {
@@ -182,7 +190,13 @@ export class ProjectsService {
     }
   }
 
-  async update(id: number, dto: UpdateProjectDto): Promise<ProjectViewDto> {
+  async update(id: number, dto: UpdateProjectDto, actor: SessionUser): Promise<ProjectViewDto> {
+    // 字段分级前置闸（design §3）：非 admin 提交任一基础设施字段 → 403 整体拒绝，零部分落库
+    // （先于任何 SET 构造与查库）。文案与 RolesGuard 一致；名单外用户已被守卫 404 同形先行拦截，
+    // 这里的 403 只落在「名单内、知道项目存在」的项目管理员身上——无需伪装成 404。
+    if (actor.role !== 'admin' && INFRA_FIELDS.some((f) => (dto as Record<string, unknown>)[f] !== undefined)) {
+      throw new HttpException('需要管理员权限', HttpStatus.FORBIDDEN);
+    }
     const sets: string[] = [];
     const params: unknown[] = [];
     const push = (v: unknown, col: string) => { params.push(v); sets.push(`${col}=$${params.length}`); };
