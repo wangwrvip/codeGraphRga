@@ -1180,7 +1180,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   - `export interface AccessUserOption { id: number; username: string }`（api.ts）
   - `export function searchAccessUsers(projectId: number, q: string): Promise<AccessUserOption[]>`（api.ts）——既有 `searchUsers`（/admin/users）**不动**，保留给其它 admin 消费方。
 
-- [ ] **Step 1: api.ts 新增 helper**——`putProjectAccess` 之后追加：
+- [x] **Step 1: api.ts 新增 helper**——`putProjectAccess` 之后追加：
   ```ts
   /** 受限选人条目：GET /admin/projects/:id/access/users 返回形状（服务端 UserPickerItem 的 web 镜像） */
   export interface AccessUserOption {
@@ -1195,7 +1195,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   }
   ```
 
-- [ ] **Step 2: ProjectListView 操作列拆分**——第 13-23 行替换为：
+- [x] **Step 2: ProjectListView 操作列拆分**——第 13-23 行替换为：
   ```vue
       <!-- 列对全员渲染：详情入口是只读页（服务端已按名单过滤），授权用户可进；
            导入是管理动作保持 admin-only；同步对登录用户全员开放（用户行=名单内项目=项目管理员，
@@ -1209,7 +1209,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
       </el-table-column>
   ```
 
-- [ ] **Step 3: ProjectDetailView 选人切换**（避免与本文件本地函数 `searchAccessUsers(q)` 同名冲突——本地防抖包装改名）：
+- [x] **Step 3: ProjectDetailView 选人切换**（避免与本文件本地函数 `searchAccessUsers(q)` 同名冲突——本地防抖包装改名）：
   - 第 91 行 import 改：`searchUsers` → `searchAccessUsers`，`type UserAdminItem` → `type AccessUserOption`：
     ```ts
     import { api, getProjectAccess, putProjectAccess, searchAccessUsers, updateProjectAiConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
@@ -1233,7 +1233,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
     }
     ```
 
-- [ ] **Step 4: 改既有 wiring pin**——`apps/web/src/views/project-entry-wiring.spec.ts` 第 22-25 行用例替换为：
+- [x] **Step 4: 改既有 wiring pin**——`apps/web/src/views/project-entry-wiring.spec.ts` 第 22-25 行用例替换为：
   ```ts
   it('导入保持 admin-only；同步对全员渲染（project-admin-delegation：用户行=名单内项目）', () => {
     expect(listSrc).toMatch(/<el-button v-if="isAdmin" size="small" @click="trigger\(row, 'import'\)">导入<\/el-button>/);
@@ -1242,12 +1242,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 5: 验证**——wiring spec + 构建：
+- [x] **Step 5: 验证**——wiring spec + 构建：
 
   Run: `pnpm vitest run apps/web/src/views/project-entry-wiring.spec.ts && pnpm --filter @kb/web build`
   Expected: wiring PASS（改写后用例 + 其余既有用例）；vue-tsc 0 错误。
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**（task 3.2 交付提交：b236ab6）
 
   ```bash
   git add apps/web/src/api.ts apps/web/src/views/ProjectListView.vue \
