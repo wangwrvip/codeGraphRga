@@ -5,16 +5,23 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：Task 4.3（web 构建与 wiring pins 验收）
+## 当前任务：Task 5.1（文档）
 
 - 阶段：准备派发 implementer（BASE=进度提交后 HEAD）
-- 任务面：三 spec 复跑 + web build 复验 + 条件性提交（纯验收，无新文件）
-- **携带指针（4.2 审查 F1 Ruling）**：删 ProjectDetailView.vue loadRoutes 中 reviewerBase 侧并入一行（修进页假脏；reviewerOptions 并入保留）+ 撤除未使用的 `type ReviewRouteItem` import——两者均落 4.2 已涉文件、随 4.3 提交（brief Step 3 授权）；修复后须复跑卡片 wiring 5 pins + 全量 + build
-- 前置齐备：4.1/4.2 wiring pins 与构建全绿（1102/1102）
-- OpenSpec 映射：`- [ ] 4.3` web 构建与 wiring pins 验收
-- 审查分档预告：验收面 + 两处小修 → sonnet（若修复引发新偏差再升档）
+- 任务面：review-workflow-guide.md 七处锚点更新 + project-access-guide.md 两处 + 文档自检（grep 旧表述残留/reviewing 新语义核对）
+- brief 已生成（task-5.1-brief.md，57 行，含逐字文案与锁定接口值）
+- 前置齐备：1.1–4.3 全部合入；文案「锁定接口值」见 plan/brief（403/409/400 五条）
+- OpenSpec 映射：`- [ ] 5.1` 更新评审流程与项目访问指南
+- 审查分档预告：纯文档面 → sonnet（文案与实现一致性核对）
 
 ## 已完成任务
+
+### Task 4.3 ✅（2026-09-24）
+- 提交：6e89065（恰 2 文件：SFC +2/−3 F1 假脏修复+撤 unused import；wiring spec +5 假脏守卫 pin）
+- 审查：sonnet 任务级审查 **APPROVED**（0 C/I；reviewerBase 读写点/pin 必红父 blob 实证/1103 复算全独立复现；1 MINOR 报告论证修正+2 INFO 无动作）
+- 证据：pin RED→GREEN；三 spec 75/75（39+30+6）；build 绿；全量 1103/1103（1102+1）
+- 4.2 F1 Ruling 兑现：假脏根因消除（reviewerBase 写入仅默认名单两处）；usernameOf 零损失
+- 勾选验证：task-checkoff 3 项 PASS（Step 1/2/3 唯一文本）+ tasks.md 4.3（行23）；进度提交见 git log
 
 ### Task 4.2 ✅（2026-09-24）
 - 提交：d697ed2（单笔 4 文件：api.ts +20 / SFC +123−1 / project-reviewer-settings-wiring.spec 新建 +32 / project-entry-wiring.spec +5−3 跨 change pin 连带）

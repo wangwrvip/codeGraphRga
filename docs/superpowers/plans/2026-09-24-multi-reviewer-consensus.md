@@ -2290,17 +2290,17 @@ EOF
 - Consumes: 4.1/4.2 的全部 wiring pins 与构建。
 - Produces: 准出证据（命令输出），无新接口。
 
-- [ ] **Step 1: 复核 web 相关单测全绿**
+- [x] **Step 1: 复核 web 相关单测全绿**
 
 Run: `pnpm exec vitest run apps/web/src/views/review-view-model.spec.ts apps/web/src/views/review-detail-wiring.spec.ts apps/web/src/views/project-reviewer-settings-wiring.spec.ts`
 Expected: 三个文件全绿（表态按钮权限 pin、卡片门控 pin 各就各位）
 
-- [ ] **Step 2: 构建复验**
+- [x] **Step 2: 构建复验**
 
 Run: `pnpm --filter @kb/web build`
 Expected: 绿（此为本 change 准出两条件之一，输出留证）
 
-- [ ] **Step 3: 提交（如 4.1/4.2 后有遗留修复；无改动则跳过并在执行记录注明）**
+- [x] **Step 3: 提交（如 4.1/4.2 后有遗留修复；无改动则跳过并在执行记录注明）**
 
 ```bash
 git add -A apps/web
