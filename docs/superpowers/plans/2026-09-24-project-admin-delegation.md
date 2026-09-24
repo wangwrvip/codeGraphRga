@@ -664,7 +664,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts apps/api/test/projects-config.int.spec.ts apps/api/test/projects-api.int.spec.ts --no-file-parallelism`
   Expected: PASS（projects-api 的「user POST /admin/projects → 403」不受影响——create 仍类级 admin-only）。
 
-- [x] **Step 9: Commit**
+- [x] **Step 9: Commit**（task 2.2 交付提交：67c7bbc）
 
   ```bash
   git add apps/api/src/projects/projects.service.ts apps/api/src/projects/projects.controller.ts \
