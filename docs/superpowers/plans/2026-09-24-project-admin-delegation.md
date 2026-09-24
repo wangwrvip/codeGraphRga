@@ -1112,7 +1112,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 
 **验证方式：** 本任务无单测（仓内纪律：.vue 不做渲染单测）——`pnpm --filter @kb/web build`（vue-tsc）是类型防线，接线 pin 在 4.1 补。
 
-- [ ] **Step 1: 改 script**——`ProjectDetailView.vue`：
+- [x] **Step 1: 改 script**——`ProjectDetailView.vue`：
 
   1a. `const isAdmin = ref(false);`（第 104 行）之后新增：
   ```ts
@@ -1136,24 +1136,24 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 2: 改 template 三处 v-if**（`isAdmin` → `canManage`）：
+- [x] **Step 2: 改 template 三处 v-if**（`isAdmin` → `canManage`）：
   - 第 38 行同步/重建按钮容器：`<div v-if="canManage" style="margin-top: 12px">`
   - 第 44 行 AI 初审卡：`<div v-if="canManage" class="ai-settings">`
   - 第 59 行可访问用户名单卡：`<div v-if="canManage" class="ai-settings">`
 
-- [ ] **Step 3: 同步注释口径**（同一文件，只动注释文字）：
+- [x] **Step 3: 同步注释口径**（同一文件，只动注释文字）：
   - 第 42 行 `AI 初审设置（admin）` → `AI 初审设置（admin 与项目管理员）`
   - 第 58 行 `可访问用户白名单（admin）` → `可访问用户白名单（admin 与项目管理员）`
   - 第 149 行 `—— AI 初审设置（admin）` → `（admin 与项目管理员）`
   - 第 176 行 `（admin，group-project-access）` → `（admin 与项目管理员，group-project-access）`
   - 第 199 行 loadAccess catch 注释 `非 admin（403）或项目已删：名单段本就 v-if="isAdmin"` → `项目已删（404）等异常：名单段本就 v-if="canManage"，空态即可，不打扰页面`
 
-- [ ] **Step 4: 构建验证**
+- [x] **Step 4: 构建验证**
 
   Run: `pnpm --filter @kb/web build`
   Expected: vue-tsc 0 错误 + vite build 成功。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**（task 3.1 交付提交：59880c1）
 
   ```bash
   git add apps/web/src/views/ProjectDetailView.vue

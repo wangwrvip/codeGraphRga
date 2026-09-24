@@ -14,7 +14,7 @@
 
 ## 3. web 管理面放开
 
-- [ ] 3.1 ProjectDetailView：门控从 isAdmin 改为 isProjectAdmin 判定（role==='admin' || 项目可加载）——同步/重建按钮、AI 初审设置卡、可访问用户名单卡、events 拉取四处一致
+- [x] 3.1 ProjectDetailView：门控从 isAdmin 改为 isProjectAdmin 判定（role==='admin' || 项目可加载）——同步/重建按钮、AI 初审设置卡、可访问用户名单卡、events 拉取四处一致
 - [ ] 3.2 ProjectListView 行内「同步」按钮门控同判定（导入保持 admin-only）；api.ts 增受限选人 helper，名单卡选人调用切换
 
 ## 4. 测试与文档
