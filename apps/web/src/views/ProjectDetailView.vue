@@ -80,6 +80,8 @@
       </aside>
     </div>
   </div>
+  <!-- 直连越权/不存在项目：统一「项目不存在」空态（替代此前的空白页） -->
+  <ProjectNotFound v-else-if="notFound" />
 </template>
 
 <script setup lang="ts">
@@ -89,12 +91,15 @@ import { useRoute } from 'vue-router';
 import { api, getProjectAccess, putProjectAccess, searchUsers, updateProjectAiConfig, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem, type UserAdminItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
+import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import SyncEventTimeline from '../components/SyncEventTimeline.vue';
 
 const route = useRoute();
 const id = route.params.id as string;
 const p = ref<ProjectViewDto>();
+/** 项目不存在/无权访问（服务端 404 同形）：置态渲染统一空态并停 5s 轮询 */
+const notFound = ref(false);
 const events = ref<SyncEventViewDto[]>([]);
 const isAdmin = ref(false);
 /** 最新一条提交（commits 第一页第一条）与全量计数——latest commit 行的数据源 */
@@ -106,7 +111,20 @@ let timer: ReturnType<typeof setInterval> | undefined;
 const historyUrl = computed(() => `/history/${p.value?.productSlug ?? ''}/${p.value?.slug ?? ''}`);
 
 async function refresh() {
-  p.value = (await api.get(`/projects/${id}`)).data;
+  try {
+    p.value = (await api.get(`/projects/${id}`)).data;
+  } catch (e) {
+    // 404 = 不存在或无权访问（服务端同形）：置 notFound 态并停轮询；其它错误维持既有抛出
+    if ((e as { response?: { status?: number } }).response?.status === 404) {
+      notFound.value = true;
+      p.value = undefined;
+      clearInterval(timer);
+      timer = undefined;
+      return;
+    }
+    throw e;
+  }
+  notFound.value = false;
   if (isAdmin.value) events.value = (await api.get(`/admin/projects/${id}/events`)).data;
   // 同步后最新提交可能前进：随 5s 轮询一起刷新（一页一条，开销可忽略）
   const page = (await api.get<CommitsPage>(`/projects/${id}/commits`, { params: { page: 1, pageSize: 1 } })).data;
@@ -227,7 +245,7 @@ onMounted(async () => {
   isAdmin.value = (await api.get('/auth/me')).data.role === 'admin';
   if (isAdmin.value) await loadAccess();
   await refresh();
-  timer = setInterval(refresh, 5000);
+  if (!notFound.value) timer = setInterval(refresh, 5000);   // 项目不存在时不再轮询
 });
 onUnmounted(() => clearInterval(timer));
 </script>

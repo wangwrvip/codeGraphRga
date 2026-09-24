@@ -7,7 +7,7 @@
 ## 2. 直连「项目不存在」反馈
 
 - [x] 2.1 新建 ProjectNotFound 共享组件（文案「项目不存在」+ 返回项目列表）
-- [ ] 2.2 ProjectDetailView：`GET /projects/:id` 404 → notFound 态渲染组件，停 5s 轮询（网络错误仍走既有呈现）
+- [x] 2.2 ProjectDetailView：`GET /projects/:id` 404 → notFound 态渲染组件，停 5s 轮询（网络错误仍走既有呈现）
 - [ ] 2.3 HistoryView / BrowseView / CommitDiffView：`/projects` 清单 find 不到 → notFound 态渲染组件，不渲染半空布局
 
 ## 3. 验证
