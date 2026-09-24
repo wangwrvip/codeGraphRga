@@ -118,9 +118,9 @@ POST /admin/projects/:id/import            → 仅 admin（user 一律 403「需
 | --- | --- |
 | 触发同步 `POST …/sync`、重建索引 `POST …/reindex`、查看同步历史 `GET …/events` | 导入 `POST …/import`、项目创建/删除 |
 | `PATCH /admin/projects/:id` 的 9 个配置字段：watchIntervalSec / quietHours / autoReview / defaultReviewerIds / reviewTimeoutHours / reviewEscalateHours / aiReviewEnabled / aiEngine / llmSummaryEnabled | 同一 PATCH 上的基础设施字段 name / svnUrl / credentials / hookToken（项目管理员提交含任一字段的请求被整体拒绝，403 零部分落库） |
-| 名单读写 `GET/PUT /admin/projects/:id/access`、受限选人 `GET /admin/projects/:id/access/users`（只回 id/用户名） | review-routes 管理（`PUT /admin/projects/:id/review-routes`）、全局用户管理（`/admin/users`） |
+| 名单读写 `GET/PUT /admin/projects/:id/access`、受限选人 `GET /admin/projects/:id/access/users`（只回 id/用户名）、review-routes 管理（`GET/PUT /admin/projects/:id/review-routes`，整体替换 + PUT 审计） | 全局用户管理（`/admin/users`） |
 
 名单外用户调用开放面得到与「项目不存在」一致的 404（防枚举）；基础设施字段属 admin 专属面，
 与第一节规则 4 的边界口径一致。
 
-注：多人评审全票通过语义、review-routes 管理 UI 属后续独立 change。
+注：review-routes 已随 multi-reviewer-consensus 对项目管理员开放并有管理端入口（项目详情『评审人设置』）；多数决（2/3 等）、表态撤回、评审重开属后续独立 change。

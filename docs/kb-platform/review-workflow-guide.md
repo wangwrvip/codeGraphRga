@@ -18,7 +18,7 @@
   → 自动建评审（若项目开启）→ 路由指派 → 指派通知
         → 预排两个延迟任务：超时提醒 / 超时升级
         → 若开启 AI 初审：入队 ai-review
-  → 评审人评论 / 流转（pending → reviewing → approved|rejected）
+  → 评审人逐人表态（首表态 pending → reviewing；聚合：全票 → approved / 任一驳回 → rejected）
   → 终态：撤销两个延迟任务 + 结果回流给提交人
 ```
 
@@ -61,14 +61,29 @@
 - **命中但 `reviewers` 为空数组 ≠ 没配路由**：前者语义是「这条规则明确指派给零人」，
   会**停在①**、不再回落到项目默认评审人；后者（`null`）才回落。两者不可混为一谈。
 
-### 2.3 管理入口
+### 2.3 评审人自动订阅
+
+进入默认名单（`default_reviewer_ids`）或任一路由规则 `reviewers` 的评审人，自动获得该项目的
+**空 pattern 订阅**（`subscriptions.path_pattern=''`，恒命中整个项目）——不必自己去订阅页手动订阅。
+
+映射表 `reviewer_subscription_links` 为每个这样的评审人记一个 `owns_subscription`：
+
+- `true`：订阅行由设置面**代建**——之后被移出名单/路由时，这条订阅**随之删除**；
+- `false`：订阅是用户**自建**的——只记映射，移出名单/路由时**只删映射、永不误删**订阅。
+
+同步失败**只告警、不阻塞设置保存**：自动订阅是便利性副产物，不能反过来挡住名单/路由本身的修改。
+
+### 2.4 管理入口
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | `GET` | `/admin/projects/:id/review-routes` | 列出规则（`ORDER BY priority, id`） |
 | `PUT` | `/admin/projects/:id/review-routes` | **整体替换**（body：`{"routes":[{"pattern":"app/video/**","reviewerIds":[4],"priority":10}]}`，空数组 = 清空） |
 
-整类 `@Roles('admin')`。**没有管理端 UI**：规则目前只能用 REST 维护（与渠道配置同款限制）。
+GET/PUT 对 **admin 与该项目名单内项目管理员**开放（名单外 404 同形「项目不存在」）；
+管理端入口为**项目详情右侧「评审人设置」卡片**（默认名单与路由规则在同一卡片维护）。
+REST 形态不变：`PUT` 仍是**整体替换**，`pattern` 同源校验、`reviewerIds` 用户存在性、上限 100 照旧；
+`PUT` 成功写一条 `sync_events` 审计（`kind='review-routes'`：操作者 + 增删规则摘要，无敏感材料）。
 
 写入侧的三条约束（都在写入前收口，错误全是中文）：
 
@@ -79,7 +94,7 @@
   而状态机要求「仅被指派人可操作」⇒ **这笔评审谁也动不了**。
 - 单项目规则条数上限 100。
 
-### 2.4 ⚠ pattern 语义（必须按这套直觉写，否则会**静默漏匹配**）
+### 2.5 ⚠ pattern 语义（必须按这套直觉写，否则会**静默漏匹配**）
 
 订阅过滤（`subscriptions.path_pattern`）与评审路由（`review_routes.pattern`）
 **共用同一个匹配器**（`packages/shared/src/glob.ts`）——同一条 pattern 在「通知」与「建评审」
@@ -119,13 +134,19 @@
 ### 3.1 状态图
 
 ```
-pending ──▶ reviewing ──▶ approved
-   │            └──────▶ rejected
-   └────────────────────▶ approved / rejected      ← pending 可直接终审
+pending ──首表态──▶ reviewing ──聚合──▶ approved（全票）/ 任一驳回 → rejected（立即）
 ```
 
-- `approved` / `rejected` 是**终态**：不再接受任何流转（重复提交会被映射成 **409**）。
-- 非终态流转（`→ reviewing`）**不写** `decided_at` / `decided_by`——那是「谁在何时定的稿」的语义。
+多票共识（multi-reviewer-consensus）后的规则：
+
+- 每个被指派评审人**各投一票**（`to` 只能是 `approved` / `rejected`）：**任一驳回 → 立即 `rejected`**；
+  指派名单（去重）**全员已表态且全为 approved** → `approved`。
+- `to:'reviewing'` 目标已**废止**：传 `reviewing` 返回 400「to 必须是 approved/rejected 之一」；
+  `pending → reviewing` 由**首表态**自动推进，不再是可提交的目标。
+- **单人指派是退化情形**：名单只有一人时，他一人表态即聚合出终态。
+- `approved` / `rejected` 是**终态**：不再接受任何流转（对已终态评审流转返回 **409「状态不允许该流转」**）。
+- `decided_at` / `decided_by` 只在聚合出终态时落库，`decided_by` 记**末票/否决人**
+  （全票通过时是最后一票的人，任一驳回时就是那位否决人）。
 
 ### 3.2 权限矩阵
 
@@ -133,21 +154,26 @@ pending ──▶ reviewing ──▶ approved
 |---|---|---|
 | 查看评审列表 / 详情 / diff / 评论 | **任何已登录用户** | 未登录 401 |
 | 写评论（人工） | **任何已登录用户** | 未登录 401 |
-| 流转状态（开始评审 / 通过 / 驳回） | **该评审的被指派评审人**，或**任何 admin** | 403「仅被指派评审人可操作」 |
-| 改项目级配置、渠道、路由规则 | **admin** | 401 / 403 |
+| 表态流转（通过 / 驳回，一人一票） | 仅**被指派评审人**（admin 非指派同样 403，无一票定稿权） | 非指派 403「仅被指派评审人可操作」；已表态再投 409「已表态过，不可重复表态」；已终态流转 409「状态不允许该流转」 |
+| 改项目级配置、渠道、路由规则 | **admin**（其中 9 个配置字段与 review-routes 对该项目**项目管理员**开放：路由见 2.4，配置边界见项目访问指南；渠道仍仅 admin） | 401 / 403（名单外项目管理员 404 同形「项目不存在」） |
 
 三条实现纪律（读代码时别绕开）：
 
 - 请求体里的 `authorId` / `source` / `engine` / `role` / `userId` **没有读处**——
   接口上不存在「以他人身份评论」「伪造 AI 评论」「查别人的待办」的表达能力。
-- **权限先于状态**：非指派人看到的一律是 403，不泄露该评审当前处于什么状态。
-- 流转走**条件更新**（`WHERE id AND status`），并发下后到者 `affected=0` → 409。
-  这一层是**状态流转的唯一出口**，不得绕过直接写 `reviews.status`。
+- **校验固定次序**：404「评审不存在」→ 终态 409「状态不允许该流转」→ 403「仅被指派评审人可操作」
+  → 重复表态 409「已表态过，不可重复表态」——终态判定先于指派判定，已定稿的评审对任何人都只回 409。
+- 并发表态以 `SELECT … FOR UPDATE` 行锁串行化（事务内悲观行锁读），同人重复表态由
+  `review_verdicts` 的唯一约束兜底成 409。这一层是**状态流转的唯一出口**，不得绕过直接写 `reviews.status`。
 
 ### 3.3 前端可见性
 
-评审详情页的操作按钮按 `canOperate`（当前用户是 assignee 或 admin）显隐——
+评审详情页的表态按钮按 `canVoteReview`（当前用户在指派名单里）显隐，`voteAvailability` 给出
+不可表态的三态原因文案——终态「评审已定稿」/ 非指派「你不是这笔评审的评审人」/ 已表态「已表态过」。
 这只是**界面显隐**，不是权限本身；权限始终在服务端。
+
+页面还有「评审进度」区：每位被指派评审人一行表态徽标（通过 / 驳回 / 未表态），并给出 X/Y 已通过
+（X = 已通过的票数，Y = 指派名单人数）；评审进入终态后整区只读。
 
 ---
 
@@ -209,7 +235,7 @@ pending ──▶ reviewing ──▶ approved
 
 | 阶段 | 触发时刻 | 收件人 | level |
 |---|---|---|---|
-| `remind`（提醒） | `review_timeout_hours` 后 | 该评审的**被指派评审人** | `info` |
+| `remind`（提醒） | `review_timeout_hours` 后 | **仅尚未表态的被指派评审人**（差集：被指派 − 已表态） | `info` |
 | `escalate`（升级） | `review_timeout_hours + review_escalate_hours` 后 | **全部 admin** | `alert` |
 
 配置入口：`PATCH /admin/projects/:id { "reviewTimeoutHours": 24, "reviewEscalateHours": 24 }`。
@@ -218,6 +244,8 @@ pending ──▶ reviewing ──▶ approved
 - 未配 `reviewEscalateHours` → **升级点 = 提醒点再过同样的时长**（默认就是 24h ⇒ 48h）。
   刻意不把升级降级成「和提醒同时炸」——那样 admin 会被同一条评审连打两次。
 - `level: 'alert'` 的升级提醒**不受静默时段限制**（否则升级会在夜里被静默吃掉）。
+- `remind` 的收件人是**差集**：只催还没表态的被指派人，已表态者不再被催；全员已表态但评审状态
+  尚未更新的竞态窗口，收件人为空 → **静默跳过**。`escalate` 不变：仍发**全平台 admin**、每评审最多一次。
 
 ### 5.2 三条纪律
 
@@ -330,6 +358,9 @@ AI 意见以**预填评论**形式挂在评审页（`source='ai'`），每条带
    影响面接口**恒 200**（`impact IS NULL` → 合成 `level:'unavailable'` + `reason:'尚未计算'`），
    而 diff 接口在 svn 不可达时返回 **503**。同页并存时，别让影响面的 200 掩盖 diff 的 503，
    评审页已分别呈现两种降级。
+8. **admin 无一票定稿权，评审卡死的兜底是 escalate + 调整名单/路由**（对新评审生效）：
+   表态不可撤回（防聚合抖动），错票经他人否决、或调整名单/路由后的新评审纠正；
+   回滚 = 代码回滚即回到单评审人语义，新表（`review_verdicts` / `reviewer_subscription_links`）留库无害。
 
 ---
 
