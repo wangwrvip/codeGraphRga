@@ -14,7 +14,7 @@
 
 ## 3. worker 超时口径
 
-- [ ] 3.1 timeout.processor remind 分支过滤已表态者（只催未表态 assignee）；escalate 不变；单测 + IT 更新（含 full-loop 既有用例适配新流转语义）
+- [x] 3.1 timeout.processor remind 分支过滤已表态者（只催未表态 assignee）；escalate 不变；单测 + IT 更新（含 full-loop 既有用例适配新流转语义）
 
 ## 4. web
 

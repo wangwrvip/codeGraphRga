@@ -1593,7 +1593,7 @@ EOF
 - Consumes: Task 1.1 的 `review_verdicts` 表；既有 `notify.notifyUsers(projectId, userIds, payload, url)` 与 `audit(projectId, detail)`（processor 内既有成员）。
 - Produces: `pendingRemindRecipients(assigneeIds: number[], votedUserIds: number[]): number[]`（纯函数导出，保持 assignee 顺序）。
 
-- [ ] **Step 1: 新增 timeout.processor.spec.ts（红）**
+- [x] **Step 1: 新增 timeout.processor.spec.ts（红）**
 
 ```ts
 // apps/worker/src/review/timeout.processor.spec.ts（新建）
@@ -1665,7 +1665,7 @@ describe('TimeoutProcessor remind/escalate', () => {
 Run: `pnpm exec vitest run apps/worker/src/review/timeout.processor.spec.ts`
 Expected: FAIL（无 `pendingRemindRecipients` 导出；remind 现发全体）
 
-- [ ] **Step 2: 实现（绿）**
+- [x] **Step 2: 实现（绿）**
 
 `apps/worker/src/review/timeout.processor.ts`：
 
@@ -1696,7 +1696,7 @@ escalate 分支零改动。
 Run: `pnpm exec vitest run apps/worker/src/review/timeout.processor.spec.ts`
 Expected: PASS
 
-- [ ] **Step 3: review.int.spec.ts 新增 remind 差集用例并运行**
+- [x] **Step 3: review.int.spec.ts 新增 remind 差集用例并运行**
 
 ```ts
 // apps/worker/test/review.int.spec.ts：接在既有 remind/escalate 用例组之后
@@ -1720,7 +1720,7 @@ it('remind 只催未表态者（D6）：两人评审一人已表态 → 提醒�
 Run: `KB_IT=1 pnpm exec vitest run apps/worker/test/review.int.spec.ts --no-file-parallelism`
 Expected: PASS（全文件绿）
 
-- [ ] **Step 4: full-loop.int.spec.ts 适配新流转语义并运行**
+- [x] **Step 4: full-loop.int.spec.ts 适配新流转语义并运行**
 
 两处改动（`apps/worker/test/full-loop.int.spec.ts`）：
 
@@ -1771,12 +1771,12 @@ it('7. 权限矩阵（多票共识）：anon 401；名单外 403；admin 非指�
 Run: `KB_IT=1 pnpm exec vitest run apps/worker/test/full-loop.int.spec.ts --no-file-parallelism`
 Expected: PASS（全文件绿）
 
-- [ ] **Step 5: 全量单测回归**
+- [x] **Step 5: 全量单测回归**
 
 Run: `pnpm test:unit`
 Expected: 全绿
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add apps/worker/src/review/timeout.processor.ts apps/worker/src/review/timeout.processor.spec.ts apps/worker/test/review.int.spec.ts apps/worker/test/full-loop.int.spec.ts
