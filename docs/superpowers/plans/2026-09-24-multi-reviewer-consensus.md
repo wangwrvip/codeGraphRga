@@ -2057,7 +2057,7 @@ EOF
 - Consumes: 2.1 开放后的 `GET/PUT /admin/projects/:id/review-routes`（项目管理员可用）、既有 `PATCH /admin/projects/:id`（defaultReviewerIds 字段）、既有 `searchAccessUsers`（受限选人）、`p.defaultReviewerIds` 回显（toProjectView 已带）。
 - Produces: `api.ts` 新增 `ReviewRouteItem { pattern: string; reviewerIds: number[]; priority: number }`、`getReviewRoutes(projectId)`、`putReviewRoutes(projectId, routes)`、`updateProjectDefaultReviewers(projectId, defaultReviewerIds)`；4.3 wiring pins 依赖三者均被 SFC 调用。
 
-- [ ] **Step 1: api.ts 增三函数**
+- [x] **Step 1: api.ts 增三函数**
 
 ```ts
 export interface ReviewRouteItem { pattern: string; reviewerIds: number[]; priority: number }
@@ -2076,7 +2076,7 @@ export function updateProjectDefaultReviewers(projectId: number, defaultReviewer
 }
 ```
 
-- [ ] **Step 2: ProjectDetailView.vue 增卡片**
+- [x] **Step 2: ProjectDetailView.vue 增卡片**
 
 模板（「可访问用户」卡之后、`el-collapse` 之前，同款 `v-if="canManage"` 门控）：
 
@@ -2219,7 +2219,7 @@ function errMsg(e: unknown, fallback: string): string {
 
 - `onSearchAccessUsers` 的结果同时写 `reviewerOptions.value = accessOptions.value`（或在选人回调里共用 accessOptions，二选一，保证远程搜索结果进路由下拉）。
 
-- [ ] **Step 3: 新增 project-reviewer-settings-wiring.spec.ts（源文本 pins）**
+- [x] **Step 3: 新增 project-reviewer-settings-wiring.spec.ts（源文本 pins）**
 
 ```ts
 // apps/web/src/views/project-reviewer-settings-wiring.spec.ts（新建；仓内 wiring 范式：readFileSync + 正则）
@@ -2259,17 +2259,17 @@ describe('项目详情评审人设置卡片 wiring（multi-reviewer-consensus）
 Run: `pnpm exec vitest run apps/web/src/views/project-reviewer-settings-wiring.spec.ts`
 Expected: PASS（先写 pin 后改 SFC 时的红→绿按序执行；若 Step 2 已先行，本步为绿并留运行证据）
 
-- [ ] **Step 4: 单测回归**
+- [x] **Step 4: 单测回归**
 
 Run: `pnpm test:unit`
 Expected: 全绿
 
-- [ ] **Step 5: 构建验证**
+- [x] **Step 5: 构建验证**
 
 Run: `pnpm --filter @kb/web build`
 Expected: 绿
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add apps/web/src/api.ts apps/web/src/views/ProjectDetailView.vue apps/web/src/views/project-reviewer-settings-wiring.spec.ts

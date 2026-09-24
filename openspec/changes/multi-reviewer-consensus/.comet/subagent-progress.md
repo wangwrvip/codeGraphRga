@@ -5,15 +5,24 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：Task 4.2（web 项目详情评审人设置卡片）
+## 当前任务：Task 4.3（web 构建与 wiring pins 验收）
 
 - 阶段：准备派发 implementer（BASE=进度提交后 HEAD）
-- 任务面：ProjectDetailView 评审人设置卡片（简单名单 + 可选路由），消费 review-routes GET/PUT（2.1 后 admin+项目管理员可操作）与 PATCH defaultReviewerIds（2.2 后保存自动订阅）
-- 前置齐备：canManage 判定（isAdmin||!!p.value，前置 change 交付）；planReviewerSync 语义（2.2）；4.1 已交付 web 三纯函数范式与 wiring pins 范式
-- OpenSpec 映射：`- [ ] 4.2` web 评审人设置卡片
-- 审查分档预告：web 表单面（风险⑤候选）→ 命中后定档
+- 任务面：三 spec 复跑 + web build 复验 + 条件性提交（纯验收，无新文件）
+- **携带指针（4.2 审查 F1 Ruling）**：删 ProjectDetailView.vue loadRoutes 中 reviewerBase 侧并入一行（修进页假脏；reviewerOptions 并入保留）+ 撤除未使用的 `type ReviewRouteItem` import——两者均落 4.2 已涉文件、随 4.3 提交（brief Step 3 授权）；修复后须复跑卡片 wiring 5 pins + 全量 + build
+- 前置齐备：4.1/4.2 wiring pins 与构建全绿（1102/1102）
+- OpenSpec 映射：`- [ ] 4.3` web 构建与 wiring pins 验收
+- 审查分档预告：验收面 + 两处小修 → sonnet（若修复引发新偏差再升档）
 
 ## 已完成任务
+
+### Task 4.2 ✅（2026-09-24）
+- 提交：d697ed2（单笔 4 文件：api.ts +20 / SFC +123−1 / project-reviewer-settings-wiring.spec 新建 +32 / project-entry-wiring.spec +5−3 跨 change pin 连带）
+- 审查：DONE_WITH_CONCERNS + 跨 change pin + brief 类型缺陷 → sonnet 任务级审查 **APPROVED**（0 阻断；4 偏差全认可、计数 pin 改后仍精确 toBe(4)、1102 复算、4 文件零夹带全独立复现）
+- 证据：RED 3F|2P（三先已命中 pin 父提交 blob 实测）→ GREEN 5/5 + 全量 1102（1097+5）+ build 绿（TS2322×2 修正后）
+- **IMPORTANT F1（brief 自带，Ruling 并入 4.3）**：loadRoutes 并入 reviewerBase 致进页假脏（dirty 基准被污染；无数据危害 sameIdSet 兜底）→ 4.3 删并入一行 + 撤 unused import
+- 遗留：M1 报告行文误计（5→4 断言）/ M2 路由 el-select 搜索后 #uid 退化裸 id（同源留档）/ INFO ×4（④import 撤除归 4.3）
+- 勾选验证：task-checkoff 3 项 PASS（Step 1/2/3 唯一文本）+ Step 4/5/6 行号直检（memory 1c）；进度提交见 git log
 
 ### Task 4.1 ✅（2026-09-24）
 - 提交：013d615（主体五文件 +201/−43）+ 2bbd009（附带：1.3 MINOR-1 注释修正纯注释零行为）
