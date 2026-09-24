@@ -100,11 +100,13 @@ d('项目可访问用户名单管理 GET/PUT /admin/projects/:id/access（集成
     expect((list.body as Array<{ slug: string }>).map((x) => x.slug)).not.toContain('it-paa-proj');
   });
 
-  it('非管理员调用 → 403 且不产生任何副作用（delta spec「非管理员调用」）', async () => {
+  it('名单外用户调用 → 404 与「项目不存在」同形且不产生任何副作用（delta spec「名单外用户调用」）', async () => {
     const g = await req().get(`/admin/projects/${pid}/access`).set('Cookie', userACookie);
-    expect(g.status).toBe(403);
+    expect(g.status).toBe(404);
+    expect(g.body).toEqual({ statusCode: 404, message: '项目不存在' });
     const p = await req().put(`/admin/projects/${pid}/access`).set('Cookie', userACookie).send({ userIds: [aId] });
-    expect(p.status).toBe(403);
+    expect(p.status).toBe(404);
+    expect(p.body).toEqual({ statusCode: 404, message: '项目不存在' });
     const n = await ds.query(`SELECT count(*)::int AS n FROM project_user_access WHERE project_id=$1`, [pid]);
     expect((n[0] as { n: number }).n).toBe(0);
   });
@@ -210,5 +212,28 @@ d('项目可访问用户名单管理 GET/PUT /admin/projects/:id/access（集成
     expect(r.body).toEqual({ users: [] });
     const n = await ds.query(`SELECT count(*)::int AS n FROM project_user_access WHERE project_id=$1`, [pid]);
     expect((n[0] as { n: number }).n).toBe(0);
+  });
+
+  // —— project-admin-delegation：项目管理员维护名单（delta spec「项目管理员维护名单/移除自己」）——
+  it('A（项目管理员）PUT {B,C} → 语义与 admin 一致；审计 actor=A；A 自移出后立即失权、订阅级联清除', async () => {
+    // 前置：admin 恢复名单 {A,B}，并给 A 建一条本项目订阅（级联删除的靶子）
+    await req().put(`/admin/projects/${pid}/access`).set('Cookie', adminCookie).send({ userIds: [aId, bId] });
+    await ds.query(`INSERT INTO subscriptions (user_id, project_id, path_pattern) VALUES ($1, $2, '')`, [aId, pid]);
+
+    const r = await req().put(`/admin/projects/${pid}/access`).set('Cookie', userACookie).send({ userIds: [bId, cId] });
+    expect(r.status).toBe(200);
+    expect((r.body.users as Array<{ userId: number }>).map((u) => u.userId).sort()).toEqual([bId, cId].sort());
+
+    // 审计记录操作者为项目管理员 A（白名单字段，无敏感材料）
+    const audit = (await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='project-access' ORDER BY id DESC LIMIT 1`, [pid],
+    )) as Array<{ detail: Record<string, unknown> }>;
+    expect(audit[0].detail.actor).toEqual({ id: aId, username: 'it-paa-a', role: 'user' });
+
+    // A 自移出：立即失权（详情 404 同形）+ 订阅级联清除
+    expect((await req().get(`/projects/${pid}`).set('Cookie', userACookie)).status).toBe(404);
+    const n = await ds.query(`SELECT count(*)::int AS n FROM subscriptions WHERE user_id=$1 AND project_id=$2`, [aId, pid]);
+    expect((n[0] as { n: number }).n).toBe(0);
+    // 收尾：admin 恢复 {A,B,C} 之外的干净态不必要——afterAll 按前缀清库
   });
 });

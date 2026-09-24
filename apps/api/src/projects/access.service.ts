@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import type { DataSource } from 'typeorm';
 import { writeAudit } from '@kb/kb-core';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import type { SessionUser } from '../auth/sessions.guard';
 
 /** 名单一行（GET/PUT 共用出口形状）：只有 id/用户名/加入时间，无任何敏感字段 */
 export interface AccessUserItem {
@@ -41,8 +42,9 @@ export class AccessService {
     return this.selectUsers(this.ds, projectId);
   }
 
-  /** 整体替换：先全校验，再在一个事务里 精确增删 + 级联删订阅 + 审计（design §5.1/§5.2/§5.3） */
-  async replace(projectId: number, rawUserIds: unknown): Promise<AccessView> {
+  /** 整体替换：先全校验，再在一个事务里 精确增删 + 级联删订阅 + 审计（design §5.1/§5.2/§5.3）。
+   *  actor（project-admin-delegation design §5）：操作者标识进审计 detail——admin 与项目管理员可追责区分。 */
+  async replace(projectId: number, rawUserIds: unknown, actor: SessionUser): Promise<AccessView> {
     await this.requireProject(projectId);
     const userIds = parseUserIds(rawUserIds);
     await this.requireUsers(userIds);
@@ -76,10 +78,11 @@ export class AccessService {
         await mgr.query(`DELETE FROM subscriptions WHERE project_id=$1 AND user_id = ANY($2)`, [projectId, removedIds]);
       }
 
-      // 审计（硬约束 1：detail 白名单只有 id/username）
+      // 审计（硬约束 1：detail 白名单 {action, actor:{id,username,role}, added, removed}——无敏感材料）
       const addedNames = await this.namesOf(mgr as unknown as DataSource, addedIds);
       await writeAudit(mgr, projectId, 'project-access', 'ok', {
         action: 'set',
+        actor: { id: actor.id, username: actor.username, role: actor.role },
         added: addedIds.map((id) => ({ id, username: addedNames.get(id) ?? '' })),
         removed: removed.map((r) => ({ id: r.user_id, username: r.username })),
       });

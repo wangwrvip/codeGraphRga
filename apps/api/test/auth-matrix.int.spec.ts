@@ -377,4 +377,20 @@ d('delegation 矩阵（集成）：管理面委托 × admin/名单内/名单外�
     expect(r.status).toBe(200);
     expect(r.body.name).toBe('委托矩阵项目（admin 改名）');
   });
+
+  // —— 2.3：名单面开放 ——
+  it.each([
+    ['GET :id/access', (c: string) => req().get(`/admin/projects/${pid}/access`).set('Cookie', c)],
+    ['PUT :id/access', (c: string) => req().put(`/admin/projects/${pid}/access`).set('Cookie', c).send({ userIds: [] })],
+  ] as Array<[string, (c: string) => request.Test]>)('%s：u2（名单外）→ 404 逐字同形且无副作用', async (_n, doReq) => {
+    assertNotFound(await doReq(u2Cookie));
+    const n = await ds.query(`SELECT count(*)::int AS n FROM project_user_access WHERE project_id=$1`, [pid]);
+    expect((n[0] as { n: number }).n).toBe(1); // 名单仍只有 u1（PUT 被 404 拦住，未清空）
+  });
+
+  it('u1（项目管理员）GET :id/access → 200 回显当前名单', async () => {
+    const r = await req().get(`/admin/projects/${pid}/access`).set('Cookie', u1Cookie);
+    expect(r.status).toBe(200);
+    expect((r.body.users as Array<{ username: string }>).map((u) => u.username)).toEqual(['it-dlg-u1']);
+  });
 });
