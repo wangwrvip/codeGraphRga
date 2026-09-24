@@ -1396,7 +1396,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 - Consumes: 2.x/3.x 交付的最终行为。
 - Produces: 面向管理员与项目管理员的使用说明（zh-CN）。
 
-- [ ] **Step 1: 更新文档**——按节改动：
+- [x] **Step 1: 更新文档**——按节改动：
 
   1a. 文件头「对应实现/入口」段：实现清单补 `apps/api/src/sync/sync.controller.ts`（管理面委托挂载）与受限选人端点；入口描述改为「项目详情页右侧『项目资料』→『可访问用户』（admin 与项目管理员可见可操作）」；对应能力补 `kb-admin-management`（change `project-admin-delegation`）。
 
@@ -1422,12 +1422,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
 
   1e. 文末追加一节「项目管理员开放面速查」：一张「开放 / 仅 admin」两列表格（开放：sync、reindex、events、9 配置字段、名单读写、受限选人；仅 admin：import、创建/删除、name/svnUrl/credentials/hookToken、review-routes、全局用户管理），并注明「多人评审全票通过语义、review-routes 管理 UI 属后续独立 change」。
 
-- [ ] **Step 2: 校对**
+- [x] **Step 2: 校对**
 
   Run: 通读全文确认无残留「仅 admin 可见可操作」旧口径（`grep -n '仅 admin' docs/kb-platform/project-access-guide.md` 逐条确认是刻意保留的句子，如基础设施字段段）。
   Expected: 口径一致。
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**（task 4.3 交付提交：1320fa9）
 
   ```bash
   git add docs/kb-platform/project-access-guide.md
