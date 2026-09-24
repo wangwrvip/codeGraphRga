@@ -16,10 +16,11 @@ const d = describe.skipIf(!RUN);
  * 本文件不需要 Nest app，只留 DataSource。
  */
 d('reviewer-consensus schema（真库）', () => {
-  const tmp = mkdtempSync(join(tmpdir(), 'kb-reviewer-consensus-'));
+  let tmp: string;
   let ds: DataSource;
 
   beforeAll(async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'kb-reviewer-consensus-'));
     process.env.KB_PG_DB = 'kb_test';
     process.env.KB_PRODUCTS_ROOT = tmp;   // 本任务不碰 svn，绝不写真实 products/
     process.env.KB_MASTER_KEY = Buffer.alloc(32, 11).toString('base64');
