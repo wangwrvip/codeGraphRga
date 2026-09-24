@@ -8,7 +8,7 @@
 
 ## 2. 评审人设置面（API）
 
-- [ ] 2.1 review-routes GET/PUT 开放项目管理员：方法级 `@Roles('admin','user')` + `ProjectAccessGuard` 挂载，名单外 404 同形；PUT 补审计（actor + 增删规则摘要白名单，无敏感材料）；校验口径（pattern 同源、用户存在性、条数上限）不变；单测 + IT
+- [x] 2.1 review-routes GET/PUT 开放项目管理员：方法级 `@Roles('admin','user')` + `ProjectAccessGuard` 挂载，名单外 404 同形；PUT 补审计（actor + 增删规则摘要白名单，无敏感材料）；校验口径（pattern 同源、用户存在性、条数上限）不变；单测 + IT
 - [ ] 2.2 评审人设置保存的自动订阅同步：默认名单（PATCH `defaultReviewerIds`）与路由（PUT review-routes）两写入口在服务层同步维护系统代建订阅（新进者幂等补订、移出者仅删代建订阅、用户自建不动）；失败不阻塞保存（告警）；单测 + IT
 - [ ] 2.3 三账号集成矩阵：admin/项目管理员/名单外 × 路由读写、名单保存、订阅同步生效、名单外 404 同形 diff 为空
 

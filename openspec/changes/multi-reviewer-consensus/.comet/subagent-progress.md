@@ -5,14 +5,21 @@
 - ledger：.superpowers/sdd/2026-09-24-multi-reviewer-consensus/progress.md
 - 基线：11 failed / 425 passed / 2 skipped（与既往同集，清单在 ledger；对账口径=失败集不得扩大）
 
-## 当前任务：Task 2.1（review-routes 权限开放 + 审计入业务事务）
+## 当前任务：Task 2.2（订阅同步：replace 成功后事务外同步 reviewer_subscription_links）
 
 - 阶段：brief 提取与 implementer 派发中
-- OpenSpec 映射：`- [ ] 2.1 PUT /admin/projects/:id/review-routes` 开放给项目管理员（admin∨名单）+ 审计
-- 关键口径（裁定记录）：校验口径不变（写侧重复 id 拒绝/去重已裁定延后至 verify 报告清单）；2.2 依赖本任务的审计挂载点（顺序 2.1→2.2）
-- 中间态预期红：review-routes.int.spec.ts 在 1.2 后为红，本任务后应恢复绿
+- OpenSpec 映射：`- [ ] 2.2` 评审人订阅同步
+- 接入点（2.1 已预留）：review-routes.service.ts replace 的 `return this.list(projectId);` 之前（订阅同步在事务外）；SessionUser 源 `../auth/sessions.guard`
+- 顺序依赖：2.1 审计挂载已完成（勿动）；2.3 三账号矩阵依赖本任务生效
 
 ## 已完成任务
+
+### Task 2.1 ✅（2026-09-24）
+- 提交：9889824（单笔 5 文件 +153/−14：kb-core AuditKind + service/controller/spec + IT）
+- 审查：风险①②⑤命中 → opus 任务级审查 **APPROVED**（0 CRITICAL/IMPORTANT；鉴权链路+审计事务性+防枚举专项核过；5 偏差全采纳；IT 4 处红形态归因逐条核实）
+- 证据：RED 3/3 → GREEN 3/3 + IT 15/15（中间态预期红恢复绿）+ 全量 1074 绿 + 双包 tsc 过
+- 遗留：MINOR-1 TOCTOU（低频管理面，无动作）；MINOR-2 [7]→[7,7] diff 盲区（与写侧重复 id 延后项同根，verify 报告一并记）
+- 勾选验证：task-checkoff 3 项 PASS（Step 1/2/3）+ 行号直检 2 项（Step 4 ×2、Step 5 ×11，memory 1c）
 
 ### Task 1.1 ✅（2026-09-24）
 - 提交：c1b99f5（实现）+ 90b42e2（review-fix）+ 759aedd（勾选）

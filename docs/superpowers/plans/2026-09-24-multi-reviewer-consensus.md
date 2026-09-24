@@ -923,7 +923,7 @@ EOF
 - Consumes: `writeAudit(mgr, projectId, kind, status, detail)`（`@kb/kb-core`，签名以包内现形为准——grep `writeAudit` 确认参数序）；`ProjectAccessGuard`（`../projects/access.guard`，方法级挂载先例 `ProjectsController.update`）；`SessionUser` 类型（与 sync.controller 同一 import 源）。
 - Produces: `ReviewRoutesService.replace(projectId: number, routes: unknown, actor: SessionUser): Promise<RouteInput[]>`（**新增第三参**）；`AuditKind` 联合含 `'review-routes'`。Task 2.2 在 replace 内追加订阅同步、Task 4.2 web `putReviewRoutes` 调同端点。
 
-- [ ] **Step 1: 新增 review-routes.service.spec.ts（红）**
+- [x] **Step 1: 新增 review-routes.service.spec.ts（红）**
 
 ```ts
 // apps/api/src/notifications/review-routes.service.spec.ts（新建）
@@ -1002,7 +1002,7 @@ describe('ReviewRoutesService.replace 审计（task 2.1）', () => {
 Run: `pnpm exec vitest run apps/api/src/notifications/review-routes.service.spec.ts`
 Expected: FAIL（replace 无第三参、无审计）
 
-- [ ] **Step 2: 实现（AuditKind + service + controller）**
+- [x] **Step 2: 实现（AuditKind + service + controller）**
 
 `packages/kb-core/src/audit.ts`：AuditKind 联合追加一个成员（带注释）：
 
@@ -1082,7 +1082,7 @@ import { ProjectAccessGuard } from '../projects/access.guard';
 Run: `pnpm exec vitest run apps/api/src/notifications/review-routes.service.spec.ts`
 Expected: PASS
 
-- [ ] **Step 3: 适配 review-routes.int.spec.ts（新流转语义 + 开放面 + 审计）**
+- [x] **Step 3: 适配 review-routes.int.spec.ts（新流转语义 + 开放面 + 审计）**
 
 按三组改动（同一文件、本任务一并完成并提交，保证文件全绿）：
 
@@ -1144,12 +1144,12 @@ it('PUT 写审计行：kind=review-routes，白名单 detail，无敏感字样',
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/review-routes.int.spec.ts --no-file-parallelism`
 Expected: PASS（全文件绿）
 
-- [ ] **Step 4: 全量单测回归**
+- [x] **Step 4: 全量单测回归**
 
 Run: `pnpm test:unit`
 Expected: 全绿（kb-core audit 联合扩展不破坏既有用法）
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add packages/kb-core/src/audit.ts apps/api/src/notifications/review-routes.service.ts apps/api/src/notifications/review-routes.service.spec.ts apps/api/src/notifications/review-routes.controller.ts apps/api/test/review-routes.int.spec.ts
