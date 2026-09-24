@@ -2,7 +2,7 @@
 
 ## 1. 数据模型与共识状态机
 
-- [ ] 1.1 新增逐人表态表 migration 与实体（列集、唯一约束、索引按 Design Doc），含订阅「系统代建」标记所需的最小 schema 变更；`reviews`/`review_routes` 既有列不动
+- [x] 1.1 新增逐人表态表 migration 与实体（列集、唯一约束、索引按 Design Doc），含订阅「系统代建」标记所需的最小 schema 变更；`reviews`/`review_routes` 既有列不动
 - [ ] 1.2 `POST /reviews/:id/transition` 改造为逐人表态聚合：个人表态落库、全票通过置 approved、任一驳回立即 rejected、首个表态隐式进入 reviewing、权限收敛为仅 assignee（admin 越权 403、非指派 403 不泄露状态、重复表态 409）、终态副作用（结果通知 + 超时任务撤销）沿用；状态机纯函数与单测同步
 - [ ] 1.3 评审读面带逐人表态进度：详情接口返回每名 assignee 的表态状态与 X/Y 计数；列表项口径按 Design Doc；单测覆盖
 

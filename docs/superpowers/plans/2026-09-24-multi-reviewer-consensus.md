@@ -73,7 +73,7 @@ base-ref: ebbd4f07af65643adf5fb2e953c2fede2690c220
 - Consumes: 既有 `ReviewEntity`/`UserEntity`/`ProjectEntity`（FK 目标表）。
 - Produces: `ReviewVerdictEntity`（表 `review_verdicts`，列 id/reviewId/userId/verdict/createdAt）、`ReviewerSubscriptionLinkEntity`（表 `reviewer_subscription_links`，列 id/projectId/userId/source/ownsSubscription/createdAt）；Task 1.2/2.2 经 `@kb/db` import 这两个实体。
 
-- [ ] **Step 1: 写实体元数据单测（红）**
+- [x] **Step 1: 写实体元数据单测（红）**
 
 ```ts
 // packages/db/src/entities/reviewer-consensus.spec.ts（新建）
@@ -114,12 +114,12 @@ describe('reviewer-consensus 实体元数据', () => {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `pnpm exec vitest run packages/db/src/entities/reviewer-consensus.spec.ts`
 Expected: FAIL（两个实体文件尚不存在，import 报错）
 
-- [ ] **Step 3: 写 migration + 两个实体并注册**
+- [x] **Step 3: 写 migration + 两个实体并注册**
 
 ```ts
 // packages/db/src/migrations/1760000000010-ReviewerConsensus.ts（新建；SQL 与 Design §2 逐字一致）
@@ -217,12 +217,12 @@ export class ReviewerSubscriptionLinkEntity {
 1. `packages/db/src/data-source.ts`：import `ReviewerConsensus1760000000010`，按时间戳顺序追加进 migrations 数组（与既有 migration 条目同款写法）。
 2. `packages/db/src/entities/index.ts`：追加 `export * from './review-verdict.entity';` 与 `export * from './reviewer-subscription-link.entity';`，并把两个实体类加入该文件的 entities 数组（漏加 = api 侧 DI 装配失败）。
 
-- [ ] **Step 4: 运行单测转绿**
+- [x] **Step 4: 运行单测转绿**
 
 Run: `pnpm exec vitest run packages/db/src/entities/reviewer-consensus.spec.ts`
 Expected: PASS（3 用例全绿）
 
-- [ ] **Step 5: 写并运行 schema IT**
+- [x] **Step 5: 写并运行 schema IT**
 
 ```ts
 // apps/api/test/reviewer-consensus-schema.int.spec.ts（新建）
@@ -279,7 +279,7 @@ describe('reviewer-consensus schema（真库）', () => {
 Run: `KB_IT=1 pnpm exec vitest run apps/api/test/reviewer-consensus-schema.int.spec.ts --no-file-parallelism`
 Expected: PASS（migration 已跑，真库断言全绿）
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add packages/db/src/migrations/1760000000010-ReviewerConsensus.ts packages/db/src/entities/review-verdict.entity.ts packages/db/src/entities/reviewer-subscription-link.entity.ts packages/db/src/entities/reviewer-consensus.spec.ts packages/db/src/data-source.ts packages/db/src/entities/index.ts apps/api/test/reviewer-consensus-schema.int.spec.ts
