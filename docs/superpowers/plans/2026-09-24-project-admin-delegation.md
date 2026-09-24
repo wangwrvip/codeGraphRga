@@ -920,7 +920,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   - `UsersService.listForPicker(q?: string): Promise<UserPickerItem[]>`（trim + ILIKE + ORDER BY id + LIMIT 50；**不含** email/role/disabled）
   - `GET /admin/projects/:id/access/users?q=` → `UserPickerItem[]`（守卫同名单面：admin ∨ 名单内；名单外 404 同形）——web 任务 3.2 的 `searchAccessUsers` 依赖此形状。
 
-- [ ] **Step 1: 写失败单测**——新建 `apps/api/src/users/users.picker.spec.ts`：
+- [x] **Step 1: 写失败单测**——新建 `apps/api/src/users/users.picker.spec.ts`：
   ```ts
   import 'reflect-metadata';
   import type { DataSource } from 'typeorm';
@@ -973,12 +973,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 2: 跑单测确认失败**
+- [x] **Step 2: 跑单测确认失败**
 
   Run: `pnpm vitest run apps/api/src/users/users.picker.spec.ts`
   Expected: FAIL——`listForPicker` 不是函数。
 
-- [ ] **Step 3: 实现 service**——`apps/api/src/users/users.service.ts`：
+- [x] **Step 3: 实现 service**——`apps/api/src/users/users.service.ts`：
 
   3a. `UserAdminItem` interface 之后新增：
   ```ts
@@ -1010,12 +1010,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   }
   ```
 
-- [ ] **Step 4: 跑单测确认通过**
+- [x] **Step 4: 跑单测确认通过**
 
   Run: `pnpm vitest run apps/api/src/users/users.picker.spec.ts`
   Expected: PASS。
 
-- [ ] **Step 5: 模块装配**——`apps/api/src/projects/projects.module.ts`：
+- [x] **Step 5: 模块装配**——`apps/api/src/projects/projects.module.ts`：
   ```ts
   import { Module } from '@nestjs/common';
   import { DbModule } from '../bootstrap/db.module';
@@ -1035,7 +1035,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   ```
   （users.module.ts 已 `exports: [UsersService]`，确认后不改。）
 
-- [ ] **Step 6: 控制器加路由**——`apps/api/src/projects/access.controller.ts`：
+- [x] **Step 6: 控制器加路由**——`apps/api/src/projects/access.controller.ts`：
   import 区补 `Query`（并入第 1 行 common import）与 UsersService：
   ```ts
   import { UsersService, type UserPickerItem } from '../users/users.service';
@@ -1059,7 +1059,7 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   }
   ```
 
-- [ ] **Step 7: delegation describe 追加**（2.3 用例之后）：
+- [x] **Step 7: delegation describe 追加**（2.3 用例之后）：
   ```ts
   // —— 2.4：受限选人 ——
   it('u1 GET :id/access/users?q=it-dlg → 200；行形状收敛为 {id, username}（无 role/email/disabled）', async () => {
@@ -1081,12 +1081,12 @@ base-ref: 1667fedd68d124c8321f887c59b7ba84fe4e7b84
   });
   ```
 
-- [ ] **Step 8: 跑集成确认通过**
+- [x] **Step 8: 跑集成确认通过**
 
   Run: `KB_IT=1 pnpm vitest run apps/api/test/auth-matrix.int.spec.ts apps/api/test/users-admin.int.spec.ts --no-file-parallelism`
   Expected: PASS（users-admin 的「user GET /admin/users → 403」不受影响——全局用户管理不动）。
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
   ```bash
   git add apps/api/src/users/users.service.ts apps/api/src/users/users.picker.spec.ts \
