@@ -120,7 +120,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRoute } from 'vue-router';
-import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, updateProjectAiConfig, updateProjectDefaultReviewers, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem, type ReviewRouteItem } from '../api';
+import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, updateProjectAiConfig, updateProjectDefaultReviewers, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
@@ -327,10 +327,9 @@ async function loadRoutes(): Promise<void> {
   try {
     const routes = await getReviewRoutes(Number(id));
     routeDraft.value = routes.map((r) => ({ pattern: r.pattern, ids: [...r.reviewerIds], priority: r.priority }));
-    // 已在规则里的成员并入选人池与 username 基准（受限选人只按搜索拉取，覆盖不了存量 id）
+    // 已在规则里的成员并入选人池（受限选人只按搜索拉取，覆盖不了存量 id）；不并入名单 dirty 基准，避免路由含名单外成员时进页即假脏（task 4.2 审查 F1）
     for (const r of routes) {
       for (const uid of r.reviewerIds) {
-        if (!reviewerBase.value.some((u) => u.id === uid)) reviewerBase.value = [...reviewerBase.value, { id: uid, username: `#${uid}` }];
         if (!reviewerOptions.value.some((u) => u.id === uid)) reviewerOptions.value = [...reviewerOptions.value, { id: uid, username: `#${uid}` }];
       }
     }

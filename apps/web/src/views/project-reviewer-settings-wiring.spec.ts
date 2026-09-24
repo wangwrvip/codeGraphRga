@@ -29,4 +29,9 @@ describe('项目详情评审人设置卡片 wiring（multi-reviewer-consensus）
   it('服务端中文错误经 response.data.message 回显', () => {
     expect(src).toMatch(/response\?\.data\?\.message/);
   });
+  it('loadRoutes 不写 reviewerBase（假脏守卫：reviewerBase 兼任保存名单 dirty 基准，路由成员并入会进页即假脏）', () => {
+    const fn = src.match(/async function loadRoutes[\s\S]*?\n}/)?.[0];
+    expect(fn).toBeDefined();
+    expect(fn).not.toContain('reviewerBase');
+  });
 });
