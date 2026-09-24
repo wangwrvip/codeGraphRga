@@ -8,14 +8,26 @@
         <el-tag :type="STATUS_TAG[detail.review.status] ?? 'info'">{{ statusLabel(detail.review.status) }}</el-tag>
       </template>
       <span style="flex: 1"></span>
-      <!-- 客户端显隐**只是体验**：服务端对每一笔评审独立判定「非指派人且非 admin → 403」，
-           前端隐藏按钮只是不给出一个必然失败的按钮，不作为鉴权依据。 -->
-      <template v-if="detail && canOperate">
-        <el-button v-if="detail.review.status === 'pending'" type="primary" @click="doTransition('reviewing')">开始评审</el-button>
-        <el-button v-if="detail.review.status === 'reviewing'" type="success" @click="doTransition('approved')">通过</el-button>
-        <el-button v-if="detail.review.status === 'reviewing'" type="danger" @click="doTransition('rejected')">驳回</el-button>
+      <!-- 客户端显隐**只是体验**：服务端对每一笔评审独立判定「非指派 → 403 仅被指派评审人可操作」
+           （admin 也不例外），前端隐藏按钮只是不给出一个必然失败的按钮，不作为鉴权依据。
+           1.2 后流转词表只收 approved/rejected（无「开始」语义），表态即投票。 -->
+      <template v-if="detail && vote.canVote">
+        <el-button type="success" :loading="voting" @click="doVote('approved')">通过</el-button>
+        <el-button type="danger" :loading="voting" @click="doVote('rejected')">驳回</el-button>
       </template>
+      <span v-else-if="detail && !vote.canVote && vote.reason" class="loc">{{ vote.reason }}</span>
     </div>
+
+    <!-- 评审进度（逐人表态一览）：行序 = 名单序（api 按用户 id 升序）；终态后本区只读，
+         表态按钮随 vote.canVote=false 自然消失，不需要额外分支。 -->
+    <el-descriptions v-if="detail" :column="1" border size="small" class="verdicts">
+      <el-descriptions-item label="评审进度">{{ progress.approved }}/{{ progress.total }} 已通过</el-descriptions-item>
+      <el-descriptions-item v-for="row in progress.rows" :key="row.userId" :label="row.username">
+        <el-tag size="small" :type="row.verdict === 'approved' ? 'success' : row.verdict === 'rejected' ? 'danger' : 'info'">
+          {{ row.verdict === 'approved' ? '已通过' : row.verdict === 'rejected' ? '已驳回' : '未表态' }}
+        </el-tag>
+      </el-descriptions-item>
+    </el-descriptions>
 
     <el-alert v-if="loadError" type="error" :title="loadError" :closable="false" show-icon />
     <el-alert v-if="opError" type="error" :title="opError" :closable="false" show-icon style="margin-top: 6px" />
@@ -64,7 +76,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 import {
   addReviewComment, api, fetchCommitImpact, fetchReview, fetchReviewComments,
@@ -75,7 +87,7 @@ import ImpactPanel from '../components/ImpactPanel.vue';
 import ReviewCommentList from '../components/ReviewCommentList.vue';
 import ReviewFilesPanel from '../components/ReviewFilesPanel.vue';
 import { authState, ensureAuthState } from '../auth-state';
-import { canOperateReview, impactSectionState, statusLabel } from './review-view-model';
+import { canVoteReview, impactSectionState, statusLabel, verdictProgress, voteAvailability } from './review-view-model';
 
 const STATUS_TAG: Record<string, string> = { pending: 'warning', reviewing: '', approved: 'success', rejected: 'danger' };
 
@@ -106,7 +118,19 @@ const myId = ref<number | null>(null);
 const anchor = ref<{ path: string; line: number } | null>(null);
 const commentBody = ref('');
 
-const canOperate = computed(() => canOperateReview(detail.value?.review.assigneeIds ?? [], myId.value, authState.role));
+/** 我的表态：detail.verdicts 里 userId 是我的那行（api 只有已落票的行）；未表态/未登录为 null */
+const myVerdict = computed(() => detail.value?.verdicts.find((v) => v.userId === myId.value)?.verdict ?? null);
+const vote = computed(() => voteAvailability({
+  status: detail.value?.review.status ?? '',
+  isAssignee: canVoteReview(detail.value?.review.assigneeIds ?? [], myId.value),
+  myVerdict: myVerdict.value,
+}));
+const progress = computed(() => verdictProgress({
+  assigneeIds: detail.value?.review.assigneeIds ?? [],
+  assignees: detail.value?.assignees ?? [],
+  verdicts: detail.value?.verdicts ?? [],
+}));
+const voting = ref(false);
 const impactState = computed(() => impactSectionState({ loading: impactLoading.value, impact: impact.value }));
 /** AI 意见区为空时的说明：`ai_state` 本身就说明了「是没跑还是跑不出来」 */
 const aiEmptyText = computed(() => {
@@ -239,21 +263,35 @@ async function submitAtTarget(target: { path: string; line: number; body: string
   await postComment(target, target.body);
 }
 
-async function doTransition(to: 'reviewing' | 'approved' | 'rejected'): Promise<void> {
-  opError.value = '';
+/**
+ * 表态的唯一出口（multi-reviewer-consensus）：通过/驳回各一枚按钮，确认框可附一条整体评论
+ * （留空就不带 comment）。403/409 的服务端文案（「仅被指派评审人可操作」「已表态过，不可
+ * 重复表态」「状态不允许该流转」）经 `response.data.message` 原样回显，不做本地二次文案——
+ * 本地措辞与服务端拒绝原因一旦各自表述，用户就无法对上哪条规则拦了他。
+ */
+async function doVote(to: 'approved' | 'rejected'): Promise<void> {
   try {
-    await transitionReview(reviewId, to);
+    const { value } = await ElMessageBox.prompt('可附整体评论（可留空）', to === 'approved' ? '通过' : '驳回', {
+      confirmButtonText: to === 'approved' ? '通过' : '驳回',
+      cancelButtonText: '取消',
+      inputType: 'textarea',
+    });
+    voting.value = true;
+    await transitionReview(reviewId, to, value?.trim() || undefined);
     await loadDetail();
   } catch (e) {
-    // 403 是权威判定（本页只是隐藏了按钮）；409 是并发下状态已被他人流转
-    const status = (e as { response?: { status?: number } }).response?.status;
-    opError.value = status === 403 ? '没有权限操作这笔评审' : status === 409 ? '状态已被他人流转，请刷新' : '操作失败';
+    if (e === 'cancel' || e === 'close') return;   // 用户取消确认框
+    const msg = (e as { response?: { data?: { message?: string } } }).response?.data?.message;
+    ElMessage.error(msg || '表态失败');
+  } finally {
+    voting.value = false;
   }
 }
 </script>
 
 <style scoped>
 .head { display: flex; align-items: center; gap: 10px; }
+.verdicts { margin-bottom: 10px; }
 .section-title { margin: 14px 0 6px; color: #57606a; font-size: 13px; }
 /* AI 引擎切换条：与下方 AI 意见区同一组的「操作面」，浅底横条与页面其它工具条同款视觉 */
 .ai-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 8px;

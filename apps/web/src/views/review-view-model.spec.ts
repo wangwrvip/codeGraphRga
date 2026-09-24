@@ -4,7 +4,7 @@ import {
   anchorTargets,
   buildFileTree,
   buildReviewsQuery,
-  canOperateReview,
+  canVoteReview,
   collectDirPaths,
   commentsAt,
   diffFilesToItems,
@@ -20,6 +20,8 @@ import {
   parseAnchorInput,
   splitComments,
   statusLabel,
+  verdictProgress,
+  voteAvailability,
 } from './review-view-model';
 
 const comment = (over: Partial<ReviewComment>): ReviewComment => ({
@@ -28,26 +30,59 @@ const comment = (over: Partial<ReviewComment>): ReviewComment => ({
 });
 
 describe('评审页派生逻辑', () => {
-  describe('状态操作按钮的体验层显隐', () => {
-    it('指派人看得到操作按钮', () => {
-      expect(canOperateReview([7, 8], 8, 'user')).toBe(true);
+  /**
+   * 逐人表态（multi-reviewer-consensus）：1.2 后 transition 只收 approved/rejected，
+   * 「开始评审」废止——按钮显隐不再看角色，只看「我在不在指派名单」（服务端对非指派
+   * 一律 403，admin 也不例外）；展示层只是不给出一个必然失败的按钮。
+   */
+  describe('canVoteReview', () => {
+    it('在名单内且已登录 → true；未登录/不在名单 → false（无角色参数）', () => {
+      expect(canVoteReview([7, 8], 7)).toBe(true);
+      expect(canVoteReview([7, 8], null)).toBe(false);
+      expect(canVoteReview([7, 8], 99)).toBe(false);
+      expect(canVoteReview([], 7)).toBe(false);
     });
+  });
 
-    it('admin 即使不是指派人也看得到', () => {
-      expect(canOperateReview([7], 99, 'admin')).toBe(true);
+  describe('verdictProgress', () => {
+    const input = {
+      assigneeIds: [7, 8, 9],
+      assignees: [{ id: 7, username: 'ra' }, { id: 8, username: 'rb' }],
+      verdicts: [{ userId: 7, username: 'ra', verdict: 'approved' as const }],
+    };
+    it('merge 表态与名单，未表态者 fallback 名单名再 fallback #id', () => {
+      const p = verdictProgress(input);
+      expect(p.total).toBe(3);
+      expect(p.approved).toBe(1);
+      expect(p.rows).toEqual([
+        { userId: 7, username: 'ra', verdict: 'approved' },
+        { userId: 8, username: 'rb', verdict: 'none' },
+        { userId: 9, username: '#9', verdict: 'none' },
+      ]);
     });
-
-    it('非指派人且非 admin 看不到（服务端仍会 403，这里只是不给出必然失败的按钮）', () => {
-      expect(canOperateReview([7], 8, 'user')).toBe(false);
+    it('空表态 → 全 none，X/Y 为 0/3', () => {
+      const p = verdictProgress({ ...input, verdicts: [] });
+      expect(p).toMatchObject({ total: 3, approved: 0 });
+      expect(p.rows.every((r) => r.verdict === 'none')).toBe(true);
     });
+  });
 
-    it('未登录（没有 me）且非 admin → 看不到', () => {
-      expect(canOperateReview([7], null, 'user')).toBe(false);
+  describe('voteAvailability', () => {
+    it('终态 → 不可投「评审已定稿」', () => {
+      expect(voteAvailability({ status: 'approved', isAssignee: true, myVerdict: null }))
+        .toEqual({ canVote: false, reason: '评审已定稿' });
     });
-
-    it('登录态未加载（role 为空串）时按非 admin 处理：除非在指派名单里，否则不显示', () => {
-      expect(canOperateReview([7], 7, '')).toBe(true);
-      expect(canOperateReview([7], 8, '')).toBe(false);
+    it('非指派 → 不可投「你不是这笔评审的评审人」', () => {
+      expect(voteAvailability({ status: 'reviewing', isAssignee: false, myVerdict: null }))
+        .toEqual({ canVote: false, reason: '你不是这笔评审的评审人' });
+    });
+    it('已表态 → 不可投「已表态过」', () => {
+      expect(voteAvailability({ status: 'reviewing', isAssignee: true, myVerdict: 'rejected' }))
+        .toEqual({ canVote: false, reason: '已表态过' });
+    });
+    it('非终态 + 指派 + 未表态 → 可投', () => {
+      expect(voteAvailability({ status: 'pending', isAssignee: true, myVerdict: null }))
+        .toEqual({ canVote: true, reason: '' });
     });
   });
 

@@ -60,7 +60,7 @@ export interface ReviewListItem {
 }
 export interface ReviewsPage { total: number; page: number; pageSize: number; items: ReviewListItem[] }
 
-/** 评审详情（评审页一次拿全：评审行 + 变更文件 + 影响面）。
+/** 评审详情（评审页首屏一次拿全，省掉前端多次往返）。
  *  `impact` 的类型来自 `@kb/shared`（`CommitImpact | null`）——**不得**退化成 `unknown`：
  *  那样「没算」（null）与「算了但算不出来」（level='unavailable'）在类型层就无法区分了。 */
 export interface ReviewDetail {
@@ -71,7 +71,23 @@ export interface ReviewDetail {
   };
   changedFiles: string[];
   impact: CommitImpact | null;
+  /** 逐人表态行（api 侧按 created_at 升序；用户删号时 username 为 null） */
+  verdicts: ReviewVerdictView[];
+  /** 当前指派名单（api 侧按用户 id 升序） */
+  assignees: ReviewAssigneeView[];
 }
+
+/** 逐人表态视图的一行（multi-reviewer-consensus，api 契约源 review-comments.service.ts）：
+ *  一行 = 一个评审人的已落票结论（只有落了票的行，未表态者不在此列） */
+export interface ReviewVerdictView {
+  userId: number;
+  username: string | null;
+  verdict: 'approved' | 'rejected';
+  decidedAt: string;
+}
+
+/** 指派名单视图的一行：JOIN users 补用户名 */
+export interface ReviewAssigneeView { id: number; username: string }
 
 /** 评论（AI 与人工混排；AI 的 `authorId`/`authorName` 为 null、`engine` 有值） */
 export interface ReviewComment {
@@ -136,12 +152,13 @@ export function addReviewComment(id: number, body: { path?: string; line?: numbe
 }
 
 /**
- * 流转评审（通过 / 驳回 / 开始评审）。
+ * 表态（通过 / 驳回；1.2 后 `'reviewing'` 已废止——「开始评审」不是流转，发它必 400）。
  *
- * 权限是**服务端**强制的（非指派人且非 admin → 403）。前端按 `canOperateReview` 隐藏按钮
- * 只是体验层，**不是鉴权**，也不要在这里「兜底」判权限。
+ * 权限与状态机都是**服务端**强制的（非指派 → 403「仅被指派评审人可操作」；重复表态 →
+ * 409「已表态过，不可重复表态」；非法流转 → 409「状态不允许该流转」）。前端按
+ * `voteAvailability` 隐藏按钮只是体验层，**不是鉴权**，也不要在这里「兜底」判权限。
  */
-export function transitionReview(id: number, to: 'reviewing' | 'approved' | 'rejected', comment?: string): Promise<void> {
+export function transitionReview(id: number, to: 'approved' | 'rejected', comment?: string): Promise<void> {
   return api.post(`/reviews/${id}/transition`, { to, comment }).then(() => undefined);
 }
 

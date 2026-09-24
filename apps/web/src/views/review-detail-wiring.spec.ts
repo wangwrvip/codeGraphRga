@@ -86,8 +86,11 @@ describe('评审详情页接线', () => {
     expect(panelSrc).toMatch(/正在展开剩余/);
   });
 
-  it('状态操作按钮经 canOperateReview 显隐，且注释点明服务端才是权威', () => {
-    expect(detailSrc).toMatch(/canOperateReview\s*\(/);
+  it('表态按钮经 canVoteReview + voteAvailability 显隐，且注释点明服务端才是权威', () => {
+    expect(detailSrc).toMatch(/canVoteReview\s*\(/);
+    // 模板门控走 vote.canVote（voteAvailability 的裁决），不可投时展示 vote.reason
+    expect(detailSrc).toMatch(/v-if="detail && vote\.canVote"/);
+    expect(detailSrc).toMatch(/vote\.reason/);
     // 前端显隐只是体验：注释必须写明服务端仍会 403，避免后来人把它当鉴权
     expect(detailSrc).toMatch(/403|服务端/);
   });
@@ -210,5 +213,35 @@ describe('评审页 AI 引擎切换与重新初审', () => {
     expect(apiSrc).toMatch(/\/reviews\/\$\{id\}\/ai-review/);
     expect(apiSrc).toMatch(/export function updateProjectAiConfig\(/);
     expect(apiSrc).toMatch(/\/admin\/projects\/\$\{projectId\}/);
+  });
+});
+
+/**
+ * 逐人表态（multi-reviewer-consensus，task 4.1）：1.2 后 transition 词表收敛为
+ * approved/rejected（「开始评审」发 'reviewing' 必 400），1.3 的 verdicts/assignees 读面
+ * 要真的被评审页消费成「逐人进度 + 表态交互」。这条链上任何一环被拆掉（按钮回退成
+ * doTransition、进度区没人渲染、确认框丢掉可附评论）都不会有别的测试变红，
+ * 这里按本文件惯例钉成源码断言。
+ */
+describe('评审页逐人表态（multi-reviewer-consensus）', () => {
+  const src = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const api = readFileSync(join(__dirname, '..', 'api.ts'), 'utf8');
+
+  it('「开始评审」按钮废止', () => {
+    expect(src).not.toMatch(/开始评审/);
+  });
+  it('transitionReview 只允许 approved/rejected', () => {
+    expect(api).toMatch(/transitionReview\(id: number, to: 'approved' \| 'rejected'/);
+    expect(api).not.toMatch(/'reviewing' \| 'approved' \| 'rejected'/);
+  });
+  it('进度区经 verdictProgress 渲染（X/Y + 逐人行）', () => {
+    expect(src).toMatch(/verdictProgress/);
+    expect(src).toMatch(/已通过/);
+  });
+  it('表态确认走 ElMessageBox.prompt（可附评论）', () => {
+    expect(src).toMatch(/ElMessageBox\.prompt/);
+  });
+  it('403 文案直接回显服务端', () => {
+    expect(src).toMatch(/仅被指派评审人可操作|response\?\.data\?\.message/);
   });
 });

@@ -14,18 +14,53 @@
 import type { CommitImpact, DiffFileDto, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 
 /**
- * 状态操作按钮的**体验层**显隐：指派人 or admin。
+ * 表态按钮的**体验层**显隐：我在不在指派名单（multi-reviewer-consensus 起无角色参数）。
  *
  * ⚠️ 这**不是鉴权**。服务端（`ReviewsService.transition`）对每一笔评审独立判定
- * 「非指派人且非 admin → 403」，那才是权威；这里隐藏按钮只是不给用户点出一个必然失败的按钮。
- * 前端**不得**为了「兜底」去放宽或收紧服务端的判定（例如把 admin 之外的角色也放出来）。
+ * 「非指派 → 403」，admin 也不例外；这里隐藏按钮只是不给用户点出一个必然失败的按钮。
+ * 前端**不得**为了「兜底」去放宽或收紧服务端的判定。
  *
- * `role` 为空串（尚未加载 / 未登录）按非 admin 处理：展示默认是保守的那一侧。
+ * `myId` 为 null（尚未加载 / 未登录）按不在名单处理：展示默认是保守的那一侧。
  */
-export function canOperateReview(assigneeIds: readonly number[], myId: number | null, role: string): boolean {
-  if (role === 'admin') return true;
+export function canVoteReview(assigneeIds: readonly number[], myId: number | null): boolean {
   if (myId === null) return false;
   return assigneeIds.includes(myId);
+}
+
+/** 评审进度区的一行：一个指派人的表态结论（未表态 verdict='none'） */
+export interface VerdictRow { userId: number; username: string; verdict: 'approved' | 'rejected' | 'none' }
+
+/**
+ * 逐人表态进度：表态行（review_verdicts）merge 指派名单，名单序即行序（api 侧按用户 id 升序）。
+ * 用户名的 fallback 链：表态行自带的 username（用户已删号时为 null）→ 名单 JOIN 的 username → `#id`。
+ * `approved` 只数「已通过」票；total 是名单人数，与已表态人数是两回事。
+ */
+export function verdictProgress(input: {
+  assigneeIds: readonly number[];
+  assignees: ReadonlyArray<{ id: number; username: string }>;
+  verdicts: ReadonlyArray<{ userId: number; username: string | null; verdict: 'approved' | 'rejected' }>;
+}): { total: number; approved: number; rows: VerdictRow[] } {
+  const nameOf = new Map(input.assignees.map((a) => [a.id, a.username]));
+  const byUser = new Map(input.verdicts.map((v) => [v.userId, v]));
+  const rows: VerdictRow[] = input.assigneeIds.map((id) => {
+    const v = byUser.get(id);
+    return { userId: id, username: v?.username ?? nameOf.get(id) ?? `#${id}`, verdict: v?.verdict ?? 'none' };
+  });
+  return { total: rows.length, approved: rows.filter((r) => r.verdict === 'approved').length, rows };
+}
+
+/**
+ * 表态按钮的可投性与不可投原因（顺序即服务端拒绝的优先级）：
+ * 终态（评审已定稿）→ 非指派（服务端必 403）→ 已表态（服务端必 409）→ 可投。
+ * `reason` 非空即不可投，模板直接展示这句话，不做本地二次文案。
+ */
+export function voteAvailability(input: {
+  status: string; isAssignee: boolean; myVerdict: 'approved' | 'rejected' | null;
+}): { canVote: boolean; reason: string } {
+  if (input.status === 'approved' || input.status === 'rejected') return { canVote: false, reason: '评审已定稿' };
+  if (!input.isAssignee) return { canVote: false, reason: '你不是这笔评审的评审人' };
+  if (input.myVerdict !== null) return { canVote: false, reason: '已表态过' };
+  return { canVote: true, reason: '' };
 }
 
 /** 评论分组：AI 意见区在前（要显著标注），人工意见区在后 */
