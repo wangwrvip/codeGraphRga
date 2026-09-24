@@ -1,0 +1,15 @@
+{
+  "change": "multi-reviewer-consensus",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "9f89e5c0db998d3c2eb36509412b9b02c3adae0ca3f1cf9a8b6bc755af985add",
+  "files": [
+    { "path": "openspec/changes/multi-reviewer-consensus/proposal.md", "sha256": "c605d0d332f701d0799f9d13a7737dfb6dfdfedee4a92511b3d67232517b4200" },
+    { "path": "openspec/changes/multi-reviewer-consensus/design.md", "sha256": "f7d73e5d84fdf447406cfd6a6a402af9aff4f33933695f99c21e6329a6b3a6b6" },
+    { "path": "openspec/changes/multi-reviewer-consensus/tasks.md", "sha256": "3fd6d6fed910d1b635a80a776aee13966336e5443d53673f3b6d4085ec503c3d" },
+    { "path": "openspec/changes/multi-reviewer-consensus/specs/code-review-workflow/spec.md", "sha256": "8df5c6142de069386c909251e001603649ed1e7faec78e25ea3c2d61e61c50a6" },
+    { "path": "openspec/changes/multi-reviewer-consensus/specs/kb-admin-management/spec.md", "sha256": "262fcf6a5988e479b0b7391cb002b326314ebd0694e5c9c09dd4d034faf90617" }
+  ]
+}
