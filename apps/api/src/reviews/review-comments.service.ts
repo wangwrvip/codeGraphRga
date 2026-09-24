@@ -35,7 +35,7 @@ export interface ReviewVerdictView {
   decidedAt: string;
 }
 
-/** 评审详情的指派名单视图：assignee_ids 原序，JOIN users 补用户名（Task 4.1 web api.ts 按此镜像） */
+/** 评审详情的指派名单视图：按用户 id 升序，JOIN users 补用户名（Task 4.1 web api.ts 按此镜像） */
 export interface ReviewAssigneeView { id: number; username: string }
 
 /**
@@ -72,7 +72,7 @@ export interface ReviewDetailView {
   impact: CommitImpact | null;
   /** 逐人表态进度（review_verdicts，created_at 升序）：评审页「谁已表态、什么结论」 */
   verdicts: ReviewVerdictView[];
-  /** 当前指派名单（assignee_ids 原序，补用户名） */
+  /** 当前指派名单（按用户 id 升序，补用户名；查询 ORDER BY id 与之一致） */
   assignees: ReviewAssigneeView[];
 }
 
