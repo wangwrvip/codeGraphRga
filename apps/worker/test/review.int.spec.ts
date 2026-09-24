@@ -321,6 +321,20 @@ d('评审自动创建、路由、超时提醒（集成：真实 PG + Redis）', 
     expect(await inboxRows()).toHaveLength(0);
   }, 120_000);
 
+  it('remind 只催未表态者（D6）：两人评审一人已表态 → 提醒只发未表态者', async () => {
+    await addRoute('driver/**', [ra, rb], 10);
+    await addCommit(216, ['driver/a.c']);
+    const timeout = new TimeoutProcessor({ ds, notify });
+    const id = (await processor().runBatch(projectId, [216], 'b-t13-mrc')).created[0];
+    expect((await reviewRow(216))!.assignee_ids).toEqual([ra, rb]);
+    await ds.query(`INSERT INTO review_verdicts (review_id, user_id, verdict) VALUES ($1,$2,'approved')`, [id, ra]);
+    await resetInbox();
+    await timeout.run(id, false);
+    expect((await inboxRows()).map((i) => i.user_id)).toEqual([rb]);
+    await timeout.run(id, true);
+    expect((await inboxRows()).filter((i) => i.user_id === admin).map((i) => i.level)).toEqual(['alert']);
+  }, 120_000);
+
   // —— ④ 结果回流在 worker 侧的一半：direct job → 只推给提交人 ——
 
   it('结果回流经 notify 队列：direct job 只推给提交人，订阅者不参与广播', async () => {

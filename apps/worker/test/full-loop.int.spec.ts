@@ -586,12 +586,13 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
     }
 
     // group-project-access：经 HTTP 打项目级路由的操作 user 要在名单内——
-    // rvb（权限矩阵/结果回流的指派流转）与 u1（影响面详情、行级评论、非指派人 403 的操作者）；
+    // rvb（权限矩阵/结果回流的指派流转）与 rd（权限矩阵多票共识的末票人，断言 200 需先过项目可见性）
+    // 与 u1（影响面详情、行级评论、非指派人 403 的操作者）；
     // 进名单后守卫放行，内层「仅被指派评审人可操作」等原语义恢复（admin 不受名单限制）
     await ds.query(
       `INSERT INTO project_user_access (project_id, user_id)
-       SELECT $1, id FROM users WHERE username IN ($2, $3) ON CONFLICT DO NOTHING`,
-      [projectId, users.rvb, users.u1],
+       SELECT $1, id FROM users WHERE username IN ($2, $3, $4) ON CONFLICT DO NOTHING`,
+      [projectId, users.rvb, users.rd, users.u1],
     );
 
     // 订阅：u1 = 整个项目；u2 = 只订阅 src/other/**；u3 = 只订阅 src/util.c（正例）
@@ -752,7 +753,7 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
     );
     await app.listen(0);
     apiPort = (app.getHttpServer().address() as AddressInfo).port;
-    for (const u of [users.admin, users.rvb, users.u1]) {
+    for (const u of [users.admin, users.rvb, users.rd, users.u1]) {
       const res = await call('POST', '/auth/login', { body: { username: u, password: PW } });
       expect(res.status, `登录失败：${u}`).toBe(200); // 登录是 @HttpCode(200)，不是 POST 默认的 201
       cookies[u] = res.setCookie[0].split(';')[0];
@@ -807,7 +808,10 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
       }
       await rm(productsRoot, { recursive: true, force: true });
     }
-  });
+    // 显式预算：收尾含 6 个 worker 关停 + codegraph uninit（停 daemon）+ rm 索引目录，
+    // 实测可超 vitest 默认 hookTimeout(10s)——表现为「13/13 全绿、套件仍 FAIL」（task 3.1 实证）。
+    // 本文件其余 beforeAll/it 均带显式超时，这里补齐同一惯例。
+  }, 300_000);
 
   beforeEach(async () => {
     await drainAllQueues();
@@ -1029,40 +1033,40 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
 
   // —— ⑦ 权限矩阵 ——
 
-  it('7. 权限矩阵：指派人 approve → 200；非指派人 → 403；admin → 200；未登录 → 401', async () => {
-    const revs: number[] = [];
-    for (const i of [1, 2, 3]) revs.push(await modifyFile(`misc/f${i}.c`, miscBody(i, 20 + i), 'r 权限矩阵'));
-    await poll();
-    const [a, b, c] = [await waitReview(revs[0]), await waitReview(revs[1]), await waitReview(revs[2])];
-    expect(a.assignee_ids).toEqual([idOf.rvb]); // 无路由 → 项目默认评审人
-
-    // 未登录 → 401：全局 SessionsGuard 拦下，控制器不执行
-    const anon = await transition(Number(c.id), 'approved');
-    expect(anon.status).toBe(401);
-    expect((await reviewOf(revs[2]))!.status).toBe('pending');
-
-    // 非指派人（也不是 admin）→ 403，且状态不变
-    const outsider = await transition(Number(b.id), 'approved', cookies[users.u1]);
-    expect(outsider.status).toBe(403);
-    expect((await reviewOf(revs[1]))!.status).toBe('pending');
-
-    // 指派人 → 200
-    const remindId = reviewTimeoutJobId(Number(a.id), 'remind');
-    expect(await timeoutQueue.getJob(remindId)).toBeTruthy(); // 建评审时就排好了超时提醒
-    const assignee = await transition(Number(a.id), 'approved', cookies[users.rvb]);
-    expect(assignee.status).toBe(200);
-    const rowA = await reviewOf(revs[0]);
-    expect(rowA).toMatchObject({ status: 'approved', decided_by: idOf.rvb });
-    expect(rowA!.decided_at).toBeTruthy();
-    // 终态即撤销超时提醒：两个 delayed job 都被定点移除（否则几小时后会提醒一条早已定稿的评审）
-    const removed = await until(async () => (await timeoutQueue.getJob(reviewTimeoutJobId(Number(a.id), 'remind'))) === undefined);
-    expect(removed).toBe(true);
-    expect(await timeoutQueue.getJob(reviewTimeoutJobId(Number(a.id), 'escalate'))).toBeUndefined();
-
-    // admin → 200（非指派人也能终审）
-    const byAdmin = await transition(Number(c.id), 'approved', cookies[users.admin]);
-    expect(byAdmin.status).toBe(200);
-    expect(await reviewOf(revs[2])).toMatchObject({ status: 'approved', decided_by: idOf.admin });
+  it('7. 权限矩阵（多票共识）：anon 401；名单外 403；admin 非指派 403「仅被指派评审人可操作」；首票保持非终态、末票定稿并撤销超时任务', async () => {
+    await ds.query(`INSERT INTO review_routes (project_id, pattern, reviewer_ids, priority) VALUES ($1,'misc/**',$2,5)`, [projectId, [idOf.rvb, idOf.rd]]);
+    try {
+      const revs: number[] = [];
+      for (const i of [1, 2, 3]) revs.push(await modifyFile(`misc/f${i}.c`, miscBody(i, 40 + i), 'r 权限矩阵'));
+      await poll();
+      const [a, b, c] = [await waitReview(revs[0]), await waitReview(revs[1]), await waitReview(revs[2])];
+      expect(a.assignee_ids).toEqual([idOf.rvb, idOf.rd]);
+      const anon = await transition(Number(c.id), 'approved');
+      expect(anon.status).toBe(401);
+      expect((await reviewOf(revs[2]))!.status).toBe('pending');
+      const outsider = await transition(Number(b.id), 'approved', cookies[users.u1]);
+      expect(outsider.status).toBe(403);
+      expect((await reviewOf(revs[1]))!.status).toBe('pending');
+      const byAdmin = await transition(Number(c.id), 'approved', cookies[users.admin]);
+      expect(byAdmin.status).toBe(403);
+      expect((byAdmin.body as { message?: string }).message).toBe('仅被指派评审人可操作');
+      expect((await reviewOf(revs[2]))!.status).toBe('pending');
+      const remindId = reviewTimeoutJobId(Number(a.id), 'remind');
+      expect(await timeoutQueue.getJob(remindId)).toBeTruthy();
+      const first = await transition(Number(a.id), 'approved', cookies[users.rvb]);
+      expect(first.status).toBe(200);
+      expect((await reviewOf(revs[0]))!.status).toBe('reviewing');
+      expect(await timeoutQueue.getJob(remindId)).toBeTruthy();      // 首票不撤超时
+      const second = await transition(Number(a.id), 'approved', cookies[users.rd]);
+      expect(second.status).toBe(200);
+      const rowA = await reviewOf(revs[0]);
+      expect(rowA).toMatchObject({ status: 'approved', decided_by: idOf.rd });   // 末票人记名
+      expect(rowA!.decided_at).toBeTruthy();
+      expect(await until(async () => (await timeoutQueue.getJob(reviewTimeoutJobId(Number(a.id), 'remind'))) === undefined)).toBe(true);
+      expect(await timeoutQueue.getJob(reviewTimeoutJobId(Number(a.id), 'escalate'))).toBeUndefined();
+    } finally {
+      await ds.query(`DELETE FROM review_routes WHERE project_id=$1 AND pattern='misc/**'`, [projectId]);
+    }
   }, 300_000);
 
   // —— ⑧ 行级评论 ——

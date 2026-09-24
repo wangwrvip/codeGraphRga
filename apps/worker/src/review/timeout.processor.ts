@@ -24,6 +24,12 @@ const TERMINAL: readonly ReviewStatus[] = ['approved', 'rejected'];
 /** 升级提醒的审计原因（同时是「最多一次」的去重键，见 run） */
 const ESCALATED = 'timeout-escalated';
 
+/** remind 只催未表态者（D6）：assignee − 已表态 = 收件人（保持 assignee 顺序） */
+export function pendingRemindRecipients(assigneeIds: number[], votedUserIds: number[]): number[] {
+  const voted = new Set(votedUserIds);
+  return assigneeIds.filter((id) => !voted.has(id));
+}
+
 /**
  * 超时提醒的消费层（T13）。
  *
@@ -72,9 +78,14 @@ export class TimeoutProcessor {
       return;
     }
 
+    const voted = (await this.ds.query(
+      `SELECT user_id FROM review_verdicts WHERE review_id=$1`, [reviewId],
+    )) as Array<{ user_id: number }>;
+    const recipients = pendingRemindRecipients(row.assignee_ids ?? [], voted.map((v) => v.user_id));
+    if (recipients.length === 0) return;   // 全员已表态的竞态窗口：静默跳过（终态检查在前兜常态）
     await this.notify.notifyUsers(
       row.project_id,
-      row.assignee_ids ?? [],
+      recipients,
       {
         title: `评审超时提醒：${row.project_name} r${row.revision}`,
         markdown: `项目「${row.project_name}」的提交 r${row.revision} 仍在等待你的评审，请尽快处理。`,
