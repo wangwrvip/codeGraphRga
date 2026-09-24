@@ -1,0 +1,15 @@
+{
+  "change": "project-admin-delegation",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "9f3c603676226c8a86936e7c114fbc015d6bcb958119542dd33e0d8f240cef34",
+  "files": [
+    { "path": "openspec/changes/project-admin-delegation/proposal.md", "sha256": "c269be495c03475b8460dc9195b6183c1b097e6d32ec103968083abe96cb8c2a" },
+    { "path": "openspec/changes/project-admin-delegation/design.md", "sha256": "2b2f43f1e968eb96c3d389245b97dac76e4a6b5a236f08a8bc4c1ddf9bd8566f" },
+    { "path": "openspec/changes/project-admin-delegation/tasks.md", "sha256": "f3e491fef04912d60bd4e187cad21a20a09ff703da07bee1d7a7766f179874ba" },
+    { "path": "openspec/changes/project-admin-delegation/specs/kb-admin-management/spec.md", "sha256": "d73473deec1978a9ea18240b1bb54b66c7b9d5f3d40dc6df309be19692211c30" },
+    { "path": "openspec/changes/project-admin-delegation/specs/kb-project-access/spec.md", "sha256": "73ba302c8493f01120e107ac080295f1ae19f939c2bdabce9794a1a8c1b7b1bd" }
+  ]
+}

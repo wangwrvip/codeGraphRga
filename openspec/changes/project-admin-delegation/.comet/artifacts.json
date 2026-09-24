@@ -1,0 +1,8 @@
+{
+  "openspec_proposal": "openspec/changes/project-admin-delegation/proposal.md",
+  "openspec_design": "openspec/changes/project-admin-delegation/design.md",
+  "openspec_tasks": "openspec/changes/project-admin-delegation/tasks.md",
+  "openspec_delta_spec": "openspec/changes/project-admin-delegation/specs/kb-admin-management/spec.md",
+  "handoff_context": "openspec/changes/project-admin-delegation/.comet/handoff/design-context.json",
+  "handoff_markdown": "openspec/changes/project-admin-delegation/.comet/handoff/design-context.md"
+}
