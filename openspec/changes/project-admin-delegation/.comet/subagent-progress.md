@@ -7,7 +7,8 @@
 ## 当前任务
 
 - 无——tasks.md 11/11 全部完成（2026-09-24）
-- 下一步：最终轻量代码审查（review_mode=standard 收口；fable 档；范围 base-ref 1667fedd..HEAD；台账延后项随审裁定，最多 1 轮 fix）→ `comet guard project-admin-delegation build --apply`
+- **最终轻量审查：Approved**（fable 档；1667fedd..c8f1547 共 22 commits；CRITICAL 0 / NON-CRITICAL 0；硬约束与不动面独立复核全过；台账 8 条延后 minor 终裁全部接受归档，理由与影响范围见 SDD 台账「最终轻量审查」节——接受依据：均为防线冗余/既有风格/fail-loud 方向事项，无一承重，4.2 全量验证 1048/1048 + 构建绿 + int 零清单外新增实证在案）
+- 下一步：`comet guard project-admin-delegation build --apply` → verify 阶段
 
 ## 已完成任务
 
