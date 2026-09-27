@@ -4,15 +4,39 @@
 TBD - created by archiving change svn-commit-notify-review. Update Purpose after archive.
 ## Requirements
 ### Requirement: 评审创建与状态机
-新提交 SHALL 按项目配置自动创建评审（状态 pending），评审状态机为 pending → reviewing → approved / rejected；状态流转 SHALL 仅由被指派评审人（或 admin）操作；评审完成 SHALL 通知提交人结果。
+新提交 SHALL 按项目配置自动创建评审（状态 pending），并按评审人设置指派评审人（路由首条命中规则的评审人**全员**指派、未命中回落项目默认评审人名单，均支持多人）；评审状态机为 pending → reviewing → approved / rejected，且 SHALL 以**多票全票共识**定稿：每名被指派评审人独立表态（通过/驳回），**全部通过**才 approved，**任一驳回** SHALL 立即将评审整体置为 rejected（其余评审人无须再表态）；表态权 SHALL 仅属于被指派评审人（admin 不具有越过全票的一票定稿权）；已表态者重复表态 SHALL 被拒绝；单人指派的评审表态即终态（全票语义的退化情形）。评审完成 SHALL 通知提交人结果。
 
 #### Scenario: 自动建评审
-- **WHEN** 项目开启"自动评审"且新提交到达
-- **THEN** 创建 pending 评审并按路由规则指派评审人，评审人收到指派通知
+- **WHEN** 项目开启"自动评审"且新提交到达，命中的路由规则（或回落到的默认名单）含多名评审人
+- **THEN** 创建 pending 评审并把全部评审人指派为被指派人，各自收到指派通知
 
 #### Scenario: 状态流转
-- **WHEN** 评审人对 pending 评审添加评论并点击"通过"
-- **THEN** 状态经 reviewing 变为 approved，提交人收到结果通知
+- **WHEN** 被指派评审人对评审逐人表态
+- **THEN** 个人表态（通过/驳回）逐人落库并驱动聚合：未到全票保持非终态、全票通过置 approved、任一驳回立即置 rejected；定稿时提交人收到结果通知、超时提醒任务撤销
+
+#### Scenario: 全票通过
+- **WHEN** 两名被指派评审人先后均点「通过」
+- **THEN** 第一人通过后评审保持非终态，第二人通过后评审置为 approved
+
+#### Scenario: 一票否决
+- **WHEN** 任一被指派评审人点「驳回」（其余评审人尚未表态）
+- **THEN** 评审立即整体置为 rejected，其余评审人无须再表态，提交人收到结果通知
+
+#### Scenario: 非指派人表态被拒
+- **WHEN** 非被指派用户（含 admin）尝试对评审表态
+- **THEN** 请求被拒绝（403），评审状态与既有表态不受影响
+
+#### Scenario: 重复表态冲突
+- **WHEN** 已表态的被指派评审人再次提交表态
+- **THEN** 请求被拒绝（409），既有表态不变
+
+#### Scenario: 单人指派退化
+- **WHEN** 评审仅指派一名评审人且其表态
+- **THEN** 表态即时决定终态（通过即 approved、驳回即 rejected），与全票语义一致
+
+#### Scenario: 评审页逐人进度
+- **WHEN** 评审处于非终态且部分评审人已表态
+- **THEN** 评审页展示逐人进度（每名评审人的表态状态与 X/Y 已通过计数），被指派评审人可对自己提交表态
 
 ### Requirement: 行级评论与 diff 视图
 评审页 SHALL 展示提交 diff（复用 change 3 的 diff 组件与统一链接格式），支持对具体文件具体行添加评论；评论 SHALL 记录作者与时间。
@@ -22,13 +46,25 @@ TBD - created by archiving change svn-commit-notify-review. Update Purpose after
 - **THEN** 评论锚定到该行，其他评审人可见并回复
 
 ### Requirement: 评审人路由与超时提醒
-系统 SHALL 支持按目录/模块配置评审人路由规则（pattern → 评审人/组）；评审超过配置时限未完成 SHALL 发送提醒（可配置升级），时限与提醒渠道项目级可配。
+系统 SHALL 支持项目级评审人设置：**简单名单**（项目默认评审人，多人）与可选的按目录/模块路由规则（pattern → 评审人多人，priority 越小越优先、首条命中规则全员指派且不做并集、未命中回落名单）；设置面 SHALL 对 admin 与该项目名单内的项目管理员开放（名单外用户得到与项目不存在一致的 404）。设置进名单/路由的评审人 SHALL 自动订阅该项目动态（后续提交通知与订阅者同口径）。评审超过配置时限未定稿 SHALL 仅提醒**尚未表态**的被指派评审人（可配置升级；升级 SHALL 提醒 admin 且每笔评审最多一次）；时限与提醒渠道项目级可配。
 
 #### Scenario: 路由命中
-- **WHEN** 提交仅涉及 `driver/` 目录且存在该目录的路由规则
-- **THEN** 评审指派给规则指定的评审人
+- **WHEN** 提交仅涉及 `driver/` 目录且存在该目录的路由规则（规则评审人为多人）
+- **THEN** 评审指派给该规则指定的全部评审人
 
 #### Scenario: 超时提醒
-- **WHEN** 评审 pending 超过 24 小时（示例配置）
-- **THEN** 评审人收到提醒通知
+- **WHEN** 评审 pending/reviewing 超过 24 小时（示例配置）且已有部分评审人表态
+- **THEN** 仅未表态的评审人收到提醒通知，已表态者不再被催
+
+#### Scenario: 超时升级
+- **WHEN** 评审超过时限仍未定稿触发升级
+- **THEN** admin 收到升级提醒（alert 级），且该评审的升级最多发生一次
+
+#### Scenario: 项目管理员维护评审人设置
+- **WHEN** 项目管理员在项目详情「评审人设置」中修改默认评审人名单或路由规则
+- **THEN** 设置保存后对该项目后续新建评审生效（整体替换语义、校验口径与 admin 一致）
+
+#### Scenario: 评审人自动订阅项目动态
+- **WHEN** 评审人被设置进项目默认名单或路由规则
+- **THEN** 该评审人自动订阅此项目，后续提交动态通知与订阅者同口径送达
 

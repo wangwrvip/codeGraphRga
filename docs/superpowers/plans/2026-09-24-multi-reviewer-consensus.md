@@ -2,6 +2,7 @@
 change: multi-reviewer-consensus
 design-doc: docs/superpowers/specs/2026-09-24-multi-reviewer-consensus-design.md
 base-ref: ebbd4f07af65643adf5fb2e953c2fede2690c220
+archived-with: 2026-09-27-multi-reviewer-consensus
 ---
 
 # 评审人多票共识与评审人设置 Implementation Plan

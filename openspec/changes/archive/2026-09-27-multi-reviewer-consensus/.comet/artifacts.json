@@ -4,5 +4,6 @@
   "openspec_tasks": "openspec/changes/multi-reviewer-consensus/tasks.md",
   "openspec_delta_spec": "openspec/changes/multi-reviewer-consensus/specs/code-review-workflow/spec.md",
   "handoff_context": "openspec/changes/multi-reviewer-consensus/.comet/handoff/design-context.json",
-  "handoff_markdown": "openspec/changes/multi-reviewer-consensus/.comet/handoff/design-context.md"
+  "handoff_markdown": "openspec/changes/multi-reviewer-consensus/.comet/handoff/design-context.md",
+  "archive_directory": "openspec/changes/archive/2026-09-27-multi-reviewer-consensus"
 }

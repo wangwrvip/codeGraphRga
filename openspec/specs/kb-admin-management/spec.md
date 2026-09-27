@@ -4,7 +4,7 @@
 TBD - created by archiving change web-kb-platform-foundation. Update Purpose after archive.
 ## Requirements
 ### Requirement: 产品与项目管理
-系统 SHALL 提供产品（product）与项目（project）的管理能力：创建/编辑/停用产品（含名称与 kebab-case slug）、在产品下创建/编辑项目（含名称、slug、SVN 地址、可选凭据）；项目创建后 SHALL 落位到 `products/<product-slug>/<project-slug>/` 目录规范。项目编辑面 SHALL 按字段分级：基础设施字段（名称、slug、SVN 地址、凭据）仅 admin 可改；项目级配置字段（watchIntervalSec、quietHours、autoReview、defaultReviewerIds、reviewTimeoutHours、reviewEscalateHours、aiReviewEnabled、aiEngine、llmSummaryEnabled）SHALL 同时对 admin 与该项目名单内的项目管理员开放，字段级钳位与合并语义对所有操作者一致。项目创建仍仅 admin。
+系统 SHALL 提供产品（product）与项目（project）的管理能力：创建/编辑/停用产品（含名称与 kebab-case slug）、在产品下创建/编辑项目（含名称、slug、SVN 地址、可选凭据）；项目创建后 SHALL 落位到 `products/<product-slug>/<project-slug>/` 目录规范。项目编辑面 SHALL 按字段分级：基础设施字段（名称、slug、SVN 地址、凭据）仅 admin 可改；项目级配置字段（watchIntervalSec、quietHours、autoReview、defaultReviewerIds、reviewTimeoutHours、reviewEscalateHours、aiReviewEnabled、aiEngine、llmSummaryEnabled）SHALL 同时对 admin 与该项目名单内的项目管理员开放，字段级钳位与合并语义对所有操作者一致。评审人路由端点（GET/PUT `/admin/projects/:id/review-routes`）SHALL 同为 admin 与项目管理员开放（整体替换语义与校验口径不变）；名单外用户对这些管理动作 SHALL 得到与项目不存在一致的响应。项目创建仍仅 admin。
 
 #### Scenario: 管理员创建项目
 - **WHEN** 管理员填写项目名称 fgv100、选择产品 surveillance、填入 SVN 地址并提交
@@ -25,6 +25,14 @@ TBD - created by archiving change web-kb-platform-foundation. Update Purpose aft
 #### Scenario: 名单外用户配置请求同形拦截
 - **WHEN** 不在名单中的普通用户对项目 PATCH 任意字段
 - **THEN** 返回与项目不存在一致的响应（404「项目不存在」），不泄露项目存在性
+
+#### Scenario: 项目管理员维护评审人路由
+- **WHEN** 名单内项目管理员 GET/PUT 该项目的 review-routes（PUT 为整体替换）
+- **THEN** 读写语义、校验口径与 admin 完全一致（200 返回规则列表）
+
+#### Scenario: 名单外用户评审人设置同形拦截
+- **WHEN** 不在名单中的普通用户调用项目的 review-routes 端点
+- **THEN** 返回与项目不存在一致的响应（404「项目不存在」），不产生任何副作用
 
 ### Requirement: 导入触发与同步状态监控
 系统 SHALL 允许对项目触发导入（首次 svn checkout，仅 admin）与手动同步（svn update，admin 与该项目名单内的项目管理员均可），并 SHALL 展示每个项目的同步状态（当前 revision、最近同步时间、svn/索引进度、失败原因，来自 sync_events）给 admin 与项目管理员。

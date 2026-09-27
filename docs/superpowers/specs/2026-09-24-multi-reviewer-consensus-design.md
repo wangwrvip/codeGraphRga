@@ -2,6 +2,8 @@
 comet_change: multi-reviewer-consensus
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-27-multi-reviewer-consensus
+status: final
 ---
 
 # 技术设计：评审人多票共识与评审人设置
