@@ -548,11 +548,11 @@ const {prepareClientCertP12}=require("/app/packages/svn-client/dist/p12.js");
 - Consumes: Task 5.2 的冒烟实证结论；Design Doc §0/§7、`openspec/changes/svn-weak-mtls-compat/design.md`、git log（`0c6fa3a`/`e371788`）——**runbook 事实以这些仓内来源为准，不虚构数字**。
 - Produces: 定案版 runbook（交付后服务器操作的依据文档）。
 
-- [ ] **Step 1: 全局修正部署根 `/opt/kb-platform` → `~/work/codeGraphRga`**
+- [x] **Step 1: 全局修正部署根 `/opt/kb-platform` → `~/work/codeGraphRga`**
 
 出现处（旧稿行号供定位）：文件头第 5 行、§0 服务器块（29-33 行）、§2 标题（64 行）与 §2 的 `KB_PRODUCTS_ROOT` 注（94 行，`/opt/kb-platform/products` → `~/work/codeGraphRga/products`）、§6 备份路径（149-155 行）、§7 `cd`（175 行）。§0 的 `sudo mkdir -p … && sudo chown -R $USER …` 简化为 `mkdir -p ~/work/codeGraphRga/products`（`$HOME` 下无需 sudo 建目录改属主），`cd` 同步改。
 
-- [ ] **Step 2: 整节替换 §9 为定案版**
+- [x] **Step 2: 整节替换 §9 为定案版**
 
 新 §9 全文（可直接落稿）：
 
@@ -582,7 +582,7 @@ openssl 3 默认 provider 读不出 RC2-40 老加密 p12，且 `openssl pkcs12 -
 
 （末句「容器冒烟实证」处按 Task 5.2 实际输出确认后落稿；§9.2 的触发端点以 `apps/api/src/sync/sync.controller.ts` 的 `POST :id/sync` 为准。）
 
-- [ ] **Step 3: §7 末尾追加「B 迭代首跑实录与 restart 策略」小节**
+- [x] **Step 3: §7 末尾追加「B 迭代首跑实录与 restart 策略」小节**
 
 依据仓内事实（design.md、Design Doc §0、proposal.md、git log）落稿：
 
@@ -591,13 +591,13 @@ openssl 3 默认 provider 读不出 RC2-40 老加密 p12，且 `openssl pkcs12 -
 > **restart 策略**：首部署期曾以 `docker update --restart unless-stopped` 热挂六容器，但 B 迭代 `force-recreate` 会重置该设置——已把 `restart: unless-stopped` 写进 compose（e371788），此后重建不再丢开机自启；维护时手工 stop 不会被拉起。
 ```
 
-- [ ] **Step 4: §10 追加换证红线一条**
+- [x] **Step 4: §10 追加换证红线一条**
 
 ```markdown
 - 已泄漏进聊天记录的凭据（fgv100 客户端 p12 密码、SVN Basic 密码）交付后按流程换证；本文档与仓库任何文件、日志、工单中不得出现这两个值（以及 email auth code、admin 密码）的任何字符。
 ```
 
-- [ ] **Step 5: 自查 + 提交**
+- [x] **Step 5: 自查 + 提交**
 
 **验证（命令+预期）**：
 ```bash

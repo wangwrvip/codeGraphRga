@@ -27,5 +27,5 @@
 
 ## 6. runbook 与终验
 
-- [ ] 6.1 `docs/kb-platform/server-deploy-runbook.md`：§9 按方案二定案重写——四层根因链（①平台已自动转换②③平台已修复④服务器侧录入）、修正部署根为 `~/work/codeGraphRga`、补 B 迭代首跑实录与 restart 策略说明、手工两步法配方降级为"平台自动转换"的背景说明；服务器侧操作清单改为"重传**原始** p12（api 自动转 AES）+ 确认 Basic 账密 → 触发重新同步"
+- [x] 6.1 `docs/kb-platform/server-deploy-runbook.md`：§9 按方案二定案重写——四层根因链（①平台已自动转换②③平台已修复④服务器侧录入）、修正部署根为 `~/work/codeGraphRga`、补 B 迭代首跑实录与 restart 策略说明、手工两步法配方降级为"平台自动转换"的背景说明；服务器侧操作清单改为"重传**原始** p12（api 自动转 AES）+ 确认 Basic 账密 → 触发重新同步"
 - [ ] 6.2 全量单测 + `pnpm -r build` 确认绿，`docker compose config` 校验 compose 语法
