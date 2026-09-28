@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import {
   CERT_MAX_BYTES,
@@ -9,8 +9,8 @@ import {
   type CipherTriple,
   type ProjectViewDto,
 } from '@kb/shared';
-import type { SvnAuth } from '@kb/svn-client';
-import { parseCredBlob } from '@kb/kb-core';
+import { P12Error, isOpensslMissing, prepareClientCertP12, type SvnAuth } from '@kb/svn-client';
+import { parseCredBlob, writeAudit } from '@kb/kb-core';
 import type { Viewer } from '@kb/kb-core';
 import type { ProjectEntity } from '@kb/db';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
@@ -26,12 +26,14 @@ interface ExistingCredRow {
   has_cert: boolean; cert_enc: string | null; cert_iv: string | null; cert_tag: string | null;
 }
 
-/** prepareCred 的产物：单三元组 blob + 两个回显布尔（列存布尔，回显路径不解密） */
+/** prepareCred 的产物：单三元组 blob + 两个回显布尔（列存布尔，回显路径不解密）+ p12 转换标记 */
 interface PreparedCred {
   triple: CipherTriple;
   masked: string | null;
   hasCert: boolean;
   hasClientCert: boolean;
+  /** 本次上传的 p12 发生了 RC2→AES-256 转换（用于 create/update 写 p12-convert 审计） */
+  converted: boolean;
 }
 
 /**
@@ -43,6 +45,8 @@ export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken'] as co
 
 @Injectable()
 export class ProjectsService {
+  private readonly logger = new Logger(ProjectsService.name);
+
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
   /**
@@ -70,7 +74,7 @@ export class ProjectsService {
         });
       }
     }
-    const blob = this.buildCredBlob(c, existing);
+    const { blob, p12Converted } = await this.buildCredBlob(c, existing);
     if (!blob) return null;
     const cipher = this.cipherOrThrow();
     return {
@@ -79,12 +83,20 @@ export class ProjectsService {
       masked: blob.username ? maskUsername(blob.username) : null,
       hasCert: !!blob.caPem,
       hasClientCert: !!blob.clientCertP12Base64,
+      converted: p12Converted,
     };
   }
 
-  /** 请求字段 + 存量 → 明文 blob（纯校验与合并，不加密）。全部为空 → null。 */
-  private buildCredBlob(c: SvnCredentialsDto | undefined | null, existing: SvnAuth | null): SvnAuth | null {
-    if (!c) return null;
+  /**
+   * 请求字段 + 存量 → 明文 blob（校验/合并 + 新上传 p12 的探测转换，不加密）。
+   * 全部为空 → blob null。返回 p12Converted 标记本次是否发生 RC2→AES-256 转换。
+   * 边界：存量 p12（请求未带新 p12）不触碰——prepareClientCertP12 只在新上传分支调用。
+   */
+  private async buildCredBlob(
+    c: SvnCredentialsDto | undefined | null,
+    existing: SvnAuth | null,
+  ): Promise<{ blob: SvnAuth | null; p12Converted: boolean }> {
+    if (!c) return { blob: null, p12Converted: false };
     // 旧字段名显式拒绝：悄悄忽略会让老调用方「以为存上了证书」而实际没有
     if ((c as Record<string, unknown>).certPem !== undefined) {
       throw new BadRequestException('certPem 字段已改名 caPem（信任的服务端 CA 证书链）');
@@ -102,9 +114,10 @@ export class ProjectsService {
         caPem = c.caPem;
       }
     }
+    let p12Converted = false;
     let clientCertP12Base64 = existing?.clientCertP12Base64;
     if (c.clientCertP12Base64 !== undefined) {
-      if (c.clientCertP12Base64 === '') clientCertP12Base64 = undefined;   // 空串=清除
+      if (c.clientCertP12Base64 === '') clientCertP12Base64 = undefined;   // 空串=清除（不触发转换）
       else {
         // base64 严格性：Buffer.from 宽容解码（非法字符直接忽略），须回读比对防「看似合法实则残缺」
         const normalized = c.clientCertP12Base64.replace(/\s+/g, '');
@@ -113,7 +126,22 @@ export class ProjectsService {
           throw new BadRequestException('clientCertP12Base64 不是合法的 base64');
         }
         if (decoded.length > CERT_MAX_BYTES) throw new BadRequestException('客户端证书超过 100KB 上限（按解码后大小）');
-        clientCertP12Base64 = normalized;
+        clientCertP12Base64 = normalized;   // 兜底=原样（openssl 缺失降级时保持此值）
+        // 探测/转换用的密码 = 将来落库的合并值（本次提交优先，缺省沿用存量）——
+        // 与下方 clientCertPassword 合并逻辑保持同一语义
+        const effectivePassword = c.clientCertPassword !== undefined
+          ? c.clientCertPassword : existing?.clientCertPassword;
+        try {
+          const prepared = await prepareClientCertP12(decoded, effectivePassword);
+          clientCertP12Base64 = prepared.buffer.toString('base64');
+          p12Converted = prepared.converted;
+        } catch (e) {
+          if (e instanceof P12Error) throw new BadRequestException(e.message);   // 统一文案，不细分原因
+          if (isOpensslMissing(e)) {
+            // 弱环境不挡上传：warn + 原样入库（维持「上传不深检」旧行为，失败留给同步期暴露）
+            this.logger.warn('openssl CLI 不可用（ENOENT）：客户端证书 p12 未探测/转换，原样入库');
+          } else throw e;
+        }
       }
     }
     let clientCertPassword = existing?.clientCertPassword;
@@ -131,7 +159,7 @@ export class ProjectsService {
     };
     const hasAny = blob.username !== undefined || blob.password !== undefined
       || blob.caPem !== undefined || blob.clientCertP12Base64 !== undefined;
-    return hasAny ? blob : null;
+    return { blob: hasAny ? blob : null, p12Converted };
   }
 
   private cipherOrThrow() {
@@ -184,6 +212,8 @@ export class ProjectsService {
          cred?.triple.enc ?? null, cred?.triple.iv ?? null, cred?.triple.tag ?? null, cred?.masked ?? null,
          cred?.hasCert ?? false, cred?.hasClientCert ?? false],
       );
+      // 信息性标记（业务写之后、非事务）：detail 只有 op 一个键——不含任何凭据材料
+      if (cred?.converted) await writeAudit(this.ds, inserted[0].id, 'cred', 'ok', { op: 'p12-convert' });
       return await this.get(inserted[0].id);
     } catch (e) {
       if (String((e as Error).message).includes('duplicate key')) throw new HttpException('项目 slug 已存在', HttpStatus.CONFLICT);
@@ -205,6 +235,7 @@ export class ProjectsService {
     if (dto.name !== undefined) push(dto.name, 'name');
     if (dto.svnUrl !== undefined) push(dto.svnUrl, 'svn_url');
 
+    let cred: PreparedCred | null = null;
     if (dto.credentials !== undefined) {
       if (dto.credentials === null) {
         // 清除凭据 → 回匿名（连同旧存储形态的独立证书三元组与两个回显布尔一并清）
@@ -217,7 +248,7 @@ export class ProjectsService {
         const rows = await this.ds.query(
           `SELECT cred_enc, cred_iv, cred_tag, has_cert, cert_enc, cert_iv, cert_tag FROM projects WHERE id=$1`, [id],
         );
-        const cred = await this.prepareCred(dto.credentials, rows[0] ?? null);
+        cred = await this.prepareCred(dto.credentials, rows[0] ?? null);
         if (cred) {
           push(cred.triple.enc, 'cred_enc');
           push(cred.triple.iv, 'cred_iv');
@@ -270,6 +301,8 @@ export class ProjectsService {
       : undefined;
     const r = await this.ds.query(`UPDATE projects SET ${sets.join(', ')} WHERE id=$${params.length} RETURNING id`, params);
     if (!r[0]) throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
+    // 信息性标记（业务写之后、非事务）：detail 只有 op 一个键——不含任何凭据材料
+    if (cred?.converted) await writeAudit(this.ds, id, 'cred', 'ok', { op: 'p12-convert' });
     if (oldIds !== undefined && dto.defaultReviewerIds !== undefined && !sameIdSet(oldIds, dto.defaultReviewerIds)) {
       // null（清除名单）与 [] 对订阅的净效果一致：目标集为空 ⇒ 传 []，仅变更检测用 sameIdSet 区分
       await syncReviewerSubscriptionsSafe(this.ds, id, dto.defaultReviewerIds ?? [], 'list');
