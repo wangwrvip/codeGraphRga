@@ -489,7 +489,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: Task 5.1 的 `kb-p12-smoke:latest` 镜像；`ops/openssl-seclevel0.cnf`；Task 3.1 构建产物 `packages/svn-client/dist/p12.js`（已在镜像 `/app` 内，CommonJS）。
 
-- [ ] **Step 1: CLI 层冒烟——probe 语义 + 两步转换（挂 SECLEVEL=0 conf 环境）**
+- [x] **Step 1: CLI 层冒烟——probe 语义 + 两步转换（挂 SECLEVEL=0 conf 环境）**
 
 容器以与 compose 相同的 `OPENSSL_CONF` 环境与 `:ro` 挂载运行——**转换在该环境下成功即是「conf 不影响 `openssl pkcs12` provider 行为」的实证**（Design Doc §3.4 要求）：
 
@@ -512,7 +512,7 @@ docker run --rm \
     openssl pkcs12 -info -in $T/aes.p12 -passin pass:testpass1234 -noout >/dev/null && echo "OK: 两步转换产物默认 provider 可读（OPENSSL_CONF=seclevel0 环境）"'
 ```
 
-- [ ] **Step 2: 模块层冒烟——容器内跑编译产物 `dist/p12.js`**
+- [x] **Step 2: 模块层冒烟——容器内跑编译产物 `dist/p12.js`**
 
 ```bash
 docker run --rm \

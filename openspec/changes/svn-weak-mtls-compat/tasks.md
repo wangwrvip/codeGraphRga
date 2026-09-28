@@ -23,7 +23,7 @@
 ## 5. 镜像与容器冒烟（扩围，方案二）
 
 - [x] 5.1 `ops/Dockerfile.node` 运行段：`apk add --no-cache subversion` → `apk add --no-cache subversion openssl`（legacy.so 随包；三服务同镜像一次到位；构建段不加）
-- [ ] 5.2 容器冒烟：构建 `Dockerfile.node` 镜像后在容器内跑一遍 probe/两步转换（含 `OPENSSL_CONF` 指向 SECLEVEL=0 conf 的环境，实证 conf 不影响 `openssl pkcs12` provider 行为）；测后清理容器内测试 p12 产物
+- [x] 5.2 容器冒烟：构建 `Dockerfile.node` 镜像后在容器内跑一遍 probe/两步转换（含 `OPENSSL_CONF` 指向 SECLEVEL=0 conf 的环境，实证 conf 不影响 `openssl pkcs12` provider 行为）；测后清理容器内测试 p12 产物
 
 ## 6. runbook 与终验
 
