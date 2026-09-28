@@ -51,7 +51,7 @@ docker compose version            # 需 v2.x
 ss -tlnp | grep -E ':(3100|3110|8080|5432|6379)\b' || echo "端口全空闲"
 
 # 磁盘/内存（products 全量 checkout 后是 GB 级；四应用镜像解压后 ~1.7G）
-df -h /opt; free -h               # 建议 ≥50G 磁盘、≥4G 内存
+df -h ~/work/codeGraphRga; free -h               # 建议 ≥50G 磁盘、≥4G 内存
 
 # 网络可达性（服务器不构建，无需 npm 代理）
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.50.32:15721/v1/models --max-time 5   # ① LLM 端点（运行期；401/404 也算通）
