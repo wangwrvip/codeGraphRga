@@ -137,7 +137,7 @@ const aiEmptyText = computed(() => {
   const s = detail.value?.review.aiState;
   if (s === 'pending') return 'AI 初审尚未开始';
   if (s === 'running') return 'AI 初审进行中';
-  if (s === 'unavailable') return 'AI 初审不可用（未配置引擎）';
+  if (s === 'unavailable') return `AI 初审不可用：${detail.value?.review.aiError ?? '原因未知'}`;
   if (s === 'failed') return `AI 初审失败：${detail.value?.review.aiError ?? '原因未知'}`;
   return '暂无 AI 意见';
 });

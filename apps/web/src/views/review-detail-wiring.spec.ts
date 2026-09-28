@@ -214,6 +214,16 @@ describe('评审页 AI 引擎切换与重新初审', () => {
     expect(apiSrc).toMatch(/export function updateProjectAiConfig\(/);
     expect(apiSrc).toMatch(/\/admin\/projects\/\$\{projectId\}/);
   });
+
+  it('AI 空态文案：unavailable 分支展示 aiError 真实原因（与 failed 同构），不写死「未配置引擎」', () => {
+    // 库取证（2026-09-28）：4 笔 ai_state='unavailable' 的 ai_error 全是「LLM 未产出
+    // content（reasoning 可能占满预算）」——引擎已配置、是预算长尾失败；写死「未配置
+    // 引擎」把排查方向带偏。ai_error 已由 GET /reviews/:id 回传，展示它零新增数据面。
+    const unavailableLine = detailSrc.match(/^.*s === 'unavailable'.*$/m)?.[0] ?? '';
+    expect(unavailableLine).toContain('AI 初审不可用');
+    expect(unavailableLine).toContain('aiError');
+    expect(detailSrc).not.toMatch(/未配置引擎/);
+  });
 });
 
 /**

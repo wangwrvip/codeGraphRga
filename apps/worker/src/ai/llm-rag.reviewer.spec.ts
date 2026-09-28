@@ -169,8 +169,8 @@ describe('LlmRagReviewer', () => {
     // 输出模板逐字
     expect(call.user).toContain('severity');
     expect(call.user).toContain('evidence');
-    // 输出预算：800（适配层按 ~4× 放大成 3200 下发）
-    expect(call.maxTokens).toBe(800);
+    // 输出预算：2000（适配层按 ~4× 放大成 8000 下发；实测 3200 下 reasoning 长尾撞满致 content 空 → unavailable）
+    expect(call.maxTokens).toBe(2000);
   });
 
   it('contextProvider 的片段优先于同文件整文件：只把 pickContext 选中的片段喂进 prompt', async () => {

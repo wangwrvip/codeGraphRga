@@ -1,0 +1,3 @@
+{"sequence":1,"timestamp":"2026-09-28T00:50:46.656Z","type":"run_started","runId":"90d2499a-c02b-4c0e-9877-beb28170fddc","data":{"skill":"comet-classic","skillVersion":"1","skillHash":"9bd4ffab011ae18aef91dc0db336ffc12d454b513229178c15b8b75d50930ba1"}}
+{"sequence":2,"timestamp":"2026-09-28T00:50:46.656Z","type":"state_migrated","runId":"90d2499a-c02b-4c0e-9877-beb28170fddc","data":{"kind":"classic","migrationVersion":1,"profile":"hotfix","source":"pre-migration"}}
+{"sequence":3,"timestamp":"2026-09-28T00:50:46.690Z","type":"state_transitioned","runId":"90d2499a-c02b-4c0e-9877-beb28170fddc","data":{"kind":"classic","fromStep":"hotfix.open","toStep":"hotfix.build.execute","event":"open-complete","phase":"open","source":"comet-guard"}}

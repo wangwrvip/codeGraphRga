@@ -10,8 +10,8 @@ import { newSessionId, type LlmClient } from '@kb/llm-client';
 import { flattenDiff, formatImpact, pickContext } from './budget';
 import { parseFindings } from './parse-findings';
 
-/** 输出预算：800（`LlmClient` 适配层按 ~4× 放大成 3200 下发，留给 reasoning + 结构化输出） */
-const OUTPUT_BUDGET_TOKENS = 800;
+/** 输出预算：2000（`LlmClient` 适配层按 ~4× 放大成 8000 下发；3200 实测会被 reasoning 长尾撞满致 content 空 → unavailable） */
+const OUTPUT_BUDGET_TOKENS = 2000;
 
 const SYSTEM_PROMPT =
   '你是资深代码评审员。仅基于给定上下文逐条给出结构化 Finding，找不到问题就返回空数组 `[]`。只输出 JSON 数组，不要解释。';
