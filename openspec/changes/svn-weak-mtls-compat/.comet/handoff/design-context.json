@@ -1,0 +1,14 @@
+{
+  "change": "svn-weak-mtls-compat",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "3a0e7d3f8dc8b49d557c587135bdd525be2f5483843ae4fe067ebdf3e38ea904",
+  "files": [
+    { "path": "openspec/changes/svn-weak-mtls-compat/proposal.md", "sha256": "7ed9c3733b7fb6d4889ce819ea2508a4f3f0deed33ebe4787fc5f9340792c1e0" },
+    { "path": "openspec/changes/svn-weak-mtls-compat/design.md", "sha256": "2cdd67e700076a9836e7aa0539e90357c74eb9f72c7b696a5d3fb4df2d6aa872" },
+    { "path": "openspec/changes/svn-weak-mtls-compat/tasks.md", "sha256": "43cadb9060a810e14af129120ada6ea4ffb53554747a456a55fcbb034a9d4d04" },
+    { "path": "openspec/changes/svn-weak-mtls-compat/specs/svn-project-import/spec.md", "sha256": "0fa090d95f68361265c53468cc3b7fbbe9548a75d09135302ddab90bf113d7af" }
+  ]
+}
