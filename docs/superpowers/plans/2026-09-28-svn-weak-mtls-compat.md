@@ -387,7 +387,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 4.1 后的 `ProjectsService.create/update`；Task 3.1 的 `P12Error`；`@kb/shared` 的 `createCredentialCipher`（解密 fake INSERT 参数里的三元组，断言入库 blob——参照 `apps/api/test/channels.service.spec.ts:152` 的既有手法）。
 - Produces: 无（测试文件）。
 
-- [ ] **Step 1: 搭骨架——vi.mock p12 helper + fake DataSource + KB_MASTER_KEY**
+- [x] **Step 1: 搭骨架——vi.mock p12 helper + fake DataSource + KB_MASTER_KEY**
 
 ```typescript
 import 'reflect-metadata';
@@ -411,7 +411,7 @@ const B64 = (s: string) => Buffer.from(s).toString('base64');
 
 fake DataSource 抄 `projects-delegation.spec.ts` 的 `makeService`（记录 `{sql, params}`；`UPDATE` 回 `[{id}]`，其余回 `[VIEW_ROW]`）。`beforeAll` 里 `process.env.KB_MASTER_KEY ||= Buffer.alloc(32, 9).toString('base64');`（既有 int spec 同款手法）；`beforeEach` 里 `vi.mocked(prepareClientCertP12).mockReset()`。
 
-- [ ] **Step 2: 三态用例 + 回归用例**
+- [x] **Step 2: 三态用例 + 回归用例**
 
 1. **直存（modern）**：mock resolve `{ buffer: Buffer.from('kb-p12-modern'), converted: false }`；`create()` 带 `credentials { username:'u', password:'p', clientCertP12Base64: B64('kb-p12-modern'), clientCertPassword:'x' }` → 解密 INSERT 参数（params[4..6] 三元组）后 `blob.clientCertP12Base64 === B64('kb-p12-modern')`；`calls` 中**无** `sync_events` INSERT。
 2. **转换 + 审计**：mock resolve `{ buffer: Buffer.from('converted-aes-bytes'), converted: true }` → 入库 `blob.clientCertP12Base64 === B64('converted-aes-bytes')`；恰有一条 `sql` 含 `INSERT INTO sync_events` 的调用，`params` deep equal `[7, 'cred', 'ok', '{"op":"p12-convert"}']`。
@@ -420,7 +420,7 @@ fake DataSource 抄 `projects-delegation.spec.ts` 的 `makeService`（记录 `{s
 5. **update 路径镜像**（用例 2 的 update 版）：`update(7, { credentials: {...同上} }, admin)` → UPDATE 参数首三列为转换后三元组 + `sync_events` 审计行存在（既有 UPDATE/读回 fake 形态沿用 delegation spec）。
 6. **回归——空串清除**：`credentials { clientCertP12Base64: '' }` → `prepareClientCertP12` **未被调用**，blob 无 p12 字段；**回归——无新 p12 不触碰**：`credentials { username:'u', password:'p' }` → mock 未被调用。
 
-- [ ] **Step 3: 跑新用例 + api 单测全量**
+- [x] **Step 3: 跑新用例 + api 单测全量**
 
 **验证（命令+预期）**：
 ```bash
@@ -430,7 +430,7 @@ pnpm test:unit
 ```
 预期：新 spec 全 PASS；`pnpm test:unit`（排除 int）全绿——api 全量回归确认异步化无漂移。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add apps/api/src/projects/projects-cred-p12.spec.ts

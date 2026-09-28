@@ -18,7 +18,7 @@
 ## 4. api 上传链集成（扩围，方案二）
 
 - [x] 4.1 `apps/api/src/projects/projects.service.ts`：`buildCredBlob` 中 `clientCertP12Base64` 存在时解码 → `prepareClientCertP12` → 存转换后 AES base64；函数异步化（调用方本就 async）；`P12Error` → 400「客户端证书 p12 无法读取：密码错误或文件损坏」；`converted===true` 时上传审计 detail 增 `{op:'p12-convert'}`（白名单、无材料）；spawn ENOENT 降级 pass-through（warn 日志、原样入库）；回显/掩码/`has_client_cert` 零改
-- [ ] 4.2 api 侧单测：mock p12 helper 三态（直存 / 转换+审计 / 抛错→400），断言入库 blob 为转换件、审计 detail 白名单；api 全量单测回归确认异步化无漂移
+- [x] 4.2 api 侧单测：mock p12 helper 三态（直存 / 转换+审计 / 抛错→400），断言入库 blob 为转换件、审计 detail 白名单；api 全量单测回归确认异步化无漂移
 
 ## 5. 镜像与容器冒烟（扩围，方案二）
 
