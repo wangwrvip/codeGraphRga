@@ -12,7 +12,7 @@
 
 ## 3. p12 转换模块（扩围，方案二）
 
-- [ ] 3.1 新增 `packages/svn-client/src/p12.ts`：`P12Error`（统一文案不细分原因）+ `prepareClientCertP12(p12, password)` 异步单入口——默认 probe（`openssl pkcs12 -info` 无 `-legacy`）→ legacy probe → 两步转换（`-legacy -nodes` 解 bundle → Node 拆 PEM 块 → `-export` 重打包 AES-256）→ 出口默认 probe 自证；全程 mkdtemp tmpfs + finally 删除；spawn 细节（`LC_ALL=C.UTF-8`、10s 超时 SIGKILL、`-passin/-passout` argv 脱敏，错误对象只带 stderr 截断与脱敏后命令串）按 Design Doc §3.1
+- [x] 3.1 新增 `packages/svn-client/src/p12.ts`：`P12Error`（统一文案不细分原因）+ `prepareClientCertP12(p12, password)` 异步单入口——默认 probe（`openssl pkcs12 -info` 无 `-legacy`）→ legacy probe → 两步转换（`-legacy -nodes` 解 bundle → Node 拆 PEM 块 → `-export` 重打包 AES-256）→ 出口默认 probe 自证；全程 mkdtemp tmpfs + finally 删除；spawn 细节（`LC_ALL=C.UTF-8`、10s 超时 SIGKILL、`-passin/-passout` argv 脱敏，错误对象只带 stderr 截断与脱敏后命令串）按 Design Doc §3.1
 - [ ] 3.2 新增 `packages/svn-client/src/p12.spec.ts`：`beforeAll` 用 openssl CLI 生成自签证书（CN=kbtest、哑密码）+ RC2（`-export -legacy`）与 AES 两个 fixture（无真实凭据）；用例=modern 直通（converted:false）、legacy 判定+转换闭环（转换件默认可读、密码保持、证书保留）、错密码 P12Error、垃圾字节 P12Error、argv 脱敏；`describe.skipIf` + 检测放 beforeAll（vitest 2.1.9 教训）；从仓库根跑（vitest config 在根）
 
 ## 4. api 上传链集成（扩围，方案二）
