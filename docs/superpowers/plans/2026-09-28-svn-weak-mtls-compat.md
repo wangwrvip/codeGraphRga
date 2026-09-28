@@ -190,7 +190,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 3.1 的全部导出（`prepareClientCertP12` / `P12Error` / `isOpensslMissing` / `maskP12ArgForLog`）。
 - Produces: 无（测试文件）。
 
-- [ ] **Step 1: 模块顶层同步能力检测 + `describe.skipIf`**
+- [x] **Step 1: 模块顶层同步能力检测 + `describe.skipIf`**
 
 用 `spawnSync`（**不是**异步 spawn，也不能写任何文件——vitest 2.1.9 收集期会执行模块顶层）：
 
@@ -220,7 +220,7 @@ const d = describe.skipIf(!OPENSSL_OK)('prepareClientCertP12（依赖 openssl CL
 
 若某环境不识别 `list -providers -provider legacy` 形态，退回等价探测（如直接生成 RC2 fixture 失败即跳过）——但**检测必须保持同步、零文件副作用**。
 
-- [ ] **Step 2: `beforeAll` 生成 fixtures（mkdtemp/写文件只放这里——vitest 2.1.9 教训）**
+- [x] **Step 2: `beforeAll` 生成 fixtures（mkdtemp/写文件只放这里——vitest 2.1.9 教训）**
 
 ```typescript
 let dir = '';
@@ -240,7 +240,7 @@ beforeAll(async () => {
 afterAll(async () => { if (dir) await rm(dir, { recursive: true, force: true }); });
 ```
 
-- [ ] **Step 3: 写 openssl 依赖的用例（放在 skipIf 的 describe 内）**
+- [x] **Step 3: 写 openssl 依赖的用例（放在 skipIf 的 describe 内）**
 
 1. **modern 直通**：`prepareClientCertP12(aesP12, DUMMY_PW)` → `converted === false` 且 `buffer.equals(aesP12)`。
 2. **legacy 判定 + 转换闭环**：`(rc2P12, DUMMY_PW)` → `converted === true`；把 `buffer` 写入临时文件后用 **openssl CLI 独立复核**三条：
@@ -250,12 +250,12 @@ afterAll(async () => { if (dir) await rm(dir, { recursive: true, force: true });
 3. **错密码**：`(rc2P12, 'definitely-wrong')` → rejects `P12Error`（`instanceof` 为真、`message` 为统一文案、`e.debug?.cmd` 不含 `testpass1234`）。
 4. **垃圾字节**：`(Buffer.from('this is not a p12 file at all'), 'x')` → rejects `P12Error`。
 
-- [ ] **Step 4: 写不依赖 openssl 的用例（独立 describe，不套 skipIf——openssl 缺失的环境也要跑）**
+- [x] **Step 4: 写不依赖 openssl 的用例（独立 describe，不套 skipIf——openssl 缺失的环境也要跑）**
 
 1. **argv 脱敏纯函数**：`maskP12ArgForLog('pass:sec', '-passin') === '***'`、`('pass:sec', '-passout') === '***'`、`('pass:sec', undefined) === 'pass:***'`、`('-in', 'whatever') === '-in'`、`('a b"c', undefined)` 为 JSON 引号化形态。
 2. **openssl 缺失语义**：`prepareClientCertP12(Buffer.from('x'), 'y', { opensslBin: '/nonexistent/openssl-bin' })` → rejects，且 `isOpensslMissing(err) === true`。
 
-- [ ] **Step 5: 从仓库根跑并确认**
+- [x] **Step 5: 从仓库根跑并确认**
 
 **验证（命令+预期）**：
 ```bash
@@ -264,7 +264,7 @@ pnpm vitest run packages/svn-client/src/p12.spec.ts
 ```
 预期：本机（有 openssl 且 legacy 可加载）全部用例 **PASS、0 skipped**；若输出显示 skipped，先排查本机 openssl/legacy 缺失（此时用例在容器冒烟 Task 5.2 覆盖，但需在执行记录里写明跳过原因）。同时 `pnpm vitest run packages/svn-client/src/` 确认包内既有用例无回归。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add packages/svn-client/src/p12.spec.ts
