@@ -1,7 +1,11 @@
 services:
+  # —— svn-weak-mtls-compat：六服务统一 restart 策略 ——
+  # 服务器曾用 `docker update --restart unless-stopped` 热挂，但 B 迭代 up -d --force-recreate
+  # 会按 compose 重置；写进 compose 才能持久。unless-stopped：手工 stop 不拉起、宿主重启自启。
   postgres:
     # 使用本机已有镜像（daemon 代理 192.168.9.98:7890 已失效，无法拉取 16-alpine；如需升级版改 tag 并修 daemon 代理后重拉）
     image: postgres:15
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${KB_PG_USER:-kb}
       POSTGRES_PASSWORD: ${KB_PG_PASSWORD:-kb_dev_password}
@@ -18,6 +22,7 @@ services:
 
   redis:
     image: redis:latest
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${KB_REDIS_PORT:-6379}:6379"
     healthcheck:
@@ -35,6 +40,7 @@ services:
         HTTP_PROXY: ${HTTP_PROXY:-}
         HTTPS_PROXY: ${HTTPS_PROXY:-}
     command: ["node", "apps/api/dist/main.js"]
+    restart: unless-stopped
     environment: &appenv
       KB_PG_HOST: postgres
       KB_PG_PORT: "5432"
@@ -50,6 +56,12 @@ services:
       KB_PRODUCTS_ROOT: /data/products
       KB_API_PORT: "3000"
       NODE_ENV: production
+      # —— svn-weak-mtls-compat：弱证书 SVN 的 TLS 层放行 ——
+      # 常量（同 KB_API_PORT 惯例，非部署差异项故不走 ${} 插值）：openssl 3 默认 SECLEVEL=1
+      # 拒绝 fgv100（192.168.7.208，RSA1024/RSA-MD5 证书）的弱套件 → E120171。
+      # 经 *appenv 锚点惠及 api/worker/mcp（唯三跑 svn 命令的服务）；web 不继承本锚点。
+      # 回滚 = 删本行 + 对应卷挂载（conf 内容见 ./openssl-seclevel0.cnf）。
+      OPENSSL_CONF: /etc/kb/openssl-seclevel0.cnf
       # —— svn-commit-notify-review：监听 / 影响面 / 通知 / 评审 / AI 初审 ——
       # 数值项加引号：未加引号时 compose 会把插值后的 "60" 当 YAML 数字，非字符串环境变量会被拒绝。
       KB_WATCH_INTERVAL_SEC: "${KB_WATCH_INTERVAL_SEC:-60}"
@@ -78,6 +90,7 @@ services:
       - "${KB_API_PORT:-3000}:3000"
     volumes:
       - ../products:/data/products
+      - ./openssl-seclevel0.cnf:/etc/kb/openssl-seclevel0.cnf:ro   # SECLEVEL=0（OPENSSL_CONF 指向）
     # 容器内嵌 DNS（127.0.0.11）转发外部域名在本网络下 UDP53 有丢包（实测 EAI_AGAIN 约 1/3，
     # 提词/初审 LLM 调用因此偶发失败 → 问答误降级「未找到」）。两道防护：
     # ① dns: 换成实测最稳的上游（宿主 glibc 直连它们全通；内嵌 DNS 仍负责 postgres/redis 服务名）
@@ -101,9 +114,11 @@ services:
         HTTP_PROXY: ${HTTP_PROXY:-}
         HTTPS_PROXY: ${HTTPS_PROXY:-}
     command: ["node", "apps/worker/dist/main.js"]
+    restart: unless-stopped
     environment: *appenv
     volumes:
       - ../products:/data/products
+      - ./openssl-seclevel0.cnf:/etc/kb/openssl-seclevel0.cnf:ro   # SECLEVEL=0（OPENSSL_CONF 经锚点继承）
     # 同 api：ai-review 引擎与通知推送依赖外部域名解析（LLM 端点钉死 + 稳定上游）
     dns:
       - "218.85.152.99"
@@ -123,6 +138,7 @@ services:
         HTTP_PROXY: ${HTTP_PROXY:-}
         HTTPS_PROXY: ${HTTPS_PROXY:-}
     command: ["node", "apps/mcp/dist/main.js"]
+    restart: unless-stopped
     environment:
       <<: *appenv
       KB_MCP_PORT: "3100"                                   # 容器内恒 3100（§6.1）
@@ -132,6 +148,7 @@ services:
       - "${KB_MCP_PORT:-3100}:3100"
     volumes:
       - ../products:/data/products:ro                        # 只读挂载（§6.4 MCP 零写副作用）
+      - ./openssl-seclevel0.cnf:/etc/kb/openssl-seclevel0.cnf:ro   # SECLEVEL=0（OPENSSL_CONF 经锚点继承）
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -151,6 +168,7 @@ services:
         HTTPS_PROXY: ${HTTPS_PROXY:-}
     ports:
       - "${KB_WEB_PORT:-8080}:8080"
+    restart: unless-stopped
     depends_on:
       - api
 

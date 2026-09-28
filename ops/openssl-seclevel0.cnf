@@ -1,0 +1,23 @@
+# kb-platform 运行期 openssl 全局配置（SECLEVEL=0）
+#
+# 适用对象：仅 compose 里挂载本文件的 api / worker / mcp 三个服务——它们是唯一直接
+# 跑 svn 命令的进程；目标场景是 fgv100（192.168.7.208）一类的内网弱证书 SVN 服务器：
+# 证书 RSA1024 / RSA-MD5，TLS 套件被 openssl 3 默认安全级（SECLEVEL=1）拒绝，
+# 实测不带本配置时 svn 报 E120171（SSL 通信失败），带后通过（2026-09-28 服务器
+# 容器实测，svn info 返回 Revision 4163）。
+#
+# 代价：进程内所有 TLS 连接的最低安全级降为 0（放行弱套件）。本平台三服务的出网
+# 面是内网 SVN 与内网 LLM 端点，不承载对外服务；仍属权衡后的放行，留痕于此。
+#
+# 回滚：证书升级（RSA≥2048 / SHA-256 / 不过期 / 域名访问）后，删除 compose 中对应
+# 服务块的 OPENSSL_CONF 环境变量与本文件挂载即恢复 openssl 默认安全级，无需改镜像。
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_sect
+
+[ssl_sect]
+system_default = system_default_sect
+
+[system_default_sect]
+CipherString = DEFAULT@SECLEVEL=0

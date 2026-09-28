@@ -7,8 +7,8 @@
 
 ## 2. 容器 SECLEVEL=0 与 restart 策略
 
-- [ ] 2.1 新增 `ops/openssl-seclevel0.cnf`（`CipherString = DEFAULT@SECLEVEL=0`，注释写明适用对象=跑 svn 的 api/worker/mcp、代价=放宽 TLS 套件、回滚=删挂载）
-- [ ] 2.2 `ops/docker-compose.yml`：api/worker/mcp 加 `OPENSSL_CONF=/etc/kb/openssl-seclevel0.cnf` 环境变量（常量，非插值）+ `./openssl-seclevel0.cnf:/etc/kb/openssl-seclevel0.cnf:ro` 卷；六服务全部补 `restart: unless-stopped`
+- [x] 2.1 新增 `ops/openssl-seclevel0.cnf`（`CipherString = DEFAULT@SECLEVEL=0`，注释写明适用对象=跑 svn 的 api/worker/mcp、代价=放宽 TLS 套件、回滚=删挂载）
+- [x] 2.2 `ops/docker-compose.yml`：api/worker/mcp 加 `OPENSSL_CONF=/etc/kb/openssl-seclevel0.cnf` 环境变量（常量，非插值）+ `./openssl-seclevel0.cnf:/etc/kb/openssl-seclevel0.cnf:ro` 卷；六服务全部补 `restart: unless-stopped`
 
 ## 3. runbook 根因链重写
 
