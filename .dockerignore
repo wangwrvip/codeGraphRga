@@ -1,0 +1,29 @@
+# build context 瘦身 + 密钥防线（服务器部署前置，见 openspec/changes/add-dockerignore）。
+# 边界对齐 ops/Dockerfile.node 与 ops/Dockerfile.web 的显式 COPY：根级
+# pnpm-workspace.yaml / package.json / pnpm-lock.yaml / .npmrc / tsconfig.base.json、
+# packages/、apps/、ops/nginx.conf 均不得被以下模式命中。
+# 注意：无斜杠模式只匹配 context 根层（.env* 只排根层 .env/.envbak，不影响 ops/.env.example）。
+
+# 数据区（fgv100 工作副本 5.8G）：镜像不需要，运行时走 compose 卷挂载
+products/
+
+# 密钥纪律：.env / .envbak / .secrets 绝不进 build context（daemon 临时区也算离开宿主）
+.env*
+.secrets/
+
+# 版本库与 dev 索引/工具状态（34M 索引在服务器上由平台重建）
+.git/
+.codegraph/
+.comet/
+.claude/
+.superpowers/
+
+# 依赖与可再生产物：镜像内 frozen-lockfile 重装、pnpm -r build 重建
+node_modules/
+**/node_modules/
+**/dist/
+
+# 测试产物 / 日志 / 部署源码包（防回流进 context）
+coverage/
+*.log
+*.tar.gz
