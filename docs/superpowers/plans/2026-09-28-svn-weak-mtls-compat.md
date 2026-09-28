@@ -450,14 +450,14 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: 无。
 - Produces: 运行镜像含 `openssl` CLI 与 `/usr/lib/ossl-modules/legacy.so`（Task 5.2 冒烟与线上 api 转换依赖）。
 
-- [ ] **Step 1: 改 `apk add` 行与其上方注释**
+- [x] **Step 1: 改 `apk add` 行与其上方注释**
 
 `RUN apk add --no-cache subversion && npm i -g @colbymchenry/codegraph`
 → `RUN apk add --no-cache subversion openssl && npm i -g @colbymchenry/codegraph`
 
 上方注释（"worker 运行时需要 svn 与 codegraph CLI…"）追加一句：api 运行期还需 openssl CLI 做 p12 RC2→AES-256 上传转换（`legacy.so` 随 `openssl` 包安装，`/usr/lib/ossl-modules/`）；只加运行段——转换只发生在运行期 api，构建段不需要。
 
-- [ ] **Step 2: 构建冒烟镜像（带代理 build-arg，内存既定代理）并验证运行段产物**
+- [x] **Step 2: 构建冒烟镜像（带代理 build-arg，内存既定代理）并验证运行段产物**
 
 **验证（命令+预期）**：
 ```bash
@@ -470,7 +470,7 @@ docker run --rm kb-p12-smoke:latest sh -c 'command -v openssl && openssl version
 ```
 预期：输出 `/usr/bin/openssl`、`OpenSSL 3.x`、`legacy.so` 文件条目三者齐备（构建约数分钟，依赖层未变时更快）。此镜像保留给 Task 5.2 用。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add ops/Dockerfile.node
