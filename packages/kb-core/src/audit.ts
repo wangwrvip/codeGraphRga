@@ -10,7 +10,10 @@ export type AuditKind =
   // 而是「impact 对下游做了什么决策」；用别的 kind 会让时间线归因错位。
   // 'qa'/'mcp'：问答与 MCP 访问的事件（ai-qa-and-mcp 追加）。
   | 'svn' | 'index' | 'watch' | 'notify' | 'review' | 'ai' | 'impact' | 'qa' | 'mcp'
-  // 'cred'：凭据面事件。当前唯一写入方=api 上传 p12 转换，detail 白名单 {op:'p12-convert'}——无凭据材料。
+  // 'cred'：凭据面事件。两类写入方：api 上传 p12 转换（projects.service 的 create/update，
+  // detail 白名单 {op:'p12-convert'}）与 worker 解密凭据（svn-sync.processor / impact.processor /
+  // ai-review-worker.service / review-files.store 四处，detail 白名单
+  // {op:'decrypt', usernameMasked, hasCert, hasClientCert}）——两形皆无凭据材料。
   | 'cred'
   // 'project-access'：项目可访问用户名单变更（group-project-access；project-admin-delegation 补 actor）。
   // detail 白名单 {action, actor:{id,username,role}, added:[{id,username}], removed:[{id,username}]}——无密码/邮箱/凭据材料。
