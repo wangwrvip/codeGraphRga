@@ -123,3 +123,55 @@ describe('ReviewsService.transition（多票共识）', () => {
     expect(d2.commentInserts).toHaveLength(0);
   });
 });
+
+/** list() 走**顶层 ds.query**（COUNT 与明细两连发），与 transition 的事务型 fake 不同形：
+ *  按 SQL 文本分流返回；本组用例钉排序口径与分页参数位。 */
+function makeListDs(rows: Record<string, unknown>[] = [], total = 0) {
+  const calls: Array<{ sql: string; params: unknown[] }> = [];
+  const ds = {
+    query: vi.fn(async (sql: string, params: unknown[] = []) => {
+      calls.push({ sql, params });
+      return sql.includes('count(*)') ? [{ total }] : rows;
+    }),
+  };
+  return { ds, calls };
+}
+
+const makeListService = (d: ReturnType<typeof makeListDs>) =>
+  new ReviewsService(d.ds as never, vi.fn() as never, vi.fn() as never, {} as never);
+
+describe('ReviewsService.list（排序口径）', () => {
+  it('明细查询 ORDER BY created_at DESC, id DESC（最新在前 + id 稳定并列序），不再是 revision DESC', async () => {
+    const { ds, calls } = makeListDs();
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, {} as never);
+    await svc.list({ actorId: 1 });
+    const detail = calls.find((c) => c.sql.includes('ORDER BY'));
+    expect(detail).toBeDefined();
+    expect(detail!.sql).toContain('ORDER BY r.created_at DESC, r.id DESC');
+    expect(detail!.sql).not.toContain('r.revision DESC');
+  });
+
+  it('排序变更不波及分页：LIMIT/OFFSET 仍是尾参（第 2 页 offset=pageSize）', async () => {
+    const { ds, calls } = makeListDs([], 41);
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, {} as never);
+    const page = await svc.list({ actorId: 1, page: 2, pageSize: 20 });
+    const detail = calls.find((c) => c.sql.includes('ORDER BY'))!;
+    expect(detail.params).toEqual([20, 20]);
+    expect(page.total).toBe(41);
+  });
+
+  it('items 按 SQL 返回序原样透出（服务层不重排），createdAt 转 ISO', async () => {
+    // 跨项目混排：高 revision(300) 但创建更早的 A 项目行排在后——顺序只由 SQL 决定
+    const rows = [
+      { id: 12, project_id: 2, revision: 5, status: 'pending', assignee_ids: [7], ai_state: 'none',
+        created_at: '2026-09-28T10:00:00Z', project_name: 'B', author: 'u2' },
+      { id: 11, project_id: 1, revision: 300, status: 'reviewing', assignee_ids: [8], ai_state: 'none',
+        created_at: '2026-09-27T09:00:00Z', project_name: 'A', author: 'u1' },
+    ];
+    const { ds } = makeListDs(rows, 2);
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, {} as never);
+    const page = await svc.list({ actorId: 1 });
+    expect(page.items.map((i) => i.id)).toEqual([12, 11]);
+    expect(page.items[0].createdAt).toBe('2026-09-28T10:00:00.000Z');
+  });
+});

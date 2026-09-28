@@ -217,7 +217,7 @@ export class ReviewsService {
        JOIN projects p ON p.id = r.project_id
        LEFT JOIN commits c ON c.project_id = r.project_id AND c.revision = r.revision
        ${where}
-       ORDER BY r.revision DESC, r.id DESC
+       ORDER BY r.created_at DESC, r.id DESC
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, pageSize, (page - 1) * pageSize],
     )) as Record<string, unknown>[];

@@ -1,0 +1,6 @@
+{
+  "openspec_proposal": "openspec/changes/review-list-created-order/proposal.md",
+  "openspec_design": "openspec/changes/review-list-created-order/design.md",
+  "openspec_tasks": "openspec/changes/review-list-created-order/tasks.md",
+  "openspec_delta_spec": "openspec/changes/review-list-created-order/specs/code-review-workflow/spec.md"
+}
