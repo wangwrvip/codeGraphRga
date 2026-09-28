@@ -171,6 +171,8 @@ describe('LlmRagReviewer', () => {
     expect(call.user).toContain('evidence');
     // 输出预算：2000（适配层按 ~4× 放大成 8000 下发；实测 3200 下 reasoning 长尾撞满致 content 空 → unavailable）
     expect(call.maxTokens).toBe(2000);
+    // 请求超时：预算加宽后生成时长随之变长，120s 默认会被 8000-token 长尾撞满（实测 2026-09-28 重跑超时）
+    expect(call.timeoutMs).toBe(300_000);
   });
 
   it('contextProvider 的片段优先于同文件整文件：只把 pickContext 选中的片段喂进 prompt', async () => {

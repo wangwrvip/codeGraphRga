@@ -22,6 +22,14 @@ if (s === 'unavailable') return `AI 初审不可用：${detail.value?.review.aiE
 - 不动 `packages/llm-client` 的 `resolveMaxTokens` 逻辑与 `LLM_BUDGET_MULTIPLIER`（该常量还服务其他调用方，且 `KB_LLM_MAX_TOKENS` 只影响 default、`req.maxTokens` 优先——改这一处常量是面最小的收口）。
 - 上游接受度在 build 阶段用 curl 带 `x-opencode-session` 头、`max_tokens=8000` 的初审形态请求实测一次（探测方法与诊断期一致，KEY 不回显）。
 
+### D3 超时联动：reviewer 传 `timeoutMs: 300_000`（verify 后新失败证据追加）
+
+预算 800→2000（下发 3200→8000）后生成时长近乎 ×2.5，`client.ts:169` 的默认 deadline `LLM_REQUEST_TIMEOUT_MS=120_000`（`constants.ts:70`，硬编码无 env 覆盖）被长尾撞满——首轮部署后重跑初审两轮全超时（120s×2），仍落 unavailable。**预算与超时是同一约束链，必须一起放宽。**
+
+- 收口面：`llm-rag.reviewer.ts` 加 `REQUEST_TIMEOUT_MS = 300_000` 并在 `chat()` 调用显式传 `timeoutMs`（`LlmChatRequest` 本就支持请求级覆盖）。**不改全局常量**——notify 摘要（`summary.ts`，下发 4096）/ QA（流式）等其他调用方预算小、120s 足够，行为零变化。
+- BullMQ 侧无 job timeout/stalled 显式配置（默认锁续期），300s 长任务安全；reviewer 两轮循环最坏 2×300s=10 分钟，worker 并发 1 语义下可接受。
+- 测试：spec 在 `maxTokens` 断言旁钉 `expect(call.timeoutMs).toBe(300_000)`（RED→GREEN：改前 `expected undefined to be 300000`）。
+
 ### 不做的事
 
 - 重试按钮权限零变更：评审页「重新初审」入口（ai-bar）维持 `v-if="isAdmin"`，`POST /reviews/:id/ai-review` 维持 admin 专用（用户已确认）。
