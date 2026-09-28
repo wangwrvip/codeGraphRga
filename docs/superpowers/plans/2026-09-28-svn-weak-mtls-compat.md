@@ -624,32 +624,32 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: 前序全部任务的产物。
 
-- [ ] **Step 1: 全量单测**
+- [x] **Step 1: 全量单测**
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm test:unit
 ```
 预期：全绿。若 `packages/svn-client/src/p12.spec.ts` 显示 skipped，核对原因（本机无 openssl/legacy）并在交付说明记录——该路径已由 Task 5.2 容器冒烟覆盖。
 
-- [ ] **Step 2: 全包构建**
+- [x] **Step 2: 全包构建**
 ```bash
 pnpm -r build
 ```
 预期：所有 workspace 包构建成功、零类型错误。
 
-- [ ] **Step 3: compose 语法校验**
+- [x] **Step 3: compose 语法校验**
 ```bash
 docker compose --env-file .env -f ops/docker-compose.yml config >/dev/null && echo "compose config OK"
 ```
 预期：输出 `compose config OK`（`.env` 存在于仓库根；本命令只做合并校验不起容器）。
 
-- [ ] **Step 4: 工作区与提交切面核对**
+- [x] **Step 4: 工作区与提交切面核对**
 ```bash
 git status --short          # 预期：干净（无未提交改动、无多余 untracked）
 git log --oneline b8031a0ed5b486f51ae8c045db45034b9fe0f14e..HEAD
 ```
 预期：恰好 6 个新提交（3.1 feat / 3.2 test / 4.1 feat / 4.2 test / 5.1 chore / 6.1 docs；5.2、6.2 无提交），无 `tweak:` 前缀。
 
-- [ ] **Step 5: 交付说明要点**（写给后续 Verify/部署的人，不落新文件）：dev 机直接可验的行为=上传 AES p12 原样、上传 RC2 p12 自动转换+审计 `p12-convert`、错密码 400 统一文案；服务器侧动作=按 runbook §9.2 重传原始 p12 + 确认 Basic 账密 → 触发重同步；泄漏凭据（p12 密码、Basic 密码）交付后换证。
+- [x] **Step 5: 交付说明要点**（写给后续 Verify/部署的人，不落新文件）：dev 机直接可验的行为=上传 AES p12 原样、上传 RC2 p12 自动转换+审计 `p12-convert`、错密码 400 统一文案；服务器侧动作=按 runbook §9.2 重传原始 p12 + 确认 Basic 账密 → 触发重同步；泄漏凭据（p12 密码、Basic 密码）交付后换证。
 
 ---
 
