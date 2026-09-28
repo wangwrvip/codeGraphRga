@@ -15,11 +15,13 @@ RUN pnpm install --frozen-lockfile --network-concurrency=4 --fetch-retries=5 --f
 
 FROM node:22-alpine
 # worker 运行时需要 svn 与 codegraph CLI（I-1 修复）：subversion 经 apk，
-# codegraph 经 npm 全局安装（构建期走代理，运行时不设代理——svn 内网直连）
+# codegraph 经 npm 全局安装（构建期走代理，运行时不设代理——svn 内网直连）。
+# api 运行期还需 openssl CLI 做 p12 RC2→AES-256 上传转换（legacy.so 随 openssl
+# 包安装于 /usr/lib/ossl-modules/）；只加运行段——转换只发生在运行期 api，构建段不需要。
 ARG HTTP_PROXY
 ARG HTTPS_PROXY
 ENV http_proxy=$HTTP_PROXY https_proxy=$HTTPS_PROXY
-RUN apk add --no-cache subversion && npm i -g @colbymchenry/codegraph
+RUN apk add --no-cache subversion openssl && npm i -g @colbymchenry/codegraph
 # codegraph 自带的 node 二进制是 glibc 版，Alpine(musl) 无法 exec（内核报 ENOENT「not found」，
 # exit 127）——换成软链到本镜像的 musl node（v22.23.2 实测可跑 codegraph 1.6.0 JS）。
 RUN CG="$(npm root -g)/@colbymchenry/codegraph/node_modules/@colbymchenry/codegraph-linux-x64" \
