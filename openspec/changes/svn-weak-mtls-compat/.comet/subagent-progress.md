@@ -4,15 +4,14 @@
 - tdd_mode: tdd（证据适配裁定见 .superpowers/sdd/2026-09-28-svn-weak-mtls-compat/progress.md R1–R4）
 - base-ref: b8031a0
 
-## Current task: Task 3.2（p12.spec.ts 特征测试）
+## Current task: Task 4.1（api buildCredBlob 集成 p12 自动转换）
 
-- plan task 唯一文本：Task 3.2 各 Step（docs/superpowers/plans/2026-09-28-svn-weak-mtls-compat.md 行 193-267；task-checkoff 用唯一步骤行「Step 5: 从仓库根跑并确认」）
-- 映射 OpenSpec task：`3.2 新增 packages/svn-client/src/p12.spec.ts：…`（openspec/changes/svn-weak-mtls-compat/tasks.md）
-- 阶段：task-review（2026-09-28 reviewer 派发，model=sonnet；材料=brief+R5+diff 交接文件+回报）
-- implementer 已完成（model=sonnet）：DONE，回报 `.superpowers/sdd/2026-09-28-svn-weak-mtls-compat/task-3.2-report.md`——GREEN 三跑全绿（单文件 9/9、同包 13/13、整目录 39/39，0 skipped），R5 三条全形态落地无降级
-- 实现提交：`d8b3f6d`（仅 p12.spec.ts +174）
-- RED/GREEN：RED 豁免依 R2（characterization）；GREEN 见上
-- 风险信号自报：命中安全敏感面（加解密/凭证测试面；哑密码 fixture）→ 派任务级 reviewer
-- 前序事实（Task 3.1 已闭环，2026-09-28）：实现提交 `7e63d89`、review APPROVE（3 MINOR 接受；观察项=api 侧只取 err.message 已记入 4.1 待注入）、勾选进度提交 `6cf285d`、task-checkoff 双 PASS
-- 附带实证（implementer 期间核实）：`ops-worker:latest` 容器无 openssl CLI（command -v exit 127）但 legacy.so 已在——正好构成 Task 5.1 的 RED 面
-- 任务级 review：进行中；审查-修复轮次：0/1
+- plan task 唯一文本：Task 4.1 各 Step（docs/superpowers/plans/2026-09-28-svn-weak-mtls-compat.md 行 294-370；task-checkoff 用唯一步骤行确认后再选）
+- 映射 OpenSpec task：`4.1 apps/api/src/projects/projects.service.ts：…`（openspec/changes/svn-weak-mtls-compat/tasks.md）
+- 阶段：task-review（2026-09-28 reviewer 派发，model=opus——本 change 最高风险任务）
+- implementer 已完成（model=sonnet）：DONE，回报 `task-4.1-report.md`——RED 3 用例失败（功能缺失归因）→ GREEN 7/7 + projects 回归 65/65 + api build 通过 + kb-core 附加回归 87/87
+- 实现提交：`523b14b`（恰 2 文件：projects.service.ts + audit.ts 注释，48+/13-）；spec 文件 untracked 未入提交（R4 工件，留 4.2）
+- implementer 顾虑（待 reviewer 裁定）：①用例 3 断言改 filter INSERT/UPDATE（零落库意图）②cred 作用域提升 + audit.ts 拆行
+- 风险信号自报：**命中**（跨模块 + 凭据/加解密面）→ reviewer 已派发
+- 风险信号自报：待回报；任务级 review：待自报+复核（本任务跨 api/kb-core 且触凭据面，预判命中，reviewer 大概率派发）；审查-修复轮次：0/1
+- 前序事实（Task 3.1/3.2 已闭环）：`7e63d89`（p12.ts，APPROVE 3 MINOR 接受）→ `6cf285d`（勾选）→ `d8b3f6d`（p12.spec.ts 9 用例，APPROVE 2 MINOR 接受）→ 3.2 勾选提交。注入 4.1 的约束：api 只取 `err.message` 回 400、勿 stringify 错误对象（debug 脱敏面）、`P12Error`/`OpensslMissingError` 之外异常自然 500

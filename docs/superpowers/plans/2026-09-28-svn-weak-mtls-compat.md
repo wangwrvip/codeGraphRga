@@ -291,17 +291,17 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 3.1 的 `prepareClientCertP12` / `P12Error` / `isOpensslMissing`（经 `@kb/svn-client`）；`writeAudit` / `AuditKind`（`@kb/kb-core` 已导出，`'cred'` 已在联合类型中，无需改类型）。
 - Produces: `buildCredBlob` 内部形态变化（私有方法，返回 `Promise<{ blob: SvnAuth | null; p12Converted: boolean }>`）；`PreparedCred` 增加 `converted: boolean`。对外 `create`/`update` 签名**不变**。
 
-- [ ] **Step 1: 先精读现状（用 codegraph 或 Read），确认行号与上下文再动手**
+- [x] **Step 1: 先精读现状（用 codegraph 或 Read），确认行号与上下文再动手**
 
 `codegraph explore "buildCredBlob prepareCred"` 或 Read `apps/api/src/projects/projects.service.ts` 全文。本计划引用的行为基线：`buildCredBlob` 当前为同步私有方法，p12 分支只做 base64 严格性回读校验与 100KB 上限；`clientCertPassword` 的合并发生在 p12 分支**之后**。
 
-- [ ] **Step 2: 改 imports 与类成员**
+- [x] **Step 2: 改 imports 与类成员**
 
 - `import type { SvnAuth } from '@kb/svn-client';` → `import { P12Error, isOpensslMissing, prepareClientCertP12, type SvnAuth } from '@kb/svn-client';`
 - `@kb/kb-core` 的 import 追加 `writeAudit`。
 - `@nestjs/common` 的 import 追加 `Logger`；类内加 `private readonly logger = new Logger(ProjectsService.name);`
 
-- [ ] **Step 3: `buildCredBlob` 异步化 + p12 分支改造**
+- [x] **Step 3: `buildCredBlob` 异步化 + p12 分支改造**
 
 签名改 `private async buildCredBlob(...): Promise<{ blob: SvnAuth | null; p12Converted: boolean }>`。p12 分支（保留既有 base64 校验与上限不动）替换为：
 
@@ -339,7 +339,7 @@ if (c.clientCertP12Base64 !== undefined) {
 
 方法末尾 `return { blob: hasAny ? blob : null, p12Converted };`。**边界**：存量 p12（请求未带新 p12）不触碰——`prepareClientCertP12` 只在新上传分支调用；回显/掩码/`has_client_cert` 逻辑零改。
 
-- [ ] **Step 4: `prepareCred` 接新返回形态，`PreparedCred` 加 `converted`**
+- [x] **Step 4: `prepareCred` 接新返回形态，`PreparedCred` 加 `converted`**
 
 ```typescript
 const { blob, p12Converted } = await this.buildCredBlob(c, existing);
@@ -348,7 +348,7 @@ if (!blob) return null;
 return { triple: ..., masked: ..., hasCert: ..., hasClientCert: ..., converted: p12Converted };
 ```
 
-- [ ] **Step 5: `create` / `update` 写转换审计（kind='cred'，detail 白名单恰为 `{op:'p12-convert'}`）**
+- [x] **Step 5: `create` / `update` 写转换审计（kind='cred'，detail 白名单恰为 `{op:'p12-convert'}`）**
 
 - `create`：INSERT 成功取到 `inserted[0].id` 后、`return await this.get(...)` 前：
   `if (cred?.converted) await writeAudit(this.ds, inserted[0].id, 'cred', 'ok', { op: 'p12-convert' });`
@@ -357,7 +357,7 @@ return { triple: ..., masked: ..., hasCert: ..., hasClientCert: ..., converted: 
 - 审计写在业务写之后、非事务（信息性标记；与 access.service 的事务内审计不同流，可接受）。detail **只有** `op` 一个键——不含任何凭据材料。
 - `packages/kb-core/src/audit.ts`：在 `AuditKind` 联合中 `'cred'` 附近补注释一行：`// 'cred'：凭据面事件。当前唯一写入方=api 上传 p12 转换，detail 白名单 {op:'p12-convert'}——无凭据材料。`
 
-- [ ] **Step 6: 既有 api 用例回归 + 类型检查**
+- [x] **Step 6: 既有 api 用例回归 + 类型检查**
 
 **验证（命令+预期）**：
 ```bash
@@ -367,7 +367,7 @@ pnpm --filter @kb/api build
 ```
 预期：`projects-delegation.spec.ts`、`projects-config.spec.ts` 等既有用例全 PASS（异步化无行为漂移）；api tsc 构建无类型错误。
 
-- [ ] **Step 7: 提交**
+- [x] **Step 7: 提交**
 
 ```bash
 git add apps/api/src/projects/projects.service.ts packages/kb-core/src/audit.ts
