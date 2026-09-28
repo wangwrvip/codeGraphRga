@@ -1,6 +1,0 @@
-{
-  "schema": "comet.selection.v2",
-  "workflow": "classic",
-  "change": "ai-review-unavailable-fix",
-  "branch": "main"
-}
