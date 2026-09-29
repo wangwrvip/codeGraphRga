@@ -235,7 +235,7 @@ function browseUrl(path: string): string {
 .rfp-main { flex: 1; min-width: 0; }
 .rfp-none { color: var(--kb-text-tertiary); font-size: 12px; padding: 10px; }
 .rfp-more { color: var(--kb-text-tertiary); font-size: 12px; padding: 6px 10px; border-top: 1px solid var(--kb-border); }
-.truncated-alert { margin-bottom: var(--kb-space-2); }   /* 原 style="margin-bottom: 6px" 内联迁移，就近取 8px 令牌 */
+.truncated-alert { margin-bottom: var(--kb-space-2); }   /* 原内联 margin-bottom:6px 迁移，就近取 8px 令牌 */
 /* 宽屏左右分栏（列表固定 320px、diff 占满余宽）；窄屏上下堆叠、列表 40vh 内滚动 */
 @media (min-width: 1100px) {
   .rfp-body { flex-direction: row; align-items: flex-start; }

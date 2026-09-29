@@ -301,7 +301,7 @@ async function doVote(to: 'approved' | 'rejected'): Promise<void> {
 <style scoped>
 /* 分区间距：评审进度卡后的 alert 与三张内容卡依次下移（Task 9 ProjectDetailView 同款口径） */
 .gap { margin-top: var(--kb-space-3); }
-.op-error { margin-top: var(--kb-space-2); }   /* 原 style="margin-top: 6px" 内联迁移，就近取 8px 令牌 */
+.op-error { margin-top: var(--kb-space-2); }   /* 原内联 margin-top:6px 迁移，就近取 8px 令牌 */
 .section-title { margin: 0 0 var(--kb-space-2); color: var(--kb-text-secondary); font-size: 13px; }
 /* AI 引擎切换条：与下方 AI 意见区同一组的「操作面」，浅底横条与页面其它工具条同款视觉 */
 .ai-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 8px;

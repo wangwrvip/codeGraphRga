@@ -395,14 +395,14 @@ onUnmounted(() => clearInterval(timer));
 .side-title { margin: 0 0 8px; font-size: 14px; }
 /* 左列仓库卡去内边距：latest 行与文件树拼块贴边成整卡（溢出裁出圆角） */
 .kb-card.repo-card { padding: 0; overflow: hidden; }
-/* 分区间距（原 style="margin-top: 12px" 内联迁移） */
+/* 分区间距（原内联 margin-top:12px 迁移） */
 .gap { margin-top: var(--kb-space-3); }
-/* chip 行（原 style="display:flex; flex-wrap:wrap; gap:6px" 内联迁移） */
+/* chip 行（原内联 display:flex、flex-wrap:wrap、gap:6px 迁移） */
 .chip-row { display: flex; flex-wrap: wrap; gap: var(--kb-space-2); }
-/* ai-settings 内行距（原 style="margin-top: 6px/4px/8px" 内联迁移） */
+/* ai-settings 内行距（原内联 margin-top:6px/4px/8px 迁移） */
 .row-gap-sm { margin-top: var(--kb-space-2); }
 .row-gap-xs { margin-top: var(--kb-space-1); }
-/* 表单件定宽（原 style="width: …" 内联迁移） */
+/* 表单件定宽（原内联 width 定值迁移） */
 .engine-select { width: 170px; }
 .pick-select { width: 170px; }
 .pattern-input { width: 200px; }

@@ -206,10 +206,10 @@ function markReviewed(rev: number, reviewId: number): void {
 </script>
 
 <style scoped>
-.alert-gap { margin-top: var(--kb-space-2); }   /* 原 style="margin-top: 6px" 内联迁移，就近取 8px 令牌 */
+.alert-gap { margin-top: var(--kb-space-2); }   /* 原内联 margin-top:6px 迁移，就近取 8px 令牌 */
 .f-author { width: 140px; }
 .f-kw { width: 220px; }
-.pager { margin-top: var(--kb-space-3); }   /* 原 style="margin-top: 10px" 内联迁移，就近取 12px 令牌 */
+.pager { margin-top: var(--kb-space-3); }   /* 原内联 margin-top:10px 迁移，就近取 12px 令牌 */
 .loc { color: var(--kb-text-tertiary); font-size: 12px; }
 .back { color: var(--kb-link); text-decoration: none; font-size: 13px; }
 .review-link { color: var(--kb-success-text); font-size: 12px; margin-left: 8px; }

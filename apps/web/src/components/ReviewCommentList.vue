@@ -155,7 +155,7 @@ function localTime(iso: string): string {
 .time { color: var(--kb-text-tertiary); }
 .body { margin: 4px 0 0; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 .anchor-row { border-top: 1px dashed var(--kb-border); padding: 6px 0; }
-/* 表单件定宽（原 style="width: …" 内联迁移） */
+/* 表单件定宽（原内联 width 定值迁移） */
 .path-select { width: 100%; }
 .line-input { width: 110px; }
 </style>
