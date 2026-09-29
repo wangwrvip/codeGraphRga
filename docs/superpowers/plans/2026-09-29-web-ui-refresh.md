@@ -1292,7 +1292,7 @@ git commit -m "test(web): 装配测试断言与新结构对齐收口"
 
 **Files:** 无代码改动（发现问题回上游任务修复后重跑）
 
-- [ ] **Step 1: 起本地环境**
+- [x] **Step 1: 起本地环境**
 
 ```bash
 pnpm dev:pg && pnpm migrate
@@ -1301,7 +1301,7 @@ pnpm dev:worker  # 如需项目列表有数据（可选）
 pnpm dev:web   # 终端 2 → http://localhost:5173
 ```
 
-- [ ] **Step 2: web-nav-shell 9 场景逐条走查**
+- [x] **Step 2: web-nav-shell 9 场景逐条走查**
 
 | # | 场景 | 操作与预期 |
 |---|---|---|
@@ -1315,7 +1315,7 @@ pnpm dev:web   # 终端 2 → http://localhost:5173
 | 8 | 未读为 0 或取数失败隐藏角标 | 全部已读后回到有侧栏页 → 无角标 |
 | 9 | 退出 | 点退出 → 调 `/auth/logout` 并跳 `/login` |
 
-- [ ] **Step 3: web-visual-system 8 场景逐条走查**
+- [x] **Step 3: web-visual-system 8 场景逐条走查**
 
 | # | 场景 | 操作与预期 |
 |---|---|---|
@@ -1328,9 +1328,9 @@ pnpm dev:web   # 终端 2 → http://localhost:5173
 | 7 | 1280px 无横滚 | 浏览器视口 1280×800 走一遍主要页（项目/详情/浏览/历史/diff/评审/问答）：主体无横向滚动条 |
 | 8 | 回归验证 | `pnpm test:unit` 全绿 + `pnpm --filter @kb/web build` 成功（Task 16 已做，此处确认即可） |
 
-- [ ] **Step 4: 行为零回归专项**——评审列表翻页/筛选 → 进详情 → 浏览器返回：页码与筛选保留、滚动位置还原（keep-alive + scrollBehavior）；通知角标在路由切换时刷新；`data-test` 钩子已在 Task 16 的测试全绿中保真。
+- [x] **Step 4: 行为零回归专项**——评审列表翻页/筛选 → 进详情 → 浏览器返回：页码与筛选保留、滚动位置还原（keep-alive + scrollBehavior）；通知角标在路由切换时刷新；`data-test` 钩子已在 Task 16 的测试全绿中保真。
 
-- [ ] **Step 5: 走查结论记录**
+- [x] **Step 5: 走查结论记录**
 
 在 tasks.md 勾选 5.4 并（如走查发现问题）回对应任务修复后重走该场景；全部通过即本 change 实施完成，进入 Comet Verify 流程。
 
