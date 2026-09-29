@@ -8,7 +8,7 @@
 ## 2. api 送达分流
 
 - [x] 2.1 改 `apps/api/src/reviews/review-result.ts`：`createReviewResultNotifier` 增 domain 参数（`reviews.module.ts` 工厂读 `process.env.KB_SVN_AUTHOR_EMAIL_DOMAIN` 一次传入）；domain 存在时走报告路径（deriveAuthorEmail → 空=兜底；非空=汇总 review_comments（source/前缀统计）/review_verdicts/assignee 用户名/commits.changed_files → `renderReviewReport` → queue.add 带 `email` 载荷，**不查 users**）；domain 缺省时现状路径逐字不变。
-- [ ] 2.2 `review-result` 相关 spec 扩展：未配置 domain 现状断言不变；已配置 → 投 email 载荷且断言载荷字段；剥空 → admin 站内信 + 审计 `{reason:'author-email-empty'}`。
+- [x] 2.2 `review-result` 相关 spec 扩展：未配置 domain 现状断言不变；已配置 → 投 email 载荷且断言载荷字段；剥空 → admin 站内信 + 审计 `{reason:'author-email-empty'}`。
 
 ## 3. worker 直发分支
 
