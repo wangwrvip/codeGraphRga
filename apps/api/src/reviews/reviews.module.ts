@@ -158,7 +158,13 @@ function withFailFastRedis<T extends Queue>(
     },
     {
       provide: REVIEW_RESULT_NOTIFIER,
-      useFactory: (q: ReviewQueues, ds: DataSource) => createReviewResultNotifier(ds, q.notify),
+      // 评审结果报告邮件的注入配置在这里定格（构造期读一次，与其它处理器同款）：
+      // KB_SVN_AUTHOR_EMAIL_DOMAIN 空/未配置 = 规则邮箱直发整体关闭，走现状平台账号映射。
+      useFactory: (q: ReviewQueues, ds: DataSource) =>
+        createReviewResultNotifier(ds, q.notify, {
+          authorEmailDomain: process.env.KB_SVN_AUTHOR_EMAIL_DOMAIN,
+          webBaseUrl: loadPlatformConfig(process.cwd()).webBaseUrl,
+        }),
       inject: [ReviewQueues, DATA_SOURCE],
     },
 

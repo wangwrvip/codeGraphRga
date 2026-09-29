@@ -90,6 +90,18 @@ function commentLine(c: ReviewReportComment): string {
 }
 
 /**
+ * AI 评论正文 → 严重度 + 意见文本。正文前缀 `[error]/[warn]/[info] ` 是落库口径
+ * （`ai-review.processor` 的 `composeBody`），这里反向解析给报告统计用；前缀缺失
+ * （历史数据/上游漂移）防御为 `info`，不抛错——统计宁可靠底不炸报告。
+ */
+export function parseAiCommentBody(body: string): { severity: FindingSeverity; message: string } {
+  const text = body.trim();
+  const m = /^\[(error|warn|info)\]\s?/.exec(text);
+  if (!m) return { severity: 'info', message: text };
+  return { severity: m[1] as FindingSeverity, message: text.slice(m[0].length) };
+}
+
+/**
  * 汇总渲染一封报告。返回 `RenderedMessage`（`url` 为平台评审页绝对链接，未配 `webBaseUrl`
  * 时缺席——email 渠道只在 `url` 存在时才拼「查看详情」行）。
  *
