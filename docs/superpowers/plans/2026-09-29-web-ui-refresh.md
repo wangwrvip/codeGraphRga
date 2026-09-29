@@ -821,7 +821,7 @@ git commit -m "style(web): 项目列表页——产品分组卡片化 + 统一�
 
 - [x] **Step 3: SubscriptionsView**——h2 换 `<PageHeader title="订阅设置" />`；三张 `el-card`（`style="margin-top: 12px/16px"` + `shadow="never"`）替换为 `.kb-card` 分区块（`el-card` 的 `#header` 插槽标题改为区块内 `<h4 class="kb-section-title">`，该类加进 components.css 备用——若无则直接用 scoped `.section-title { margin: 0 0 var(--kb-space-3); font-size: var(--kb-font-size-section); font-weight: var(--kb-font-weight-section); }`）；select/input 定宽 `260px/420px/320px` 迁 scoped 类 `.f-project { width: 260px; }`、`.f-pattern { width: 420px; max-width: 100%; }`、`.f-pref { width: 320px; }`；scoped 色值 `#606266`/`#909399` 按映射表替换；`data-test` 全保留；script 不动。
 
-- [x] **Step 4: 验证**
+- [x] **Step 4: 验证（三视图）**
 
 Run: `pnpm vitest run apps/web/src/views/review-detail-wiring.spec.ts apps/web/src/views/review-view-model.spec.ts apps/web/src/views/notifications-wiring.spec.ts apps/web/src/views/notification-open-wiring.spec.ts apps/web/src/views/notification-list.spec.ts && pnpm --filter @kb/web build`
 Expected: 全 PASS；build 成功。
