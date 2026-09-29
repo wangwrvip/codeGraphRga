@@ -863,7 +863,7 @@ git commit -m "style(web): 评审/通知/订阅三页统一页头卡片筛选规
 
 - [x] **Step 3: SettingsView**——`.head` 换 PageHeader（`create-token` 按钮进 actions）；令牌列表包 `.kb-card`；scoped 色值：`.item` 的 `#f0f0f0`→`var(--kb-border)`、`.time` 的 `#909399`→`var(--kb-text-tertiary)`、`.token-plain` 的 `#f5f7fa`→`var(--kb-bg-subtle)` 与 `border-radius: 4px`→`var(--kb-radius-sm)`；行内 `<span style="flex: 1">` 迁 `.spacer { flex: 1; }` scoped 类；alert 与 dialog 内的 margin 内联迁 scoped；`data-test` 全保留、script 不动。
 
-- [ ] **Step 4: 验证**
+- [x] **Step 4: 验证（管理三视图）**
 
 Run: `pnpm --filter @kb/web build`
 Expected: 成功。（这三个视图没有专属 wiring spec——构建期 vue-tsc 是其模板/props 唯一自动化防线；全量测试在 Task 16 收口，`data-test` 保真由本任务步骤约束。）
