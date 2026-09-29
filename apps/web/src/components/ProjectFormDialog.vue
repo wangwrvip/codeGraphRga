@@ -95,5 +95,5 @@ async function save() {
 /* 原生 file input 保持朴素样式（与 Element 表单视觉不冲突即可，不引新依赖） */
 .p12-row { display: flex; align-items: center; gap: 10px; width: 100%; }
 .p12-file { max-width: 220px; font-size: 12px; }
-.p12-name { color: #999; font-size: 12px; word-break: break-all; }
+.p12-name { color: var(--kb-text-tertiary); font-size: 12px; word-break: break-all; }
 </style>

@@ -76,14 +76,14 @@ function markInaccurate(path: string, s: ImpactSymbol): void {
 </script>
 
 <style scoped>
-.impact { border: 1px solid #eee; border-radius: 4px; padding: 10px; }
+.impact { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); padding: 10px; }
 .head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.meta { color: #999; font-size: 12px; }
-.file { border-top: 1px dashed #eee; padding-top: 8px; margin-top: 8px; }
+.meta { color: var(--kb-text-tertiary); font-size: 12px; }
+.file { border-top: 1px dashed var(--kb-border); padding-top: 8px; margin-top: 8px; }
 .file-head { display: flex; align-items: center; gap: 8px; }
 .section { margin: 6px 0 0 12px; }
-.section-title { color: #57606a; font-size: 12px; margin: 4px 0; }
+.section-title { color: var(--kb-text-secondary); font-size: 12px; margin: 4px 0; }
 .item { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 13px; }
-.kind { color: #999; font-size: 12px; }
-.none { color: #aaa; font-size: 12px; padding: 2px 0; }
+.kind { color: var(--kb-text-tertiary); font-size: 12px; }
+.none { color: var(--kb-text-tertiary); font-size: 12px; padding: 2px 0; }
 </style>
