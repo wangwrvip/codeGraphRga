@@ -54,6 +54,8 @@
 `ai-qa-and-mcp` 新增的 6 个变量**已入白名单**：QA 三变量（`KB_QA_*`）追加在 appenv 锚内，
 MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"3100"`，宿主映射走插值）。
 后续追加的 `KB_QA_TERM_DICT`（QA 提词术语词典，字符串非数值，故不加引号）同样已入 appenv 锚。
+`review-result-email-report` 的 `KB_SVN_AUTHOR_EMAIL_DOMAIN`（评审报告邮件域名，字符串非数值）
+也已入 appenv 锚——读取方仅 api，worker/mcp 继承到也无害（各自不读）。
 
 ### 环境变量表（`svn-commit-notify-review` 引入/追加）
 
@@ -91,6 +93,7 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_MCP_PORT` | `3100` | **mcp** | MCP 监听端口。**容器内恒 `3100`**（compose 写死），宿主映射走本变量插值（`${KB_MCP_PORT:-3100}:3100`）；本地 dev 建议 `3110` 避开宿主 api 的 `KB_API_PORT=3100`——`ai-qa-and-mcp` 新增 |
 | `KB_MCP_RATE_LIMIT_PER_MIN` | `30` | **mcp** | MCP 用户级令牌桶限流（次/分钟，突发 10；超限 `429`，进程重启清零）——`ai-qa-and-mcp` 新增 |
 | `KB_MCP_DIFF_MAX_CHARS` | `20000` | **mcp** | `kb_svn_history` diff 输出截断阈值（字符，超限截断并附标注）——`ai-qa-and-mcp` 新增 |
+| `KB_SVN_AUTHOR_EMAIL_DOMAIN` | （无） | **api** | 评审终态「代码 Review 报告」邮件的规则推导域名：svn author 剥尾部数字 + `@本域名` 直发（收件人不依赖平台账号，命中账号也只发规则邮箱）。未设/空 = 功能关闭，维持平台账号映射通知；无 email 渠道/发送失败由 worker 落 admin 站内信兜底——`review-result-email-report` 新增 |
 
 变量语义、预算取值的实测依据、以及 `x-opencode-session` / `/v1` / 4× 放大等适配层约束，
 见 [`ai-engine-setup.md`](./ai-engine-setup.md) 第二、三节。

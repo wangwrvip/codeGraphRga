@@ -261,7 +261,9 @@ pending ──首表态──▶ reviewing ──聚合──▶ approved（全�
 
 ## 六、结果回流
 
-评审判定到终态后，**通知提交人**：
+评审判定到终态后，**通知提交人**。按 `KB_SVN_AUTHOR_EMAIL_DOMAIN` 分两条**互斥**路径：
+
+### 6.1 未配置 domain（默认：平台账号映射）
 
 1. 取该 revision 的 `commits.author`（SVN 用户名）；
 2. 与 `users.username` **精确匹配**（**大小写敏感**，与 SVN 口径一致才映射）；
@@ -273,6 +275,37 @@ pending ──首表态──▶ reviewing ──聚合──▶ approved（全�
 
 > 这条退化的意义是把「通知没发出去」变成**一条可查的记录**，而不是一次静默丢失。
 > 排查「提交人没收到结果通知」时，先查 `sync_events` 里有没有 `author-unmapped`。
+
+### 6.2 配置了 domain（规则邮箱报告直发）
+
+配置 `KB_SVN_AUTHOR_EMAIL_DOMAIN`（例 `four-faith.com`）后，上面 6.1 的整条映射路径
+**被取代**——即使 author 恰好匹配到平台账号，也**只发规则邮箱**（不写提交者站内信、
+不走其偏好渠道）：
+
+1. **推导收件人**：svn author 剥尾部数字（`[0-9]+$`，svn 用户名 = 姓名拼音 + 年月日，
+   如 `wangwenrong260601` → `wangwenrong`）+ `@<域名>`，结果统一小写；
+2. 推导不出（author 全数字 / 空，如 `260601`）→ admin 站内信兜底 +
+   审计 `review/info{reason:'author-email-empty', author}`；
+3. 推导出地址 → 汇总评审数据渲染**结构化「代码 Review 报告」**，投给 worker 经项目的
+   **email 渠道**直发到该地址（渠道解密与 SMTP 都在 worker，api 只投队列）。
+
+**报告字段**（收件人在平台外，正文是自包含的）：
+
+| 段 | 内容 |
+| --- | --- |
+| 标题 | `代码 Review 报告：项目「<名>」r<rev> <结论>`（通过 / 需修改后通过） |
+| 基本信息 | 评审编号 `#<id>（r<rev>）`、项目名 + svn_url、变更范围（1 提交 / N 文件）、审查人（被指派人 + `AI 初审（引擎）`）、审查时间（创建 → 终态）、审查结论 |
+| AI 审查意见 | 共 N 条（严重 X / 一般 Y / 建议 Z）+ 逐条明细（`[severity] 意见 @ 路径:行`）；`ai_state='unavailable'` 时本段省略、原因进风险段 |
+| 人工审查意见 | 人工评论（`作者：内容`）+ 各人表态（`用户=通过/需修改后通过`）；无评论且无表态时省略 |
+| 风险与阻塞项 | AI 严重级意见 + AI 不可用原因；恒出现（无风险写「无」） |
+| 查看详情 | 配了 `KB_WEB_BASE_URL` 才有绝对链接行；未配则缺席 |
+
+**兜底纪律（绝不静默丢）**：项目未配 email 渠道 / 发送重试耗尽 → worker 给全部 admin
+写站内信（**附整份报告**，可直接人工转达）+ 审计 `notify/error{phase:'review-report',
+reason:'no-email-channel'|'send-failed', address}`；发送成功也留审计
+`notify/ok{phase:'review-report', address}`。直发**不受项目静默时段限制**（终态一次性
+事件，单人单封）。排查「报告没到」时：先查 `sync_events` 的 `author-email-empty`（推导
+失败），再查 `notify/error` 的 `phase='review-report'`（渠道失败）。
 
 回流与超时任务的取消都在**事务提交之后**执行、失败只告警：它们是外部副作用，
 不该占着行锁，更不该因为通知没发出去就把一次已经成立的评审结论回滚掉。

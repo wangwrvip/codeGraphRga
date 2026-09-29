@@ -17,8 +17,8 @@
 
 ## 4. 配置与文档
 
-- [ ] 4.1 `ops/docker-compose.yml` api 服务 env 追加 `KB_SVN_AUTHOR_EMAIL_DOMAIN=${KB_SVN_AUTHOR_EMAIL_DOMAIN:-}`（worker 不读）；`docker compose config` 冒烟。
-- [ ] 4.2 文档：`docs/kb-platform/review-workflow-guide.md` 增「评审结果报告邮件」节（规则推导/开关/兜底/报告字段）；`docs/kb-platform/deploy.md` 变量表追加 `KB_SVN_AUTHOR_EMAIL_DOMAIN`（api 读，空=关闭）。
+- [x] 4.1 `ops/docker-compose.yml` api 服务 env 追加 `KB_SVN_AUTHOR_EMAIL_DOMAIN=${KB_SVN_AUTHOR_EMAIL_DOMAIN:-}`（worker 不读）；`docker compose config` 冒烟。
+- [x] 4.2 文档：`docs/kb-platform/review-workflow-guide.md` 增「评审结果报告邮件」节（规则推导/开关/兜底/报告字段）；`docs/kb-platform/deploy.md` 变量表追加 `KB_SVN_AUTHOR_EMAIL_DOMAIN`（api 读，空=关闭）。
 
 ## 5. 收口
 

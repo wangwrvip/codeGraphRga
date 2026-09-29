@@ -86,6 +86,11 @@ services:
       # QA 提词术语词典：字符串条目（分号/等号/逗号），非数值故不加引号（与 KB_LLM_* 同款）；
       # 读取方仅 api，worker/mcp 经 *appenv 锚点继承到也无害（各自不读）
       KB_QA_TERM_DICT: ${KB_QA_TERM_DICT:-}
+      # —— review-result-email-report：评审结果报告邮件 ——
+      # 规则推导邮箱的域名（svn author 剥尾部数字 + @域名，例 four-faith.com）。空 = 功能关闭，
+      # 维持现状平台账号映射。读取方仅 api（worker 只消费队列里的 email 载荷，不读本变量）；
+      # 经 *appenv 锚点继承到 worker/mcp 也无害（各自不读）
+      KB_SVN_AUTHOR_EMAIL_DOMAIN: ${KB_SVN_AUTHOR_EMAIL_DOMAIN:-}
     ports:
       - "${KB_API_PORT:-3000}:3000"
     volumes:
