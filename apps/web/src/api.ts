@@ -452,3 +452,11 @@ export function putReviewRoutes(projectId: number, routes: ReviewRouteItem[]): P
 export function updateProjectDefaultReviewers(projectId: number, defaultReviewerIds: number[]): Promise<unknown> {
   return api.patch(`/admin/projects/${projectId}`, { defaultReviewerIds }).then((r) => r.data);
 }
+
+/** 自动评审触发与时限（review-config-ui）：时限传 null = 清除项目级覆盖、回落全局默认 */
+export function updateProjectReviewConfig(
+  projectId: number,
+  body: { autoReview?: boolean; reviewTimeoutHours?: number | null; reviewEscalateHours?: number | null },
+): Promise<unknown> {
+  return api.patch(`/admin/projects/${projectId}`, body).then((r) => r.data);
+}

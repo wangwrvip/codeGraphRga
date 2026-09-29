@@ -79,6 +79,22 @@
             </div>
             <div class="loc ai-settings-hint">保存按整体替换生效：提交的名单即该项目全部可访问用户；移除用户会同时清除其对该项目的订阅</div>
           </div>
+          <!-- 自动评审（admin 与项目管理员，review-config-ui）：触发开关 + 评审/升级时限。
+               PATCH /admin/projects/:id 后端早已支持（此前只能手打 curl），与 AI 初审同范式
+               （draft + 保存），补上评审链路唯一缺的管理端入口。 -->
+          <div v-if="canManage" class="ai-settings">
+            <div class="ai-settings-title">自动评审</div>
+            <div class="ai-settings-row">
+              <span class="loc">启用</span>
+              <el-switch v-model="rvCfg.autoReview" size="small" />
+              <span class="loc">评审时限(小时)</span>
+              <el-input-number v-model="rvCfg.reviewTimeoutHours" :min="1" size="small" controls-position="right" class="priority-input" />
+              <span class="loc">升级时限(小时)</span>
+              <el-input-number v-model="rvCfg.reviewEscalateHours" :min="1" size="small" controls-position="right" class="priority-input" />
+              <el-button size="small" type="primary" :loading="rvSaving" @click="saveRvCfg">保存</el-button>
+            </div>
+            <div class="loc ai-settings-hint">开启后新提交自动建评审并按路由/默认名单指派；已有提交不追溯，可在历史页手动加入。时限留空用默认（升级时限留空时与评审时限相同）</div>
+          </div>
           <!-- 评审人设置（admin 与项目管理员，multi-reviewer-consensus）：上半默认名单整体保存，
                下半路由规则整体替换；服务端中文校验错误直接展示 -->
           <div v-if="canManage" class="ai-settings">
@@ -131,7 +147,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRoute } from 'vue-router';
-import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, updateProjectAiConfig, updateProjectDefaultReviewers, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
+import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, updateProjectAiConfig, updateProjectDefaultReviewers, updateProjectReviewConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
@@ -217,6 +233,41 @@ async function saveAiCfg(): Promise<void> {
     ElMessage.error('保存失败（需要管理员权限）');
   } finally {
     aiSaving.value = false;
+  }
+}
+
+// —— 自动评审设置（admin 与项目管理员，review-config-ui）：触发开关 + 时限，同 aiCfg 防轮询覆盖口径 ——
+const rvCfg = ref<{ autoReview: boolean; reviewTimeoutHours: number | null; reviewEscalateHours: number | null }>({
+  autoReview: false,
+  reviewTimeoutHours: null,
+  reviewEscalateHours: null,
+});
+let rvCfgInit = false;
+watch(p, (v) => {
+  if (!v || rvCfgInit) return;
+  rvCfg.value = {
+    autoReview: v.autoReview,
+    reviewTimeoutHours: v.reviewTimeoutHours,
+    reviewEscalateHours: v.reviewEscalateHours,
+  };
+  rvCfgInit = true;
+});
+const rvSaving = ref(false);
+
+async function saveRvCfg(): Promise<void> {
+  rvSaving.value = true;
+  try {
+    // ?? null：el-input-number 清空时可能给出 undefined，显式转 null 才表达「清除项目级覆盖、回落全局默认」
+    await updateProjectReviewConfig(Number(id), {
+      autoReview: rvCfg.value.autoReview,
+      reviewTimeoutHours: rvCfg.value.reviewTimeoutHours ?? null,
+      reviewEscalateHours: rvCfg.value.reviewEscalateHours ?? null,
+    });
+    ElMessage.success('自动评审配置已保存');
+  } catch {
+    ElMessage.error('保存失败（需要管理员权限）');
+  } finally {
+    rvSaving.value = false;
   }
 }
 

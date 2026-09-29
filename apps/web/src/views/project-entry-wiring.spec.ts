@@ -100,13 +100,26 @@ describe('管理面委托接线（project-admin-delegation）', () => {
     expect(detailSrc).not.toMatch(/v-if="isAdmin"/);
   });
 
-  it('五处门控一致：同步/重建、AI 初审卡、名单卡、评审人设置卡（模板 4 处）+ events 拉取与 loadAccess（script 2 处）', () => {
-    // 锚定元素标签（<tag v-if="canManage"）计数，模板恰好 4 处；script 注释里的字样（refresh 404 分支旁）不算门控。
-    // 4.2 的评审人设置卡是第 4 张 canManage 门控管理卡（multi-reviewer-consensus），精确计数随交付物同步更新——
-    // 丢掉任何一张卡都会让计数变小而变红，钉力不变。
-    expect(detailSrc.match(/<[a-z-]+ v-if="canManage"/g)?.length).toBe(4);
+  it('六处门控一致：同步/重建、AI 初审卡、名单卡、自动评审卡、评审人设置卡（模板 5 处）+ events 拉取与 loadAccess（script 2 处）', () => {
+    // 锚定元素标签（<tag v-if="canManage"）计数，模板恰好 5 处；script 注释里的字样（refresh 404 分支旁）不算门控。
+    // multi-reviewer-consensus 的评审人设置卡是第 4 张 canManage 门控管理卡，review-config-ui 的
+    // 自动评审卡是第 5 张——丢掉任何一张卡都会让计数变小而变红，钉力不变。
+    expect(detailSrc.match(/<[a-z-]+ v-if="canManage"/g)?.length).toBe(5);
     expect(detailSrc).toMatch(/if \(canManage\.value\) events\.value/);
     expect(detailSrc).toMatch(/if \(canManage\.value\) await loadAccess\(\);/);
+  });
+
+  it('自动评审配置块接线（review-config-ui）：开关/时限绑 rvCfg，保存走 updateProjectReviewConfig', () => {
+    expect(detailSrc).toMatch(/<el-switch v-model="rvCfg\.autoReview" size="small" \/>/);
+    expect(detailSrc).toMatch(/<el-input-number v-model="rvCfg\.reviewTimeoutHours" :min="1"/);
+    expect(detailSrc).toMatch(/<el-input-number v-model="rvCfg\.reviewEscalateHours" :min="1"/);
+    expect(detailSrc).toMatch(/await updateProjectReviewConfig\(Number\(id\), \{/);
+    // 清空时限必须显式转 null（清除项目级覆盖）：undefined 会被 JSON.stringify 丢弃、PATCH 静默变成「未提交」
+    expect(detailSrc).toMatch(/reviewTimeoutHours: rvCfg\.value\.reviewTimeoutHours \?\? null/);
+    expect(detailSrc).toMatch(/reviewEscalateHours: rvCfg\.value\.reviewEscalateHours \?\? null/);
+    // 防轮询覆盖：draft 只在首次拿到项目行时初始化（aiCfg 同款 init-once 口径）
+    expect(detailSrc).toMatch(/if \(!v \|\| rvCfgInit\) return;/);
+    expect(apiSrc).toMatch(/export function updateProjectReviewConfig\(/);
   });
 
   it('名单卡选人切到受限选人端点（api.searchAccessUsers(Number(id), q)），本文件不再直调全局用户检索', () => {

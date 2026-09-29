@@ -1,0 +1,6 @@
+{
+  "openspec_proposal": "openspec/changes/review-config-ui/proposal.md",
+  "openspec_design": "openspec/changes/review-config-ui/design.md",
+  "openspec_tasks": "openspec/changes/review-config-ui/tasks.md",
+  "openspec_delta_spec": "openspec/changes/review-config-ui/specs/code-review-workflow/spec.md"
+}
