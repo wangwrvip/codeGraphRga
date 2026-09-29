@@ -99,7 +99,7 @@ apps/web/src/
 - CSS 自定义属性：`--kb-primary`、`--kb-primary-light-3/5/7/8/9`、`--kb-primary-dark-2`、`--kb-bg-app/card/sidebar/muted/subtle`、`--kb-border`、`--kb-text-primary/secondary/tertiary`、`--kb-link`、`--kb-success-text`、`--kb-danger-text`、`--kb-add-bg`、`--kb-del-bg`、`--kb-hl-bg`、`--kb-hl-text`、`--kb-icon-dir`、`--kb-icon-file`、`--kb-radius-sm/md/lg/full`、`--kb-space-1..8`（4/8/12/16/20/24/32/40px）、`--kb-shadow-sm/md/lg`、`--kb-font-family/size-title/weight-title/size-section/weight-section/size-body/size-assist/size-minor/line-height/mono`
 - 规范类：`.kb-page`、`.kb-page--narrow`、`.kb-card`、`.kb-filters`、`.kb-page-header`（含 `__title/__desc/__actions/__main`）、`.kb-shell`、`.kb-aside`、`.kb-brand`（含 `__mark`）、`.kb-menu`、`.kb-menu__label`、`.kb-aside-footer`（含 `__user`）
 
-- [ ] **Step 1: 写 `apps/web/src/styles/tokens.css`（全文件）**
+- [x] **Step 1: 写 `apps/web/src/styles/tokens.css`（全文件）**
 
 ```css
 /* ==========================================================================
@@ -195,7 +195,7 @@ apps/web/src/
 }
 ```
 
-- [ ] **Step 2: 写 `apps/web/src/styles/base.css`（全文件）**
+- [x] **Step 2: 写 `apps/web/src/styles/base.css`（全文件）**
 
 ```css
 /* 全局基线：重置、字体栈、滚动条、body 底色 */
@@ -223,7 +223,7 @@ a { color: var(--kb-link); text-decoration: none; }
 ::-webkit-scrollbar-track { background: transparent; }
 ```
 
-- [ ] **Step 3: 写 `apps/web/src/styles/element-overrides.css`（全文件）**
+- [x] **Step 3: 写 `apps/web/src/styles/element-overrides.css`（全文件）**
 
 ```css
 /* Element Plus 观感覆盖：全局 .el-* 选择器只允许出现在本文件。
@@ -280,7 +280,7 @@ a { color: var(--kb-link); text-decoration: none; }
 .el-empty { padding: var(--kb-space-8) var(--kb-space-4); }
 ```
 
-- [ ] **Step 4: 写 `apps/web/src/styles/components.css`（全文件）**
+- [x] **Step 4: 写 `apps/web/src/styles/components.css`（全文件）**
 
 ```css
 /* 规范类（web-visual-system）：页面骨架与通用容器。
@@ -361,7 +361,7 @@ a { color: var(--kb-link); text-decoration: none; }
 }
 ```
 
-- [ ] **Step 5: 写 `apps/web/src/styles/index.css` 并改 `main.ts`**
+- [x] **Step 5: 写 `apps/web/src/styles/index.css` 并改 `main.ts`**
 
 `apps/web/src/styles/index.css`（全文件）：
 
@@ -388,7 +388,7 @@ import router from './router';
 createApp(App).use(router).use(ElementPlus, { locale: zhCn }).mount('#app');
 ```
 
-- [ ] **Step 6: 验证构建与回归**
+- [x] **Step 6: 验证构建与回归**
 
 Run: `pnpm --filter @kb/web build`
 Expected: `vue-tsc --noEmit` 与 `vite build` 均成功（styles 为纯 CSS，不影响类型）。
@@ -396,7 +396,7 @@ Expected: `vue-tsc --noEmit` 与 `vite build` 均成功（styles 为纯 CSS，�
 Run: `pnpm test:unit`
 Expected: 全绿（本任务未改任何被断言的源码）。
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/web/src/styles/ apps/web/src/main.ts
