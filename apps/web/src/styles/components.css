@@ -1,0 +1,76 @@
+/* 规范类（web-visual-system）：页面骨架与通用容器。
+   视图私有的结构样式放各视图 scoped；这里只放「跨页面统一取值」的类。 */
+
+/* —— 页面骨架：内容区统一 padding（el-main 的 padding 已清零，见 .kb-shell）—— */
+.kb-page { padding: var(--kb-space-6); }
+.kb-page--narrow { max-width: 1080px; }   /* 表单/文本页自选 */
+
+/* —— 页头（配合 components/PageHeader.vue）—— */
+.kb-page-header { display: flex; align-items: flex-start; gap: var(--kb-space-3); margin-bottom: var(--kb-space-4); }
+.kb-page-header__main { min-width: 0; }
+.kb-page-header__title { margin: 0; font-size: var(--kb-font-size-title); font-weight: var(--kb-font-weight-title); line-height: 1.4; }
+.kb-page-header__desc { margin: var(--kb-space-1) 0 0; font-size: var(--kb-font-size-assist); color: var(--kb-text-tertiary); }
+.kb-page-header__actions { margin-left: auto; display: flex; align-items: center; gap: var(--kb-space-2); flex-shrink: 0; flex-wrap: wrap; }
+
+/* —— 卡片容器：列表 / 表单 / 详情分区统一容器 —— */
+.kb-card {
+  background: var(--kb-bg-card);
+  border: 1px solid var(--kb-border);
+  border-radius: var(--kb-radius-lg);
+  box-shadow: var(--kb-shadow-sm);
+  padding: var(--kb-space-5);
+}
+
+/* —— 筛选行 —— */
+.kb-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--kb-space-3);
+}
+
+/* —— 布局壳（App.vue）：侧栏 232px、品牌区、菜单区可滚、底部用户区 —— */
+.kb-shell { min-height: 100vh; }
+.kb-shell .el-main { padding: 0; }   /* 内容区 padding 由各视图 .kb-page 自理，避免双重留白 */
+.kb-aside {
+  display: flex;
+  flex-direction: column;
+  background: var(--kb-bg-sidebar);
+  border-right: 1px solid var(--kb-border);
+}
+.kb-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  height: 64px;
+  padding: 0 var(--kb-space-5);
+  font-size: var(--kb-font-size-section);
+  font-weight: var(--kb-font-weight-section);
+  color: var(--kb-text-primary);
+  border-bottom: 1px solid var(--kb-border);
+  flex-shrink: 0;
+}
+.kb-brand__mark { color: var(--kb-primary); }
+.kb-menu { flex: 1 1 auto; overflow-y: auto; padding: var(--kb-space-2); }
+.kb-menu__label { flex: 1; }   /* 文字占满、角标靠右；badge 是独立元素不参与 index 匹配 */
+.kb-aside-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  padding: var(--kb-space-3) var(--kb-space-5);
+  border-top: 1px solid var(--kb-border);
+  flex-shrink: 0;
+}
+.kb-aside-footer__user {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  font-size: var(--kb-font-size-assist);
+  color: var(--kb-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

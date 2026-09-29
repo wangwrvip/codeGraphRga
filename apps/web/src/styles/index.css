@@ -1,0 +1,6 @@
+/* 样式层入口。main.ts 在 element-plus/dist/index.css 之后引入本文件，
+   后引入者胜 ⇒ 覆盖优先级由引入顺序保证，全站不用 !important。 */
+@import './tokens.css';
+@import './base.css';
+@import './element-overrides.css';
+@import './components.css';

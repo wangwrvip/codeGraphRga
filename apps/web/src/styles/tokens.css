@@ -1,0 +1,91 @@
+/* ==========================================================================
+   设计令牌单一来源（web-visual-system）
+   全仓唯一允许出现硬编码色值的文件；Element Plus 主题变量映射也只写在这里。
+   暗色模式预留：未来只需在此追加 [data-theme="dark"] 覆盖块，不动其它文件。
+   ========================================================================== */
+:root {
+  /* —— 主色（indigo）—— */
+  --kb-primary: #4F46E5;
+  --kb-primary-light-3: #847FED;
+  --kb-primary-light-5: #A7A2F2;
+  --kb-primary-light-7: #CAC7F7;
+  --kb-primary-light-8: #DBD9FA;
+  --kb-primary-light-9: #EDEBFC;
+  --kb-primary-dark-2: #3F38B7;
+
+  /* —— 背景层次 —— */
+  --kb-bg-app: #F6F7FB;      /* body / 主内容区底色 */
+  --kb-bg-card: #FFFFFF;     /* 卡片 */
+  --kb-bg-sidebar: #FFFFFF;  /* 侧栏 */
+  --kb-bg-muted: #F9FAFB;    /* 表头等弱底 */
+  --kb-bg-subtle: #F5F7FA;   /* 次级弱底（pre / 明文令牌块 / hover 行统一取值） */
+
+  /* —— 边框 / 文本 —— */
+  --kb-border: #E5E7EB;
+  --kb-text-primary: #111827;
+  --kb-text-secondary: #4B5563;
+  --kb-text-tertiary: #909399;
+
+  /* —— 内容语义色（迁移自散落硬编码；链接 / 差异 / 高亮 / 图标）—— */
+  --kb-link: #0969DA;        /* 站内文本链接（← 项目首页 / browse 等） */
+  --kb-success-text: #1A7F37;/* 差异新增计数 / 评审链接绿 */
+  --kb-danger-text: #CF222E; /* 差异删除计数 */
+  --kb-add-bg: #E6FFEC;      /* diff 新增行底 */
+  --kb-del-bg: #FFEBE9;      /* diff 删除行底 */
+  --kb-hl-bg: #FFF8C5;       /* 代码行高亮 / 超限徽标底 */
+  --kb-hl-text: #9A6700;     /* 高亮底上的深色文字 */
+  --kb-icon-dir: #54AEFF;    /* TreeIcon 目录图标 */
+  --kb-icon-file: #656D76;   /* TreeIcon 文件图标 */
+
+  /* —— 圆角 —— */
+  --kb-radius-sm: 6px;    /* tag / 小件 */
+  --kb-radius-md: 8px;    /* 按钮 / 输入框 */
+  --kb-radius-lg: 12px;   /* 卡片 / 弹层 */
+  --kb-radius-full: 999px;
+
+  /* —— 间距 —— */
+  --kb-space-1: 4px;
+  --kb-space-2: 8px;
+  --kb-space-3: 12px;
+  --kb-space-4: 16px;
+  --kb-space-5: 20px;
+  --kb-space-6: 24px;
+  --kb-space-7: 32px;
+  --kb-space-8: 40px;
+
+  /* —— 阴影 —— */
+  --kb-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --kb-shadow-md: 0 4px 12px rgba(16, 24, 40, 0.06);
+  --kb-shadow-lg: 0 8px 24px rgba(16, 24, 40, 0.10);
+
+  /* —— 字体 —— */
+  --kb-font-family: -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --kb-font-size-title: 20px;
+  --kb-font-weight-title: 600;
+  --kb-font-size-section: 16px;
+  --kb-font-weight-section: 600;
+  --kb-font-size-body: 14px;
+  --kb-font-size-assist: 13px;
+  --kb-font-size-minor: 12px;
+  --kb-line-height: 1.6;
+  --kb-font-mono: Menlo, Consolas, monospace;
+
+  /* —— Element Plus 主题变量映射（唯一写映射处；success/warning/danger/info 沿用 EP 默认不覆盖）—— */
+  --el-color-primary: var(--kb-primary);
+  --el-color-primary-light-3: var(--kb-primary-light-3);
+  --el-color-primary-light-5: var(--kb-primary-light-5);
+  --el-color-primary-light-7: var(--kb-primary-light-7);
+  --el-color-primary-light-8: var(--kb-primary-light-8);
+  --el-color-primary-light-9: var(--kb-primary-light-9);
+  --el-color-primary-dark-2: var(--kb-primary-dark-2);
+  --el-border-color: var(--kb-border);
+  --el-border-color-light: var(--kb-border);
+  --el-border-color-lighter: var(--kb-border);
+  --el-border-color-extra-light: var(--kb-border);
+  --el-text-color-primary: var(--kb-text-primary);
+  --el-text-color-regular: var(--kb-text-secondary);
+  --el-text-color-secondary: var(--kb-text-tertiary);
+  --el-border-radius-base: var(--kb-radius-md);
+  --el-border-radius-small: var(--kb-radius-sm);
+  --el-bg-color: var(--kb-bg-card);
+}

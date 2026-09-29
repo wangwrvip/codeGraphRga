@@ -1,0 +1,52 @@
+/* Element Plus 观感覆盖：全局 .el-* 选择器只允许出现在本文件。
+   main.ts 中本文件位于 element-plus/dist/index.css 之后，同特异性下后者被覆盖，不用 !important。 */
+
+/* —— 侧栏菜单（配合 .kb-aside，见 components.css）—— */
+.kb-aside .el-menu {
+  --el-menu-bg-color: transparent;
+  --el-menu-text-color: var(--kb-text-secondary);
+  --el-menu-active-color: var(--kb-primary);
+  --el-menu-hover-bg-color: var(--kb-primary-light-9);
+  border-right: none;
+}
+.kb-aside .el-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  height: 44px;
+  line-height: 44px;
+  margin: 2px 0;
+  border-radius: var(--kb-radius-md);
+}
+.kb-aside .el-menu-item.is-active {
+  background: var(--kb-primary-light-9);
+  font-weight: 600;
+}
+.kb-aside .el-menu-item-group__title {
+  padding: var(--kb-space-3) var(--kb-space-2) var(--kb-space-1);
+  color: var(--kb-text-tertiary);
+  font-size: var(--kb-font-size-minor);
+  line-height: 1.4;
+}
+
+/* —— 表格：表头弱底 + 600 字重；.kb-card 包裹时去纵向边框与双线 —— */
+.el-table {
+  --el-table-header-bg-color: var(--kb-bg-muted);
+  --el-table-row-hover-bg-color: var(--kb-bg-app);
+  --el-table-border-color: var(--kb-border);
+}
+.el-table th.el-table__cell {
+  font-weight: 600;
+  color: var(--kb-text-secondary);
+}
+.kb-card > .el-table,
+.kb-card .el-table { border-top: none; }
+.kb-card .el-table .el-table__cell { border-right: none; }
+
+/* —— 卡片与弹层圆角（尺寸/圆角变量已由 tokens.css 映射）—— */
+.el-card { border-radius: var(--kb-radius-lg); border-color: var(--kb-border); }
+.el-dialog { border-radius: var(--kb-radius-lg); }
+.el-message-box { border-radius: var(--kb-radius-lg); }
+
+/* —— 空状态统一留白 —— */
+.el-empty { padding: var(--kb-space-8) var(--kb-space-4); }

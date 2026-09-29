@@ -1,0 +1,23 @@
+/* 全局基线：重置、字体栈、滚动条、body 底色 */
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html,
+body { margin: 0; padding: 0; }
+
+body {
+  font-family: var(--kb-font-family);
+  font-size: var(--kb-font-size-body);
+  line-height: var(--kb-line-height);
+  color: var(--kb-text-primary);
+  background: var(--kb-bg-app);
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--kb-link); text-decoration: none; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--kb-border); border-radius: var(--kb-radius-full); }
+::-webkit-scrollbar-thumb:hover { background: var(--kb-text-tertiary); }
+::-webkit-scrollbar-track { background: transparent; }
