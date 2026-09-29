@@ -4,7 +4,7 @@
 TBD - created by archiving change svn-commit-notify-review. Update Purpose after archive.
 ## Requirements
 ### Requirement: 评审创建与状态机
-新提交 SHALL 按项目配置自动创建评审（状态 pending），并按评审人设置指派评审人（路由首条命中规则的评审人**全员**指派、未命中回落项目默认评审人名单，均支持多人）；评审状态机为 pending → reviewing → approved / rejected，且 SHALL 以**多票全票共识**定稿：每名被指派评审人独立表态（通过/驳回），**全部通过**才 approved，**任一驳回** SHALL 立即将评审整体置为 rejected（其余评审人无须再表态）；表态权 SHALL 仅属于被指派评审人（admin 不具有越过全票的一票定稿权）；已表态者重复表态 SHALL 被拒绝；单人指派的评审表态即终态（全票语义的退化情形）。评审完成 SHALL 通知提交人结果。
+新提交 SHALL 按项目配置自动创建评审（状态 pending），并按评审人设置指派评审人（路由首条命中规则的评审人**全员**指派、未命中回落项目默认评审人名单，均支持多人）；评审状态机为 pending → reviewing → approved / rejected，且 SHALL 以**多票全票共识**定稿：每名被指派评审人独立表态（通过/驳回），**全部通过**才 approved，**任一驳回** SHALL 立即将评审整体置为 rejected（其余评审人无须再表态）；表态权 SHALL 仅属于被指派评审人（admin 不具有越过全票的一票定稿权）；已表态者重复表态 SHALL 被拒绝；单人指派的评审表态即终态（全票语义的退化情形）。评审完成 SHALL 通知提交人结果：配置 `KB_SVN_AUTHOR_EMAIL_DOMAIN` 时按「评审结果报告邮件」要求以规则推导邮箱直发报告邮件（**取代**平台账号映射通知），未配置时按平台账号映射通知提交人（映射不到落 admin 兜底）。
 
 #### Scenario: 自动建评审
 - **WHEN** 项目开启"自动评审"且新提交到达，命中的路由规则（或回落到的默认名单）含多名评审人
@@ -81,4 +81,27 @@ TBD - created by archiving change svn-commit-notify-review. Update Purpose after
 
 - **WHEN** 多条评审创建时间相同（时间戳精度内并列）
 - **THEN** 这些评审按 `id` 倒序排列，翻页时顺序稳定不抖动
+
+### Requirement: 评审结果报告邮件
+配置 `KB_SVN_AUTHOR_EMAIL_DOMAIN`（svn author 邮箱域名，如 `four-faith.com`）后，评审到达终态时系统 SHALL 向**规则推导邮箱**发送结构化「代码 Review 报告」邮件：收件地址 = svn author 剥尾部数字（`[0-9]+$`）+ `@<域名>`（如 `wangwenrong260601` → `wangwenrong@four-faith.com`），不依赖平台账号——author 命中平台账号时也**只发规则邮箱**，不再写提交者站内信/偏好渠道。报告 SHALL 覆盖：评审编号（#id 与 r<revision>）、项目名与 svn 地址、变更范围（提交数/文件数）、审查人（被指派用户名，`ai_state='done'` 时附 AI 引擎）、审查时间（创建→定稿）、AI 审查意见统计（`[error]/[warn]/[info]` 前缀 → 严重/一般/建议）与明细、人工审查意见与各人表态、风险与阻塞项（AI error 类意见；`ai_state='unavailable'` 时写明原因）、审查结论（approved=通过、rejected=需修改后通过）。邮件 SHALL 经该项目已启用的 email 渠道发出（凭据解密收口在 worker，api 只投队列载荷）。未配置该变量时功能整体关闭，评审结果通知维持平台账号映射的现状行为。
+
+#### Scenario: 规则邮箱直发
+- **WHEN** `KB_SVN_AUTHOR_EMAIL_DOMAIN=four-faith.com`，提交 author 为 `wangwenrong260601`（平台无同名账号）的评审到达终态 approved
+- **THEN** 以项目 email 渠道向 `wangwenrong@four-faith.com` 发出报告邮件，含上述全部字段与「通过」结论，并留审计 ok 记录
+
+#### Scenario: 命中平台账号也只发规则邮箱
+- **WHEN** 域名已配置且 author 恰与某平台账号精确匹配
+- **THEN** 仍只发规则推导邮箱的报告邮件，不给该平台账号写站内信/偏好渠道推送
+
+#### Scenario: 未配置域名维持现状
+- **WHEN** `KB_SVN_AUTHOR_EMAIL_DOMAIN` 未配置或为空
+- **THEN** 评审结果通知走平台账号精确匹配路径（命中投 direct 通知；映射不到落 admin 兜底站内信 + 审计），不产生报告邮件
+
+#### Scenario: 推导为空兜底
+- **WHEN** 域名已配置但 author 剥尾部数字后为空（如全数字）
+- **THEN** 不发邮件，写 admin 站内信与审计留痕（含原因与 author），不静默丢弃
+
+#### Scenario: 无渠道或发送失败兜底
+- **WHEN** 报告邮件待发但项目未配置/未启用 email 渠道，或 SMTP 发送在重试耗尽后仍失败
+- **THEN** 写 admin 站内信与 error 审计（含推导地址与失败原因），不静默丢弃
 

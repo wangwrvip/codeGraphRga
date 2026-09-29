@@ -1,0 +1,7 @@
+{
+  "openspec_proposal": "openspec/changes/review-result-email-report/proposal.md",
+  "openspec_design": "openspec/changes/review-result-email-report/design.md",
+  "openspec_tasks": "openspec/changes/review-result-email-report/tasks.md",
+  "openspec_delta_spec": "openspec/changes/review-result-email-report/specs/code-review-workflow/spec.md",
+  "archive_directory": "openspec/changes/archive/2026-09-29-review-result-email-report"
+}
