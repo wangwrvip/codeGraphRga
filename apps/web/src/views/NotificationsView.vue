@@ -1,32 +1,34 @@
 <template>
-  <div>
-    <div class="head">
-      <h2 style="margin: 0">通知</h2>
-      <span style="flex: 1"></span>
-      <el-switch v-model="unreadOnly" active-text="只看未读" data-test="unread-only" @change="reload" />
-      <el-button :disabled="!page?.unread" :loading="markingAll" @click="markAll">全部已读</el-button>
-    </div>
+  <div class="kb-page">
+    <PageHeader title="通知">
+      <template #actions>
+        <el-switch v-model="unreadOnly" active-text="只看未读" data-test="unread-only" @change="reload" />
+        <el-button :disabled="!page?.unread" :loading="markingAll" @click="markAll">全部已读</el-button>
+      </template>
+    </PageHeader>
 
-    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon style="margin-top: 6px" />
+    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="alert-gap" />
 
     <el-empty v-if="!loading && !(page?.items ?? []).length" description="暂无通知" />
 
     <!-- 未读高亮：readAt === null 即未读；alert 级另加左侧红条 + 告警标签（见 alertClass/alertTag） -->
-    <div v-for="n in page?.items ?? []" :key="n.id" class="item" :class="{ unread: !n.readAt, alert: n.level === 'alert' }"
-      :data-test="`note-${n.id}`" @click="open(n)">
-      <div class="line">
-        <el-tag v-if="n.level === 'alert'" type="danger" size="small" effect="dark">告警</el-tag>
-        <b>{{ n.title }}</b>
-        <span style="flex: 1"></span>
-        <span class="time">{{ new Date(n.createdAt).toLocaleString() }}</span>
-        <el-button v-if="!n.readAt" link type="primary" @click.stop="markOne(n.id)">标记已读</el-button>
+    <div v-if="(page?.items ?? []).length" class="kb-card">
+      <div v-for="n in page?.items ?? []" :key="n.id" class="item" :class="{ unread: !n.readAt, alert: n.level === 'alert' }"
+        :data-test="`note-${n.id}`" @click="open(n)">
+        <div class="line">
+          <el-tag v-if="n.level === 'alert'" type="danger" size="small" effect="dark">告警</el-tag>
+          <b>{{ n.title }}</b>
+          <span class="spacer"></span>
+          <span class="time">{{ new Date(n.createdAt).toLocaleString() }}</span>
+          <el-button v-if="!n.readAt" link type="primary" @click.stop="markOne(n.id)">标记已读</el-button>
+        </div>
+        <div class="body">{{ n.body }}</div>
+        <div v-if="n.link" class="link">{{ n.link }}</div>
       </div>
-      <div class="body">{{ n.body }}</div>
-      <div v-if="n.link" class="link">{{ n.link }}</div>
     </div>
 
     <el-pagination v-model:current-page="pageNo" :page-size="PAGE_SIZE" :total="page?.total ?? 0"
-      layout="prev, pager, next, total" style="margin-top: 10px" @current-change="load" />
+      layout="prev, pager, next, total" class="pager" @current-change="load" />
   </div>
 </template>
 
@@ -36,6 +38,7 @@ import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { fetchNotifications, markAllNotificationsRead, markNotificationRead, type NotificationPage, type NotificationView } from '../api';
 import { applyRowRead, countUnread } from './notification-list';
+import PageHeader from '../components/PageHeader.vue';
 
 /** 服务端 pageSize 钳位上限 100、默认 20；这里取默认值，避免与钳位规则各写一份 */
 const PAGE_SIZE = 20;
@@ -134,16 +137,18 @@ async function markAll(): Promise<void> {
 </script>
 
 <style scoped>
-.head { display: flex; align-items: center; gap: 12px; }
-.item { padding: 10px 12px; border-bottom: 1px solid #f0f0f0; cursor: pointer; }
-.item:hover { background: #fafafa; }
+.alert-gap { margin-top: var(--kb-space-2); }
+.spacer { flex: 1; }
+.item { padding: 10px 12px; border-bottom: 1px solid var(--kb-border); cursor: pointer; }
+.item:hover { background: var(--kb-bg-subtle); }
 /* 未读：左侧蓝条 + 浅底（与已读行一眼可分） */
-.unread { background: #f5f9ff; border-left: 3px solid #409eff; }
+.unread { background: var(--kb-primary-light-9); border-left: 3px solid var(--kb-primary); }
 /* alert 级：告警不受静默限制（design §3.5），故在收件箱里必须比普通未读更显眼——
    左侧改用红色粗条，与「未读蓝条」在色相上分开，两个维度（读/未读 × info/alert）互不遮蔽 */
-.alert { border-left: 3px solid #f56c6c; }
+.alert { border-left: 3px solid var(--el-color-danger); }
 .line { display: flex; align-items: center; gap: 8px; }
-.body { color: #606266; font-size: 13px; margin-top: 4px; white-space: pre-wrap; }
-.link { color: #409eff; font-size: 12px; margin-top: 4px; }
-.time { color: #909399; font-size: 12px; }
+.body { color: var(--kb-text-secondary); font-size: 13px; margin-top: 4px; white-space: pre-wrap; }
+.link { color: var(--kb-primary); font-size: 12px; margin-top: 4px; }
+.time { color: var(--kb-text-tertiary); font-size: 12px; }
+.pager { margin-top: var(--kb-space-3); justify-content: flex-end; }
 </style>

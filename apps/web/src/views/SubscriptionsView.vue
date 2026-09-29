@@ -1,25 +1,25 @@
 <template>
-  <div>
-    <h2 style="margin: 0">订阅设置</h2>
+  <div class="kb-page">
+    <PageHeader title="订阅设置" />
 
-    <el-card style="margin-top: 12px" shadow="never">
-      <template #header>新增订阅</template>
+    <section class="kb-card section">
+      <h4 class="section-title">新增订阅</h4>
       <div class="row">
-        <el-select v-model="form.projectId" placeholder="选择项目" style="width: 260px" data-test="sub-project">
+        <el-select v-model="form.projectId" placeholder="选择项目" class="f-project" data-test="sub-project">
           <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
         </el-select>
         <el-input v-model="form.pathPattern" placeholder="路径 pattern，留空 = 订阅整个项目（例：app/video/**）"
-          style="width: 420px" data-test="sub-pattern" />
+          class="f-pattern" data-test="sub-pattern" />
         <el-button type="primary" :loading="adding" @click="add">添加</el-button>
       </div>
       <div class="hint">pattern 支持 <code>*</code>（不跨目录）与 <code>**</code>（跨目录）；不支持 <code>{ } [ ]</code> 与控制字符。</div>
-    </el-card>
+    </section>
 
-    <el-card style="margin-top: 16px" shadow="never">
-      <template #header>投递地址（三渠道各自一条）</template>
+    <section class="kb-card section">
+      <h4 class="section-title">投递地址（三渠道各自一条）</h4>
       <div v-for="k in CHANNEL_KINDS" :key="k" class="row">
         <span class="kind">{{ CHANNEL_LABELS[k] }}</span>
-        <el-input v-model="prefDraft[k]" :placeholder="PREF_PLACEHOLDER[k]" style="width: 320px"
+        <el-input v-model="prefDraft[k]" :placeholder="PREF_PLACEHOLDER[k]" class="f-pref"
           :data-test="`pref-${k}`" />
         <el-button :loading="savingPref === k" @click="savePref(k)">保存</el-button>
         <el-button v-if="prefOf(k)" link type="danger" @click="removePref(k)">清除</el-button>
@@ -27,10 +27,10 @@
         <span v-if="prefOf(k)" class="hint" :data-test="`pref-masked-${k}`">当前：{{ prefOf(k)!.maskedAddress }}</span>
       </div>
       <div class="hint">未配地址的渠道不会收到投递；站内信（通知中心）无论如何都会写入。</div>
-    </el-card>
+    </section>
 
-    <el-card style="margin-top: 16px" shadow="never">
-      <template #header>我的订阅</template>
+    <section class="kb-card section">
+      <h4 class="section-title">我的订阅</h4>
       <el-table v-loading="loading" :data="subs" data-test="subs">
         <el-table-column prop="projectName" label="项目" width="200" />
         <el-table-column label="产品/项目" width="220">
@@ -45,9 +45,9 @@
           </template>
         </el-table-column>
       </el-table>
-    </el-card>
+    </section>
 
-    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon style="margin-top: 12px" />
+    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="alert-gap" />
   </div>
 </template>
 
@@ -60,6 +60,7 @@ import {
   fetchNotifyPrefs, fetchSubscriptions, putNotifyPref,
   type ChannelKind, type NotifyPref, type ProjectView, type SubscriptionItem,
 } from '../api';
+import PageHeader from '../components/PageHeader.vue';
 
 const CHANNEL_KINDS: ChannelKind[] = ['wecom', 'dingtalk', 'email'];
 const PREF_PLACEHOLDER: Record<ChannelKind, string> = {
@@ -174,7 +175,13 @@ function errMsg(e: unknown): string | undefined {
 </script>
 
 <style scoped>
+.section { margin-bottom: var(--kb-space-4); }
+.section-title { margin: 0 0 var(--kb-space-3); font-size: var(--kb-font-size-section); font-weight: var(--kb-font-weight-section); }
+.f-project { width: 260px; }
+.f-pattern { width: 420px; max-width: 100%; }
+.f-pref { width: 320px; }
+.alert-gap { margin-top: var(--kb-space-3); }
 .row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.kind { width: 80px; color: #606266; }
-.hint { color: #909399; font-size: 12px; }
+.kind { width: 80px; color: var(--kb-text-secondary); }
+.hint { color: var(--kb-text-tertiary); font-size: 12px; }
 </style>

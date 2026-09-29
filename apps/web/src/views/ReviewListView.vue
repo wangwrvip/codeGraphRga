@@ -1,50 +1,51 @@
 <template>
-  <div>
-    <div class="head">
-      <h2 style="margin: 0">评审</h2>
-      <span style="flex: 1"></span>
-      <el-switch v-model="mine" data-test="mine" active-text="待我评审" @change="reload" />
-    </div>
+  <div class="kb-page">
+    <PageHeader title="评审">
+      <template #actions>
+        <el-switch v-model="mine" data-test="mine" active-text="待我评审" @change="reload" />
+      </template>
+    </PageHeader>
 
-    <div class="filters">
-      <el-select v-model="projectId" placeholder="全部项目" clearable style="width: 220px" @change="reload">
+    <div class="kb-filters">
+      <el-select v-model="projectId" placeholder="全部项目" clearable class="f-project" @change="reload">
         <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
       </el-select>
-      <el-select v-model="status" placeholder="全部状态" clearable style="width: 160px" @change="reload">
+      <el-select v-model="status" placeholder="全部状态" clearable class="f-status" @change="reload">
         <el-option v-for="s in STATUS_OPTIONS" :key="s.value" :label="s.label" :value="s.value" />
       </el-select>
       <el-button type="primary" @click="reload">查询</el-button>
     </div>
 
-    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon style="margin-top: 6px" />
+    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="alert-gap" />
 
-    <el-table v-loading="loading" :data="page?.items ?? []" style="margin-top: 10px" data-test="reviews"
-      @row-click="openDetail">
-      <el-table-column prop="projectName" label="项目" width="200" />
-      <el-table-column prop="revision" label="Revision" width="100" />
-      <el-table-column label="状态" width="110">
-        <template #default="{ row }">
-          <el-tag :type="STATUS_TAG[row.status] ?? 'info'" size="small">{{ statusLabel(row.status) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="AI 状态" width="120">
-        <template #default="{ row }">
-          <el-tag size="small" type="info">{{ aiStateLabel(row.aiState) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="author" label="提交人" width="160" />
-      <el-table-column label="创建时间" width="180">
-        <template #default="{ row }">{{ new Date(row.createdAt).toLocaleString() }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="100">
-        <template #default="{ row }">
-          <el-button link type="primary" @click.stop="openDetail(row)">查看</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <div class="kb-card">
+      <el-table v-loading="loading" :data="page?.items ?? []" data-test="reviews" @row-click="openDetail">
+        <el-table-column prop="projectName" label="项目" width="200" />
+        <el-table-column prop="revision" label="Revision" width="100" />
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">
+            <el-tag :type="STATUS_TAG[row.status] ?? 'info'" size="small">{{ statusLabel(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="AI 状态" width="120">
+          <template #default="{ row }">
+            <el-tag size="small" type="info">{{ aiStateLabel(row.aiState) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="author" label="提交人" width="160" />
+        <el-table-column label="创建时间" width="180">
+          <template #default="{ row }">{{ new Date(row.createdAt).toLocaleString() }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="100">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="openDetail(row)">查看</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
 
     <el-pagination v-model:current-page="pageNo" :page-size="PAGE_SIZE" :total="page?.total ?? 0"
-      layout="prev, pager, next, total" style="margin-top: 10px" @current-change="load" />
+      layout="prev, pager, next, total" class="pager" @current-change="load" />
   </div>
 </template>
 
@@ -53,6 +54,7 @@ import { onActivated, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, fetchReviews, type ProjectView, type ReviewsPage } from '../api';
 import { buildReviewsQuery, statusLabel } from './review-view-model';
+import PageHeader from '../components/PageHeader.vue';
 
 /** 服务端 `pageSize` 上限 200（`ListReviewsQueryDto` 的 `@Max`），这里取一个够用且不触顶的值 */
 const PAGE_SIZE = 20;
@@ -133,6 +135,8 @@ function aiStateLabel(s: string): string {
 </script>
 
 <style scoped>
-.head { display: flex; align-items: center; gap: 12px; }
-.filters { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.f-project { width: 220px; }
+.f-status { width: 160px; }
+.alert-gap { margin-top: var(--kb-space-2); }
+.pager { margin-top: var(--kb-space-3); justify-content: flex-end; }
 </style>
