@@ -9,9 +9,9 @@
 
 ## 2. 布局壳重构（web-nav-shell）
 
-- [ ] 2.1 重写 `App.vue` 布局壳：`el-aside` 固定侧栏 + 右侧内容区，`el-menu` 竖向树形导航（分组子菜单、router 模式、`default-active` 含动态路由归一映射），移除顶部导航条
-- [ ] 2.2 侧栏信息区：品牌标题区、admin 管理分组条件渲染、通知未读角标（保留 `data-test="nav-unread"` 与取数逻辑）、退出入口
-- [ ] 2.3 登录页脱离壳层渲染（`/login` 无侧栏，保持 `showNav` 语义）
+- [x] 2.1 重写 `App.vue` 布局壳：`el-aside` 固定侧栏 + 右侧内容区，`el-menu` 竖向树形导航（分组子菜单、router 模式、`default-active` 含动态路由归一映射），移除顶部导航条
+- [x] 2.2 侧栏信息区：品牌标题区、admin 管理分组条件渲染、通知未读角标（保留 `data-test="nav-unread"` 与取数逻辑）、退出入口
+- [x] 2.3 登录页脱离壳层渲染（`/login` 无侧栏，保持 `showNav` 语义）
 
 ## 3. 功能页美化（列表/管理/交互页）
 

@@ -513,7 +513,7 @@ git commit -m "feat(web): nav.ts 菜单高亮归一纯函数（TDD，最长前�
 - `review-detail-wiring.spec.ts`：`appSrc` 匹配 `/<keep-alive[^>]*:include="\['ReviewListView'\]"/`
 - `data-test="nav-unread"` 原样保留在 el-badge 上
 
-- [ ] **Step 1: 扩展 `auth-state.ts` 缓存 username**
+- [x] **Step 1: 扩展 `auth-state.ts` 缓存 username**
 
 ```ts
 import { api } from './api';
@@ -542,7 +542,7 @@ export function resetAuthState(): void {
 }
 ```
 
-- [ ] **Step 2: 重写 `App.vue`（全文件替换）**
+- [x] **Step 2: 重写 `App.vue`（全文件替换）**
 
 ```vue
 <template>
@@ -643,7 +643,7 @@ async function logout() {
 
 要点：`router-link` 全部由 `el-menu` router 模式 `index=path` 取代；`isAdmin` 驱动管理分组 `v-if`；退出按钮移至侧栏底栏；取数/守卫逻辑逐行原样迁移。
 
-- [ ] **Step 3: 迁移两份 spec 中绑定旧 `to=` 导航形态的断言（只换选择器形态，不改意图）**
+- [x] **Step 3: 迁移两份 spec 中绑定旧 `to=` 导航形态的断言（只换选择器形态，不改意图）**
 
 `apps/web/src/views/notifications-wiring.spec.ts` 中该用例改为：
 
@@ -664,12 +664,12 @@ async function logout() {
   });
 ```
 
-- [ ] **Step 4: 跑受影响的三个 spec + nav.spec**
+- [x] **Step 4: 跑受影响的三个 spec + nav.spec**
 
 Run: `pnpm vitest run apps/web/src/nav.spec.ts apps/web/src/views/notifications-wiring.spec.ts apps/web/src/qa-wiring.spec.ts apps/web/src/views/review-detail-wiring.spec.ts`
 Expected: 全 PASS（`review-detail-wiring` 的 keep-alive 断言在重写后的 App.vue 上原样命中）。
 
-- [ ] **Step 5: 全量回归 + 构建**
+- [x] **Step 5: 全量回归 + 构建**
 
 Run: `pnpm test:unit`
 Expected: 全绿。
@@ -677,7 +677,7 @@ Expected: 全绿。
 Run: `pnpm --filter @kb/web build`
 Expected: 成功。
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/web/src/App.vue apps/web/src/auth-state.ts apps/web/src/views/notifications-wiring.spec.ts apps/web/src/qa-wiring.spec.ts
