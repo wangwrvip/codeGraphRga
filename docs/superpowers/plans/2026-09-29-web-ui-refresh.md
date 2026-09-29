@@ -698,7 +698,7 @@ git commit -m "feat(web): 布局壳重构——el-aside 固定侧栏 + el-menu �
 **Interfaces:**
 - Produces: props `title: string`（必填）、`description?: string`；具名 slot `actions`（右侧操作区）。后续 14 个视图任务消费。
 
-- [ ] **Step 1: 写 `apps/web/src/components/PageHeader.vue`（全文件）**
+- [x] **Step 1: 写 `apps/web/src/components/PageHeader.vue`（全文件）**
 
 ```vue
 <template>
@@ -719,12 +719,12 @@ defineProps<{ title: string; description?: string }>();
 </script>
 ```
 
-- [ ] **Step 2: 类型防线验证**
+- [x] **Step 2: 类型防线验证**
 
 Run: `pnpm --filter @kb/web build`
 Expected: 成功（vue-tsc 校验 props 类型完整）。
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit（PageHeader）**
 
 ```bash
 git add apps/web/src/components/PageHeader.vue
