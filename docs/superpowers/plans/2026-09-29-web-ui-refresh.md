@@ -1121,7 +1121,7 @@ git commit -m "style(web): 历史/diff 页与对比区视觉统一（保留 70vh
 - SyncEventTimeline（project-browse-wiring 无直接断言；ProjectDetailView 引用 `<SyncEventTimeline` 保留）
 - ImpactPanel：`impact-rows.spec.ts` 是纯逻辑测试不受影响
 
-- [ ] **Step 1: SyncEventTimeline**——`<pre>` 的 `style="font-size: 12px; background: #f5f7fa; padding: 6px; overflow-x: auto"` 迁 scoped：
+- [x] **Step 1: SyncEventTimeline**——`<pre>` 的 `style="font-size: 12px; background: #f5f7fa; padding: 6px; overflow-x: auto"` 迁 scoped：
 
 ```css
 .detail-pre {
@@ -1136,20 +1136,20 @@ git commit -m "style(web): 历史/diff 页与对比区视觉统一（保留 70vh
 
 模板改 `<pre v-if="e.detail" class="detail-pre">…</pre>`。
 
-- [ ] **Step 2: ProjectFormDialog**——scoped 的 `.p12-name` 的 `#999`→`var(--kb-text-tertiary)`；弹窗内若有其它内联定宽迁 scoped；表单结构与校验不动。
+- [x] **Step 2: ProjectFormDialog**——scoped 的 `.p12-name` 的 `#999`→`var(--kb-text-tertiary)`；弹窗内若有其它内联定宽迁 scoped；表单结构与校验不动。
 
-- [ ] **Step 3: ProjectNotFound**——`el-result` 结构保留（文案断言钉死）；外层包 `.kb-page` 由使用方负责，本组件只确认无需色值改动（el-result 默认观感已被令牌层统一）；如需留白微调只动 scoped padding。
+- [x] **Step 3: ProjectNotFound**——`el-result` 结构保留（文案断言钉死）；外层包 `.kb-page` 由使用方负责，本组件只确认无需色值改动（el-result 默认观感已被令牌层统一）；如需留白微调只动 scoped padding。
 
-- [ ] **Step 4: ImpactPanel**——scoped 色值：`.impact` 的 `#eee`→`var(--kb-border)`、`border-radius: 4px`→`var(--kb-radius-sm)`、`.meta`/`.kind` 的 `#999`→`var(--kb-text-tertiary)`、`.file`/`.anchor-row` 类虚线的 `#eee`→`var(--kb-border)`、`.section-title` 的 `#57606a`→`var(--kb-text-secondary)`、`.none` 的 `#aaa`→`var(--kb-text-tertiary)`。
+- [x] **Step 4: ImpactPanel**——scoped 色值：`.impact` 的 `#eee`→`var(--kb-border)`、`border-radius: 4px`→`var(--kb-radius-sm)`、`.meta`/`.kind` 的 `#999`→`var(--kb-text-tertiary)`、`.file`/`.anchor-row` 类虚线的 `#eee`→`var(--kb-border)`、`.section-title` 的 `#57606a`→`var(--kb-text-secondary)`、`.none` 的 `#aaa`→`var(--kb-text-tertiary)`。
 
-- [ ] **Step 5: StatusBadge**——无样式改动（纯 el-tag，观感由令牌层接管）；打开确认无内联样式与硬编码色值即可，不改不提交（或与本任务其余文件合并提交）。
+- [x] **Step 5: StatusBadge**——无样式改动（纯 el-tag，观感由令牌层接管）；打开确认无内联样式与硬编码色值即可，不改不提交（或与本任务其余文件合并提交）。
 
-- [ ] **Step 6: 验证**
+- [x] **Step 6: 验证**
 
 Run: `pnpm vitest run apps/web/src/views/project-entry-wiring.spec.ts apps/web/src/components/impact-rows.spec.ts && pnpm --filter @kb/web build`
 Expected: PASS；build 成功。
 
-- [ ] **Step 7: 提交（通用组件令牌化）**
+- [x] **Step 7: 提交（通用组件令牌化）**
 
 ```bash
 git add apps/web/src/components/SyncEventTimeline.vue apps/web/src/components/ProjectFormDialog.vue apps/web/src/components/ProjectNotFound.vue apps/web/src/components/ImpactPanel.vue
