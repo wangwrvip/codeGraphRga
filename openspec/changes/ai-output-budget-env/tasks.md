@@ -8,7 +8,7 @@
 ## 2. worker 接线
 
 - [x] 2.1 `apps/worker/src/ai/engine-registry.ts` `EngineContext` 增两字段并透传 `LlmRagReviewer` deps；`ai-review-worker.service.ts` 装配 `cfg.ai.*`
-- [ ] 2.2 `apps/worker/src/ai/llm-rag.reviewer.ts` deps 增可选 `outputBudgetTokens`/`requestTimeoutMs`（`??` 回退新常量，既有单测构造形态不变），`chat()` 调用处改用注入值
+- [x] 2.2 `apps/worker/src/ai/llm-rag.reviewer.ts` deps 增可选 `outputBudgetTokens`/`requestTimeoutMs`（`??` 回退新常量，既有单测构造形态不变），`chat()` 调用处改用注入值
 
 ## 3. 部署面与测试
 

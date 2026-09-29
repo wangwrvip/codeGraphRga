@@ -1,5 +1,7 @@
 import {
   AI_IMPACT_DEFAULT_BUDGET,
+  AI_OUTPUT_DEFAULT_BUDGET_TOKENS,
+  AI_REQUEST_DEFAULT_TIMEOUT_MS,
   changedRanges,
   type AIReviewer,
   type ContextSnippet,
@@ -9,14 +11,6 @@ import {
 import { newSessionId, type LlmClient } from '@kb/llm-client';
 import { flattenDiff, formatImpact, pickContext } from './budget';
 import { parseFindings } from './parse-findings';
-
-/** 输出预算：2000（`LlmClient` 适配层按 ~4× 放大成 8000 下发；3200 实测会被 reasoning 长尾撞满致 content 空 → unavailable） */
-const OUTPUT_BUDGET_TOKENS = 2000;
-
-/** 请求超时：预算加宽到 8000 后生成时长随之变长，适配层默认 120s 会被长尾撞满（实测
- *  2026-09-28：重跑初审两轮全撞 120s → unavailable）。只放宽初审这一处，notify 摘要 /
- *  QA 等其他 LLM 调用方预算小、维持默认不受影响。 */
-const REQUEST_TIMEOUT_MS = 300_000;
 
 const SYSTEM_PROMPT =
   '你是资深代码评审员。仅基于给定上下文逐条给出结构化 Finding，找不到问题就返回空数组 `[]`。只输出 JSON 数组，不要解释。';
@@ -45,6 +39,14 @@ export class LlmRagReviewer implements AIReviewer {
       diffBudget: number;
       /** 影响面段落的预算（`KB_AI_IMPACT_BUDGET`），缺省回退默认预算（既有单测的构造形态不变） */
       impactBudget?: number;
+      /** 输出预算（`KB_AI_OUTPUT_BUDGET_TOKENS`，token）：适配层按 ~4× 放大成 max_tokens 下发。
+       *  缺省回退默认（既有单测的构造形态不变）。实测 3200 会被 reasoning 长尾撞满致
+       *  content 空 → unavailable。 */
+      outputBudgetTokens?: number;
+      /** 请求超时（`KB_AI_REQUEST_TIMEOUT_MS`，ms）：预算加宽后生成时长随之变长，适配层默认
+       *  120s 会被长尾撞满（实测 2026-09-28 重跑初审两轮全超时）。缺省回退默认；仅初审
+       *  这一处调用生效，notify 摘要 / QA 不受影响。 */
+      requestTimeoutMs?: number;
       contextProvider: (input: ReviewInput) => Promise<ContextSnippet[]>;
     },
   ) {}
@@ -55,11 +57,13 @@ export class LlmRagReviewer implements AIReviewer {
 
     const user = await this.buildUserPrompt(input);
     const sessionId = newSessionId();
+    const outputBudgetTokens = this.deps.outputBudgetTokens ?? AI_OUTPUT_DEFAULT_BUDGET_TOKENS;
+    const requestTimeoutMs = this.deps.requestTimeoutMs ?? AI_REQUEST_DEFAULT_TIMEOUT_MS;
 
     let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const raw = await llm.chat({ system: SYSTEM_PROMPT, user, maxTokens: OUTPUT_BUDGET_TOKENS, timeoutMs: REQUEST_TIMEOUT_MS, sessionId });
+        const raw = await llm.chat({ system: SYSTEM_PROMPT, user, maxTokens: outputBudgetTokens, timeoutMs: requestTimeoutMs, sessionId });
         const { findings, emptyArrayAnswer } = parseFindings(raw);
         // 空数组分两种：`emptyArrayAnswer` 才是「看过了，没问题」；其余空结果（全项非法）
         // 算失败、值得重试。判据由**解析层**给出，不在上层重扫 raw 文本——裸正则会漏判
