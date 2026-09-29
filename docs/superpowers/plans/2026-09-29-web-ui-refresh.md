@@ -805,7 +805,7 @@ git commit -m "style(web): 项目列表页——产品分组卡片化 + 统一�
 - NotificationsView（notifications-wiring + notification-open-wiring，全在 script）：`fetchNotifications(`/`markNotificationRead(`/`markAllNotificationsRead(`、`router.push|router-link`、`alert`、`readAt`、`.then(() => syncRowRead(`、`applyRowRead`/`countUnread`、`function open(n: NotificationView): void {` 内 `if (n.readAt) return;`、`unread: countUnread(items)`、`badgeUnread.value = page.value.unread`；`data-test="unread-only"`、`note-${n.id}` 保留。
 - SubscriptionsView（notifications-wiring）：六个取数函数调用名、`wecom/dingtalk/email`、`maskedAddress`、不出现 `config_enc/config_iv/config_tag`；`data-test="sub-project"/"sub-pattern"/"pref-…"/"pref-masked-…"/"subs"` 保留。
 
-- [ ] **Step 1: ReviewListView**——`.head`（h2 + flex 占位 + mine 开关）换 PageHeader（开关进 actions slot）；`.filters` 换 `.kb-filters`（两个 select 的 `style="width: 220px/160px"` 迁 scoped 类 `.f-project { width: 220px; }`、`.f-status { width: 160px; }`）；错误 alert 的 `style="margin-top: 6px"` 与表格 `style="margin-top: 10px"`、分页 `style="margin-top: 10px"` 分别迁 `.alert-gap { margin-top: var(--kb-space-2); }`、表格包 `.kb-card` 后由卡片自带留白、分页迁 `.pager { margin-top: var(--kb-space-3); justify-content: flex-end; }`。h2 的 `style="margin: 0"`、flex 占位 `<span style="flex: 1"></span>` 随 `.head` 一并删除。scoped 里删除 `.head`/`.filters` 旧规则。
+- [x] **Step 1: ReviewListView**——`.head`（h2 + flex 占位 + mine 开关）换 PageHeader（开关进 actions slot）；`.filters` 换 `.kb-filters`（两个 select 的 `style="width: 220px/160px"` 迁 scoped 类 `.f-project { width: 220px; }`、`.f-status { width: 160px; }`）；错误 alert 的 `style="margin-top: 6px"` 与表格 `style="margin-top: 10px"`、分页 `style="margin-top: 10px"` 分别迁 `.alert-gap { margin-top: var(--kb-space-2); }`、表格包 `.kb-card` 后由卡片自带留白、分页迁 `.pager { margin-top: var(--kb-space-3); justify-content: flex-end; }`。h2 的 `style="margin: 0"`、flex 占位 `<span style="flex: 1"></span>` 随 `.head` 一并删除。scoped 里删除 `.head`/`.filters` 旧规则。
 
 新头部：
 
@@ -817,16 +817,16 @@ git commit -m "style(web): 项目列表页——产品分组卡片化 + 统一�
 </PageHeader>
 ```
 
-- [ ] **Step 2: NotificationsView**——同样换 PageHeader（actions：`unread-only` 开关 + 全部已读按钮）；列表包 `.kb-card`；scoped 色值按映射表替换：`.item` 的 `#f0f0f0`→`var(--kb-border)`、`#fafafa`→`var(--kb-bg-subtle)`、`.unread` 的 `#f5f9ff`→`var(--kb-primary-light-9)` 与 `#409eff`→`var(--kb-primary)`、`.alert` 的 `#f56c6c`→`var(--el-color-danger)`、`.body` 的 `#606266`→`var(--kb-text-secondary)`、`.link` 的 `#409eff`→`var(--kb-primary)`、`.time` 的 `#909399`→`var(--kb-text-tertiary)`；头部 `<span style="flex: 1">` 与 alert/pagination 的 margin-top 内联全部迁 scoped 类（同 Step 1 命名）。script 一字不动。
+- [x] **Step 2: NotificationsView**——同样换 PageHeader（actions：`unread-only` 开关 + 全部已读按钮）；列表包 `.kb-card`；scoped 色值按映射表替换：`.item` 的 `#f0f0f0`→`var(--kb-border)`、`#fafafa`→`var(--kb-bg-subtle)`、`.unread` 的 `#f5f9ff`→`var(--kb-primary-light-9)` 与 `#409eff`→`var(--kb-primary)`、`.alert` 的 `#f56c6c`→`var(--el-color-danger)`、`.body` 的 `#606266`→`var(--kb-text-secondary)`、`.link` 的 `#409eff`→`var(--kb-primary)`、`.time` 的 `#909399`→`var(--kb-text-tertiary)`；头部 `<span style="flex: 1">` 与 alert/pagination 的 margin-top 内联全部迁 scoped 类（同 Step 1 命名）。script 一字不动。
 
-- [ ] **Step 3: SubscriptionsView**——h2 换 `<PageHeader title="订阅设置" />`；三张 `el-card`（`style="margin-top: 12px/16px"` + `shadow="never"`）替换为 `.kb-card` 分区块（`el-card` 的 `#header` 插槽标题改为区块内 `<h4 class="kb-section-title">`，该类加进 components.css 备用——若无则直接用 scoped `.section-title { margin: 0 0 var(--kb-space-3); font-size: var(--kb-font-size-section); font-weight: var(--kb-font-weight-section); }`）；select/input 定宽 `260px/420px/320px` 迁 scoped 类 `.f-project { width: 260px; }`、`.f-pattern { width: 420px; max-width: 100%; }`、`.f-pref { width: 320px; }`；scoped 色值 `#606266`/`#909399` 按映射表替换；`data-test` 全保留；script 不动。
+- [x] **Step 3: SubscriptionsView**——h2 换 `<PageHeader title="订阅设置" />`；三张 `el-card`（`style="margin-top: 12px/16px"` + `shadow="never"`）替换为 `.kb-card` 分区块（`el-card` 的 `#header` 插槽标题改为区块内 `<h4 class="kb-section-title">`，该类加进 components.css 备用——若无则直接用 scoped `.section-title { margin: 0 0 var(--kb-space-3); font-size: var(--kb-font-size-section); font-weight: var(--kb-font-weight-section); }`）；select/input 定宽 `260px/420px/320px` 迁 scoped 类 `.f-project { width: 260px; }`、`.f-pattern { width: 420px; max-width: 100%; }`、`.f-pref { width: 320px; }`；scoped 色值 `#606266`/`#909399` 按映射表替换；`data-test` 全保留；script 不动。
 
-- [ ] **Step 4: 验证**
+- [x] **Step 4: 验证**
 
 Run: `pnpm vitest run apps/web/src/views/review-detail-wiring.spec.ts apps/web/src/views/review-view-model.spec.ts apps/web/src/views/notifications-wiring.spec.ts apps/web/src/views/notification-open-wiring.spec.ts apps/web/src/views/notification-list.spec.ts && pnpm --filter @kb/web build`
 Expected: 全 PASS；build 成功。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit（评审/通知/订阅）**
 
 ```bash
 git add apps/web/src/views/ReviewListView.vue apps/web/src/views/NotificationsView.vue apps/web/src/views/SubscriptionsView.vue
