@@ -2,6 +2,7 @@
 change: svn-weak-mtls-compat
 design-doc: docs/superpowers/specs/2026-09-28-svn-weak-mtls-compat-design.md
 base-ref: b8031a0ed5b486f51ae8c045db45034b9fe0f14e
+archived-with: 2026-09-28-svn-weak-mtls-compat
 ---
 
 # svn-weak-mtls-compat 实施计划（扩围组 3/4/5/6：p12 上传期自动转换）

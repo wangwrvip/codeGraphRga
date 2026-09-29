@@ -13,3 +13,10 @@
 - 前序审查记录：3.1 opus APPROVE（3 MINOR 接受）/ 3.2 sonnet APPROVE（2 MINOR 接受）/ 4.1 opus APPROVE（2 MINOR：R6 已修 + 1 接受）/ 4.2 sonnet APPROVE（0 发现）/ 6.1 sonnet APPROVE（1 MINOR：df 已由 bc0f471 修）；5.1/5.2/6.2 协调者裁定免审
 - 约束：CRITICAL/IMPORTANT 最多 1 轮修复+复查；MINOR/INFO 记录不阻塞
 - 通过后：comet-build 退出条件（guard build --apply → phase=verify）→ comet-verify（delta spec 存在 → verify_mode full）→ comet-archive（归档前用户确认）
+
+## Final review 结果：APPROVE（2026-09-28）
+
+- 审查人 model=opus（fable 网关 503×2 按预案降级，标准不降）；report=`.superpowers/sdd/2026-09-28-svn-weak-mtls-compat/final-review.md`
+- 零 CRITICAL/IMPORTANT/MINOR；1 INFO（F1 p12.ts 注释措辞，留后续）；SYNC_EVENT_KINDS 留后续（跨包重构非本 change 义务）
+- 跨任务交互/安全面/边界/正确性抽查全部通过；前序 7 MINOR 与 3 项免审裁定零翻案
+- **SDD build 全流程完成**：8/8 任务、15 提交（7 实现 + 8 勾选）、零 review-fix 轮

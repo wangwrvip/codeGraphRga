@@ -2,6 +2,8 @@
 comet_change: svn-weak-mtls-compat
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-28-svn-weak-mtls-compat
+status: final
 ---
 
 # svn-weak-mtls-compat 技术设计（tweak 扩围升级 full 版）
