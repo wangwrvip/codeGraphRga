@@ -781,7 +781,7 @@ git commit -m "feat(web): PageHeader 统一页头轻组件"
 import PageHeader from '../components/PageHeader.vue';
 ```
 
-- [x] **Step 4: 验证**
+- [x] **Step 4: 验证（项目列表页）**
 
 Run: `pnpm vitest run apps/web/src/views/project-entry-wiring.spec.ts && pnpm --filter @kb/web build`
 Expected: spec PASS（操作列四条正则原样命中）；build 成功。
