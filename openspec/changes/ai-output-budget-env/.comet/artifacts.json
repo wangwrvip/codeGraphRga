@@ -1,0 +1,6 @@
+{
+  "openspec_proposal": "openspec/changes/ai-output-budget-env/proposal.md",
+  "openspec_design": "openspec/changes/ai-output-budget-env/design.md",
+  "openspec_tasks": "openspec/changes/ai-output-budget-env/tasks.md",
+  "openspec_delta_spec": "openspec/changes/ai-output-budget-env/specs/ai-reviewer/spec.md"
+}

@@ -65,6 +65,18 @@ export const AI_DIFF_DEFAULT_BUDGET = 4096;
  * 即：8192 是「影响面还给得出调用方信息」的最小量级，而 4096 不是。
  */
 export const AI_IMPACT_DEFAULT_BUDGET = 8192;
+/**
+ * 初审（`llm-rag`）的 LLM 输出预算（token）：适配层按 `LLM_BUDGET_MULTIPLIER`(~4×) 放大成
+ * max_tokens 下发，默认 2000 → 8000。实测 3200 会被 reasoning 长尾撞满致 content 空
+ * → `ai_state='unavailable'`，调大须连同超时（`AI_REQUEST_DEFAULT_TIMEOUT_MS`）一起评估。
+ */
+export const AI_OUTPUT_DEFAULT_BUDGET_TOKENS = 2000;
+/**
+ * 初审 LLM 请求超时（ms）：预算加宽到 8000 后生成时长随之变长，适配层默认 120s 会被长尾
+ * 撞满（实测 2026-09-28：重跑初审两轮全撞 120s → unavailable）。只放宽初审这一处调用，
+ * notify 摘要 / QA 等其他 LLM 调用方预算小、维持适配层默认不受影响。
+ */
+export const AI_REQUEST_DEFAULT_TIMEOUT_MS = 300_000;
 export const LLM_DEFAULT_MAX_TOKENS = 1024;
 export const LLM_BUDGET_MULTIPLIER = 4;
 export const LLM_REQUEST_TIMEOUT_MS = 120_000;
