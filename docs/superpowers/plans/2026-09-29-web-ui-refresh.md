@@ -1076,9 +1076,9 @@ git commit -m "style(web): 文件树与代码浏览页视觉统一；TreeIcon �
 - CommitDiffView：`<TreeIcon kind="dir" />`、`<TreeIcon kind="file" />` 逐字保留；文件清单缩进动态 `:style`（`paddingLeft: 8 + row.depth * 14 + 'px'`）保留 + 注释
 - DiffViewer CSS 钉死：`.diff` 规则内 `max-height: 70vh; …overflow-y: auto`（顺序不可倒）、`.file-head` 内 `position: sticky; top: 0`、`ref="rootEl"`、`rootEl.value?.scrollTo({ top: 0 })`
 
-- [ ] **Step 1: HistoryView**——`.head` 换 PageHeader（actions：产品/项目 tag、StatusBadge、`filePath` 的 closable tag、`← 项目首页` 链接）；`.filters` 换 `.kb-filters`（author `width:140px`、kw `width:220px` 迁 scoped `.f-author`/`.f-kw`；`<span style="flex: 1">` 删除）；表格包 `.kb-card`；asOf/syncing alert 的 `style="margin-top: 6px"` 迁 scoped；scoped 色值：`.loc` 的 `#888`→`var(--kb-text-tertiary)`、`.back` 的 `#0969da`→`var(--kb-link)`、`.review-link` 的 `#1a7f37`→`var(--kb-success-text)`。
+- [x] **Step 1: HistoryView**——`.head` 换 PageHeader（actions：产品/项目 tag、StatusBadge、`filePath` 的 closable tag、`← 项目首页` 链接）；`.filters` 换 `.kb-filters`（author `width:140px`、kw `width:220px` 迁 scoped `.f-author`/`.f-kw`；`<span style="flex: 1">` 删除）；表格包 `.kb-card`；asOf/syncing alert 的 `style="margin-top: 6px"` 迁 scoped；scoped 色值：`.loc` 的 `#888`→`var(--kb-text-tertiary)`、`.back` 的 `#0969da`→`var(--kb-link)`、`.review-link` 的 `#1a7f37`→`var(--kb-success-text)`。
 
-- [ ] **Step 2: CommitDiffView**——`.head`（← 提交历史 + h2 + tag + StatusBadge）换 PageHeader，返回链接与 tag 进 actions：
+- [x] **Step 2: CommitDiffView**——`.head`（← 提交历史 + h2 + tag + StatusBadge）换 PageHeader，返回链接与 tag 进 actions：
 
 ```vue
 <PageHeader :title="title">
@@ -1093,14 +1093,14 @@ git commit -m "style(web): 文件树与代码浏览页视觉统一；TreeIcon �
 
 统计条与文件清单包 `.kb-card`；scoped 色值按映射表：`.back`/`.browse` 的 `#0969da`→`var(--kb-link)`、`.sum`/`.dirname` 的 `#57606a`→`var(--kb-text-secondary)`、`.add` 的 `#1a7f37`→`var(--kb-success-text)`、`.del` 的 `#cf222e`→`var(--kb-danger-text)`、`.cdv-list` 的 `#eee`→`var(--kb-border)` 与 `border-radius: 4px`→`var(--kb-radius-sm)`、行 border `#f2f3f5`→`var(--kb-border)`、`.cdv-row:hover` 的 `#f7f8fa`→`var(--kb-bg-subtle)`、`.cdv-row.active` 的 `#eaf3ff`→`var(--kb-primary-light-9)`、`.twist` 的 `#6e7781`→`var(--kb-text-secondary)`、`.cdv-none`/`.cdv-more` 的 `#aaa`→`var(--kb-text-tertiary)`；缩进 `:style` 保留 + 注释（同 Task 11 口径）。
 
-- [ ] **Step 3: DiffViewer**——scoped 色值：`.diff`/`.file` 的 `#eee`→`var(--kb-border)`、`border-radius: 4px`→`var(--kb-radius-sm)`、`.file-head` 的 `#f7f8fa`→`var(--kb-bg-subtle)`、`.add` 的 `#1a7f37`→`var(--kb-success-text)`、`.del` 的 `#cf222e`→`var(--kb-danger-text)`、`.loc` 的 `#999`→`var(--kb-text-tertiary)`、`.hunk-head` 的 `#f0f6fc`→`var(--kb-primary-light-9)` 与 `#57606a`→`var(--kb-text-secondary)`、`.ln` 的 `#aaa`→`var(--kb-text-tertiary)` 与 `#fafbfc`→`var(--kb-bg-subtle)`、`.cell.del` 的 `#ffebe9`→`var(--kb-del-bg)`、`.cell.add` 的 `#e6ffec`→`var(--kb-add-bg)`。**`.diff` 与 `.file-head` 只换色值，属性与顺序不动**（CSS 断言钉死）。
+- [x] **Step 3: DiffViewer**——scoped 色值：`.diff`/`.file` 的 `#eee`→`var(--kb-border)`、`border-radius: 4px`→`var(--kb-radius-sm)`、`.file-head` 的 `#f7f8fa`→`var(--kb-bg-subtle)`、`.add` 的 `#1a7f37`→`var(--kb-success-text)`、`.del` 的 `#cf222e`→`var(--kb-danger-text)`、`.loc` 的 `#999`→`var(--kb-text-tertiary)`、`.hunk-head` 的 `#f0f6fc`→`var(--kb-primary-light-9)` 与 `#57606a`→`var(--kb-text-secondary)`、`.ln` 的 `#aaa`→`var(--kb-text-tertiary)` 与 `#fafbfc`→`var(--kb-bg-subtle)`、`.cell.del` 的 `#ffebe9`→`var(--kb-del-bg)`、`.cell.add` 的 `#e6ffec`→`var(--kb-add-bg)`。**`.diff` 与 `.file-head` 只换色值，属性与顺序不动**（CSS 断言钉死）。
 
-- [ ] **Step 4: 验证**
+- [x] **Step 4: 验证（历史与diff页）**
 
 Run: `pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts && pnpm --filter @kb/web build`
 Expected: PASS；build 成功。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit（历史与diff页）**
 
 ```bash
 git add apps/web/src/views/HistoryView.vue apps/web/src/views/CommitDiffView.vue apps/web/src/components/DiffViewer.vue

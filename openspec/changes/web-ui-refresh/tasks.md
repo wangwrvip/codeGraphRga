@@ -24,7 +24,7 @@
 
 - [x] 4.1 `ProjectDetailView`：项目信息头部 + 分区卡片
 - [x] 4.2 `ReviewDetailView` 及其子面板（`ReviewFilesPanel`、`ReviewCommentList`）：左右分栏视觉统一
-- [ ] 4.3 `BrowseView`（含 `ProjectFileTree`、`TreeIcon`）、`HistoryView`、`CommitDiffView`（`DiffViewer`）：文件树/时间线/代码对比区视觉统一
+- [x] 4.3 `BrowseView`（含 `ProjectFileTree`、`TreeIcon`）、`HistoryView`、`CommitDiffView`（`DiffViewer`）：文件树/时间线/代码对比区视觉统一
 - [ ] 4.4 通用组件美化：`StatusBadge`、`SyncEventTimeline`、`ProjectFormDialog`、`ProjectNotFound`、`ImpactPanel`
 - [ ] 4.5 `LoginView` 品牌化独立视觉
 
