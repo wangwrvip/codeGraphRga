@@ -1149,7 +1149,7 @@ git commit -m "style(web): 历史/diff 页与对比区视觉统一（保留 70vh
 Run: `pnpm vitest run apps/web/src/views/project-entry-wiring.spec.ts apps/web/src/components/impact-rows.spec.ts && pnpm --filter @kb/web build`
 Expected: PASS；build 成功。
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 7: 提交（通用组件令牌化）**
 
 ```bash
 git add apps/web/src/components/SyncEventTimeline.vue apps/web/src/components/ProjectFormDialog.vue apps/web/src/components/ProjectNotFound.vue apps/web/src/components/ImpactPanel.vue
