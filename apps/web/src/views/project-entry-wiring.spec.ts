@@ -62,7 +62,8 @@ describe('详情页 404 态（GET /projects/:id 直连）', () => {
   });
 
   it('模板在 notFound 态渲染统一空态（替代此前的空白页）', () => {
-    expect(detailSrc).toMatch(/<ProjectNotFound v-else-if="notFound" \/>/);
+    // web-ui-refresh 终审修复：ProjectNotFound 外包 kb-page div（详情页内容区补留白），v-else-if 语义不变
+    expect(detailSrc).toMatch(/<div v-else-if="notFound" class="kb-page"><ProjectNotFound \/><\/div>/);
   });
 });
 

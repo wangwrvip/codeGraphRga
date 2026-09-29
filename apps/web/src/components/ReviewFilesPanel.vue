@@ -230,7 +230,7 @@ function browseUrl(path: string): string {
 .twist { width: 13px; flex-shrink: 0; color: var(--kb-text-secondary); } /* 目录行的 ▸/▾；文件行空占位对齐 */
 .dirname { color: var(--kb-text-secondary); white-space: nowrap; }
 .base { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.badge { color: var(--kb-hl-text); background: var(--kb-hl-bg); border-radius: 8px; padding: 0 6px; font-size: 11px; flex-shrink: 0; }
+.badge { color: var(--kb-hl-text); background: var(--kb-hl-bg); border-radius: var(--kb-radius-md); padding: 0 6px; font-size: 11px; flex-shrink: 0; }
 .browse { color: var(--kb-link); text-decoration: none; flex-shrink: 0; }
 .rfp-main { flex: 1; min-width: 0; }
 .rfp-none { color: var(--kb-text-tertiary); font-size: 12px; padding: 10px; }

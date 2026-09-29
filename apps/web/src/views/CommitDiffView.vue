@@ -1,5 +1,5 @@
 <template>
-  <div class="cdv">
+  <div class="cdv kb-page">
     <ProjectNotFound v-if="notFound" />
     <template v-else>
     <PageHeader :title="title">

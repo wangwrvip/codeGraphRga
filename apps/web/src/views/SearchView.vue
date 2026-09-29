@@ -16,7 +16,7 @@
     <div v-if="!hits.length && !loading" class="kb-card">
       <el-empty description="无结果（先选项目再检索）" />
     </div>
-    <div v-else class="kb-card">
+    <div v-else-if="hits.length" class="kb-card">
       <ul class="hits">
         <li v-for="(h, i) in hits" :key="`${h.path}:${h.line}:${i}`">
           <el-tag size="small" type="info">{{ h.kind }}</el-tag>

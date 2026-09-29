@@ -27,7 +27,9 @@
         </el-table-column>
       </el-table>
     </section>
-    <el-empty v-if="!groups.length" description="暂无项目" />
+    <div v-if="!groups.length" class="kb-card">
+      <el-empty description="暂无项目" />
+    </div>
   </div>
 </template>
 

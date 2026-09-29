@@ -9,7 +9,9 @@
 
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="alert-gap" />
 
-    <el-empty v-if="!loading && !(page?.items ?? []).length" description="暂无通知" />
+    <div v-if="!loading && !(page?.items ?? []).length" class="kb-card">
+      <el-empty description="暂无通知" />
+    </div>
 
     <!-- 未读高亮：readAt === null 即未读；alert 级另加左侧红条 + 告警标签（见 alertClass/alertTag） -->
     <div v-if="(page?.items ?? []).length" class="kb-card">

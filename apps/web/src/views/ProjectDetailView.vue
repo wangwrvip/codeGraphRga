@@ -1,5 +1,5 @@
 <template>
-  <div v-if="p" class="detail">
+  <div v-if="p" class="detail kb-page">
     <PageHeader :title="p.name">
       <template #actions>
         <el-tag>{{ p.productSlug }} / {{ p.slug }}</el-tag>
@@ -124,7 +124,7 @@
     </div>
   </div>
   <!-- 直连越权/不存在项目：统一「项目不存在」空态（替代此前的空白页） -->
-  <ProjectNotFound v-else-if="notFound" />
+  <div v-else-if="notFound" class="kb-page"><ProjectNotFound /></div>
 </template>
 
 <script setup lang="ts">

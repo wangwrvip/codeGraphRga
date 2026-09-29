@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="kb-page">
     <ProjectNotFound v-if="notFound" />
     <template v-else>
     <PageHeader title="代码浏览">
@@ -144,7 +144,7 @@ function goHistory(): void {
 .pane { flex: 1; min-width: 0; max-height: 70vh; overflow-y: auto; }
 .file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; position: sticky; top: 0;
   background: var(--kb-bg-card); z-index: 1; }
-.code :deep(pre) { margin: 0; padding: 8px 0; overflow-x: auto; background: var(--kb-bg-card); border: 1px solid var(--kb-border); border-radius: 4px; }
+.code :deep(pre) { margin: 0; padding: 8px 0; overflow-x: auto; background: var(--kb-bg-card); border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); }
 .code :deep(.line) { display: inline-block; width: 100%; padding-left: 56px; position: relative; min-height: 1.4em; }
 .code :deep(.line::before) { content: attr(data-line); position: absolute; left: 0; width: 48px; text-align: right; color: var(--kb-text-tertiary); font-size: 12px; user-select: none; }
 .code :deep(.line-hl) { background: var(--kb-hl-bg); }

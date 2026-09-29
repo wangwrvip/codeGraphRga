@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="kb-page">
     <PageHeader title="评审详情">
       <template #actions>
         <el-button link @click="goBack">← 返回</el-button>

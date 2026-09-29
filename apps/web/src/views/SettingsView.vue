@@ -8,7 +8,9 @@
 
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="alert-gap" />
 
-    <el-empty v-if="!loading && !tokens.length" description="还没有访问令牌" />
+    <div v-if="!loading && !tokens.length" class="kb-card">
+      <el-empty description="还没有访问令牌" />
+    </div>
 
     <!-- 吊销后的行灰显（.revoked），仍保留在列表里供追溯；在用令牌不动 -->
     <div v-if="tokens.length" class="kb-card">
