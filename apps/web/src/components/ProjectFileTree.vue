@@ -1,6 +1,6 @@
 <template>
   <div class="pft">
-    <el-input v-model="filterKw" size="small" placeholder="过滤已加载节点" clearable style="margin-bottom: 6px" />
+    <el-input v-model="filterKw" size="small" placeholder="过滤已加载节点" clearable class="filter" />
     <!-- 懒加载树（fgv100 有 1.5 万文件，必须按目录逐层拉 /tree，不能一次全量）；
          目录行 el-tree 自带展开/收起，文件行点击由父路由接管（onNodeClick push /browse） -->
     <el-tree
@@ -74,5 +74,6 @@ function onNodeClick(data: TreeNode): void {
 
 <style scoped>
 .pft { min-width: 0; }
+.filter { margin-bottom: var(--kb-space-1); }
 .node-label { display: inline-flex; align-items: center; gap: 6px; }
 </style>

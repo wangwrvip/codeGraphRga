@@ -2,20 +2,20 @@
   <div>
     <ProjectNotFound v-if="notFound" />
     <template v-else>
-    <div class="head">
-      <h2 style="margin: 0">代码浏览</h2>
-      <template v-if="project">
-        <el-tag>{{ project.productSlug }} / {{ project.slug }}</el-tag>
-        <StatusBadge :status="project.status" />
-        <StatusBadge :status="project.indexStatus" />
-        <span class="loc">浏览的是工作副本现状（数据随最近一次同步）</span>
-        <span class="spacer"></span>
-        <router-link :to="`/projects/${project.id}`" class="back">← 项目首页</router-link>
+    <PageHeader title="代码浏览">
+      <template #actions>
+        <template v-if="project">
+          <el-tag>{{ project.productSlug }} / {{ project.slug }}</el-tag>
+          <StatusBadge :status="project.status" />
+          <StatusBadge :status="project.indexStatus" />
+          <span class="loc">浏览的是工作副本现状（数据随最近一次同步）</span>
+          <router-link :to="`/projects/${project.id}`" class="back">← 项目首页</router-link>
+        </template>
       </template>
-    </div>
+    </PageHeader>
 
     <div class="layout">
-      <div class="tree-col">
+      <div class="tree-col kb-card">
         <!-- project 加载完成后才挂树（组件靠 projectId 拉数据，null 期不渲染） -->
         <ProjectFileTree
           v-if="project"
@@ -24,7 +24,7 @@
           :project-slug="projectSlug()"
         />
       </div>
-      <div class="pane">
+      <div class="pane kb-card">
         <el-alert v-if="fileErr" :title="fileErr" type="warning" show-icon :closable="false" />
         <template v-else-if="html">
           <div class="file-head">
@@ -49,6 +49,7 @@ import { nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, type FileResp, type ProjectView } from '../api';
 import { getHighlighter, langOf } from '../shiki';
+import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
@@ -133,19 +134,18 @@ function goHistory(): void {
 </script>
 
 <style scoped>
-.head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-.loc { color: #888; font-size: 12px; }
+.loc { color: var(--kb-text-tertiary); font-size: 12px; }
 .spacer { flex: 1; }
-.back { color: #0969da; text-decoration: none; font-size: 13px; }
+.back { color: var(--kb-link); text-decoration: none; font-size: 13px; }
 .layout { display: flex; gap: 16px; align-items: flex-start; }
 .tree-col { width: 320px; flex: none; }
 /* 文件内容限高内滚：几千行的大文件不限高会把整页撑到视口好几倍。70vh 与 diff 面板
    （DiffViewer）同口径；#L 锚点滚动（scrollToHashLine）在容器内照常工作。 */
 .pane { flex: 1; min-width: 0; max-height: 70vh; overflow-y: auto; }
 .file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; position: sticky; top: 0;
-  background: var(--el-bg-color, #fff); z-index: 1; }
-.code :deep(pre) { margin: 0; padding: 8px 0; overflow-x: auto; background: #fff; border: 1px solid #eee; border-radius: 4px; }
+  background: var(--kb-bg-card); z-index: 1; }
+.code :deep(pre) { margin: 0; padding: 8px 0; overflow-x: auto; background: var(--kb-bg-card); border: 1px solid var(--kb-border); border-radius: 4px; }
 .code :deep(.line) { display: inline-block; width: 100%; padding-left: 56px; position: relative; min-height: 1.4em; }
-.code :deep(.line::before) { content: attr(data-line); position: absolute; left: 0; width: 48px; text-align: right; color: #aaa; font-size: 12px; user-select: none; }
-.code :deep(.line-hl) { background: #fff8c5; }
+.code :deep(.line::before) { content: attr(data-line); position: absolute; left: 0; width: 48px; text-align: right; color: var(--kb-text-tertiary); font-size: 12px; user-select: none; }
+.code :deep(.line-hl) { background: var(--kb-hl-bg); }
 </style>

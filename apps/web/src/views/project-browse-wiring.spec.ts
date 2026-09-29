@@ -74,8 +74,8 @@ describe('项目详情页 GitHub 化接线', () => {
     const panelSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewFilesPanel.vue'), 'utf8');
     // 图标本体：目录与文件两种形状 + 两种颜色（蓝/灰）
     expect(iconSrc).toMatch(/kind === 'dir'/);
-    expect(iconSrc).toMatch(/tree-icon\.dir \{ fill: #54aeff/);
-    expect(iconSrc).toMatch(/tree-icon\.file \{ fill: #656d76/);
+    expect(iconSrc).toMatch(/tree-icon\.dir \{ fill: var\(--kb-icon-dir\)/);
+    expect(iconSrc).toMatch(/tree-icon\.file \{ fill: var\(--kb-icon-file\)/);
     // 评审面板与历史 diff 页：目录行 dir、文件行 file
     expect(panelSrc).toMatch(/<TreeIcon kind="dir" \/>/);
     expect(panelSrc).toMatch(/<TreeIcon kind="file" \/>/);

@@ -14,7 +14,7 @@ defineProps<{ kind: 'dir' | 'file' }>();
 
 <style scoped>
 .tree-icon { flex-shrink: 0; }
-/* GitHub 亮色主题配色：目录蓝、文件灰；暗色主题下两者仍可分（蓝 vs 灰的对比不依赖亮度） */
-.tree-icon.dir { fill: #54aeff; }
-.tree-icon.file { fill: #656d76; }
+/* GitHub 亮色主题配色：目录蓝、文件灰；取值收敛在 tokens.css（--kb-icon-dir/--kb-icon-file） */
+.tree-icon.dir { fill: var(--kb-icon-dir); }
+.tree-icon.file { fill: var(--kb-icon-file); }
 </style>
