@@ -2,6 +2,7 @@
 change: web-ui-refresh
 design-doc: docs/superpowers/specs/2026-09-29-web-ui-refresh-design.md
 base-ref: b87f62801af48f98836793875343b71d60e35b87
+archived-with: 2026-09-29-web-ui-refresh
 ---
 
 # web-ui-refresh 实施计划

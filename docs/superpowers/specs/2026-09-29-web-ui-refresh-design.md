@@ -2,6 +2,8 @@
 comet_change: web-ui-refresh
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-09-29-web-ui-refresh
+status: final
 ---
 
 # web-ui-refresh 深度技术设计
