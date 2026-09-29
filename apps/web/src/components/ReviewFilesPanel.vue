@@ -21,6 +21,7 @@
                （buildFileTree/flattenFileTree），这里只做缩进与点击接线。 -->
           <!-- 分批渲染：评审 8 有 1714 行挤在一个目录下，一次全挂会把主线程冻结秒级——
                v-for 只吃 visibleRows（配额内），其余由宏任务逐批放行（见 renderQuota）。 -->
+          <!-- 文件树缩进：随深度动态计算的布局值，无令牌可表达，允许的内联豁免 -->
           <div v-for="row in visibleRows" :key="`${row.kind}:${row.path}`" class="rfp-row"
             :class="{ active: row.kind === 'file' && selected?.path === row.path }"
             :style="{ paddingLeft: 8 + row.depth * 14 + 'px' }" :title="row.path" @click="onRowClick(row)">
@@ -59,7 +60,7 @@
           <template v-else-if="file">
             <!-- 落库截断（256KB 上限丢尾部 hunk）与 DiffViewer 自己的 2000 行显示截断是两回事，分开提示 -->
             <el-alert v-if="file.isTruncated" type="warning" :closable="false" show-icon
-              title="该文件差异超过单文件上限，尾部未存储；+N/-N 计数为全量" style="margin-bottom: 6px" />
+              title="该文件差异超过单文件上限，尾部未存储；+N/-N 计数为全量" class="truncated-alert" />
             <DiffViewer :files="[file]" />
           </template>
         </div>
@@ -213,27 +214,28 @@ function browseUrl(path: string): string {
 
 <style scoped>
 .rfp-head { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; }
-.sum { color: #57606a; font-size: 13px; }
-.add { color: #1a7f37; font-size: 12px; }
-.del { color: #cf222e; font-size: 12px; }
+.sum { color: var(--kb-text-secondary); font-size: 13px; }
+.add { color: var(--kb-success-text); font-size: 12px; }
+.del { color: var(--kb-danger-text); font-size: 12px; }
 .rfp-filter { width: 240px; margin-left: auto; }
 .rfp-body { display: flex; flex-direction: column; gap: 10px; }
-.rfp-list { border: 1px solid #eee; border-radius: 4px; max-height: 40vh; overflow-y: auto; }
+.rfp-list { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); max-height: 40vh; overflow-y: auto; }
 .rfp-row { display: flex; align-items: center; gap: 6px; padding: 3px 10px; cursor: pointer;
-  font-size: 12px; font-family: Menlo, Consolas, monospace; border-bottom: 1px solid #f2f3f5;
+  font-size: 12px; font-family: Menlo, Consolas, monospace; border-bottom: 1px solid var(--kb-border);
   /* 视口外的行让浏览器跳过布局/绘制（不支持时自动降级为普通渲染），配额分批只管挂载成本 */
   content-visibility: auto; contain-intrinsic-size: auto 24px; }
 .rfp-row:last-child { border-bottom: none; }
-.rfp-row:hover { background: #f7f8fa; }
-.rfp-row.active { background: #eaf3ff; }
-.twist { width: 13px; flex-shrink: 0; color: #6e7781; } /* 目录行的 ▸/▾；文件行空占位对齐 */
-.dirname { color: #57606a; white-space: nowrap; }
+.rfp-row:hover { background: var(--kb-bg-subtle); }
+.rfp-row.active { background: var(--kb-primary-light-9); }
+.twist { width: 13px; flex-shrink: 0; color: var(--kb-text-secondary); } /* 目录行的 ▸/▾；文件行空占位对齐 */
+.dirname { color: var(--kb-text-secondary); white-space: nowrap; }
 .base { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.badge { color: #9a6700; background: #fff8c5; border-radius: 8px; padding: 0 6px; font-size: 11px; flex-shrink: 0; }
-.browse { color: #0969da; text-decoration: none; flex-shrink: 0; }
+.badge { color: var(--kb-hl-text); background: var(--kb-hl-bg); border-radius: 8px; padding: 0 6px; font-size: 11px; flex-shrink: 0; }
+.browse { color: var(--kb-link); text-decoration: none; flex-shrink: 0; }
 .rfp-main { flex: 1; min-width: 0; }
-.rfp-none { color: #aaa; font-size: 12px; padding: 10px; }
-.rfp-more { color: #aaa; font-size: 12px; padding: 6px 10px; border-top: 1px solid #f2f3f5; }
+.rfp-none { color: var(--kb-text-tertiary); font-size: 12px; padding: 10px; }
+.rfp-more { color: var(--kb-text-tertiary); font-size: 12px; padding: 6px 10px; border-top: 1px solid var(--kb-border); }
+.truncated-alert { margin-bottom: var(--kb-space-2); }   /* 原 style="margin-bottom: 6px" 内联迁移，就近取 8px 令牌 */
 /* 宽屏左右分栏（列表固定 320px、diff 占满余宽）；窄屏上下堆叠、列表 40vh 内滚动 */
 @media (min-width: 1100px) {
   .rfp-body { flex-direction: row; align-items: flex-start; }

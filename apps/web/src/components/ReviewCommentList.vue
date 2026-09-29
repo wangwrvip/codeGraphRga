@@ -52,12 +52,12 @@
         <div class="hint">按「文件 + 行号」写行级评论（行号与 diff 的行号列对应）</div>
         <!-- allow-create：评审没有变更文件记录时（4.4 的存量账）仍能手输路径，否则这里又变成死路 -->
         <el-select v-model="draftPath" filterable allow-create default-first-option clearable size="small"
-          placeholder="选择或输入项目相对路径" style="width: 100%">
+          placeholder="选择或输入项目相对路径" class="path-select">
           <el-option v-for="f in files" :key="f" :label="f" :value="f" />
         </el-select>
         <div class="form-row">
           <el-input-number v-model="draftLine" :min="1" :step="1" :controls="false" size="small"
-            placeholder="行号" style="width: 110px" />
+            placeholder="行号" class="line-input" />
           <el-input v-model="draftBody" size="small" placeholder="对这一行的意见…" />
           <el-button type="primary" size="small" :disabled="!draftReady" @click="submitDraft">写评论</el-button>
         </div>
@@ -141,18 +141,21 @@ function localTime(iso: string): string {
 
 <style scoped>
 .comments { display: flex; flex-direction: column; gap: 12px; }
-.group { border: 1px solid #eee; border-radius: 4px; padding: 10px; }
+.group { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); padding: 10px; }
 .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.hint { color: #999; font-size: 12px; margin-bottom: 6px; }
-.form { border-top: 1px dashed #eee; padding: 6px 0 8px; }
+.hint { color: var(--kb-text-tertiary); font-size: 12px; margin-bottom: 6px; }
+.form { border-top: 1px dashed var(--kb-border); padding: 6px 0 8px; }
 .form-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
-.none { color: #aaa; font-size: 12px; }
-.item { border-top: 1px dashed #eee; padding: 6px 0; }
+.none { color: var(--kb-text-tertiary); font-size: 12px; }
+.item { border-top: 1px dashed var(--kb-border); padding: 6px 0; }
 .item.nested { margin-left: 16px; }
-.item.ai { border-left: 3px solid #e6a23c; padding-left: 8px; }
+.item.ai { border-left: 3px solid var(--el-color-warning); padding-left: 8px; }
 .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.anchor { color: #57606a; }
-.time { color: #999; }
+.anchor { color: var(--kb-text-secondary); }
+.time { color: var(--kb-text-tertiary); }
 .body { margin: 4px 0 0; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
-.anchor-row { border-top: 1px dashed #eee; padding: 6px 0; }
+.anchor-row { border-top: 1px dashed var(--kb-border); padding: 6px 0; }
+/* 表单件定宽（原 style="width: …" 内联迁移） */
+.path-select { width: 100%; }
+.line-input { width: 110px; }
 </style>

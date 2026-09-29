@@ -1,73 +1,81 @@
 <template>
   <div>
-    <div class="head">
-      <el-button link @click="goBack">← 返回</el-button>
-      <h2 style="margin: 0">评审详情</h2>
-      <template v-if="detail">
-        <el-tag>{{ detail.review.revision }}</el-tag>
-        <el-tag :type="STATUS_TAG[detail.review.status] ?? 'info'">{{ statusLabel(detail.review.status) }}</el-tag>
+    <PageHeader title="评审详情">
+      <template #actions>
+        <el-button link @click="goBack">← 返回</el-button>
+        <template v-if="detail">
+          <el-tag>{{ detail.review.revision }}</el-tag>
+          <el-tag :type="STATUS_TAG[detail.review.status] ?? 'info'">{{ statusLabel(detail.review.status) }}</el-tag>
+        </template>
+        <!-- 客户端显隐**只是体验**：服务端对每一笔评审独立判定「非指派 → 403 仅被指派评审人可操作」
+             （admin 也不例外），前端隐藏按钮只是不给出一个必然失败的按钮，不作为鉴权依据。
+             1.2 后流转词表只收 approved/rejected（无「开始」语义），表态即投票。 -->
+        <template v-if="detail && vote.canVote">
+          <el-button type="success" :loading="voting" @click="doVote('approved')">通过</el-button>
+          <el-button type="danger" :loading="voting" @click="doVote('rejected')">驳回</el-button>
+        </template>
+        <span v-else-if="detail && !vote.canVote && vote.reason" class="loc">{{ vote.reason }}</span>
       </template>
-      <span style="flex: 1"></span>
-      <!-- 客户端显隐**只是体验**：服务端对每一笔评审独立判定「非指派 → 403 仅被指派评审人可操作」
-           （admin 也不例外），前端隐藏按钮只是不给出一个必然失败的按钮，不作为鉴权依据。
-           1.2 后流转词表只收 approved/rejected（无「开始」语义），表态即投票。 -->
-      <template v-if="detail && vote.canVote">
-        <el-button type="success" :loading="voting" @click="doVote('approved')">通过</el-button>
-        <el-button type="danger" :loading="voting" @click="doVote('rejected')">驳回</el-button>
-      </template>
-      <span v-else-if="detail && !vote.canVote && vote.reason" class="loc">{{ vote.reason }}</span>
-    </div>
+    </PageHeader>
 
     <!-- 评审进度（逐人表态一览）：行序 = 名单序（api 按用户 id 升序）；终态后本区只读，
          表态按钮随 vote.canVote=false 自然消失，不需要额外分支。 -->
-    <el-descriptions v-if="detail" :column="1" border size="small" class="verdicts">
-      <el-descriptions-item label="评审进度">{{ progress.approved }}/{{ progress.total }} 已通过</el-descriptions-item>
-      <el-descriptions-item v-for="row in progress.rows" :key="row.userId" :label="row.username">
-        <el-tag size="small" :type="row.verdict === 'approved' ? 'success' : row.verdict === 'rejected' ? 'danger' : 'info'">
-          {{ row.verdict === 'approved' ? '已通过' : row.verdict === 'rejected' ? '已驳回' : '未表态' }}
-        </el-tag>
-      </el-descriptions-item>
-    </el-descriptions>
+    <div v-if="detail" class="kb-card">
+      <el-descriptions :column="1" border size="small">
+        <el-descriptions-item label="评审进度">{{ progress.approved }}/{{ progress.total }} 已通过</el-descriptions-item>
+        <el-descriptions-item v-for="row in progress.rows" :key="row.userId" :label="row.username">
+          <el-tag size="small" :type="row.verdict === 'approved' ? 'success' : row.verdict === 'rejected' ? 'danger' : 'info'">
+            {{ row.verdict === 'approved' ? '已通过' : row.verdict === 'rejected' ? '已驳回' : '未表态' }}
+          </el-tag>
+        </el-descriptions-item>
+      </el-descriptions>
+    </div>
 
     <el-alert v-if="loadError" type="error" :title="loadError" :closable="false" show-icon />
-    <el-alert v-if="opError" type="error" :title="opError" :closable="false" show-icon style="margin-top: 6px" />
+    <el-alert v-if="opError" type="error" :title="opError" :closable="false" show-icon class="op-error" />
 
     <template v-if="detail">
       <!-- 变更文件 + 差异合并为一个面板（原始需求：文件可点击，点开后左右分栏显示新旧文件、带行号）。
            面板自取 /reviews/:id/files 与 /file-diff（读库为主，api 容器不必可达源库），
            清单/单文件的降级在面板内部各自呈现，与影响面互不遮蔽。 -->
-      <div class="section-title">变更文件</div>
-      <ReviewFilesPanel :review-id="reviewId" />
+      <div class="kb-card gap">
+        <div class="section-title">变更文件</div>
+        <ReviewFilesPanel :review-id="reviewId" />
+      </div>
 
       <!-- 影响面：**接口恒 200**（impact 为 null 即后端合成的「尚未计算」），是业务状态不是错误 -->
-      <div class="section-title">影响面</div>
-      <el-alert v-if="impactState === 'unavailable'" type="info" :closable="false" show-icon title="影响面尚未计算" />
-      <el-skeleton v-else-if="impactState === 'loading'" :rows="3" animated />
-      <ImpactPanel v-else :impact="impact" />
+      <div class="kb-card gap">
+        <div class="section-title">影响面</div>
+        <el-alert v-if="impactState === 'unavailable'" type="info" :closable="false" show-icon title="影响面尚未计算" />
+        <el-skeleton v-else-if="impactState === 'loading'" :rows="3" animated />
+        <ImpactPanel v-else :impact="impact" />
+      </div>
 
       <!-- 行级评论锚点：点「在这一行写评论」打开输入框并带上 {path, line} -->
-      <div class="section-title">意见</div>
-      <!-- AI 引擎切换（admin）：「llm-rag / Claude 哪个评得准」的对比入口。重跑会**替换所选
-           引擎**的旧意见、保留另一引擎的意见，两份结论在下方各自带引擎标签并列展示。 -->
-      <div v-if="isAdmin" class="ai-bar">
-        <span class="ai-bar-label">AI 初审引擎</span>
-        <el-radio-group v-model="aiEngine" size="small" :disabled="aiRerunning">
-          <el-radio-button value="llm-rag">llm-rag</el-radio-button>
-          <el-radio-button value="claude-headless">Claude</el-radio-button>
-        </el-radio-group>
-        <el-button size="small" type="primary" :loading="aiRerunning" @click="rerunAi">重新初审</el-button>
-        <span v-if="detail.review.aiEngine" class="loc">上次引擎：{{ detail.review.aiEngine }}</span>
-      </div>
-      <div v-if="anchor" class="composer">
-        <span class="anchor-hint">{{ anchor.path }}#L{{ anchor.line }}</span>
-        <el-input v-model="commentBody" type="textarea" :rows="2" placeholder="对这一行的意见…" />
-        <div class="composer-actions">
-          <el-button type="primary" size="small" :disabled="!commentBody.trim()" @click="submitComment">提交评论</el-button>
-          <el-button size="small" @click="anchor = null">取消</el-button>
+      <div class="kb-card gap">
+        <div class="section-title">意见</div>
+        <!-- AI 引擎切换（admin）：「llm-rag / Claude 哪个评得准」的对比入口。重跑会**替换所选
+             引擎**的旧意见、保留另一引擎的意见，两份结论在下方各自带引擎标签并列展示。 -->
+        <div v-if="isAdmin" class="ai-bar">
+          <span class="ai-bar-label">AI 初审引擎</span>
+          <el-radio-group v-model="aiEngine" size="small" :disabled="aiRerunning">
+            <el-radio-button value="llm-rag">llm-rag</el-radio-button>
+            <el-radio-button value="claude-headless">Claude</el-radio-button>
+          </el-radio-group>
+          <el-button size="small" type="primary" :loading="aiRerunning" @click="rerunAi">重新初审</el-button>
+          <span v-if="detail.review.aiEngine" class="loc">上次引擎：{{ detail.review.aiEngine }}</span>
         </div>
+        <div v-if="anchor" class="composer">
+          <span class="anchor-hint">{{ anchor.path }}#L{{ anchor.line }}</span>
+          <el-input v-model="commentBody" type="textarea" :rows="2" placeholder="对这一行的意见…" />
+          <div class="composer-actions">
+            <el-button type="primary" size="small" :disabled="!commentBody.trim()" @click="submitComment">提交评论</el-button>
+            <el-button size="small" @click="anchor = null">取消</el-button>
+          </div>
+        </div>
+        <ReviewCommentList :comments="comments" :files="detail.changedFiles" :ai-empty-text="aiEmptyText"
+          @anchor="openComposer" @comment="submitAtTarget" />
       </div>
-      <ReviewCommentList :comments="comments" :files="detail.changedFiles" :ai-empty-text="aiEmptyText"
-        @anchor="openComposer" @comment="submitAtTarget" />
     </template>
 
     <el-skeleton v-else-if="loading" :rows="6" animated />
@@ -84,6 +92,7 @@ import {
   type ReviewComment, type ReviewDetail,
 } from '../api';
 import ImpactPanel from '../components/ImpactPanel.vue';
+import PageHeader from '../components/PageHeader.vue';
 import ReviewCommentList from '../components/ReviewCommentList.vue';
 import ReviewFilesPanel from '../components/ReviewFilesPanel.vue';
 import { authState, ensureAuthState } from '../auth-state';
@@ -290,15 +299,16 @@ async function doVote(to: 'approved' | 'rejected'): Promise<void> {
 </script>
 
 <style scoped>
-.head { display: flex; align-items: center; gap: 10px; }
-.verdicts { margin-bottom: 10px; }
-.section-title { margin: 14px 0 6px; color: #57606a; font-size: 13px; }
+/* 分区间距：评审进度卡后的 alert 与三张内容卡依次下移（Task 9 ProjectDetailView 同款口径） */
+.gap { margin-top: var(--kb-space-3); }
+.op-error { margin-top: var(--kb-space-2); }   /* 原 style="margin-top: 6px" 内联迁移，就近取 8px 令牌 */
+.section-title { margin: 0 0 var(--kb-space-2); color: var(--kb-text-secondary); font-size: 13px; }
 /* AI 引擎切换条：与下方 AI 意见区同一组的「操作面」，浅底横条与页面其它工具条同款视觉 */
 .ai-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 8px;
-  border: 1px solid #eee; border-radius: 4px; background: #f7f8fa; }
-.ai-bar-label { color: #57606a; font-size: 13px; }
-.loc { color: #999; font-size: 12px; }
-.composer { border: 1px solid #dcdfe6; border-radius: 4px; padding: 8px; margin-bottom: 8px; }
-.anchor-hint { color: #57606a; font-size: 12px; }
+  border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); background: var(--kb-bg-subtle); }
+.ai-bar-label { color: var(--kb-text-secondary); font-size: 13px; }
+.loc { color: var(--kb-text-tertiary); font-size: 12px; }
+.composer { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); padding: 8px; margin-bottom: 8px; }
+.anchor-hint { color: var(--kb-text-secondary); font-size: 12px; }
 .composer-actions { margin-top: 6px; display: flex; gap: 8px; }
 </style>
