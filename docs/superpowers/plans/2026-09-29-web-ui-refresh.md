@@ -1014,7 +1014,7 @@ git commit -m "style(web): 评审详情左右分栏与子面板视觉统一"
 - ProjectFileTree（project-browse-wiring）：`/tree``、`/browse/${props.productSlug}/${props.projectSlug}/${data.path}`、`data.leaf ? 'file' : 'dir'`
 - BrowseView（project-browse-wiring）：`import ProjectFileTree from '../components/ProjectFileTree.vue'`、`<ProjectFileTree`、**不得出现** `function loadNode` / `function onNodeClick`、`>History</el-button>`、`function goHistory`、`query: { path: routePath() }`、`← 项目首页`、以及 CSS 钉死：`.pane` 规则内 `max-height: 70vh; …overflow-y: auto`（顺序不可倒）、`.file-head` 规则内 `position: sticky; top: 0`
 
-- [ ] **Step 1: TreeIcon 色值令牌化 + 迁移断言**
+- [x] **Step 1: TreeIcon 色值令牌化 + 迁移断言**
 
 `TreeIcon.vue` 的 scoped 改为：
 
@@ -1032,9 +1032,9 @@ git commit -m "style(web): 评审详情左右分栏与子面板视觉统一"
     expect(iconSrc).toMatch(/tree-icon\.file \{ fill: var\(--kb-icon-file\)/);
 ```
 
-- [ ] **Step 2: ProjectFileTree**——过滤输入框 `style="margin-bottom: 6px"` 迁 scoped `.filter { margin-bottom: var(--kb-space-1); }`；其余模板（el-tree 懒加载、TreeIcon 插槽）与 script 不动。
+- [x] **Step 2: ProjectFileTree**——过滤输入框 `style="margin-bottom: 6px"` 迁 scoped `.filter { margin-bottom: var(--kb-space-1); }`；其余模板（el-tree 懒加载、TreeIcon 插槽）与 script 不动。
 
-- [ ] **Step 3: BrowseView**——`.head` 换 PageHeader（actions：产品/项目 tag、两个 StatusBadge、工作副本说明 `.loc`、`← 项目首页` 链接）：
+- [x] **Step 3: BrowseView**——`.head` 换 PageHeader（actions：产品/项目 tag、两个 StatusBadge、工作副本说明 `.loc`、`← 项目首页` 链接）：
 
 ```vue
 <PageHeader title="代码浏览">
@@ -1052,12 +1052,12 @@ git commit -m "style(web): 评审详情左右分栏与子面板视觉统一"
 
 左树右文 `.layout` 保留，两栏各包 `.kb-card`；scoped 色值：`.loc` 的 `#888`→`var(--kb-text-tertiary)`、`.back` 的 `#0969da`→`var(--kb-link)`、文件头 `var(--el-bg-color, #fff)`→`var(--kb-bg-card)`（去掉 fallback 硬编码）、`.code :deep(pre)` 的 `#fff`/`#eee`→`var(--kb-bg-card)`/`var(--kb-border)`、行号 `#aaa`→`var(--kb-text-tertiary)`、`.line-hl` 的 `#fff8c5`→`var(--kb-hl-bg)`。**`.pane` 与 `.file-head` 两条规则只换色值不改属性与顺序**（断言钉住 `max-height: 70vh; … overflow-y: auto` 与 `position: sticky; top: 0` 的相对顺序）。
 
-- [ ] **Step 4: 验证**
+- [x] **Step 4: 验证（文件树与浏览页）**
 
 Run: `pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts apps/web/src/routes.spec.ts && pnpm --filter @kb/web build`
 Expected: 全 PASS（含迁移后的 TreeIcon 断言）；build 成功。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit（文件树与浏览页）**
 
 ```bash
 git add apps/web/src/components/TreeIcon.vue apps/web/src/components/ProjectFileTree.vue apps/web/src/views/BrowseView.vue apps/web/src/views/project-browse-wiring.spec.ts
