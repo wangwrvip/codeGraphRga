@@ -1271,17 +1271,17 @@ git commit -m "style(web): 内联样式与硬编码色值清扫收口（零命�
 
 ### Task 16: 装配测试兼容与全量回归（tasks.md 5.2 + 5.3）
 
-- [ ] **Step 1: 全量单测**
+- [x] **Step 1: 全量单测**
 
 Run: `pnpm test:unit`
 Expected: 全绿。若有红：先判断是不是「断言绑定了本轮已迁移/重构的模板形态」——是则按「只换选择器形态、不改意图、不减条数」迁移该断言（本计划 Task 3/11 已迁移 3 处：`to=`→`index=` ×3、TreeIcon fill ×2）；不是则是真回归，修复实现。
 
-- [ ] **Step 2: 构建（vue-tsc + vite build）**
+- [x] **Step 2: 构建（vue-tsc + vite build）**
 
 Run: `pnpm --filter @kb/web build`
 Expected: 成功（web 是本 change 唯一改动面；如需全仓证据可加跑根 `pnpm build`）。
 
-- [ ] **Step 3: Commit（如有断言迁移遗漏补迁）**
+- [x] **Step 3: Commit（如有断言迁移遗漏补迁）**
 
 ```bash
 git add -A apps/web/src
