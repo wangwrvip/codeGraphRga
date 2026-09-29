@@ -59,7 +59,7 @@ function makeCfg(over: Partial<PlatformConfig['watch']> = {}): PlatformConfig {
     watch: { defaultIntervalSec: 60, maxProjectsPerTick: WATCH_MAX_PROJECTS_PER_TICK, wakeTickSec: 10, ...over },
     notify: { maxRevsPerMessage: 20 },
     review: { defaultTimeoutHours: 24 },
-    ai: { contextBudget: 8192, diffBudget: 4096, impactBudget: 4096 },
+    ai: { contextBudget: 8192, diffBudget: 4096, impactBudget: 4096, outputBudgetTokens: 2000, requestTimeoutMs: 300_000 },
     llm: { maxTokens: 1024 },
     claude: { binary: 'claude' },
   };

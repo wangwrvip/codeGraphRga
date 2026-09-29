@@ -488,6 +488,8 @@ d('全链路集成：提交 → 影响面 → 一条聚合通知 → 评审闭�
       contextBudget: cfg.ai.contextBudget,
       diffBudget: cfg.ai.diffBudget,
       impactBudget: cfg.ai.impactBudget,
+      outputBudgetTokens: cfg.ai.outputBudgetTokens,
+      requestTimeoutMs: cfg.ai.requestTimeoutMs,
       projectId,
       ds,
       notify: notifyProcessor as unknown as EngineNotifier,

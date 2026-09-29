@@ -30,6 +30,10 @@ export interface EngineContext {
   diffBudget: number;
   /** `KB_AI_IMPACT_BUDGET`：影响面段落的预算（与 diffBudget 一样必须透传，见 `cached`） */
   impactBudget: number;
+  /** `KB_AI_OUTPUT_BUDGET_TOKENS`：初审 LLM 输出预算（token，适配层 ~4× 放大成 max_tokens 下发） */
+  outputBudgetTokens: number;
+  /** `KB_AI_REQUEST_TIMEOUT_MS`：初审 LLM 请求超时（ms，仅初审这一处调用） */
+  requestTimeoutMs: number;
   /** 告警与审计要挂到哪个项目上（初审是按项目跑的） */
   projectId: number;
   ds: DataSource;
@@ -111,6 +115,9 @@ export class EngineRegistry {
             contextBudget: this.ctx.contextBudget,
             diffBudget: this.ctx.diffBudget,
             impactBudget: this.ctx.impactBudget,
+            // 输出预算与超时只在 llm-rag 这条路上生效（claude-headless 不走 LLM 适配层）
+            outputBudgetTokens: this.ctx.outputBudgetTokens,
+            requestTimeoutMs: this.ctx.requestTimeoutMs,
             contextProvider: this.ctx.contextProvider,
           });
     this.cache.set(engine, reviewer);

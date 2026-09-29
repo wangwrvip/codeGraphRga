@@ -122,6 +122,9 @@ export class AiReviewWorkerService implements OnModuleInit, OnModuleDestroy {
       diffBudget: cfg.ai.diffBudget,
       // 影响面预算同理：两个引擎对同一份 commits.impact 也必须给出一致的截断
       impactBudget: cfg.ai.impactBudget,
+      // 初审输出预算与请求超时（KB_AI_OUTPUT_BUDGET_TOKENS / KB_AI_REQUEST_TIMEOUT_MS）
+      outputBudgetTokens: cfg.ai.outputBudgetTokens,
+      requestTimeoutMs: cfg.ai.requestTimeoutMs,
       projectId,
       ds: this.ds,
       notify,

@@ -94,6 +94,8 @@ const make = (
     contextBudget: 8192,
     diffBudget: 4096,
     impactBudget: 4096,
+    outputBudgetTokens: 2000,
+    requestTimeoutMs: 300_000,
     projectId: 7,
     ds,
     notify,
