@@ -7,6 +7,8 @@ import {
   AI_CONTEXT_DEFAULT_BUDGET,
   AI_DIFF_DEFAULT_BUDGET,
   AI_IMPACT_DEFAULT_BUDGET,
+  AI_OUTPUT_DEFAULT_BUDGET_TOKENS,
+  AI_REQUEST_DEFAULT_TIMEOUT_MS,
   AI_ENGINES,
   AI_STATES,
   CHANNEL_KINDS,
@@ -137,6 +139,31 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
 
     process.env.KB_AI_IMPACT_BUDGET = '0';
     expect(loadPlatformConfig(emptyCwd).ai.impactBudget).toBe(0);
+  });
+
+  it('ai-output-budget-env：KB_AI_OUTPUT_BUDGET_TOKENS / KB_AI_REQUEST_TIMEOUT_MS 读取生效，未设与非正数回退默认', () => {
+    // 未设 → 默认 = 行为与引入前一致（2000 → 适配层 ×4 放大下发 8000；超时 300s）
+    const base = loadPlatformConfig(emptyCwd);
+    expect(base.ai.outputBudgetTokens).toBe(AI_OUTPUT_DEFAULT_BUDGET_TOKENS);
+    expect(base.ai.requestTimeoutMs).toBe(AI_REQUEST_DEFAULT_TIMEOUT_MS);
+
+    // 配了 → 逐项读取（预算 3000 → 下发 max_tokens=12000；超时 600s）
+    process.env.KB_AI_OUTPUT_BUDGET_TOKENS = '3000';
+    process.env.KB_AI_REQUEST_TIMEOUT_MS = '600000';
+    const cfg = loadPlatformConfig(emptyCwd);
+    expect(cfg.ai.outputBudgetTokens).toBe(3000);
+    expect(cfg.ai.requestTimeoutMs).toBe(600000);
+
+    // 非法（abc）与 0 → 回退默认：这两个键没有「0 = 关闭」语义（预算 0 = 初审必空转、
+    // 超时 0 = 请求必超时），非正数一律回退（delta spec 场景「未配置时行为不变」）
+    process.env.KB_AI_OUTPUT_BUDGET_TOKENS = 'abc';
+    process.env.KB_AI_REQUEST_TIMEOUT_MS = '0';
+    const bad = loadPlatformConfig(emptyCwd);
+    expect(bad.ai.outputBudgetTokens).toBe(AI_OUTPUT_DEFAULT_BUDGET_TOKENS);
+    expect(bad.ai.requestTimeoutMs).toBe(AI_REQUEST_DEFAULT_TIMEOUT_MS);
+
+    process.env.KB_AI_OUTPUT_BUDGET_TOKENS = '-1';
+    expect(loadPlatformConfig(emptyCwd).ai.outputBudgetTokens).toBe(AI_OUTPUT_DEFAULT_BUDGET_TOKENS);
   });
 
   it('claude：KB_CLAUDE_BINARY 默认 claude，KB_CLAUDE_HEADLESS_PROXY 未配时 proxy 为 undefined', () => {

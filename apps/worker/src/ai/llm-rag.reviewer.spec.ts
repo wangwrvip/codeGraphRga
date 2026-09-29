@@ -88,12 +88,20 @@ const input = (over: Partial<ReviewInput> = {}): ReviewInput => ({
 
 const make = (
   llm: LlmClient | null,
-  over: { contextBudget?: number; diffBudget?: number; contextProvider?: (input: ReviewInput) => Promise<never | ContextSnippet[]> } = {},
+  over: {
+    contextBudget?: number;
+    diffBudget?: number;
+    outputBudgetTokens?: number;
+    requestTimeoutMs?: number;
+    contextProvider?: (input: ReviewInput) => Promise<never | ContextSnippet[]>;
+  } = {},
 ) =>
   new LlmRagReviewer({
     llm,
     contextBudget: over.contextBudget ?? 8192,
     diffBudget: over.diffBudget ?? 4096,
+    outputBudgetTokens: over.outputBudgetTokens,
+    requestTimeoutMs: over.requestTimeoutMs,
     // 缺省回放 input.context（= 引擎拿到的「检索结果」），只有显式传 provider 时才换行为
     contextProvider: over.contextProvider ?? (async (i: ReviewInput) => i.context),
   });
@@ -169,10 +177,22 @@ describe('LlmRagReviewer', () => {
     // 输出模板逐字
     expect(call.user).toContain('severity');
     expect(call.user).toContain('evidence');
-    // 输出预算：2000（适配层按 ~4× 放大成 8000 下发；实测 3200 下 reasoning 长尾撞满致 content 空 → unavailable）
+    // 输出预算：缺省回退默认 2000（`KB_AI_OUTPUT_BUDGET_TOKENS` 可覆盖；适配层按 ~4× 放大成
+    // 8000 下发；实测 3200 下 reasoning 长尾撞满致 content 空 → unavailable）
     expect(call.maxTokens).toBe(2000);
-    // 请求超时：预算加宽后生成时长随之变长，120s 默认会被 8000-token 长尾撞满（实测 2026-09-28 重跑超时）
+    // 请求超时：缺省回退默认 300s（`KB_AI_REQUEST_TIMEOUT_MS` 可覆盖；预算加宽后生成时长
+    // 随之变长，120s 默认会被 8000-token 长尾撞满——实测 2026-09-28 重跑超时）
     expect(call.timeoutMs).toBe(300_000);
+  });
+
+  it('输出预算与超时可注入（ai-output-budget-env）：deps 值透传到 llm.chat 的 maxTokens/timeoutMs', async () => {
+    const llm = new FakeLlm(['[]']);
+
+    await make(llm, { outputBudgetTokens: 3000, requestTimeoutMs: 600_000 }).review(input());
+
+    // 注入什么就下发什么（3000 → 适配层 ×4 = max_tokens 12000；透传语义不含放大，放大在适配层）
+    expect(llm.calls[0].maxTokens).toBe(3000);
+    expect(llm.calls[0].timeoutMs).toBe(600_000);
   });
 
   it('contextProvider 的片段优先于同文件整文件：只把 pickContext 选中的片段喂进 prompt', async () => {

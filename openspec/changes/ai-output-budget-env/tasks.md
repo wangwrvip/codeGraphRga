@@ -13,5 +13,5 @@
 ## 3. 部署面与测试
 
 - [x] 3.1 `ops/docker-compose.yml` worker 白名单补两行（数值加引号，默认 2000/300000）；`docs/kb-platform/deploy.md` 变量表补两行（含 ×4 语义与调参风险）
-- [ ] 3.2 `config.spec.ts` 补两键读取/回退断言；`llm-rag.reviewer.spec.ts` 补注入透传与默认回退断言；定向 spec 通过
+- [x] 3.2 `config.spec.ts` 补两键读取/回退断言；`llm-rag.reviewer.spec.ts` 补注入透传与默认回退断言；定向 spec 通过
 - [ ] 3.3 全量 `pnpm test:unit` 通过 + `pnpm --filter @kb/worker build` 成功
