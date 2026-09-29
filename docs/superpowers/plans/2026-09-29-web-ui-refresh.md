@@ -743,7 +743,7 @@ git commit -m "feat(web): PageHeader 统一页头轻组件"
 - `<el-button size="small" text type="primary" @click="router.push(`/projects/${row.id}`)">详情</el-button>`
 - 反向断言：不得出现 `<el-table-column v-if="isAdmin" label="操作"` 与 `<template v-if="isAdmin">`
 
-- [ ] **Step 1: 重构模板**——根改 `.kb-page`，加 PageHeader，产品分组改卡片；表格列定义逐字保留（尤其操作列）：
+- [x] **Step 1: 重构模板**——根改 `.kb-page`，加 PageHeader，产品分组改卡片；表格列定义逐字保留（尤其操作列）：
 
 ```vue
 <template>
@@ -766,7 +766,7 @@ git commit -m "feat(web): PageHeader 统一页头轻组件"
 
 （该页现状模板就是「分组 div + h3 + 表格」三件套，无分页/错误条/样式块；空态为本任务新增。原 `v-for` 容器上的 `style="margin-bottom: 28px"` 与 `<small style="color: #999">` 一并移除；script 一字不动。）
 
-- [ ] **Step 2: 更新 scoped 样式**（原文件无 style 块则新增；色值/间距全部令牌化）：
+- [x] **Step 2: 更新 scoped 样式**（原文件无 style 块则新增；色值/间距全部令牌化）：
 
 ```css
 .group { margin-bottom: var(--kb-space-6); }
@@ -775,18 +775,18 @@ git commit -m "feat(web): PageHeader 统一页头轻组件"
 .slug { font-size: var(--kb-font-size-minor); color: var(--kb-text-tertiary); }
 ```
 
-- [ ] **Step 3: script 引入 PageHeader**
+- [x] **Step 3: script 引入 PageHeader**
 
 ```ts
 import PageHeader from '../components/PageHeader.vue';
 ```
 
-- [ ] **Step 4: 验证**
+- [x] **Step 4: 验证**
 
 Run: `pnpm vitest run apps/web/src/views/project-entry-wiring.spec.ts && pnpm --filter @kb/web build`
 Expected: spec PASS（操作列四条正则原样命中）；build 成功。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit（项目列表页）**
 
 ```bash
 git add apps/web/src/views/ProjectListView.vue

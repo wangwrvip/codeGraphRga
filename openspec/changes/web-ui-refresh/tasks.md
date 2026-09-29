@@ -15,7 +15,7 @@
 
 ## 3. 功能页美化（列表/管理/交互页）
 
-- [ ] 3.1 `ProjectListView`：产品分组卡片化 + 统一页头 + 表格观感
+- [x] 3.1 `ProjectListView`：产品分组卡片化 + 统一页头 + 表格观感
 - [ ] 3.2 `ReviewListView`、`NotificationsView`、`SubscriptionsView`：统一页头/卡片/筛选区规范
 - [ ] 3.3 `ProductManageView`、`UserManageView`、`SettingsView`：统一页头/卡片/表单规范
 - [ ] 3.4 `SearchView`、`QaView`：检索/对话界面按新规范美化（结果区、会话列表、气泡样式）
