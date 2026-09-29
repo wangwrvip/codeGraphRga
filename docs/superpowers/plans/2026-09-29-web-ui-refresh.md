@@ -416,7 +416,7 @@ git commit -m "feat(web): 设计令牌层与全局样式基座（tokens/base/ove
 **Interfaces:**
 - Produces: `export function resolveActiveMenu(path: string): string`（Task 3 的 App.vue 消费）
 
-- [ ] **Step 1: 先写失败测试 `apps/web/src/nav.spec.ts`（全文件）**
+- [x] **Step 1: 先写失败测试 `apps/web/src/nav.spec.ts`（全文件）**
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -455,12 +455,12 @@ describe('resolveActiveMenu（侧栏菜单高亮归一）', () => {
 });
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm vitest run apps/web/src/nav.spec.ts`
 Expected: FAIL，错误为找不到模块 `./nav`（`Failed to resolve import` / `Cannot find module`）。
 
-- [ ] **Step 3: 写最小实现 `apps/web/src/nav.ts`（全文件）**
+- [x] **Step 3: 写最小实现 `apps/web/src/nav.ts`（全文件）**
 
 ```ts
 /** 侧栏菜单当前项归一（web-nav-shell）：最长前缀优先的映射表（顺序即优先级）。 */
@@ -484,12 +484,12 @@ export function resolveActiveMenu(path: string): string {
 }
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `pnpm vitest run apps/web/src/nav.spec.ts`
 Expected: PASS（5 个用例全绿）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit（nav.ts）**
 
 ```bash
 git add apps/web/src/nav.ts apps/web/src/nav.spec.ts
