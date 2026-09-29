@@ -79,6 +79,8 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_AI_CONTEXT_BUDGET` | `8192` | **worker** | `llm-rag` 检索回的源码片段预算（字符） |
 | `KB_AI_DIFF_BUDGET` | `4096` | **worker** | 两引擎共用的 diff 文本预算（字符） |
 | `KB_AI_IMPACT_BUDGET` | **`8192`** | **worker** | 两引擎共用的影响面段落预算（字符）。**T21 新增并把默认值提到 8192**：实测 r4155 在 4096 下调用方列被清零 |
+| `KB_AI_OUTPUT_BUDGET_TOKENS` | `2000` | **worker** | 初审（`llm-rag`）LLM 输出预算（token）：适配层按 ~4× 放大成 max_tokens 下发（设 3000 → 下发 12000），**仅初审这一处调用**，notify 摘要与 QA 不受影响。⚠ 实测 3200 曾被 reasoning 长尾撞满致 content 空 → `ai_state='unavailable'`；调大后若生成变慢撞超时，同步调大 `KB_AI_REQUEST_TIMEOUT_MS`——ai-output-budget-env 新增 |
+| `KB_AI_REQUEST_TIMEOUT_MS` | `300000` | **worker** | 初审 LLM 请求超时（ms）：**仅初审这一处调用**（notify 摘要 / QA 维持适配层默认 120s）。预算调大后生成时长随之变长，撞超时（表现同为 unavailable）就调它——ai-output-budget-env 新增 |
 | `KB_LLM_MAX_TOKENS` | `1024` | **worker** | LLM 客户端级输出预算兜底（**仅当调用方省略 `maxTokens` 时生效**；现有两条调用路径都显式传值 ⇒ 调它不影响实际下发） |
 | `KB_LLM_BASE_URL` | （无） | **worker** | OpenAI 兼容端点的**原始根**，**不带 `/v1`**（`/v1` 由适配层拼） |
 | `KB_LLM_API_KEY` | （无） | **worker** | LLM 密钥 |
