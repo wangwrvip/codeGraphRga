@@ -2,14 +2,14 @@
   <div class="cdv">
     <ProjectNotFound v-if="notFound" />
     <template v-else>
-    <div class="head">
-      <router-link :to="historyUrl" class="back">← 提交历史</router-link>
-      <h2 style="margin: 0">{{ title }}</h2>
-      <!-- 单文件模式（从单文件历史的「查看 diff」带 path 进来）：只看该文件的差异 -->
-      <el-tag v-if="filePath" type="info">文件：{{ filePath }}</el-tag>
-      <el-tag v-if="project">{{ project.productSlug }} / {{ project.slug }}</el-tag>
-      <StatusBadge v-if="project" :status="project.status" />
-    </div>
+    <PageHeader :title="title">
+      <template #actions>
+        <router-link :to="historyUrl" class="back">← 提交历史</router-link>
+        <el-tag v-if="filePath" type="info">文件：{{ filePath }}</el-tag>
+        <el-tag v-if="project">{{ project.productSlug }} / {{ project.slug }}</el-tag>
+        <StatusBadge v-if="project" :status="project.status" />
+      </template>
+    </PageHeader>
 
     <!-- 取数阶段：排队（202 轮询中）/ 加载 / 失败三态，与文件树就绪态互斥 -->
     <el-alert v-if="err" type="error" :title="err" :closable="false" show-icon>
@@ -19,7 +19,7 @@
     <el-skeleton v-else-if="loading" :rows="6" animated />
     <template v-else-if="files.length > 0">
       <!-- GitHub commit 页同款统计条：文件数 + 全量 ±N（按全量清单算，不随过滤变） -->
-      <div class="cdv-head">
+      <div class="cdv-head kb-card">
         <span class="sum">{{ summary.count }} 个文件变更</span>
         <span class="add">+{{ summary.additions }}</span>
         <span class="del">-{{ summary.deletions }}</span>
@@ -27,10 +27,11 @@
       </div>
 
       <div class="cdv-body">
-        <div class="cdv-list">
+        <div class="cdv-list kb-card">
           <!-- 树结构/分批渲染与评审面板（ReviewFilesPanel）同一套：目录行展开/收起（▸/▾），
                文件行显示文件名（title 悬停看全路径）+ +N/−N。行点击是纯内存查找（diff 已整段
                在手），没有评审面板那种按文件寻址的二级请求。 -->
+          <!-- 文件树缩进：随深度动态计算的布局值，无令牌可表达，允许的内联豁免 -->
           <div v-for="row in visibleRows" :key="`${row.kind}:${row.path}`" class="cdv-row"
             :class="{ active: row.kind === 'file' && selectedPath === row.path }"
             :style="{ paddingLeft: 8 + row.depth * 14 + 'px' }" :title="row.path" @click="onRowClick(row)">
@@ -72,6 +73,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'v
 import { useRoute, useRouter } from 'vue-router';
 import { api, type DiffFileDto, type ProjectView } from '../api';
 import DiffViewer from '../components/DiffViewer.vue';
+import PageHeader from '../components/PageHeader.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import TreeIcon from '../components/TreeIcon.vue';
@@ -241,29 +243,28 @@ function browseUrl(path: string): string {
 </script>
 
 <style scoped>
-.head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
-.back { color: #0969da; text-decoration: none; font-size: 13px; }
-.cdv-head { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; }
-.sum { color: #57606a; font-size: 13px; }
-.add { color: #1a7f37; font-size: 12px; }
-.del { color: #cf222e; font-size: 12px; }
+.back { color: var(--kb-link); text-decoration: none; font-size: 13px; }
+.cdv-head { display: flex; align-items: center; gap: 10px; }   /* 内边距由 kb-card 供给（原 padding: 4px 0 8px 随卡片化移除） */
+.sum { color: var(--kb-text-secondary); font-size: 13px; }
+.add { color: var(--kb-success-text); font-size: 12px; }
+.del { color: var(--kb-danger-text); font-size: 12px; }
 .cdv-filter { width: 240px; margin-left: auto; }
-.cdv-body { display: flex; flex-direction: column; gap: 10px; }
-.cdv-list { border: 1px solid #eee; border-radius: 4px; max-height: 40vh; overflow-y: auto; }
+.cdv-body { display: flex; flex-direction: column; gap: 10px; margin-top: var(--kb-space-3); }
+.cdv-list { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); max-height: 40vh; overflow-y: auto; }
 .cdv-row { display: flex; align-items: center; gap: 6px; padding: 3px 10px; cursor: pointer;
-  font-size: 12px; font-family: Menlo, Consolas, monospace; border-bottom: 1px solid #f2f3f5;
+  font-size: 12px; font-family: Menlo, Consolas, monospace; border-bottom: 1px solid var(--kb-border);
   /* 视口外的行让浏览器跳过布局/绘制（不支持时自动降级为普通渲染），配额分批只管挂载成本 */
   content-visibility: auto; contain-intrinsic-size: auto 24px; }
 .cdv-row:last-child { border-bottom: none; }
-.cdv-row:hover { background: #f7f8fa; }
-.cdv-row.active { background: #eaf3ff; }
-.twist { width: 13px; flex-shrink: 0; color: #6e7781; }
-.dirname { color: #57606a; white-space: nowrap; }
+.cdv-row:hover { background: var(--kb-bg-subtle); }
+.cdv-row.active { background: var(--kb-primary-light-9); }
+.twist { width: 13px; flex-shrink: 0; color: var(--kb-text-secondary); }
+.dirname { color: var(--kb-text-secondary); white-space: nowrap; }
 .base { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.browse { color: #0969da; text-decoration: none; flex-shrink: 0; }
+.browse { color: var(--kb-link); text-decoration: none; flex-shrink: 0; }
 .cdv-main { flex: 1; min-width: 0; }
-.cdv-none { color: #aaa; font-size: 12px; padding: 10px; }
-.cdv-more { color: #aaa; font-size: 12px; padding: 6px 10px; border-top: 1px solid #f2f3f5; }
+.cdv-none { color: var(--kb-text-tertiary); font-size: 12px; padding: 10px; }
+.cdv-more { color: var(--kb-text-tertiary); font-size: 12px; padding: 6px 10px; border-top: 1px solid var(--kb-border); }
 /* 宽屏左右分栏（列表固定 320px、diff 占满余宽）；窄屏上下堆叠、列表 40vh 内滚动 */
 @media (min-width: 1100px) {
   .cdv-body { flex-direction: row; align-items: flex-start; }

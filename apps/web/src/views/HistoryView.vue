@@ -2,28 +2,28 @@
   <div>
     <ProjectNotFound v-if="notFound" />
     <template v-else>
-    <div class="head">
-      <h2 style="margin: 0">提交历史</h2>
-      <template v-if="project">
-        <el-tag>{{ project.productSlug }} / {{ project.slug }}</el-tag>
-        <StatusBadge :status="project.status" />
-        <!-- 单文件历史模式（从文件浏览页 History 按钮带 path 进来）：标签可清除 = 回全项目历史 -->
-        <el-tag v-if="filePath" closable type="info" @close="clearFilePath">文件：{{ filePath }}</el-tag>
-        <router-link v-if="project.id" :to="`/projects/${project.id}`" class="back">← 项目首页</router-link>
+    <PageHeader title="提交历史">
+      <template #actions>
+        <template v-if="project">
+          <el-tag>{{ project.productSlug }} / {{ project.slug }}</el-tag>
+          <StatusBadge :status="project.status" />
+          <!-- 单文件历史模式（从文件浏览页 History 按钮带 path 进来）：标签可清除 = 回全项目历史 -->
+          <el-tag v-if="filePath" closable type="info" @close="clearFilePath">文件：{{ filePath }}</el-tag>
+          <router-link v-if="project.id" :to="`/projects/${project.id}`" class="back">← 项目首页</router-link>
+        </template>
       </template>
-    </div>
+    </PageHeader>
 
     <el-alert v-if="data?.asOf" type="info" :closable="false" show-icon
       :title="`数据截止于 ${new Date(data.asOf).toLocaleString()}`" />
     <el-alert v-if="data?.syncing" type="warning" :closable="false" show-icon
-      title="缓存滞后于 SVN HEAD，正在回源同步（每 5 秒自动刷新）…" style="margin-top: 6px" />
+      title="缓存滞后于 SVN HEAD，正在回源同步（每 5 秒自动刷新）…" class="alert-gap" />
 
-    <div class="filters">
-      <el-input v-model="author" placeholder="作者" style="width: 140px" clearable @keyup.enter="reload" />
+    <div class="kb-filters">
+      <el-input v-model="author" placeholder="作者" class="f-author" clearable @keyup.enter="reload" />
       <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始" end-placeholder="结束" />
-      <el-input v-model="kw" placeholder="提交说明关键字" style="width: 220px" clearable @keyup.enter="reload" />
+      <el-input v-model="kw" placeholder="提交说明关键字" class="f-kw" clearable @keyup.enter="reload" />
       <el-button type="primary" @click="reload">查询</el-button>
-      <span style="flex: 1" />
       <span class="loc">对比：</span>
       <el-input-number v-model="cmpFrom" :min="1" controls-position="right" />
       <span class="loc">→</span>
@@ -31,32 +31,34 @@
       <el-button @click="goCompare">对比</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="data?.items ?? []" style="margin-top: 10px">
-      <el-table-column prop="revision" label="Revision" width="100" />
-      <el-table-column prop="author" label="作者" width="160" />
-      <el-table-column label="时间" width="180">
-        <template #default="{ row }">{{ new Date(row.date).toLocaleString() }}</template>
-      </el-table-column>
-      <el-table-column prop="message" label="说明" show-overflow-tooltip />
-      <el-table-column prop="changedCount" label="改动文件数" width="110" />
-      <el-table-column label="操作" width="180">
-        <template #default="{ row }">
-          <!-- 跳 diff 详情页（评审页同款：左文件树 + 右新旧对比）。单文件历史模式透传 path，
-               详情页返回时带回，过滤态不丢。 -->
-          <el-button link type="primary" @click="goDiff(row.revision)">查看 diff</el-button>
-          <!-- 「加入评审」只对**整工程**历史开放（用户口径：单文件历史不管评审）：
-               已加入 → 跳该评审；未加入 → 手动挂进评审任务列表（与自动评审同款流程，含 AI 初审）。 -->
-          <template v-if="!filePath">
-            <router-link v-if="row.reviewId" :to="`/reviews/${row.reviewId}`" class="review-link">查看评审</router-link>
-            <el-button v-else link type="success" :loading="reviewingRev === row.revision"
-              @click="joinReview(row.revision)">加入评审</el-button>
+    <div class="kb-card">
+      <el-table v-loading="loading" :data="data?.items ?? []">
+        <el-table-column prop="revision" label="Revision" width="100" />
+        <el-table-column prop="author" label="作者" width="160" />
+        <el-table-column label="时间" width="180">
+          <template #default="{ row }">{{ new Date(row.date).toLocaleString() }}</template>
+        </el-table-column>
+        <el-table-column prop="message" label="说明" show-overflow-tooltip />
+        <el-table-column prop="changedCount" label="改动文件数" width="110" />
+        <el-table-column label="操作" width="180">
+          <template #default="{ row }">
+            <!-- 跳 diff 详情页（评审页同款：左文件树 + 右新旧对比）。单文件历史模式透传 path，
+                 详情页返回时带回，过滤态不丢。 -->
+            <el-button link type="primary" @click="goDiff(row.revision)">查看 diff</el-button>
+            <!-- 「加入评审」只对**整工程**历史开放（用户口径：单文件历史不管评审）：
+                 已加入 → 跳该评审；未加入 → 手动挂进评审任务列表（与自动评审同款流程，含 AI 初审）。 -->
+            <template v-if="!filePath">
+              <router-link v-if="row.reviewId" :to="`/reviews/${row.reviewId}`" class="review-link">查看评审</router-link>
+              <el-button v-else link type="success" :loading="reviewingRev === row.revision"
+                @click="joinReview(row.revision)">加入评审</el-button>
+            </template>
           </template>
-        </template>
-      </el-table-column>
-    </el-table>
+        </el-table-column>
+      </el-table>
+    </div>
 
     <el-pagination v-model:current-page="page" :page-size="pageSize" :total="data?.total ?? 0"
-      layout="prev, pager, next, total" style="margin-top: 10px" @current-change="load" />
+      layout="prev, pager, next, total" class="pager" @current-change="load" />
     </template>
   </div>
 </template>
@@ -66,6 +68,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryValueRaw } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, requestCommitReview, type CommitsPage, type ProjectView } from '../api';
+import PageHeader from '../components/PageHeader.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 
@@ -203,9 +206,11 @@ function markReviewed(rev: number, reviewId: number): void {
 </script>
 
 <style scoped>
-.head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
-.filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-.loc { color: #888; font-size: 12px; }
-.back { color: #0969da; text-decoration: none; font-size: 13px; }
-.review-link { color: #1a7f37; font-size: 12px; margin-left: 8px; }
+.alert-gap { margin-top: var(--kb-space-2); }   /* 原 style="margin-top: 6px" 内联迁移，就近取 8px 令牌 */
+.f-author { width: 140px; }
+.f-kw { width: 220px; }
+.pager { margin-top: var(--kb-space-3); }   /* 原 style="margin-top: 10px" 内联迁移，就近取 12px 令牌 */
+.loc { color: var(--kb-text-tertiary); font-size: 12px; }
+.back { color: var(--kb-link); text-decoration: none; font-size: 13px; }
+.review-link { color: var(--kb-success-text); font-size: 12px; margin-left: 8px; }
 </style>

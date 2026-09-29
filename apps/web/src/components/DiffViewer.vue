@@ -69,19 +69,19 @@ function expandAll(i: number): void {
 /* 限高内滚：diff 文本可达数千行（显示截断上限 2000 行也不小），不限高会把整页撑到
    视口好几倍，页脚/操作按钮被推没。70vh 与左右文件列表的限高同口径——列表滚到
    某文件、内容区滚到同一高度，视线不用在两个滚动节奏间来回适应。 */
-.diff { max-height: 70vh; overflow-y: auto; border: 1px solid #eee; border-radius: 4px; }
-.file { border: 1px solid #eee; border-radius: 4px; margin-bottom: 10px; overflow: hidden; }
+.diff { max-height: 70vh; overflow-y: auto; border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); }
+.file { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); margin-bottom: 10px; overflow: hidden; }
 /* 长列表滚动中路径与 ±N 恒可见（sticky 不占额外布局，收起态也随文件头一起停在容器顶） */
-.file-head { padding: 6px 10px; background: #f7f8fa; cursor: pointer; display: flex; gap: 10px;
+.file-head { padding: 6px 10px; background: var(--kb-bg-subtle); cursor: pointer; display: flex; gap: 10px;
   position: sticky; top: 0; z-index: 1; }
-.add { color: #1a7f37; }
-.del { color: #cf222e; }
-.loc { color: #999; font-size: 12px; }
-.hunk-head { padding: 2px 10px; background: #f0f6fc; color: #57606a; font-size: 12px; }
+.add { color: var(--kb-success-text); }
+.del { color: var(--kb-danger-text); }
+.loc { color: var(--kb-text-tertiary); font-size: 12px; }
+.hunk-head { padding: 2px 10px; background: var(--kb-primary-light-9); color: var(--kb-text-secondary); font-size: 12px; }
 .grid { overflow-x: auto; }
 .row { display: grid; grid-template-columns: 48px 1fr 48px 1fr; }
-.ln { text-align: right; padding: 0 6px; color: #aaa; font-size: 12px; background: #fafbfc; user-select: none; }
+.ln { text-align: right; padding: 0 6px; color: var(--kb-text-tertiary); font-size: 12px; background: var(--kb-bg-subtle); user-select: none; }
 .cell { margin: 0; padding: 0 8px; font-family: Menlo, Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
-.cell.del { background: #ffebe9; }
-.cell.add { background: #e6ffec; }
+.cell.del { background: var(--kb-del-bg); }
+.cell.add { background: var(--kb-add-bg); }
 </style>
