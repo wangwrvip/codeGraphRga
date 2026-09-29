@@ -1,114 +1,125 @@
 <template>
   <div v-if="p" class="detail">
-    <div class="head">
-      <h2 style="margin: 0">{{ p.name }}</h2>
-      <el-tag>{{ p.productSlug }} / {{ p.slug }}</el-tag>
-      <StatusBadge :status="p.status" />
-      <StatusBadge :status="p.indexStatus" />
-    </div>
+    <PageHeader :title="p.name">
+      <template #actions>
+        <el-tag>{{ p.productSlug }} / {{ p.slug }}</el-tag>
+        <StatusBadge :status="p.status" />
+        <StatusBadge :status="p.indexStatus" />
+      </template>
+    </PageHeader>
 
     <div class="repo-layout">
-      <!-- 左主列：最新提交行 + 文件树（GitHub 仓库首页同款结构） -->
+      <!-- 左主列：最新提交行 + 文件树（GitHub 仓库首页同款结构），整列一张卡（去内边距让拼块贴边成整卡） -->
       <div class="repo-main">
-        <div class="latest-commit">
-          <template v-if="latest">
-            <b class="author">{{ latest.author }}</b>
-            <router-link v-if="latest.message" class="msg" :to="historyUrl" :title="latest.message">{{ firstLine(latest.message) }}</router-link>
-            <span class="loc">r{{ latest.revision }} · {{ fmtDate(latest.date) }}</span>
-          </template>
-          <span v-else class="loc">暂无提交记录（等首次 svn 同步完成）</span>
-          <span class="spacer"></span>
-          <router-link :to="historyUrl" class="commits-link">{{ commitTotal }} 个提交 →</router-link>
-        </div>
-        <div class="tree-box">
-          <ProjectFileTree :project-id="p.id" :product-slug="p.productSlug" :project-slug="p.slug" />
+        <div class="kb-card repo-card">
+          <div class="latest-commit">
+            <template v-if="latest">
+              <b class="author">{{ latest.author }}</b>
+              <router-link v-if="latest.message" class="msg" :to="historyUrl" :title="latest.message">{{ firstLine(latest.message) }}</router-link>
+              <span class="loc">r{{ latest.revision }} · {{ fmtDate(latest.date) }}</span>
+            </template>
+            <span v-else class="loc">暂无提交记录（等首次 svn 同步完成）</span>
+            <span class="spacer"></span>
+            <router-link :to="historyUrl" class="commits-link">{{ commitTotal }} 个提交 →</router-link>
+          </div>
+          <div class="tree-box">
+            <ProjectFileTree :project-id="p.id" :product-slug="p.productSlug" :project-slug="p.slug" />
+          </div>
         </div>
       </div>
 
-      <!-- 右侧栏：项目资料（About 卡）+ 管理操作 + 同步历史 -->
+      <!-- 右侧栏：项目资料 / 管理操作 / 同步历史 三张卡（卡间距走 .gap） -->
       <aside class="repo-side">
-        <h3 class="side-title">项目资料</h3>
-        <el-descriptions :column="1" border size="small">
-          <el-descriptions-item label="SVN 地址">{{ p.svnUrl }}</el-descriptions-item>
-          <el-descriptions-item label="工作目录">{{ p.workdir }}</el-descriptions-item>
-          <el-descriptions-item label="revision">{{ p.lastSyncedRev ?? '—' }}</el-descriptions-item>
-          <el-descriptions-item label="凭据">{{ p.hasCredentials ? `已配置 ${p.usernameMasked ?? ''}` : '匿名' }}{{ p.hasCert ? ' · CA证书' : '' }}{{ p.hasClientCert ? ' · mTLS客户端证书' : '' }}</el-descriptions-item>
-        </el-descriptions>
-        <el-alert v-if="p.errorMsg" type="error" :title="p.errorMsg" style="margin-top: 12px" :closable="false" />
-        <div v-if="canManage" style="margin-top: 12px">
-          <el-button size="small" @click="trigger('sync')">同步</el-button>
-          <el-button size="small" @click="trigger('reindex')">重建索引</el-button>
+        <div class="kb-card">
+          <h3 class="side-title">项目资料</h3>
+          <el-descriptions :column="1" border size="small">
+            <el-descriptions-item label="SVN 地址">{{ p.svnUrl }}</el-descriptions-item>
+            <el-descriptions-item label="工作目录">{{ p.workdir }}</el-descriptions-item>
+            <el-descriptions-item label="revision">{{ p.lastSyncedRev ?? '—' }}</el-descriptions-item>
+            <el-descriptions-item label="凭据">{{ p.hasCredentials ? `已配置 ${p.usernameMasked ?? ''}` : '匿名' }}{{ p.hasCert ? ' · CA证书' : '' }}{{ p.hasClientCert ? ' · mTLS客户端证书' : '' }}</el-descriptions-item>
+          </el-descriptions>
+          <el-alert v-if="p.errorMsg" type="error" :title="p.errorMsg" class="gap" :closable="false" />
         </div>
-        <!-- AI 初审设置（admin 与项目管理员）：项目级开关 + 默认引擎。PATCH /admin/projects/:id 后端早已
-             支持（此前只能手打 curl），这里补上管理端入口；对既有评审换引擎重跑在评审页。 -->
-        <div v-if="canManage" class="ai-settings">
-          <div class="ai-settings-title">AI 初审</div>
-          <div class="ai-settings-row">
-            <span class="loc">启用</span>
-            <el-switch v-model="aiCfg.enabled" size="small" />
-            <span class="loc">默认引擎</span>
-            <el-select v-model="aiCfg.engine" size="small" style="width: 170px">
-              <el-option label="llm-rag（平台 LLM + 检索）" value="llm-rag" />
-              <el-option label="Claude（claude CLI + codegraph）" value="claude-headless" />
-            </el-select>
-            <el-button size="small" type="primary" :loading="aiSaving" @click="saveAiCfg">保存</el-button>
+        <!-- 管理卡（canManage 门控）：同步/重建索引 + AI 初审 + 可访问用户 + 评审人设置 -->
+        <div v-if="canManage" class="kb-card gap">
+          <div>
+            <el-button size="small" @click="trigger('sync')">同步</el-button>
+            <el-button size="small" @click="trigger('reindex')">重建索引</el-button>
           </div>
-          <div class="loc ai-settings-hint">默认引擎只对之后的初审生效；已有评审可在评审页换引擎重新初审对比</div>
+          <!-- AI 初审设置（admin 与项目管理员）：项目级开关 + 默认引擎。PATCH /admin/projects/:id 后端早已
+               支持（此前只能手打 curl），这里补上管理端入口；对既有评审换引擎重跑在评审页。 -->
+          <div v-if="canManage" class="ai-settings">
+            <div class="ai-settings-title">AI 初审</div>
+            <div class="ai-settings-row">
+              <span class="loc">启用</span>
+              <el-switch v-model="aiCfg.enabled" size="small" />
+              <span class="loc">默认引擎</span>
+              <el-select v-model="aiCfg.engine" size="small" class="engine-select">
+                <el-option label="llm-rag（平台 LLM + 检索）" value="llm-rag" />
+                <el-option label="Claude（claude CLI + codegraph）" value="claude-headless" />
+              </el-select>
+              <el-button size="small" type="primary" :loading="aiSaving" @click="saveAiCfg">保存</el-button>
+            </div>
+            <div class="loc ai-settings-hint">默认引擎只对之后的初审生效；已有评审可在评审页换引擎重新初审对比</div>
+          </div>
+          <!-- 可访问用户白名单（admin 与项目管理员）：范式同 AI 初审设置段；保存按整体替换生效（design §6） -->
+          <div v-if="canManage" class="ai-settings">
+            <div class="ai-settings-title">可访问用户</div>
+            <div class="chip-row">
+              <el-tag v-for="u in accessDraft" :key="u.userId" closable size="small" @close="removeAccess(u.userId)">{{ u.username }}</el-tag>
+              <span v-if="accessDraft.length === 0" class="loc">未配置（仅管理员可见）</span>
+            </div>
+            <div class="ai-settings-row row-gap-sm">
+              <el-select v-model="accessPick" filterable remote :remote-method="onSearchAccessUsers" :loading="accessSearching"
+                placeholder="搜索用户名添加" size="small" class="pick-select" clearable>
+                <el-option v-for="u in accessOptions" :key="u.id" :label="u.username" :value="u.id" />
+              </el-select>
+              <el-button size="small" :disabled="!accessPick" @click="addAccess">添加</el-button>
+              <el-button size="small" type="primary" :loading="accessSaving" :disabled="!accessDirty" @click="saveAccess">保存</el-button>
+            </div>
+            <div class="loc ai-settings-hint">保存按整体替换生效：提交的名单即该项目全部可访问用户；移除用户会同时清除其对该项目的订阅</div>
+          </div>
+          <!-- 评审人设置（admin 与项目管理员，multi-reviewer-consensus）：上半默认名单整体保存，
+               下半路由规则整体替换；服务端中文校验错误直接展示 -->
+          <div v-if="canManage" class="ai-settings">
+            <div class="ai-settings-title">评审人设置</div>
+            <div class="loc">默认评审人（新评审未命中路由时回落到这份名单）</div>
+            <div class="chip-row">
+              <el-tag v-for="u in reviewerDraft" :key="u.id" closable size="small" @close="removeReviewer(u.id)">{{ usernameOf(u.id) }}</el-tag>
+              <span v-if="reviewerDraft.length === 0" class="loc">未配置</span>
+            </div>
+            <div class="ai-settings-row row-gap-sm">
+              <el-select v-model="reviewerPick" filterable remote :remote-method="onSearchAccessUsers" :loading="accessSearching"
+                placeholder="搜索用户名添加" size="small" class="pick-select" clearable>
+                <el-option v-for="u in reviewerOptions" :key="u.id" :label="u.username" :value="u.id" />
+              </el-select>
+              <el-button size="small" :disabled="!reviewerPick" @click="addReviewer">添加</el-button>
+              <el-button size="small" type="primary" :loading="reviewerSaving" :disabled="!reviewerDirty" @click="saveReviewers">保存名单</el-button>
+            </div>
+            <div class="loc row-gap-sm">路由规则（可选；priority 越小越优先，首条命中全员指派）</div>
+            <div v-for="(r, i) in routeDraft" :key="i" class="ai-settings-row row-gap-xs">
+              <el-input v-model="r.pattern" placeholder="app/video/**" size="small" class="pattern-input" />
+              <el-select v-model="r.ids" multiple filterable placeholder="评审人" size="small" class="reviewer-select">
+                <el-option v-for="u in reviewerOptions" :key="u.id" :label="u.username" :value="u.id" />
+              </el-select>
+              <el-input-number v-model="r.priority" :min="1" size="small" controls-position="right" class="priority-input" />
+              <el-button size="small" text type="danger" @click="routeDraft.splice(i, 1)">删除</el-button>
+            </div>
+            <div class="ai-settings-row row-gap-xs">
+              <el-button size="small" @click="routeDraft.push({ pattern: '', ids: [], priority: 100 })">加规则</el-button>
+              <el-button size="small" type="primary" :loading="routesSaving" @click="saveRoutes">保存路由（整体替换）</el-button>
+            </div>
+            <div class="loc ai-settings-hint">保存后名单/路由里的评审人自动订阅本项目动态；用户自建的订阅不会被移除</div>
+          </div>
         </div>
-        <!-- 可访问用户白名单（admin 与项目管理员）：范式同 AI 初审设置段；保存按整体替换生效（design §6） -->
-        <div v-if="canManage" class="ai-settings">
-          <div class="ai-settings-title">可访问用户</div>
-          <div style="display: flex; flex-wrap: wrap; gap: 6px">
-            <el-tag v-for="u in accessDraft" :key="u.userId" closable size="small" @close="removeAccess(u.userId)">{{ u.username }}</el-tag>
-            <span v-if="accessDraft.length === 0" class="loc">未配置（仅管理员可见）</span>
-          </div>
-          <div class="ai-settings-row" style="margin-top: 6px">
-            <el-select v-model="accessPick" filterable remote :remote-method="onSearchAccessUsers" :loading="accessSearching"
-              placeholder="搜索用户名添加" size="small" style="width: 170px" clearable>
-              <el-option v-for="u in accessOptions" :key="u.id" :label="u.username" :value="u.id" />
-            </el-select>
-            <el-button size="small" :disabled="!accessPick" @click="addAccess">添加</el-button>
-            <el-button size="small" type="primary" :loading="accessSaving" :disabled="!accessDirty" @click="saveAccess">保存</el-button>
-          </div>
-          <div class="loc ai-settings-hint">保存按整体替换生效：提交的名单即该项目全部可访问用户；移除用户会同时清除其对该项目的订阅</div>
+        <!-- 同步历史卡：折叠面板承载时间线 -->
+        <div class="kb-card gap">
+          <el-collapse>
+            <el-collapse-item :title="`同步历史（${events.length}）`">
+              <SyncEventTimeline :events="events" />
+            </el-collapse-item>
+          </el-collapse>
         </div>
-        <!-- 评审人设置（admin 与项目管理员，multi-reviewer-consensus）：上半默认名单整体保存，
-             下半路由规则整体替换；服务端中文校验错误直接展示 -->
-        <div v-if="canManage" class="ai-settings">
-          <div class="ai-settings-title">评审人设置</div>
-          <div class="loc">默认评审人（新评审未命中路由时回落到这份名单）</div>
-          <div style="display: flex; flex-wrap: wrap; gap: 6px">
-            <el-tag v-for="u in reviewerDraft" :key="u.id" closable size="small" @close="removeReviewer(u.id)">{{ usernameOf(u.id) }}</el-tag>
-            <span v-if="reviewerDraft.length === 0" class="loc">未配置</span>
-          </div>
-          <div class="ai-settings-row" style="margin-top: 6px">
-            <el-select v-model="reviewerPick" filterable remote :remote-method="onSearchAccessUsers" :loading="accessSearching"
-              placeholder="搜索用户名添加" size="small" style="width: 170px" clearable>
-              <el-option v-for="u in reviewerOptions" :key="u.id" :label="u.username" :value="u.id" />
-            </el-select>
-            <el-button size="small" :disabled="!reviewerPick" @click="addReviewer">添加</el-button>
-            <el-button size="small" type="primary" :loading="reviewerSaving" :disabled="!reviewerDirty" @click="saveReviewers">保存名单</el-button>
-          </div>
-          <div class="loc" style="margin-top: 8px">路由规则（可选；priority 越小越优先，首条命中全员指派）</div>
-          <div v-for="(r, i) in routeDraft" :key="i" class="ai-settings-row" style="margin-top: 4px">
-            <el-input v-model="r.pattern" placeholder="app/video/**" size="small" style="width: 200px" />
-            <el-select v-model="r.ids" multiple filterable placeholder="评审人" size="small" style="width: 220px">
-              <el-option v-for="u in reviewerOptions" :key="u.id" :label="u.username" :value="u.id" />
-            </el-select>
-            <el-input-number v-model="r.priority" :min="1" size="small" controls-position="right" style="width: 90px" />
-            <el-button size="small" text type="danger" @click="routeDraft.splice(i, 1)">删除</el-button>
-          </div>
-          <div class="ai-settings-row" style="margin-top: 4px">
-            <el-button size="small" @click="routeDraft.push({ pattern: '', ids: [], priority: 100 })">加规则</el-button>
-            <el-button size="small" type="primary" :loading="routesSaving" @click="saveRoutes">保存路由（整体替换）</el-button>
-          </div>
-          <div class="loc ai-settings-hint">保存后名单/路由里的评审人自动订阅本项目动态；用户自建的订阅不会被移除</div>
-        </div>
-        <el-collapse style="margin-top: 12px">
-          <el-collapse-item :title="`同步历史（${events.length}）`">
-            <SyncEventTimeline :events="events" />
-          </el-collapse-item>
-        </el-collapse>
       </aside>
     </div>
   </div>
@@ -122,6 +133,7 @@ import { ElMessage } from 'element-plus';
 import { useRoute } from 'vue-router';
 import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, updateProjectAiConfig, updateProjectDefaultReviewers, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
+import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
@@ -376,31 +388,45 @@ onUnmounted(() => clearInterval(timer));
 </script>
 
 <style scoped>
-.detail { display: flex; flex-direction: column; gap: 10px; }
-.head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.detail { display: flex; flex-direction: column; }
 .repo-layout { display: flex; gap: 16px; align-items: flex-start; }
 .repo-main { flex: 1; min-width: 0; }
 .repo-side { width: 340px; flex: none; }
 .side-title { margin: 0 0 8px; font-size: 14px; }
+/* 左列仓库卡去内边距：latest 行与文件树拼块贴边成整卡（溢出裁出圆角） */
+.kb-card.repo-card { padding: 0; overflow: hidden; }
+/* 分区间距（原 style="margin-top: 12px" 内联迁移） */
+.gap { margin-top: var(--kb-space-3); }
+/* chip 行（原 style="display:flex; flex-wrap:wrap; gap:6px" 内联迁移） */
+.chip-row { display: flex; flex-wrap: wrap; gap: var(--kb-space-2); }
+/* ai-settings 内行距（原 style="margin-top: 6px/4px/8px" 内联迁移） */
+.row-gap-sm { margin-top: var(--kb-space-2); }
+.row-gap-xs { margin-top: var(--kb-space-1); }
+/* 表单件定宽（原 style="width: …" 内联迁移） */
+.engine-select { width: 170px; }
+.pick-select { width: 170px; }
+.pattern-input { width: 200px; }
+.reviewer-select { width: 220px; }
+.priority-input { width: 90px; }
 /* GitHub 仓库首页 latest commit 行：一条浅底横条，左作者+消息、右提交总数入口 */
 .latest-commit { display: flex; align-items: center; gap: 10px; padding: 8px 12px;
-  border: 1px solid #eee; border-bottom: none; border-radius: 4px 4px 0 0; background: #f7f8fa;
+  border: 1px solid var(--kb-border); border-bottom: none; border-radius: var(--kb-radius-lg) var(--kb-radius-lg) 0 0; background: var(--kb-bg-subtle);
   font-size: 13px; min-width: 0; }
 .latest-commit .author { flex-shrink: 0; }
-.latest-commit .msg { color: #57606a; text-decoration: none; white-space: nowrap;
+.latest-commit .msg { color: var(--kb-text-secondary); text-decoration: none; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.latest-commit .msg:hover { color: #0969da; }
+.latest-commit .msg:hover { color: var(--kb-link); }
 .latest-commit .loc { flex-shrink: 0; }
 .spacer { flex: 1; }
-.commits-link { color: #0969da; text-decoration: none; font-size: 13px; flex-shrink: 0; }
-/* AI 初审设置卡：右栏的独立小块（浅底横条与页面其它工具条同款视觉） */
-.ai-settings { margin-top: 12px; border: 1px solid #eee; border-radius: 4px; padding: 8px 10px; background: #f7f8fa; }
-.ai-settings-title { font-size: 13px; color: #57606a; margin-bottom: 6px; }
-.ai-settings .loc { color: #999; font-size: 12px; }
+.commits-link { color: var(--kb-link); text-decoration: none; font-size: 13px; flex-shrink: 0; }
+/* AI 初审设置块：管理卡内的浅底小块（与页面其它工具条同款视觉） */
+.ai-settings { margin-top: 12px; border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); padding: 8px 10px; background: var(--kb-bg-subtle); }
+.ai-settings-title { font-size: 13px; color: var(--kb-text-secondary); margin-bottom: 6px; }
+.ai-settings .loc { color: var(--kb-text-tertiary); font-size: 12px; }
 .ai-settings-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ai-settings-hint { margin-top: 6px; }
 /* 文件树接在 latest 行下面，圆角与横条拼成一块（GitHub 文件列表区同款视觉） */
-.tree-box { border: 1px solid #eee; border-radius: 0 0 4px 4px; padding: 8px; max-height: 72vh; overflow: auto; }
+.tree-box { border: 1px solid var(--kb-border); border-radius: 0 0 var(--kb-radius-lg) var(--kb-radius-lg); padding: 8px; max-height: 72vh; overflow: auto; }
 /* 窄屏：右栏折到下面，避免横向滚动 */
 @media (max-width: 1100px) {
   .repo-layout { flex-direction: column; }
