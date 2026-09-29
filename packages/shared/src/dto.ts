@@ -79,6 +79,12 @@ export interface NotifyJobData {
     address: string;
     title: string;
     body: string;
+    /**
+     * 可选「查看详情」绝对链接（报告渲染层 `renderReviewReport` 的 url 产物：配了
+     * webBaseUrl 才有）。email 渠道仅在存在时拼「查看详情：」行，收件人在平台外，
+     * 相对路径没有意义——未配基座时缺席即可，worker 不得自行拼造。
+     */
+    url?: string;
   };
 }
 /**

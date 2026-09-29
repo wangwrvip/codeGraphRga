@@ -12,8 +12,8 @@
 
 ## 3. worker 直发分支
 
-- [ ] 3.1 改 `apps/worker/src/notify/notify.processor.ts`：`dispatchNotifyJob` 校验并分流 `email` 载荷 → 新增 `notifyEmail(projectId, address, msg)`（channelsOf 取 email 渠道；无渠道 → `writeInboxToAdmins` + 审计 `notify/error {phase:'review-report', reason:'no-email-channel', address}`；有 → `push()` 复用重试，成功审计 ok，耗尽降级 reason:'send-failed'；不受静默时段限制）。
-- [ ] 3.2 `notify.processor` spec 扩展：email 载荷直发到地址；无渠道兜底；send 失败重试耗尽兜底；老载荷（direct/批次）行为不变。
+- [x] 3.1 改 `apps/worker/src/notify/notify.processor.ts`：`dispatchNotifyJob` 校验并分流 `email` 载荷 → 新增 `notifyEmail(projectId, address, msg)`（channelsOf 取 email 渠道；无渠道 → `writeInboxToAdmins` + 审计 `notify/error {phase:'review-report', reason:'no-email-channel', address}`；有 → `push()` 复用重试，成功审计 ok，耗尽降级 reason:'send-failed'；不受静默时段限制）。
+- [x] 3.2 `notify.processor` spec 扩展：email 载荷直发到地址；无渠道兜底；send 失败重试耗尽兜底；老载荷（direct/批次）行为不变。
 
 ## 4. 配置与文档
 

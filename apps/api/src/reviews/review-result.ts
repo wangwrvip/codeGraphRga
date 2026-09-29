@@ -183,7 +183,7 @@ async function reportByEmail(
       projectId: review.projectId,
       revisions: [review.revision],
       batchId: `review-report:${review.id}`,
-      email: { address, title: msg.title, body: msg.markdown },
+      email: { address, title: msg.title, body: msg.markdown, ...(msg.url ? { url: msg.url } : {}) },
     },
     { removeOnComplete: true },
   );

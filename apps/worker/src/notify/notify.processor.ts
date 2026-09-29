@@ -9,6 +9,7 @@ import {
   renderBatch,
   toProjectRelativePath,
   writeInbox,
+  writeInboxToAdmins,
   type BatchRev,
   type ChannelKind,
   type CommitImpact,
@@ -275,6 +276,81 @@ export class NotifyProcessor {
   }
 
   /**
+   * 任意地址直发（review-result-email-report）：评审报告邮件的收件人是**规则推导邮箱**
+   * （svn author 剥尾部数字 + 域名），不是平台用户——与 `notifyUsers` 的三点差异都源于
+   * 「收件人不在平台里」：
+   * - 不查 user_notify_prefs / subscriptions，收件地址由载荷直接给出；
+   * - **不写提交者站内信**（「站内信永远写入」的纪律前提是收件人是平台用户，这里没有可写的）；
+   * - **不受静默时段限制**：评审终态是一次性事件，单人单封，没有「批量打扰」的量级可言。
+   *
+   * 兜底纪律（绝不静默丢）：项目未配 email 渠道 / 发送重试耗尽 → admin 站内信（附整份报告，
+   * admin 可直接人工转达）+ `notify/error` 审计，两者自身失败只留日志（同 `audit` 的不打挂纪律）。
+   * 成功也写 `notify/ok` 审计（`{phase:'review-report', address}`）——「报告发给了谁」是事后
+   * 唯一可查的事实（收件人不在平台里，没有站内信可对账）。
+   */
+  async notifyEmail(projectId: number, address: string, msg: RenderedMessage): Promise<NotifyResult> {
+    const project = await this.project(projectId);
+    if (!project) {
+      console.warn(`[notify] 项目 ${projectId} 不存在，跳过报告邮件直发（站内信/审计的外键会拒绝写入）`);
+      return { ...EMPTY, failures: [] };
+    }
+
+    const channel = (await this.channelsOf(projectId)).get('email');
+    // quiet 只如实记录「此刻处于静默」（与是否跳过推送无关，字段文档口径）——本分支
+    // 不受静默限制，审计里 quiet=true + pushed=1 读作「静默豁免」，与 alert 级定向同款。
+    const quiet = isQuietAt(new Date(), project.quiet_hours);
+    if (!channel) {
+      await this.reportEmailFallback(projectId, address, msg, 'no-email-channel');
+      return { ...EMPTY, subscribers: 1, fallbackInbox: 1, quiet, failures: [] };
+    }
+
+    const error = await this.push(channel, address, msg);
+    if (error === null) {
+      await this.audit(projectId, { phase: 'review-report', address });
+      return { ...EMPTY, subscribers: 1, pushed: 1, quiet, failures: [] };
+    }
+    await this.reportEmailFallback(projectId, address, msg, 'send-failed', error);
+    return { ...EMPTY, subscribers: 1, fallbackInbox: 1, quiet, failures: [] };
+  }
+
+  /**
+   * 报告邮件兜底：admin 站内信 + error 审计。站内信附**整份报告正文**（按落点预算收口，
+   * `clipForInbox` 保证截断可见），admin 转达时不必再去平台翻评审；审计 detail 白名单
+   * `{phase, address, reason[, message]}`——address 是规则推导的工作邮箱，无凭据材料。
+   */
+  private async reportEmailFallback(
+    projectId: number,
+    address: string,
+    msg: RenderedMessage,
+    reason: 'no-email-channel' | 'send-failed',
+    message?: string,
+  ): Promise<void> {
+    const why = reason === 'no-email-channel' ? '项目未配置 email 渠道' : `email 渠道重试耗尽：${message ?? '未知错误'}`;
+    try {
+      await writeInboxToAdmins(
+        this.ds,
+        projectId,
+        `评审报告邮件未发出：${msg.title}`,
+        `收件人 ${address} 的评审报告邮件未能发出（${why}），请人工转达。\n\n${clipForInbox(msg).markdown}`,
+        null,
+        'info',
+      );
+    } catch (e) {
+      console.warn(`[notify] 项目 ${projectId} 报告邮件兜底站内信未写入：${errorText(e)}`);
+    }
+    try {
+      await writeAudit(this.ds, projectId, 'notify', 'error', {
+        phase: 'review-report',
+        address,
+        reason,
+        ...(message !== undefined ? { message } : {}),
+      });
+    } catch (e) {
+      console.warn(`[notify] 项目 ${projectId} 报告邮件兜底审计未写入：${errorText(e)}`);
+    }
+  }
+
+  /**
    * 投递编排（design §3.4–3.6 的逐步展开）。`channelMsg` 给渠道、`inboxMsg` 给收件箱——
    * 两者正文口径一致，只在折叠预算上不同（见类注释）。
    */
@@ -433,19 +509,30 @@ function toBatchRevs(rows: CommitRow[]): BatchRev[] {
  * 声明为 async 是为了保持 promise 契约：坏载荷以 **rejected promise** 失败而非同步抛
  * （与 ImpactWorkerService.downstreamRouter 同一纪律）。
  *
- * 两条分支（T13 追加 direct）：
- * - 无 `direct` → `runBatch`：按本批次做订阅过滤 + 聚合渲染 + 广播（原语义，逐字不变）；
+ * 三条分支（T13 追加 direct；review-result-email-report 追加 email）：
+ * - 无 `direct`/`email` → `runBatch`：按本批次做订阅过滤 + 聚合渲染 + 广播（原语义，逐字不变）；
  * - 有 `direct` → `notifyUsers`：只发给 `direct.userIds`，**不查订阅表、不做聚合渲染**。
  *   评审结果回流走这条，是因为 api 侧不持有渠道解密能力（design §3.2：解密只在 worker），
- *   api 只投「通知谁、说什么」。
+ *   api 只投「通知谁、说什么」；
+ * - 有 `email` → `notifyEmail`：**任意地址直发**（评审报告邮件的收件人是规则推导邮箱，不是
+ *   平台用户），与 `direct` 互斥且 email 优先（api 侧两条路径分流构造，不会同给）。
  */
 export async function dispatchNotifyJob(
   processor: NotifyProcessor,
   job: { data?: unknown },
 ): Promise<NotifyResult> {
-  const { projectId, revisions, batchId, direct } = (job?.data ?? {}) as Partial<NotifyJobData>;
+  const { projectId, revisions, batchId, direct, email } = (job?.data ?? {}) as Partial<NotifyJobData>;
   if (typeof projectId !== 'number' || !Array.isArray(revisions) || typeof batchId !== 'string') {
     throw new Error(`notify job 载荷非法：${JSON.stringify(job?.data)}`);
+  }
+  const mail = parseEmail(email);
+  if (mail) {
+    return processor.notifyEmail(projectId, mail.address, {
+      title: mail.title,
+      markdown: mail.body,
+      level: 'info',
+      ...(mail.url ? { url: mail.url } : {}),
+    });
   }
   const d = parseDirect(direct);
   if (d) {
@@ -484,5 +571,29 @@ function parseDirect(value: unknown): NonNullable<NotifyJobData['direct']> | nul
     body: d.body as string,
     level: d.level as NotifyLevel,
     link: d.link as string | null,
+  };
+}
+
+/**
+ * `email` 的载荷校验：与 `parseDirect` 同一纪律——缺省返回 null（老载荷逐字兼容），
+ * 给了就必须完整合法，非法即抛错交给 BullMQ 终态化，不做「猜一半」的宽容解析。
+ * 与 `direct` 互斥（dto 契约）：万一同时出现按 email 走——收件地址显式给出的载荷语义更具体。
+ */
+function parseEmail(value: unknown): NonNullable<NotifyJobData['email']> | null {
+  if (value === undefined) return null;
+  const bad = (why: string): never => {
+    throw new Error(`notify job 的 email 载荷非法（${why}）：${JSON.stringify(value)}`);
+  };
+  if (typeof value !== 'object' || value === null) bad('不是对象');
+  const e = value as Record<string, unknown>;
+  if (typeof e.address !== 'string' || e.address === '') bad('address 必须是非空字符串');
+  if (typeof e.title !== 'string') bad('title 必须是字符串');
+  if (typeof e.body !== 'string') bad('body 必须是字符串');
+  if (e.url !== undefined && typeof e.url !== 'string') bad('url 必须是字符串');
+  return {
+    address: e.address as string,
+    title: e.title as string,
+    body: e.body as string,
+    ...(e.url !== undefined ? { url: e.url as string } : {}),
   };
 }

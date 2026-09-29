@@ -75,6 +75,13 @@ function makeDs(script: DsScript) {
     if (/FROM subscriptions/i.test(sql)) return script.subs ?? [];
     if (/FROM user_notify_prefs/i.test(sql)) return script.prefs ?? [];
     if (/INSERT INTO notifications/i.test(sql)) {
+      // writeInboxToAdmins 是单条 INSERT…SELECT FROM users（无 userId 前缀，参数序不同）——
+      // userId 记 0 表示「全体 admin 广播」，区别于 writeInbox 的单收件人形态
+      if (/FROM users/i.test(sql)) {
+        const [projectId, title, body, link, level] = params as [number | null, string, string, string | null, string];
+        inbox.push({ userId: 0, projectId, title, body, link, level });
+        return [{ id: inbox.length }];
+      }
       const [userId, projectId, title, body, link, level] = params as [number, number | null, string, string, string | null, string];
       inbox.push({ userId, projectId, title, body, link, level });
       return [{ id: inbox.length }];
@@ -934,5 +941,160 @@ describe('NotifyProcessor 的 AI 摘要接线（T11）：渲染前生成、失�
     expect(r).toMatchObject({ subscribers: 1, pushed: 1 });
     expect(inbox[0].body).not.toContain('AI 摘要');
     expect(inbox[0].body).toContain('r101 的提交说明');
+  });
+});
+
+// —— 任意地址直发分支（review-result-email-report） ——
+//
+// 评审报告邮件的收件人是**规则推导邮箱**（svn author 剥尾部数字 + 域名），不是平台用户。
+// `NotifyJobData.email` 是这条链路的接口：api 只投「发到哪、说什么」，渠道解密与 SMTP 仍在
+// worker 收口。本组钉**分支选择**——email 存在时必须走 notifyEmail，绝不能落进订阅广播
+// （否则报告会扇给全项目订阅者）或 direct 定向（收件人不是平台用户，站内信/偏好无从谈起）。
+describe('dispatchNotifyJob：email 任意地址直发分支', () => {
+  const result = { subscribers: 1, pushed: 1, fallbackInbox: 0, quiet: false, failures: [] };
+  const email = {
+    address: 'wangwenrong@four-faith.com',
+    title: '代码 Review 报告：项目「监控平台」r101 需修改后通过',
+    body: '【风险与阻塞项】\n  无',
+    url: 'https://kb.example.com/reviews/9',
+  };
+
+  it('email 存在 → 走 notifyEmail（不调 runBatch/notifyUsers），url 透传进 RenderedMessage', async () => {
+    const runBatch = vi.fn(async () => result);
+    const notifyUsers = vi.fn(async () => result);
+    const notifyEmail = vi.fn(async () => result);
+    const processor = { runBatch, notifyUsers, notifyEmail } as unknown as NotifyProcessor;
+
+    await expect(
+      dispatchNotifyJob(processor, { data: { projectId: 7, revisions: [101], batchId: 'review-report:9', email } }),
+    ).resolves.toEqual(result);
+
+    expect(runBatch).not.toHaveBeenCalled();
+    expect(notifyUsers).not.toHaveBeenCalled();
+    expect(notifyEmail).toHaveBeenCalledWith(7, email.address, {
+      title: email.title,
+      markdown: email.body,
+      level: 'info', // 报告是 info 级：由本层定，载荷不携带
+      url: email.url,
+    });
+  });
+
+  it('email 与 direct 同给（契约说互斥，防御漂移）→ email 优先', async () => {
+    const notifyUsers = vi.fn(async () => result);
+    const notifyEmail = vi.fn(async () => result);
+    const processor = { notifyUsers, notifyEmail } as unknown as NotifyProcessor;
+
+    await dispatchNotifyJob(processor, {
+      data: {
+        projectId: 7,
+        revisions: [101],
+        batchId: 'b',
+        direct: { userIds: [7], title: 't', body: 'b', link: null, level: 'info' },
+        email,
+      },
+    });
+
+    expect(notifyEmail).toHaveBeenCalledTimes(1);
+    expect(notifyUsers).not.toHaveBeenCalled();
+  });
+
+  it('email 载荷非法（address 空/类型错、title/body 非字符串、url 非字符串）→ 抛错，不静默算空批次', async () => {
+    const notifyEmail = vi.fn(async () => result);
+    const processor = { notifyEmail } as unknown as NotifyProcessor;
+    const bad = (over: Record<string, unknown>) =>
+      dispatchNotifyJob(processor, { data: { projectId: 7, revisions: [1], batchId: 'b', email: { ...email, ...over } } });
+
+    await expect(bad({ address: '' })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ address: 7 })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ title: null })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ body: 7 })).rejects.toThrow(/载荷非法/);
+    await expect(bad({ url: 7 })).rejects.toThrow(/载荷非法/);
+    expect(notifyEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('NotifyProcessor.notifyEmail：报告邮件直发与兜底', () => {
+  // 报告正文（远端不可信文本进落点前的口径由渲染层管，这里只造一条真实形态）
+  const mail = {
+    address: 'wangwenrong@four-faith.com',
+    title: '代码 Review 报告：项目「监控平台」r101 需修改后通过',
+    body: '【风险与阻塞项】\n  无',
+    url: 'https://kb.example.com/reviews/9',
+  };
+  const job = (over: Record<string, unknown> = {}) => ({
+    data: { projectId: 7, revisions: [101], batchId: 'review-report:9', email: mail, ...over },
+  });
+
+  it('项目配了 email 渠道 → send 到载荷地址（url 进邮件「查看详情」行），不写任何站内信、不碰订阅/偏好/渲染', async () => {
+    freezeAt('2026-09-29T10:00:00+08:00'); // 白天，但配合下面的全天静默
+    const emailCh = fakeChannel('email');
+    // 全天静默也不豁免直发：评审终态是一次性事件，且收件人不是平台用户、没有站内信可落——
+    // 「静默期只写站内信」的降级路径对这条分支毫无意义，推送必须照发。
+    const { processor, inbox, audits, query } = makeProcessor(
+      { project: [projectRow({ quiet_hours: { from: '00:00', to: '23:59', tz: 'Asia/Shanghai' } })] },
+      new Map([['email', emailCh.channel]]),
+    );
+
+    const r = await dispatchNotifyJob(processor, job());
+
+    expect(r).toEqual({ subscribers: 1, pushed: 1, fallbackInbox: 0, quiet: true, failures: [] });
+    expect(emailCh.send).toHaveBeenCalledTimes(1);
+    expect(emailCh.sent[0]).toMatchObject({ address: mail.address });
+    expect(emailCh.sent[0].msg).toMatchObject({ title: mail.title, markdown: mail.body, url: mail.url });
+    // 收件人不是平台用户：零站内信（「站内信永远写入」的前提是收件人在平台里）
+    expect(inbox).toHaveLength(0);
+    // 分支判据：不查订阅/偏好、不碰 runBatch 的两遍渲染
+    const sqls = query.mock.calls.map((c) => String(c[0]));
+    expect(sqls.some((s) => /subscriptions|user_notify_prefs/.test(s))).toBe(false);
+    expect(renderCtxs()).toHaveLength(0);
+    // 成功也留痕：报告发给了哪个地址是事后唯一可查的事实
+    expect(audits).toEqual([{ phase: 'review-report', address: mail.address }]);
+  });
+
+  it('项目未配 email 渠道 → 不静默丢：admin 站内信（附整份报告可人工转达）+ 审计 no-email-channel', async () => {
+    const wecom = fakeChannel('wecom');
+    const { processor, inbox, audits } = makeProcessor({ project: [projectRow()] }, new Map([['wecom', wecom.channel]]));
+
+    const r = await dispatchNotifyJob(processor, job());
+
+    expect(r).toEqual({ subscribers: 1, pushed: 0, fallbackInbox: 1, quiet: false, failures: [] });
+    expect(wecom.send).not.toHaveBeenCalled();
+    // 兜底站内信走 writeInboxToAdmins（单条 INSERT…SELECT FROM users WHERE role='admin'）
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0].projectId).toBe(7);
+    expect(inbox[0].title).toBe(`评审报告邮件未发出：${mail.title}`);
+    expect(inbox[0].body).toContain(mail.address);
+    expect(inbox[0].body).toContain('项目未配置 email 渠道');
+    expect(inbox[0].body).toContain(mail.body); // 报告正文随兜底走，admin 转达不必去平台翻评审
+    expect(audits).toEqual([{ phase: 'review-report', address: mail.address, reason: 'no-email-channel' }]);
+  });
+
+  it('email 渠道重试耗尽 → 兜底 admin 站内信 + 审计 send-failed（带最后一次错误文案）', async () => {
+    const emailCh = fakeChannel('email', { fail: new Error('SMTP 535 认证失败') });
+    const { processor, inbox, audits } = makeProcessor(
+      { project: [projectRow()] },
+      new Map([['email', emailCh.channel]]),
+    );
+
+    const r = await dispatchNotifyJob(processor, job());
+
+    expect(emailCh.send).toHaveBeenCalledTimes(3); // NOTIFY_CHANNEL_RETRY=3：与其它渠道同款退避重试
+    expect(r).toEqual({ subscribers: 1, pushed: 0, fallbackInbox: 1, quiet: false, failures: [] });
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0].body).toContain('email 渠道重试耗尽：SMTP 535 认证失败');
+    expect(audits).toEqual([
+      { phase: 'review-report', address: mail.address, reason: 'send-failed', message: 'SMTP 535 认证失败' },
+    ]);
+  });
+
+  it('项目不存在 → 空结果零副作用（站内信/审计的外键会拒绝写入），不去解密渠道', async () => {
+    const { processor, inbox, audits, channelsOf } = makeProcessor({ project: [] }, noChannels);
+
+    const r = await dispatchNotifyJob(processor, job());
+
+    expect(r).toEqual({ subscribers: 0, pushed: 0, fallbackInbox: 0, quiet: false, failures: [] });
+    expect(inbox).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+    expect(channelsOf).not.toHaveBeenCalled();
   });
 });

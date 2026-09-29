@@ -113,7 +113,7 @@ describe('createReviewResultNotifier 送达分流', () => {
     expect(jobs).toHaveLength(1);
     expect(jobs[0].batchId).toBe('review-report:12');
     expect(jobs[0].direct).toBeUndefined();
-    expect(jobs[0].email).toMatchObject({ address: 'wangwenrong@four-faith.com' });
+    expect(jobs[0].email).toMatchObject({ address: 'wangwenrong@four-faith.com', url: 'https://kb.example.com/reviews/12' });
     expect(jobs[0].email!.title).toBe('代码 Review 报告：项目「fgv100」r4156 通过');
     const body = jobs[0].email!.body;
     expect(body).toContain('变更范围：1 个提交 / 2 个变更文件');
