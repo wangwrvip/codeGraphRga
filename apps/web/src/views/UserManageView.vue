@@ -1,35 +1,40 @@
 <template>
-  <div>
-    <div class="head">
-      <h3 style="margin: 0">用户管理</h3>
-      <el-input v-model="q" placeholder="按用户名搜索" clearable style="width: 220px" @input="debouncedLoad" />
-      <span style="flex: 1" />
-      <el-button type="primary" @click="openCreate">添加用户</el-button>
+  <div class="kb-page">
+    <PageHeader title="用户管理">
+      <template #actions>
+        <el-button type="primary" @click="openCreate">添加用户</el-button>
+      </template>
+    </PageHeader>
+
+    <div class="kb-filters">
+      <el-input v-model="q" placeholder="按用户名搜索" clearable class="f-search" @input="debouncedLoad" />
     </div>
 
-    <el-table v-loading="loading" :data="rows" size="small" style="margin-top: 12px">
-      <el-table-column prop="username" label="用户名" min-width="140" />
-      <el-table-column label="角色" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.role === 'admin' ? 'danger' : 'info'" size="small">{{ row.role === 'admin' ? '管理员' : '用户' }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="email" label="邮箱（通知投递）" min-width="200" />
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag v-if="row.disabled" type="warning" size="small">已停用</el-tag>
-          <el-tag v-else type="success" size="small">正常</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="240">
-        <template #default="{ row }">
-          <el-button size="small" @click="openReset(row)">重置密码</el-button>
-          <el-button size="small" @click="openEmail(row)">改邮箱</el-button>
-          <el-button v-if="!row.disabled" size="small" text type="warning" @click="toggle(row, true)">停用</el-button>
-          <el-button v-else size="small" text type="success" @click="toggle(row, false)">启用</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <div class="kb-card">
+      <el-table v-loading="loading" :data="rows" size="small">
+        <el-table-column prop="username" label="用户名" min-width="140" />
+        <el-table-column label="角色" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.role === 'admin' ? 'danger' : 'info'" size="small">{{ row.role === 'admin' ? '管理员' : '用户' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="email" label="邮箱（通知投递）" min-width="200" />
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <el-tag v-if="row.disabled" type="warning" size="small">已停用</el-tag>
+            <el-tag v-else type="success" size="small">正常</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="240">
+          <template #default="{ row }">
+            <el-button size="small" @click="openReset(row)">重置密码</el-button>
+            <el-button size="small" @click="openEmail(row)">改邮箱</el-button>
+            <el-button v-if="!row.disabled" size="small" text type="warning" @click="toggle(row, true)">停用</el-button>
+            <el-button v-else size="small" text type="success" @click="toggle(row, false)">启用</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
 
     <!-- 添加用户：前端校验与服务端同源（@kb/shared user-rules），服务端仍是唯一闸口 -->
     <el-dialog v-model="createVisible" title="添加用户" width="480px">
@@ -44,7 +49,7 @@
           <el-input v-model="form.email" placeholder="name@example.com" />
         </el-form-item>
         <el-form-item label="角色">
-          <el-select v-model="form.role" style="width: 160px">
+          <el-select v-model="form.role" class="f-role">
             <el-option label="用户" value="user" />
             <el-option label="管理员" value="admin" />
           </el-select>
@@ -67,7 +72,7 @@
 
     <!-- 改邮箱：与用户自填互为覆盖（后写胜出），对话框内明示该语义 -->
     <el-dialog v-model="emailVisible" :title="`修改邮箱：${active?.username ?? ''}`" width="440px">
-      <el-alert type="info" :closable="false" show-icon style="margin-bottom: 10px"
+      <el-alert type="info" :closable="false" show-icon class="alert-gap"
         title="将写入该用户的邮箱投递地址；若用户随后在「个人设置」自填，会覆盖这里的值（后写胜出）。" />
       <el-input v-model="newEmail" placeholder="name@example.com" />
       <template #footer>
@@ -83,6 +88,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { isValidEmail, isValidPassword, isValidUsername } from '@kb/shared';
 import { createUser, searchUsers, updateUser, type UserAdminItem } from '../api';
+import PageHeader from '../components/PageHeader.vue';
 
 /** 用户管理页（design §6，范式参照 ProductManageView）：列表 + 搜索 + 添加 + 行内三操作。 */
 const rows = ref<UserAdminItem[]>([]);
@@ -205,5 +211,7 @@ onMounted(load);
 </script>
 
 <style scoped>
-.head { display: flex; gap: 10px; align-items: center; }
+.f-search { width: 220px; }
+.f-role { width: 160px; }
+.alert-gap { margin-bottom: var(--kb-space-2); }
 </style>

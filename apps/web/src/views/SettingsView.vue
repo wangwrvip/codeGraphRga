@@ -1,32 +1,34 @@
 <template>
-  <div>
-    <div class="head">
-      <h2 style="margin: 0">个人设置</h2>
-      <span style="flex: 1"></span>
-      <el-button type="primary" :loading="creating" data-test="create-token" @click="openCreate">生成令牌</el-button>
-    </div>
+  <div class="kb-page">
+    <PageHeader title="个人设置">
+      <template #actions>
+        <el-button type="primary" :loading="creating" data-test="create-token" @click="openCreate">生成令牌</el-button>
+      </template>
+    </PageHeader>
 
-    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon style="margin-top: 6px" />
+    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="alert-gap" />
 
     <el-empty v-if="!loading && !tokens.length" description="还没有访问令牌" />
 
     <!-- 吊销后的行灰显（.revoked），仍保留在列表里供追溯；在用令牌不动 -->
-    <div v-for="t in tokens" :key="t.id" class="item" :class="{ revoked: !!t.revokedAt }" :data-test="`token-${t.id}`">
-      <div class="line">
-        <b>{{ t.name }}</b>
-        <el-tag v-if="t.revokedAt" type="info" size="small">已吊销</el-tag>
-        <span style="flex: 1"></span>
-        <span class="time">前缀 {{ t.prefix }}…</span>
-        <span class="time">最近使用 {{ t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : '从未使用' }}</span>
-        <span class="time">创建于 {{ new Date(t.createdAt).toLocaleString() }}</span>
-        <el-button v-if="!t.revokedAt" link type="danger" :data-test="`revoke-${t.id}`" @click="revoke(t)">吊销</el-button>
+    <div v-if="tokens.length" class="kb-card">
+      <div v-for="t in tokens" :key="t.id" class="item" :class="{ revoked: !!t.revokedAt }" :data-test="`token-${t.id}`">
+        <div class="line">
+          <b>{{ t.name }}</b>
+          <el-tag v-if="t.revokedAt" type="info" size="small">已吊销</el-tag>
+          <span class="spacer" />
+          <span class="time">前缀 {{ t.prefix }}…</span>
+          <span class="time">最近使用 {{ t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : '从未使用' }}</span>
+          <span class="time">创建于 {{ new Date(t.createdAt).toLocaleString() }}</span>
+          <el-button v-if="!t.revokedAt" link type="danger" :data-test="`revoke-${t.id}`" @click="revoke(t)">吊销</el-button>
+        </div>
       </div>
     </div>
 
     <!-- 明文一次性展示：关闭（closed，动画结束用户已看不见）即置空 created，明文从此不存在于任何状态里 -->
     <el-dialog v-model="dialogVisible" title="令牌已生成" width="560px" data-test="token-dialog" @closed="discardPlain">
-      <el-alert type="warning" :closable="false" show-icon
-        title="明文令牌仅此一次展示，关闭后不可再见——请立即复制并妥善保存" style="margin-bottom: 12px" />
+      <el-alert type="warning" :closable="false" show-icon class="dialog-alert"
+        title="明文令牌仅此一次展示，关闭后不可再见——请立即复制并妥善保存" />
       <div class="token-line">
         <code class="token-plain" data-test="token-plain">{{ created?.token }}</code>
         <el-button type="primary" data-test="copy-token" @click="copyPlain">复制</el-button>
@@ -42,6 +44,7 @@
 import { onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { createToken, listTokens, revokeToken, type TokenInfo } from '../api';
+import PageHeader from '../components/PageHeader.vue';
 
 const tokens = ref<TokenInfo[]>([]);
 const loading = ref(false);
@@ -133,12 +136,14 @@ async function revoke(t: TokenInfo): Promise<void> {
 </script>
 
 <style scoped>
-.head { display: flex; align-items: center; gap: 12px; }
-.item { padding: 10px 12px; border-bottom: 1px solid #f0f0f0; }
+.alert-gap { margin-top: var(--kb-space-2); }
+.spacer { flex: 1; }
+.item { padding: 10px 12px; border-bottom: 1px solid var(--kb-border); }
 .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.time { color: #909399; font-size: 12px; }
+.time { color: var(--kb-text-tertiary); font-size: 12px; }
 /* 已吊销：整行降不透明度灰显，与在用令牌一眼可分 */
 .revoked { opacity: 0.55; }
 .token-line { display: flex; align-items: center; gap: 8px; }
-.token-plain { flex: 1; word-break: break-all; background: #f5f7fa; border-radius: 4px; padding: 8px 10px; font-size: 13px; }
+.token-plain { flex: 1; word-break: break-all; background: var(--kb-bg-subtle); border-radius: var(--kb-radius-sm); padding: 8px 10px; font-size: 13px; }
+.dialog-alert { margin-bottom: var(--kb-space-3); }
 </style>

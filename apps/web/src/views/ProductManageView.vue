@@ -1,24 +1,27 @@
 <template>
-  <div style="display: flex; gap: 32px; flex-wrap: wrap">
-    <div style="flex: 1; min-width: 380px">
-      <h3>产品</h3>
-      <el-table :data="products" size="small">
-        <el-table-column prop="slug" label="slug" />
-        <el-table-column prop="name" label="名称" />
-        <el-table-column label="状态" width="100"><template #default="{ row }"><StatusBadge :status="row.status" /></template></el-table-column>
-        <el-table-column label="操作" width="180">
-          <template #default="{ row }">
-            <el-button size="small" @click="openCreate(row.slug)">建项目</el-button>
-            <el-button v-if="row.status === 'active'" size="small" text type="warning" @click="setStatus(row, 'disabled')">停用</el-button>
-            <el-button v-else size="small" text type="success" @click="setStatus(row, 'active')">启用</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-      <el-form inline style="margin-top: 16px">
-        <el-form-item><el-input v-model="newProduct.slug" placeholder="slug（kebab-case）" /></el-form-item>
-        <el-form-item><el-input v-model="newProduct.name" placeholder="产品名称" /></el-form-item>
-        <el-button type="primary" @click="createProduct">新增产品</el-button>
-      </el-form>
+  <div class="kb-page">
+    <PageHeader title="产品管理" />
+    <div class="manage-cols">
+      <div class="col kb-card">
+        <h3 class="section-title">产品</h3>
+        <el-table :data="products" size="small">
+          <el-table-column prop="slug" label="slug" />
+          <el-table-column prop="name" label="名称" />
+          <el-table-column label="状态" width="100"><template #default="{ row }"><StatusBadge :status="row.status" /></template></el-table-column>
+          <el-table-column label="操作" width="180">
+            <template #default="{ row }">
+              <el-button size="small" @click="openCreate(row.slug)">建项目</el-button>
+              <el-button v-if="row.status === 'active'" size="small" text type="warning" @click="setStatus(row, 'disabled')">停用</el-button>
+              <el-button v-else size="small" text type="success" @click="setStatus(row, 'active')">启用</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-form inline class="form-gap">
+          <el-form-item><el-input v-model="newProduct.slug" placeholder="slug（kebab-case）" /></el-form-item>
+          <el-form-item><el-input v-model="newProduct.name" placeholder="产品名称" /></el-form-item>
+          <el-button type="primary" @click="createProduct">新增产品</el-button>
+        </el-form>
+      </div>
     </div>
   </div>
   <ProjectFormDialog v-model="dialogVisible" :product-slug="dialogProduct" @created="load" />
@@ -31,6 +34,7 @@ import { api } from '../api';
 import type { ProductViewDto } from '@kb/shared';
 import StatusBadge from '../components/StatusBadge.vue';
 import ProjectFormDialog from '../components/ProjectFormDialog.vue';
+import PageHeader from '../components/PageHeader.vue';
 
 const products = ref<ProductViewDto[]>([]);
 const newProduct = reactive({ slug: '', name: '' });
@@ -53,3 +57,10 @@ async function setStatus(row: ProductViewDto, status: 'active' | 'disabled') {
 function openCreate(slug: string) { dialogProduct.value = slug; dialogVisible.value = true; }
 onMounted(load);
 </script>
+
+<style scoped>
+.manage-cols { display: flex; gap: var(--kb-space-7); flex-wrap: wrap; }
+.col { flex: 1; min-width: 380px; }
+.section-title { margin: 0 0 var(--kb-space-3); font-size: var(--kb-font-size-section); font-weight: var(--kb-font-weight-section); }
+.form-gap { margin-top: var(--kb-space-4); }
+</style>
