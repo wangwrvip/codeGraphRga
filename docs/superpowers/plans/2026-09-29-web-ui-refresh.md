@@ -1242,27 +1242,27 @@ git commit -m "style(web): 登录页品牌化独立视觉（渐变背景 + 居�
 **Files:**
 - Modify: 按审计结果清理遗漏文件（预期是 Task 5–14 的查漏补缺，不引入新改动面）
 
-- [ ] **Step 1: 色值审计（必须零命中）**
+- [x] **Step 1: 色值审计（必须零命中）**
 
 Run: `grep -rEn '#[0-9a-fA-F]{3,8}\b' apps/web/src --include='*.vue' --include='*.css' | grep -v 'styles/tokens.css'`
 Expected: **空输出**。若有命中：对照「令牌映射表」补齐语义（映射表没有的色在 tokens.css 新增令牌，取值照抄旧值），然后重跑至零命中。注意：本机 grep 为 ugrep 时零匹配退出码是 1（见记忆），命令返回非 0 不代表写错；输出为空即通过。
 
-- [ ] **Step 2: 静态内联样式审计**
+- [x] **Step 2: 静态内联样式审计**
 
 Run: `grep -rn 'style="' apps/web/src --include='*.vue'`
 Expected: **空输出**（所有静态装饰性内联已迁 scoped/规范类）。
 
-- [ ] **Step 3: 动态内联审计（允许清单）**
+- [x] **Step 3: 动态内联审计（允许清单）**
 
 Run: `grep -rn ':style="' apps/web/src --include='*.vue'`
 Expected: 仅 2 处——`views/CommitDiffView.vue` 与 `components/ReviewFilesPanel.vue` 的文件树缩进 `paddingLeft`，且每处上方有「允许的内联豁免」注释。多出的任何一处都要迁 scoped 或补注释说明布局语义。
 
-- [ ] **Step 4: 回归**
+- [x] **Step 4: 回归**
 
 Run: `pnpm test:unit && pnpm --filter @kb/web build`
 Expected: 全绿。
 
-- [ ] **Step 5: Commit（如有清理）**
+- [x] **Step 5: Commit（如有清理）**
 
 ```bash
 git add -A apps/web/src
