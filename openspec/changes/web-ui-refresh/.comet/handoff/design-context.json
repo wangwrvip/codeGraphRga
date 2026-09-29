@@ -1,0 +1,15 @@
+{
+  "change": "web-ui-refresh",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "6b97440a69d2121b77e9da4083ca2191750a9e19c1cdf2e5ed46de9f9e141379",
+  "files": [
+    { "path": "openspec/changes/web-ui-refresh/proposal.md", "sha256": "43fc40eead2097a4fb01d7a21ce214706d8cf9b2091876c77c6fce6b55999c49" },
+    { "path": "openspec/changes/web-ui-refresh/design.md", "sha256": "6a103b4eeabc3c6a0e5713e290dbdea3817d27c78aa1c7e1ac538c3320b826ea" },
+    { "path": "openspec/changes/web-ui-refresh/tasks.md", "sha256": "6ff10a1b706b998be0ff18951353034b5c49182454612fdcf1f2b94f327aea3a" },
+    { "path": "openspec/changes/web-ui-refresh/specs/web-nav-shell/spec.md", "sha256": "cf4a3415eaf0f99f137e05b2bf3e23af04813475310274583ef9e09721de8237" },
+    { "path": "openspec/changes/web-ui-refresh/specs/web-visual-system/spec.md", "sha256": "7aa5d13dc2b63a254fd610c6367aeb394a77d6a88f3a714e819f0ac73c86eb36" }
+  ]
+}
