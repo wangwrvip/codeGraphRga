@@ -1,38 +1,42 @@
 <template>
-  <div>
-    <h2>代码检索</h2>
-    <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
-      <el-select v-model="projectId" placeholder="选择项目" style="width: 240px">
+  <div class="kb-page">
+    <PageHeader title="代码检索" />
+    <div class="kb-filters">
+      <el-select v-model="projectId" placeholder="选择项目" class="f-project">
         <el-option v-for="p in projects" :key="p.id" :label="`${p.productSlug} / ${p.slug}`" :value="p.id" />
       </el-select>
-      <el-input v-model="q" style="width: 320px" clearable placeholder="符号名或关键字" @keyup.enter="doSearch" />
+      <el-input v-model="q" class="f-query" clearable placeholder="符号名或关键字" @keyup.enter="doSearch" />
       <el-button type="primary" :loading="loading" @click="doSearch">检索</el-button>
     </div>
-    <el-tabs v-model="tab" style="margin-top: 8px">
+    <el-tabs v-model="tab" class="tabs-gap">
       <el-tab-pane label="符号" name="symbol" />
       <el-tab-pane label="全文" name="full" />
     </el-tabs>
 
-    <el-empty v-if="!hits.length && !loading" description="无结果（先选项目再检索）" />
-    <ul class="hits">
-      <li v-for="(h, i) in hits" :key="`${h.path}:${h.line}:${i}`">
-        <el-tag size="small" type="info">{{ h.kind }}</el-tag>
-        <a class="name" href="#" @click.prevent="go(h.url)">{{ h.name }}</a>
-        <span class="loc">{{ h.path }}:{{ h.line }}</span>
-        <template v-if="tab === 'symbol'">
-          <el-button link size="small" @click="showRefs(i, 'callers')">调用者</el-button>
-          <el-button link size="small" @click="showRefs(i, 'callees')">被调用</el-button>
-        </template>
-        <div v-if="expanded === i" class="refs">
-          <div v-if="!refs.items.length" class="loc">（无{{ refs.kind === 'callers' ? '调用者' : '被调用' }}）</div>
-          <div v-for="(r, j) in refs.items" :key="j">
-            <el-tag size="small" type="info">{{ r.kind }}</el-tag>
-            <a class="name" href="#" @click.prevent="go(r.url)">{{ r.name }}</a>
-            <span class="loc">{{ r.path }}:{{ r.line }}</span>
+    <div v-if="!hits.length && !loading" class="kb-card">
+      <el-empty description="无结果（先选项目再检索）" />
+    </div>
+    <div v-else class="kb-card">
+      <ul class="hits">
+        <li v-for="(h, i) in hits" :key="`${h.path}:${h.line}:${i}`">
+          <el-tag size="small" type="info">{{ h.kind }}</el-tag>
+          <a class="name" href="#" @click.prevent="go(h.url)">{{ h.name }}</a>
+          <span class="loc">{{ h.path }}:{{ h.line }}</span>
+          <template v-if="tab === 'symbol'">
+            <el-button link size="small" @click="showRefs(i, 'callers')">调用者</el-button>
+            <el-button link size="small" @click="showRefs(i, 'callees')">被调用</el-button>
+          </template>
+          <div v-if="expanded === i" class="refs">
+            <div v-if="!refs.items.length" class="loc">（无{{ refs.kind === 'callers' ? '调用者' : '被调用' }}）</div>
+            <div v-for="(r, j) in refs.items" :key="j">
+              <el-tag size="small" type="info">{{ r.kind }}</el-tag>
+              <a class="name" href="#" @click.prevent="go(r.url)">{{ r.name }}</a>
+              <span class="loc">{{ r.path }}:{{ r.line }}</span>
+            </div>
           </div>
-        </div>
-      </li>
-    </ul>
+        </li>
+      </ul>
+    </div>
   </div>
 </template>
 
@@ -40,6 +44,7 @@
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, type HitItem, type ProjectView } from '../api';
+import PageHeader from '../components/PageHeader.vue';
 
 const router = useRouter();
 const projects = ref<ProjectView[]>([]);
@@ -83,9 +88,13 @@ function go(url: string): void {
 </script>
 
 <style scoped>
-.hits { list-style: none; padding: 0; }
-.hits li { padding: 6px 0; border-bottom: 1px solid #f0f0f0; }
-.name { margin: 0 8px; font-weight: 600; }
-.loc { color: #888; font-size: 12px; margin: 0 8px; }
+.f-project { width: 240px; }
+.f-query { width: 320px; }
+.tabs-gap { margin-top: var(--kb-space-2); }
+.hits { list-style: none; margin: 0; padding: 0; }
+.hits li { padding: 6px 0; border-bottom: 1px solid var(--kb-border); }
+.hits li:last-child { border-bottom: none; }
+.name { margin: 0 8px; font-weight: 600; color: var(--kb-link); }
+.loc { color: var(--kb-text-tertiary); font-size: 12px; margin: 0 8px; }
 .refs { margin: 6px 0 0 24px; }
 </style>

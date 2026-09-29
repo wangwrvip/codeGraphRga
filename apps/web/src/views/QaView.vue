@@ -1,60 +1,63 @@
 <template>
-  <div class="qa">
-    <aside class="side">
-      <el-select v-model="projectId" placeholder="选择项目" style="width: 100%" :disabled="streaming" data-test="qa-project" @change="onProjectChange">
-        <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
-      </el-select>
-      <el-button type="primary" style="width: 100%; margin-top: 8px" :disabled="!projectId" data-test="qa-new-session" @click="newSession">
-        新建会话
-      </el-button>
-      <el-empty v-if="projectId && !sessions.length" description="还没有会话" :image-size="60" />
-      <div
-        v-for="s in sessions" :key="s.id" class="session" :class="{ active: s.id === sessionId }"
-        :data-test="`qa-session-${s.id}`" @click="openSession(s.id)"
-      >
-        <span class="s-title" :title="s.title">{{ displayTitle(s.title) }}</span>
-        <el-button link type="danger" class="del" @click.stop="removeSession(s)">删除</el-button>
-      </div>
-    </aside>
-
-    <div class="main">
-      <div ref="flowEl" class="flow" data-test="qa-flow">
-        <el-empty v-if="!turns.length" description="选一个会话继续追问，或新建会话开始提问" />
-        <template v-for="(row, i) in turns" :key="i">
-          <!-- 用户问句：右侧气泡（纯文本插值，无任何 HTML 注入面） -->
-          <div v-if="row.role === 'user'" class="user-row">
-            <div class="bubble">{{ row.text }}</div>
-          </div>
-          <!-- 助手回合：降级横幅 / 纯文本答案 + streaming 光标 / 引用链接 / cached 徽标 / 提示条 -->
-          <div v-else class="assistant" :data-test="`qa-answer-${i}`">
-            <el-alert
-              v-if="row.state.status === 'degraded'" type="warning" :closable="false" show-icon class="note"
-              title="模型暂不可用，本回合为纯检索降级结果（点击符号可跳转定位）"
-            />
-            <div v-if="row.state.status === 'degraded' && row.state.degradedHits.length" class="hits">
-              <router-link v-for="h in row.state.degradedHits" :key="`${h.url}#${h.line}`" :to="h.url">
-                {{ h.name }}（{{ h.kind }} · {{ h.path }}:{{ h.line }}）
-              </router-link>
-            </div>
-            <div class="answer">{{ row.state.answerText }}<span v-if="row.state.status === 'streaming'" class="cursor">▍</span></div>
-            <div v-if="row.state.citations.length" class="citations">
-              <span class="cap">引用：</span>
-              <router-link v-for="c in row.state.citations" :key="`${c.url}#${c.line}`" :to="c.url">{{ c.symbol }}:{{ c.line }}</router-link>
-            </div>
-            <el-tag v-if="row.state.status === 'cached'" type="info" size="small" class="badge">缓存回放</el-tag>
-            <el-alert v-for="(n, j) in row.state.notices" :key="j" type="info" :closable="false" class="note" :title="n" />
-          </div>
-        </template>
-      </div>
-
-      <div class="input-row">
-        <el-input
-          v-model="draft" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="输入问题，Enter 发送（Shift+Enter 换行）" :disabled="streaming" data-test="qa-input" @keydown.enter="onEnter"
-        />
-        <el-button type="primary" :loading="streaming" :disabled="streaming || !draft.trim()" data-test="qa-send" @click="send">
-          {{ streaming ? '回答中' : '发送' }}
+  <div class="kb-page">
+    <PageHeader title="问答" />
+    <div class="qa">
+      <aside class="side kb-card">
+        <el-select v-model="projectId" placeholder="选择项目" :disabled="streaming" data-test="qa-project" @change="onProjectChange">
+          <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
+        </el-select>
+        <el-button type="primary" class="new-session" :disabled="!projectId" data-test="qa-new-session" @click="newSession">
+          新建会话
         </el-button>
+        <el-empty v-if="projectId && !sessions.length" description="还没有会话" :image-size="60" />
+        <div
+          v-for="s in sessions" :key="s.id" class="session" :class="{ active: s.id === sessionId }"
+          :data-test="`qa-session-${s.id}`" @click="openSession(s.id)"
+        >
+          <span class="s-title" :title="s.title">{{ displayTitle(s.title) }}</span>
+          <el-button link type="danger" class="del" @click.stop="removeSession(s)">删除</el-button>
+        </div>
+      </aside>
+
+      <div class="main kb-card">
+        <div ref="flowEl" class="flow" data-test="qa-flow">
+          <el-empty v-if="!turns.length" description="选一个会话继续追问，或新建会话开始提问" />
+          <template v-for="(row, i) in turns" :key="i">
+            <!-- 用户问句：右侧气泡（纯文本插值，无任何 HTML 注入面） -->
+            <div v-if="row.role === 'user'" class="user-row">
+              <div class="bubble">{{ row.text }}</div>
+            </div>
+            <!-- 助手回合：降级横幅 / 纯文本答案 + streaming 光标 / 引用链接 / cached 徽标 / 提示条 -->
+            <div v-else class="assistant" :data-test="`qa-answer-${i}`">
+              <el-alert
+                v-if="row.state.status === 'degraded'" type="warning" :closable="false" show-icon class="note"
+                title="模型暂不可用，本回合为纯检索降级结果（点击符号可跳转定位）"
+              />
+              <div v-if="row.state.status === 'degraded' && row.state.degradedHits.length" class="hits">
+                <router-link v-for="h in row.state.degradedHits" :key="`${h.url}#${h.line}`" :to="h.url">
+                  {{ h.name }}（{{ h.kind }} · {{ h.path }}:{{ h.line }}）
+                </router-link>
+              </div>
+              <div class="answer">{{ row.state.answerText }}<span v-if="row.state.status === 'streaming'" class="cursor">▍</span></div>
+              <div v-if="row.state.citations.length" class="citations">
+                <span class="cap">引用：</span>
+                <router-link v-for="c in row.state.citations" :key="`${c.url}#${c.line}`" :to="c.url">{{ c.symbol }}:{{ c.line }}</router-link>
+              </div>
+              <el-tag v-if="row.state.status === 'cached'" type="info" size="small" class="badge">缓存回放</el-tag>
+              <el-alert v-for="(n, j) in row.state.notices" :key="j" type="info" :closable="false" class="note" :title="n" />
+            </div>
+          </template>
+        </div>
+
+        <div class="input-row">
+          <el-input
+            v-model="draft" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }"
+            placeholder="输入问题，Enter 发送（Shift+Enter 换行）" :disabled="streaming" data-test="qa-input" @keydown.enter="onEnter"
+          />
+          <el-button type="primary" :loading="streaming" :disabled="streaming || !draft.trim()" data-test="qa-send" @click="send">
+            {{ streaming ? '回答中' : '发送' }}
+          </el-button>
+        </div>
       </div>
     </div>
   </div>
@@ -67,6 +70,7 @@ import {
   api, askQuestion, createQaSession, deleteQaSession, fetchQaSession, listQaSessions,
   type ProjectView, type QaSessionInfo,
 } from '../api';
+import PageHeader from '../components/PageHeader.vue';
 import { applyEvent, createTurn, displayTitle, turnsFromMessages, type QaTurnRow } from './qa-view-model';
 
 const projects = ref<ProjectView[]>([]);
@@ -231,28 +235,31 @@ watch(turns, () => {
 </script>
 
 <style scoped>
-.qa { display: flex; gap: 16px; height: calc(100vh - 120px); min-height: 420px; }
+/* 主体占满视口剩余高度：100vh − 页面上下 padding（24×2）− 页头（标题 28 + 下距 16） */
+.qa { display: flex; gap: 16px; height: calc(100vh - 92px); min-height: 420px; }
 .side { width: 280px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
-.session { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
-.session:hover { background: #f5f7fa; }
-.session.active { background: #ecf5ff; }
+.side :deep(.el-select) { width: 100%; }
+.new-session { width: 100%; margin-top: var(--kb-space-2); }
+.session { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--kb-radius-sm); cursor: pointer; }
+.session:hover { background: var(--kb-bg-subtle); }
+.session.active { background: var(--kb-primary-light-9); }
 .s-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .del { flex-shrink: 0; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .flow { flex: 1; overflow-y: auto; padding-right: 4px; }
 .user-row { display: flex; justify-content: flex-end; margin: 10px 0; }
-.bubble { max-width: 76%; background: #ecf5ff; border-radius: 10px 10px 2px 10px; padding: 8px 12px; white-space: pre-wrap; word-break: break-word; }
+.bubble { max-width: 76%; background: var(--kb-primary-light-9); border-radius: var(--kb-radius-md) var(--kb-radius-md) var(--kb-radius-sm) var(--kb-radius-md); padding: 8px 12px; white-space: pre-wrap; word-break: break-word; }
 .assistant { margin: 10px 0; }
 .answer { white-space: pre-wrap; word-break: break-word; line-height: 1.7; font-size: 14px; }
 /* 流式光标：跟随答案尾部闪烁，流结束（done/cached/degraded）即消失 */
-.cursor { display: inline-block; margin-left: 2px; animation: blink 1s step-start infinite; color: #409eff; }
+.cursor { display: inline-block; margin-left: 2px; animation: blink 1s step-start infinite; color: var(--kb-primary); }
 @keyframes blink { 50% { opacity: 0; } }
 .citations { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
-.citations .cap { color: #909399; }
+.citations .cap { color: var(--kb-text-tertiary); }
 .hits { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .badge { margin-top: 6px; }
 .note { margin-top: 6px; }
-.note.el-alert--info { --el-alert-bg-color: #f4f4f5; }
-.input-row { display: flex; gap: 8px; align-items: flex-end; padding-top: 10px; border-top: 1px solid #f0f0f0; }
+.note.el-alert--info { --el-alert-bg-color: var(--kb-bg-subtle); }
+.input-row { display: flex; gap: 8px; align-items: flex-end; padding-top: 10px; border-top: 1px solid var(--kb-border); }
 .input-row .el-button { flex-shrink: 0; }
 </style>
