@@ -844,9 +844,9 @@ git commit -m "style(web): 评审/通知/订阅三页统一页头卡片筛选规
 - SettingsView（qa-wiring 不涉及；无模板正则，但 `data-test="create-token"/"token-${t.id}"/"revoke-${t.id}"/"token-dialog"/"token-plain"/"copy-token"/"close-dialog"` 全保留）。
 - UserManageView：`style="width: 160px"` 的角色 select 在 dialog 内，迁 scoped；`data-test` 无（该页无钩子），script 校验函数不动。
 
-- [ ] **Step 1: ProductManageView**——根布局 `style="display:flex; gap:32px; flex-wrap:wrap"` 迁 scoped `.manage-cols { display: flex; gap: var(--kb-space-7); flex-wrap: wrap; }`；两列容器 `style="flex:1; min-width:380px"` 迁 `.col { flex: 1; min-width: 380px; }`；每列包 `.kb-card`；`<h3>产品</h3>`/`<h3>用户</h3>` 换 `.section-title`（scoped 同 Task 6 Step 3 定义）；页首加 `<PageHeader title="产品管理" />`；inline 表单 `style="margin-top: 16px"` 迁 `.form-gap { margin-top: var(--kb-space-4); }`；script 与 `ProjectFormDialog` 用法不动。
+- [x] **Step 1: ProductManageView**——根布局 `style="display:flex; gap:32px; flex-wrap:wrap"` 迁 scoped `.manage-cols { display: flex; gap: var(--kb-space-7); flex-wrap: wrap; }`；两列容器 `style="flex:1; min-width:380px"` 迁 `.col { flex: 1; min-width: 380px; }`；每列包 `.kb-card`；`<h3>产品</h3>`/`<h3>用户</h3>` 换 `.section-title`（scoped 同 Task 6 Step 3 定义）；页首加 `<PageHeader title="产品管理" />`；inline 表单 `style="margin-top: 16px"` 迁 `.form-gap { margin-top: var(--kb-space-4); }`；script 与 `ProjectFormDialog` 用法不动。
 
-- [ ] **Step 2: UserManageView**——`.head`（h3 + 搜索框 + flex 占位 + 添加按钮）换 PageHeader：搜索框移出页头、与表格之间形成 `.kb-filters` 行（`style="width: 220px"` 迁 `.f-search { width: 220px; }`），「添加用户」按钮进 actions slot：
+- [x] **Step 2: UserManageView**——`.head`（h3 + 搜索框 + flex 占位 + 添加按钮）换 PageHeader：搜索框移出页头、与表格之间形成 `.kb-filters` 行（`style="width: 220px"` 迁 `.f-search { width: 220px; }`），「添加用户」按钮进 actions slot：
 
 ```vue
 <PageHeader title="用户管理">
@@ -861,14 +861,14 @@ git commit -m "style(web): 评审/通知/订阅三页统一页头卡片筛选规
 
 表格 `style="margin-top: 12px"` 移除、表格包 `.kb-card`；info alert 的 `style="margin-bottom: 10px"` 迁 scoped；dialog 内 select 定宽迁 scoped 类。scoped 的 `.head` 规则删除。
 
-- [ ] **Step 3: SettingsView**——`.head` 换 PageHeader（`create-token` 按钮进 actions）；令牌列表包 `.kb-card`；scoped 色值：`.item` 的 `#f0f0f0`→`var(--kb-border)`、`.time` 的 `#909399`→`var(--kb-text-tertiary)`、`.token-plain` 的 `#f5f7fa`→`var(--kb-bg-subtle)` 与 `border-radius: 4px`→`var(--kb-radius-sm)`；行内 `<span style="flex: 1">` 迁 `.spacer { flex: 1; }` scoped 类；alert 与 dialog 内的 margin 内联迁 scoped；`data-test` 全保留、script 不动。
+- [x] **Step 3: SettingsView**——`.head` 换 PageHeader（`create-token` 按钮进 actions）；令牌列表包 `.kb-card`；scoped 色值：`.item` 的 `#f0f0f0`→`var(--kb-border)`、`.time` 的 `#909399`→`var(--kb-text-tertiary)`、`.token-plain` 的 `#f5f7fa`→`var(--kb-bg-subtle)` 与 `border-radius: 4px`→`var(--kb-radius-sm)`；行内 `<span style="flex: 1">` 迁 `.spacer { flex: 1; }` scoped 类；alert 与 dialog 内的 margin 内联迁 scoped；`data-test` 全保留、script 不动。
 
 - [ ] **Step 4: 验证**
 
 Run: `pnpm --filter @kb/web build`
 Expected: 成功。（这三个视图没有专属 wiring spec——构建期 vue-tsc 是其模板/props 唯一自动化防线；全量测试在 Task 16 收口，`data-test` 保真由本任务步骤约束。）
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit（产品/用户/设置）**
 
 ```bash
 git add apps/web/src/views/ProductManageView.vue apps/web/src/views/UserManageView.vue apps/web/src/views/SettingsView.vue
