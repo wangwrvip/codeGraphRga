@@ -4,8 +4,8 @@
 
 ### Requirement: 项目详情页评审配置入口
 
-项目详情页管理卡（admin 与项目管理员可见）提供评审触发与时限的配置入口，替代此前
-API-only 的管理方式；后端语义不变（`PATCH /admin/projects/:id`）。
+项目详情页管理卡（admin 与项目管理员可见）MUST 提供评审触发与时限的配置入口，替代此前
+API-only 的管理方式；后端语义 MUST 保持不变（`PATCH /admin/projects/:id`）。
 
 #### Scenario: 管理员开启自动评审
 
