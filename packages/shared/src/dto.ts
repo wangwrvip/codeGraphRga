@@ -69,6 +69,17 @@ export interface NotifyJobData {
     link: string | null;
     level: NotifyLevel;
   };
+  /**
+   * 任意地址直发（review-result-email-report）：存在时 worker 把 `title`/`body` 经该项目的
+   * email 渠道**直接发到 address**——收件人不是平台用户（规则推导邮箱），不查偏好/订阅、
+   * 不写提交者站内信。与 `direct` 互斥，`email` 优先（api 侧两条路径分流构造，不会同给）；
+   * 无 email 渠道或发送失败由 worker 降级 admin 站内信 + 审计，不静默丢。
+   */
+  email?: {
+    address: string;
+    title: string;
+    body: string;
+  };
 }
 /**
  * 建评审批次载荷。
