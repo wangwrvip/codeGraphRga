@@ -1163,7 +1163,7 @@ git commit -m "style(web): 时间线/表单弹窗/空态/影响面板令牌化"
 
 **必保行为：** script（login 提交、错误提示、跳转 `/`）不动；登录页无侧栏由 `showShell` 保证（Task 3 已做）。
 
-- [ ] **Step 1: 重写模板与样式（script 原样）**
+- [x] **Step 1: 重写模板与样式（script 原样）**
 
 ```vue
 <template>
@@ -1221,12 +1221,12 @@ git commit -m "style(web): 时间线/表单弹窗/空态/影响面板令牌化"
 
 原模板 4 处内联 style（外层布局、卡片宽、h2 margin、按钮宽）全部消除。
 
-- [ ] **Step 2: 验证**
+- [x] **Step 2: 验证**
 
 Run: `pnpm --filter @kb/web build && pnpm test:unit`
 Expected: build 成功；全量单测全绿（阶段 4 收口回归）。
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add apps/web/src/views/LoginView.vue
