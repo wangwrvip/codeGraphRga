@@ -1,3 +1,0 @@
-{"sequence":1,"timestamp":"2026-09-29T23:45:53.812Z","type":"run_started","runId":"038e9888-573e-4a22-830a-57ca65f469b4","data":{"skill":"comet-classic","skillVersion":"1","skillHash":"9bd4ffab011ae18aef91dc0db336ffc12d454b513229178c15b8b75d50930ba1"}}
-{"sequence":2,"timestamp":"2026-09-29T23:45:53.812Z","type":"state_migrated","runId":"038e9888-573e-4a22-830a-57ca65f469b4","data":{"kind":"classic","migrationVersion":1,"profile":"tweak","source":"pre-migration"}}
-{"sequence":3,"timestamp":"2026-09-29T23:45:53.861Z","type":"state_transitioned","runId":"038e9888-573e-4a22-830a-57ca65f469b4","data":{"kind":"classic","fromStep":"tweak.open","toStep":"tweak.build.execute","event":"open-complete","phase":"open","source":"comet-guard"}}
