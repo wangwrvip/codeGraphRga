@@ -887,16 +887,16 @@ git commit -m "style(web): 产品/用户/设置三页统一页头卡片表单规
 - `data-test="qa-project"/"qa-new-session"/"qa-session-…"/"qa-flow"/"qa-answer-…"/"qa-input"/"qa-send"` 全保留
 - script 的 view-model import（createTurn/applyEvent/displayTitle）不动
 
-- [ ] **Step 1: SearchView**——h2 换 `<PageHeader title="代码检索" />`；检索控件行 `style="display:flex; gap:12px; …"` 换 `.kb-filters`（select `width:240px` 迁 `.f-project`、input `width:320px` 迁 `.f-query`）；tabs 的 `style="margin-top: 8px"` 迁 `.tabs-gap { margin-top: var(--kb-space-2); }`；结果 `ul.hits` 包 `.kb-card`；scoped 色值：`.hits li` 的 `#f0f0f0`→`var(--kb-border)`、`.loc` 的 `#888`→`var(--kb-text-tertiary)`、`.name` 链接色→`var(--kb-link)`、`border-radius: 4px`→`var(--kb-radius-sm)`；空态 `el-empty` 保留（置卡片内居中：包一层 `.kb-card`）。
+- [x] **Step 1: SearchView**——h2 换 `<PageHeader title="代码检索" />`；检索控件行 `style="display:flex; gap:12px; …"` 换 `.kb-filters`（select `width:240px` 迁 `.f-project`、input `width:320px` 迁 `.f-query`）；tabs 的 `style="margin-top: 8px"` 迁 `.tabs-gap { margin-top: var(--kb-space-2); }`；结果 `ul.hits` 包 `.kb-card`；scoped 色值：`.hits li` 的 `#f0f0f0`→`var(--kb-border)`、`.loc` 的 `#888`→`var(--kb-text-tertiary)`、`.name` 链接色→`var(--kb-link)`、`border-radius: 4px`→`var(--kb-radius-sm)`；空态 `el-empty` 保留（置卡片内居中：包一层 `.kb-card`）。
 
-- [ ] **Step 2: QaView**——页首加 `<PageHeader title="问答" />`（在 `.qa` 布局之上，根改两段结构：`.kb-page` 包 PageHeader + `.qa` 主体）；侧栏会话面板与对话主区分别包 `.kb-card`；侧栏顶部 select 的 `style="width: 100%"` 迁 `.side :deep(.el-select) { width: 100%; }` 或作用于根的 scoped 类；「新建会话」按钮 `style="width: 100%; margin-top: 8px"` 迁 `.new-session { width: 100%; margin-top: var(--kb-space-2); }`；scoped 色值按映射表：`.session:hover` 的 `#f5f7fa`→`var(--kb-bg-subtle)`、`.session.active` 的 `#ecf5ff`→`var(--kb-primary-light-9)`、`.bubble` 的 `#ecf5ff`→`var(--kb-primary-light-9)` 与 `border-radius: 10px…`→`var(--kb-radius-md) var(--kb-radius-md) var(--kb-radius-sm) var(--kb-radius-md)`、`.cursor` 的 `#409eff`→`var(--kb-primary)`、`.citations .cap` 的 `#909399`→`var(--kb-text-tertiary)`、`.note.el-alert--info` 的 `--el-alert-bg-color: #f4f4f5`→`var(--kb-bg-subtle)`、`.input-row` 的 `#f0f0f0`→`var(--kb-border)`。引用链接两条 `router-link` 与流式要素逐字保留。
+- [x] **Step 2: QaView**——页首加 `<PageHeader title="问答" />`（在 `.qa` 布局之上，根改两段结构：`.kb-page` 包 PageHeader + `.qa` 主体）；侧栏会话面板与对话主区分别包 `.kb-card`；侧栏顶部 select 的 `style="width: 100%"` 迁 `.side :deep(.el-select) { width: 100%; }` 或作用于根的 scoped 类；「新建会话」按钮 `style="width: 100%; margin-top: 8px"` 迁 `.new-session { width: 100%; margin-top: var(--kb-space-2); }`；scoped 色值按映射表：`.session:hover` 的 `#f5f7fa`→`var(--kb-bg-subtle)`、`.session.active` 的 `#ecf5ff`→`var(--kb-primary-light-9)`、`.bubble` 的 `#ecf5ff`→`var(--kb-primary-light-9)` 与 `border-radius: 10px…`→`var(--kb-radius-md) var(--kb-radius-md) var(--kb-radius-sm) var(--kb-radius-md)`、`.cursor` 的 `#409eff`→`var(--kb-primary)`、`.citations .cap` 的 `#909399`→`var(--kb-text-tertiary)`、`.note.el-alert--info` 的 `--el-alert-bg-color: #f4f4f5`→`var(--kb-bg-subtle)`、`.input-row` 的 `#f0f0f0`→`var(--kb-border)`。引用链接两条 `router-link` 与流式要素逐字保留。
 
-- [ ] **Step 3: 验证**
+- [x] **Step 3: 验证（检索/问答）**
 
 Run: `pnpm vitest run apps/web/src/qa-wiring.spec.ts apps/web/src/views/qa-view-model.spec.ts && pnpm --filter @kb/web build`
 Expected: PASS；build 成功。
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit（检索/问答）**
 
 ```bash
 git add apps/web/src/views/SearchView.vue apps/web/src/views/QaView.vue
