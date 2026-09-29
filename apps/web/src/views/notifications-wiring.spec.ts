@@ -43,8 +43,9 @@ describe('订阅设置页与通知中心接线', () => {
 
   it('导航挂两条新路由（订阅设置与通知），通知带 el-badge 角标', () => {
     expect(appSrc).toMatch(/<el-badge\b/);
-    expect(appSrc).toMatch(/to="\/notifications"/);
-    expect(appSrc).toMatch(/to="\/settings\/subscriptions"/);
+    // 布局壳改 el-menu router 模式后，路由入口由 to= 迁为 index=（意图不变：菜单挂这两条路由）
+    expect(appSrc).toMatch(/index="\/notifications"/);
+    expect(appSrc).toMatch(/index="\/settings\/subscriptions"/);
   });
 
   it('路由表含 /notifications 与 /settings/subscriptions，且都不被 /browse 通配吃掉', () => {

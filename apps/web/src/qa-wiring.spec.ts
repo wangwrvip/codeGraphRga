@@ -119,7 +119,7 @@ describe('问答页（QaView）接线', () => {
   });
 
   it('导航挂「问答」入口（App.vue）', () => {
-    expect(appSrc).toMatch(/to="\/qa"/);
+    expect(appSrc).toMatch(/index="\/qa"/);
   });
 
   it('QaView.vue 两处对话行取尾都有 undefined 守卫（T10 审查 I-1：空 turns 上不得抛 TypeError）', () => {

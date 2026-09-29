@@ -1,32 +1,52 @@
 <template>
-  <el-container style="min-height: 100vh">
-    <el-header v-if="showNav" style="display: flex; align-items: center; gap: 24px; border-bottom: 1px solid #eee">
-      <b>产品代码知识库</b>
-      <router-link to="/">项目</router-link>
-      <router-link to="/search">检索</router-link>
-      <router-link to="/qa">问答</router-link>
-      <router-link to="/reviews">评审</router-link>
-      <router-link to="/settings/subscriptions">订阅设置</router-link>
-      <router-link to="/settings">个人设置</router-link>
-      <router-link to="/notifications">
-        <!-- 未读角标：与通知中心列表同源（服务端 unread 是全量未读数，不随 unreadOnly 筛选变） -->
-        <el-badge :value="unread" :hidden="!unread" :max="99" data-test="nav-unread">通知</el-badge>
-      </router-link>
-      <router-link v-if="isAdmin" to="/products">产品管理</router-link>
-      <router-link v-if="isAdmin" to="/users">用户管理</router-link>
-      <span style="flex: 1"></span>
-      <el-button link @click="logout">退出</el-button>
-    </el-header>
-    <el-main>
-      <!-- 只缓存评审列表：从评审详情返回时保留页码/过滤条件（滚动还原由 router 的
-           scrollBehavior savedPosition 负责）。其余视图（Browse/Search 等重状态页）不缓存。
-           include 按组件名匹配，ReviewListView 用 defineOptions 显式命名。 -->
-      <router-view v-slot="{ Component }">
-        <keep-alive :include="['ReviewListView']">
-          <component :is="Component" />
-        </keep-alive>
-      </router-view>
-    </el-main>
+  <el-container class="kb-shell">
+    <el-aside v-if="showShell" class="kb-aside" width="232px">
+      <div class="kb-brand"><span class="kb-brand__mark">◆</span><span>产品代码知识库</span></div>
+      <el-menu router :default-active="activeMenu" class="kb-menu">
+        <el-menu-item-group title="总览">
+          <el-menu-item index="/">项目</el-menu-item>
+        </el-menu-item-group>
+        <el-menu-item-group title="知识库">
+          <el-menu-item index="/search">检索</el-menu-item>
+          <el-menu-item index="/qa">问答</el-menu-item>
+        </el-menu-item-group>
+        <el-menu-item-group title="协作">
+          <el-menu-item index="/reviews">评审</el-menu-item>
+          <el-menu-item index="/notifications">
+            <span class="kb-menu__label">通知</span>
+            <!-- 未读角标：与通知中心列表同源（服务端 unread 是全量未读数，不随 unreadOnly 筛选变） -->
+            <el-badge :value="unread" :hidden="!unread" :max="99" data-test="nav-unread" />
+          </el-menu-item>
+        </el-menu-item-group>
+        <el-menu-item-group title="设置">
+          <el-menu-item index="/settings/subscriptions">订阅设置</el-menu-item>
+          <el-menu-item index="/settings">个人设置</el-menu-item>
+        </el-menu-item-group>
+        <el-menu-item-group v-if="isAdmin" title="管理">
+          <el-menu-item index="/products">产品管理</el-menu-item>
+          <el-menu-item index="/users">用户管理</el-menu-item>
+        </el-menu-item-group>
+      </el-menu>
+      <div class="kb-aside-footer">
+        <span class="kb-aside-footer__user">
+          {{ username }}
+          <el-tag size="small" :type="isAdmin ? 'danger' : 'info'">{{ isAdmin ? '管理员' : '用户' }}</el-tag>
+        </span>
+        <el-button link @click="logout">退出</el-button>
+      </div>
+    </el-aside>
+    <el-container>
+      <el-main>
+        <!-- 只缓存评审列表：从评审详情返回时保留页码/过滤条件（滚动还原由 router 的
+             scrollBehavior savedPosition 负责）。其余视图（Browse/Search 等重状态页）不缓存。
+             include 按组件名匹配，ReviewListView 用 defineOptions 显式命名。 -->
+        <router-view v-slot="{ Component }">
+          <keep-alive :include="['ReviewListView']">
+            <component :is="Component" />
+          </keep-alive>
+        </router-view>
+      </el-main>
+    </el-container>
   </el-container>
 </template>
 
@@ -35,15 +55,23 @@ import { computed, ref, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, fetchNotifications } from './api';
 import { authState, ensureAuthState } from './auth-state';
+import { resolveActiveMenu } from './nav';
 
 const route = useRoute();
 const router = useRouter();
-const showNav = computed(() => route.path !== '/login');
+/** 登录页脱离壳层：整个侧栏不渲染（原 showNav 的语义扩展，web-nav-shell spec「登录页无导航」） */
+const showShell = computed(() => route.path !== '/login');
 const isAdmin = ref(false);
+const username = ref('');
 const unread = ref(0);
+/** 菜单当前项：动态路由归一到入口菜单（nav.ts 纯函数，单测见 nav.spec.ts）；EP menu 对 default-active 响应式更新 */
+const activeMenu = computed(() => resolveActiveMenu(route.path));
 
 watchEffect(() => {
-  if (route.path !== '/login') void ensureAuthState().then(() => { isAdmin.value = authState.role === 'admin'; });
+  if (route.path !== '/login') void ensureAuthState().then(() => {
+    isAdmin.value = authState.role === 'admin';
+    username.value = authState.username;
+  });
 });
 
 /**
