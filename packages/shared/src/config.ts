@@ -5,6 +5,8 @@ import {
   AI_CONTEXT_DEFAULT_BUDGET,
   AI_DIFF_DEFAULT_BUDGET,
   AI_IMPACT_DEFAULT_BUDGET,
+  AI_OUTPUT_DEFAULT_BUDGET_TOKENS,
+  AI_REQUEST_DEFAULT_TIMEOUT_MS,
   LLM_DEFAULT_MAX_TOKENS,
   NOTIFY_MAX_REVS_PER_MESSAGE,
   REVIEW_DEFAULT_TIMEOUT_HOURS,
@@ -48,7 +50,7 @@ export interface PlatformConfig {
   watch: { defaultIntervalSec: number; maxProjectsPerTick: number; wakeTickSec: number };
   notify: { maxRevsPerMessage: number };
   review: { defaultTimeoutHours: number };
-  ai: { contextBudget: number; diffBudget: number; impactBudget: number };
+  ai: { contextBudget: number; diffBudget: number; impactBudget: number; outputBudgetTokens: number; requestTimeoutMs: number };
   /** baseUrl 存 OpenAI 兼容的原始根，不带 /v1；/v1 由 LLM 适配层拼接 */
   llm: { baseUrl?: string; apiKey?: string; model?: string; maxTokens: number };
   claude: { proxy?: string; binary: string };
@@ -86,6 +88,16 @@ function budgetFromEnv(raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw.trim() === '') return fallback;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/**
+ * **严格正数**的数值 env 兜底：在 `budgetFromEnv` 口径上再排除 0——初审输出预算与请求超时
+ * 没有「0 = 合法关闭」的语义（预算 0 = 初审必空转，超时 0 = 请求必超时），非正数一律回退
+ * 默认（delta spec 场景「未配置时行为不变」：未设或非正整数 ⇒ 行为与引入前一致）。
+ */
+function positiveFromEnv(raw: string | undefined, fallback: number): number {
+  const n = budgetFromEnv(raw, fallback);
+  return n > 0 ? n : fallback;
 }
 
 /**
@@ -148,6 +160,10 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
       contextBudget: budgetFromEnv(process.env.KB_AI_CONTEXT_BUDGET, AI_CONTEXT_DEFAULT_BUDGET),
       diffBudget: budgetFromEnv(process.env.KB_AI_DIFF_BUDGET, AI_DIFF_DEFAULT_BUDGET),
       impactBudget: budgetFromEnv(process.env.KB_AI_IMPACT_BUDGET, AI_IMPACT_DEFAULT_BUDGET),
+      // 初审输出预算与请求超时（ai-output-budget-env）：非法值回退默认 = 行为与引入前一致；
+      // 与三个段落预算不同，这两个键没有「0 = 关闭」语义，故走 positiveFromEnv
+      outputBudgetTokens: positiveFromEnv(process.env.KB_AI_OUTPUT_BUDGET_TOKENS, AI_OUTPUT_DEFAULT_BUDGET_TOKENS),
+      requestTimeoutMs: positiveFromEnv(process.env.KB_AI_REQUEST_TIMEOUT_MS, AI_REQUEST_DEFAULT_TIMEOUT_MS),
     },
     llm: {
       // 存 OpenAI 兼容的原始根（如 https://opencode.ai/zen/go），不带 /v1——/v1 由 LLM 适配层拼接

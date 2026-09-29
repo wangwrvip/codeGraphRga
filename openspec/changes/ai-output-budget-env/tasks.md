@@ -3,7 +3,7 @@
 ## 1. shared 层配置面
 
 - [x] 1.1 `packages/shared/src/constants.ts` 新增 `AI_OUTPUT_DEFAULT_BUDGET_TOKENS = 2000`、`AI_REQUEST_DEFAULT_TIMEOUT_MS = 300_000`（含实测风险注释）
-- [ ] 1.2 `packages/shared/src/config.ts` `ai` 段新增 `outputBudgetTokens` / `requestTimeoutMs`（`budgetFromEnv` 读 `KB_AI_OUTPUT_BUDGET_TOKENS` / `KB_AI_REQUEST_TIMEOUT_MS`）并补 `PlatformConfig` 类型
+- [x] 1.2 `packages/shared/src/config.ts` `ai` 段新增 `outputBudgetTokens` / `requestTimeoutMs`（`budgetFromEnv` 读 `KB_AI_OUTPUT_BUDGET_TOKENS` / `KB_AI_REQUEST_TIMEOUT_MS`）并补 `PlatformConfig` 类型
 
 ## 2. worker 接线
 

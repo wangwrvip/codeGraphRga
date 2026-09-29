@@ -21,7 +21,10 @@ env KB_AI_OUTPUT_BUDGET_TOKENS / KB_AI_REQUEST_TIMEOUT_MS
   `AI_REQUEST_DEFAULT_TIMEOUT_MS = 300_000`（默认值入词汇表，与既有 AI_* 默认同排；
   `llm-rag.reviewer.ts` 原地两个常量改为从 deps 回退，注释保留实测记录）
 - `packages/shared/src/config.ts`：`ai` 段加 `outputBudgetTokens` / `requestTimeoutMs`，
-  均走 `budgetFromEnv`（正整数或回退默认，与既有预算同校验口径；超时单位 ms，数值语义一致）
+  均走 `budgetFromEnv` 口径上的严格正数变体 `positiveFromEnv`（正整数或回退默认，与既有预算
+  同校验口径；超时单位 ms，数值语义一致）。0 在段落预算里是「合法关闭」，但对这两个键没有
+  合法语义（预算 0 = 初审必空转、超时 0 = 请求必超时），故非正数（含 0）一律回退默认——
+  与 delta spec 场景「未配置时行为不变」的非正整数口径对齐
 - `llm-rag.reviewer.ts` deps 增可选字段 `outputBudgetTokens?: number; requestTimeoutMs?: number`，
   `?? 默认常量` 回退——**既有单测构造形态不变**（`impactBudget` 引入时的先例）
 - `ops/docker-compose.yml` worker 段：`KB_AI_OUTPUT_BUDGET_TOKENS: "${...:-2000}"`、
