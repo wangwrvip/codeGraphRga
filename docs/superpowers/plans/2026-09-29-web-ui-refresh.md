@@ -916,7 +916,7 @@ git commit -m "style(web): 检索/问答页按新规范美化（结果区、会�
 - 模板：`v-if="canManage" class="ai-settings"`（**类名 `ai-settings` 不可改**）、`<ProjectFileTree` 带 `:project-id="p.id"`、`<SyncEventTimeline`、`trigger('sync')`、`评审人设置` 文案、`个提交`、`← 项目首页` 若有
 - script：`page: 1, pageSize: 1` 取最新提交、`page.items[0]`、`historyUrl`、模板内 `/history/${p.value?.productSlug`、`svnUrl`、`workdir`、`updateProjectDefaultReviewers(Number(id)`、`getReviewRoutes(Number(id))`、`putReviewRoutes(Number(id)`、`searchAccessUsers`、`response?.data?.message`
 
-- [ ] **Step 1: 页头与分区卡片化**——`.head`（h2 + 两个 tag + 两个 StatusBadge）换 PageHeader，tag 与徽章进 actions：
+- [x] **Step 1: 页头与分区卡片化**——`.head`（h2 + 两个 tag + 两个 StatusBadge）换 PageHeader，tag 与徽章进 actions：
 
 ```vue
 <PageHeader :title="p.name">
@@ -930,7 +930,7 @@ git commit -m "style(web): 检索/问答页按新规范美化（结果区、会�
 
 `.repo-layout` 左右分栏保留；左列 `.repo-main`（最新提交行 + 文件树）与右列 `.repo-side`（项目资料 descriptions、`canManage` 管理操作、同步时间线）各自包 `.kb-card`（右列可拆多张卡片：项目资料一张、管理区一张、`SyncEventTimeline` 一张）。`.head` 的 `style="margin: 0"` 随替换消失；`style="margin-top: 12px"`（errorMsg alert、canManage 区、el-collapse）迁 scoped `.gap { margin-top: var(--kb-space-3); }`；`style="display:flex; flex-wrap:wrap; gap:6px"` 迁 `.chip-row`；`style="margin-top: 6px/4px/8px"` 的 ai-settings 内行迁 `.row-gap-sm/.row-gap-xs`；select/input 定宽 `170px/200px/220px/90px` 迁 scoped 类。
 
-- [ ] **Step 2: scoped 样式令牌化**（对 `<style scoped>` 中含色值的行逐行替换）：
+- [x] **Step 2: scoped 样式令牌化**（对 `<style scoped>` 中含色值的行逐行替换）：
   - `.latest-commit`：`border: 1px solid #eee`→`var(--kb-border)`；`border-radius: 4px 4px 0 0`→`var(--kb-radius-lg) var(--kb-radius-lg) 0 0`；`background: #f7f8fa`→`var(--kb-bg-subtle)`
   - `.latest-commit .msg`：`color: #57606a`→`var(--kb-text-secondary)`；`:hover` 的 `#0969da`→`var(--kb-link)`
   - `.commits-link`：`#0969da`→`var(--kb-link)`
@@ -939,12 +939,12 @@ git commit -m "style(web): 检索/问答页按新规范美化（结果区、会�
   - `.ai-settings .loc`：`#999`→`var(--kb-text-tertiary)`
   - `.tree-box`：`#eee`→`var(--kb-border)`；`border-radius: 0 0 4px 4px`→`0 0 var(--kb-radius-lg) var(--kb-radius-lg)`
 
-- [ ] **Step 3: 验证**
+- [x] **Step 3: 验证**
 
 Run: `pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts apps/web/src/views/project-reviewer-settings-wiring.spec.ts && pnpm --filter @kb/web build`
 Expected: 全 PASS；build 成功。
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add apps/web/src/views/ProjectDetailView.vue
