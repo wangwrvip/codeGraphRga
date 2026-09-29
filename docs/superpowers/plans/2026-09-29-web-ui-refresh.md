@@ -963,7 +963,7 @@ git commit -m "style(web): 项目详情页——页头 + 分区卡片 + 令牌�
 - ReviewFilesPanel（project-browse-wiring）：`<TreeIcon kind="dir" />`、`<TreeIcon kind="file" />` 逐字保留；文件树缩进动态内联 `:style="{ paddingLeft: 8 + row.depth * 14 + 'px' }"` **保留并加注释**（布局语义、无令牌可表达）
 - ReviewCommentList：`style="width: 100%"`（路径输入）与 `style="width: 110px"`（行号输入）迁 scoped
 
-- [ ] **Step 1: ReviewDetailView**——`.head`（返回按钮 + h2 + revision/状态 tag + 表态按钮组/原因）换 PageHeader：返回按钮与 tag 进 actions（返回按钮放 actions 首位）：
+- [x] **Step 1: ReviewDetailView**——`.head`（返回按钮 + h2 + revision/状态 tag + 表态按钮组/原因）换 PageHeader：返回按钮与 tag 进 actions（返回按钮放 actions 首位）：
 
 ```vue
 <PageHeader title="评审详情">
@@ -985,16 +985,16 @@ git commit -m "style(web): 项目详情页——页头 + 分区卡片 + 令牌�
 
 左右分栏（文件清单 + 评论区）保留并各自包 `.kb-card`；`.head` 内 `<span style="flex: 1">` 删除；opError alert 的 `style="margin-top: 6px"` 迁 scoped；scoped 色值：`.section-title`/`.ai-bar-label`/`.anchor-hint` 的 `#57606a`→`var(--kb-text-secondary)`、ai 条 `border: 1px solid #eee`→`var(--kb-border)`、`border-radius: 4px`→`var(--kb-radius-sm)`、`background: #f7f8fa`→`var(--kb-bg-subtle)`、`.loc` 的 `#999`→`var(--kb-text-tertiary)`、`.composer` 的 `#dcdfe6`→`var(--kb-border)`。
 
-- [ ] **Step 2: ReviewFilesPanel**——scoped 色值按映射表：`.sum`/`.dirname` 的 `#57606a`→`var(--kb-text-secondary)`、`.add` 的 `#1a7f37`→`var(--kb-success-text)`、`.del` 的 `#cf222e`→`var(--kb-danger-text)`、`.rfp-list` 的 `#eee`→`var(--kb-border)` 与 `border-radius: 4px`→`var(--kb-radius-sm)`、行 `#f2f3f5`→`var(--kb-border)`、`.rfp-row:hover` 的 `#f7f8fa`→`var(--kb-bg-subtle)`、`.rfp-row.active` 的 `#eaf3ff`→`var(--kb-primary-light-9)`、`.twist` 的 `#6e7781`→`var(--kb-text-secondary)`、`.badge` 的 `#9a6700`/`#fff8c5`→`var(--kb-hl-text)`/`var(--kb-hl-bg)`、`.browse` 的 `#0969da`→`var(--kb-link)`、`.rfp-none`/`.rfp-more` 的 `#aaa`→`var(--kb-text-tertiary)`；超限提示 alert 的 `style="margin-bottom: 6px"` 迁 scoped。两处 TreeIcon 与缩进 `:style` 逐字保留（`:style` 上方加注释 `<!-- 文件树缩进：随深度动态计算的布局值，无令牌可表达，允许的内联豁免 -->`）。
+- [x] **Step 2: ReviewFilesPanel**——scoped 色值按映射表：`.sum`/`.dirname` 的 `#57606a`→`var(--kb-text-secondary)`、`.add` 的 `#1a7f37`→`var(--kb-success-text)`、`.del` 的 `#cf222e`→`var(--kb-danger-text)`、`.rfp-list` 的 `#eee`→`var(--kb-border)` 与 `border-radius: 4px`→`var(--kb-radius-sm)`、行 `#f2f3f5`→`var(--kb-border)`、`.rfp-row:hover` 的 `#f7f8fa`→`var(--kb-bg-subtle)`、`.rfp-row.active` 的 `#eaf3ff`→`var(--kb-primary-light-9)`、`.twist` 的 `#6e7781`→`var(--kb-text-secondary)`、`.badge` 的 `#9a6700`/`#fff8c5`→`var(--kb-hl-text)`/`var(--kb-hl-bg)`、`.browse` 的 `#0969da`→`var(--kb-link)`、`.rfp-none`/`.rfp-more` 的 `#aaa`→`var(--kb-text-tertiary)`；超限提示 alert 的 `style="margin-bottom: 6px"` 迁 scoped。两处 TreeIcon 与缩进 `:style` 逐字保留（`:style` 上方加注释 `<!-- 文件树缩进：随深度动态计算的布局值，无令牌可表达，允许的内联豁免 -->`）。
 
-- [ ] **Step 3: ReviewCommentList**——两个输入框定宽迁 scoped 类；scoped 色值：`.group`/`.form`/`.item`/`.anchor-row` 的 `#eee`→`var(--kb-border)`、`border-radius: 4px`→`var(--kb-radius-sm)`、`.hint`/`.time`/`.anchor` 的 `#999`/`#57606a`→`var(--kb-text-tertiary)`/`var(--kb-text-secondary)`、`.none` 的 `#aaa`→`var(--kb-text-tertiary)`、`.item.ai` 的 `#e6a23c`→`var(--el-color-warning)`。
+- [x] **Step 3: ReviewCommentList**——两个输入框定宽迁 scoped 类；scoped 色值：`.group`/`.form`/`.item`/`.anchor-row` 的 `#eee`→`var(--kb-border)`、`border-radius: 4px`→`var(--kb-radius-sm)`、`.hint`/`.time`/`.anchor` 的 `#999`/`#57606a`→`var(--kb-text-tertiary)`/`var(--kb-text-secondary)`、`.none` 的 `#aaa`→`var(--kb-text-tertiary)`、`.item.ai` 的 `#e6a23c`→`var(--el-color-warning)`。
 
-- [ ] **Step 4: 验证**
+- [x] **Step 4: 验证（评审详情页）**
 
 Run: `pnpm vitest run apps/web/src/views/review-detail-wiring.spec.ts apps/web/src/views/project-browse-wiring.spec.ts && pnpm --filter @kb/web build`
 Expected: 全 PASS；build 成功。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit（评审详情页）**
 
 ```bash
 git add apps/web/src/views/ReviewDetailView.vue apps/web/src/components/ReviewFilesPanel.vue apps/web/src/components/ReviewCommentList.vue
