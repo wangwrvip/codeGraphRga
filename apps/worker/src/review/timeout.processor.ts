@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm';
 import type { ReviewStatus } from '@kb/shared';
+import { logInfo, logWarn } from '@kb/shared';
 import type { NotifyProcessor } from '../notify/notify.processor';
 import { writeAudit } from '../sync/audit';
 
@@ -56,13 +57,14 @@ export class TimeoutProcessor {
     const row = await this.review(reviewId);
     if (!row) {
       // 评审被删（项目删除级联）后延迟任务仍会按时炸出来：这是正常竞态，不是错误
-      console.warn(`[review-timeout] 评审 ${reviewId} 不存在，跳过${escalate ? '升级' : ''}提醒`);
+      logWarn('review-timeout', `评审 ${reviewId} 不存在，跳过${escalate ? '升级' : ''}提醒`);
       return;
     }
     if (TERMINAL.includes(row.status)) return;
 
     if (escalate) {
       if (await this.alreadyEscalated(row.project_id, reviewId)) return;
+      logInfo('review-timeout', `评审超时升级：评审 ${reviewId}（${row.project_name} r${row.revision}）通知 admin`);
       await this.notify.notifyUsers(
         row.project_id,
         await this.adminIds(),
@@ -83,6 +85,10 @@ export class TimeoutProcessor {
     )) as Array<{ user_id: number }>;
     const recipients = pendingRemindRecipients(row.assignee_ids ?? [], voted.map((v) => v.user_id));
     if (recipients.length === 0) return;   // 全员已表态的竞态窗口：静默跳过（终态检查在前兜常态）
+    logInfo(
+      'review-timeout',
+      `评审超时提醒：评审 ${reviewId}（${row.project_name} r${row.revision}）提醒 ${recipients.length} 位未表态评审人`,
+    );
     await this.notify.notifyUsers(
       row.project_id,
       recipients,
@@ -128,7 +134,7 @@ export class TimeoutProcessor {
     try {
       await writeAudit(this.ds, projectId, 'review', 'info', detail);
     } catch (e) {
-      console.warn(`[review-timeout] 项目 ${projectId} 审计未写入：${e instanceof Error ? e.message : String(e)}`);
+      logWarn('review-timeout', `项目 ${projectId} 审计未写入：${e instanceof Error ? e.message : String(e)}`);
     }
   }
 }

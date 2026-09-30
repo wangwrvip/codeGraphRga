@@ -8,7 +8,7 @@
 ## 2. worker AI 链路点位
 
 - [x] 2.1 `apps/worker/src/ai/`：ai-review.processor（run 开始/diff 加载/context 检索/解析/终态）、llm-rag.reviewer（引擎重试）、engine-registry（降级切换/fallback 失败，既有 warn 迁移）、context-provider、ai-review-worker.service（既有 console 迁移 + job 终态失败上下文核对）
-- [ ] 2.2 `apps/worker/src/review/review.processor.ts`：runBatch 开始/结果（created/existing/skipped）、**enqueueAi 触发日志**（reviewId）；timeout.processor 提醒/升级触发日志
+- [x] 2.2 `apps/worker/src/review/review.processor.ts`：runBatch 开始/结果（created/existing/skipped）、**enqueueAi 触发日志**（reviewId）；timeout.processor 提醒/升级触发日志
 
 ## 3. worker 其余链路点位
 

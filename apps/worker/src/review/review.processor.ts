@@ -4,6 +4,8 @@ import type { SvnClient } from '@kb/svn-client';
 import {
   REVIEW_STATUS,
   loadPlatformConfig,
+  logInfo,
+  logWarn,
   reviewTimeoutJobId,
   toProjectRelativePath,
   type AiEngine,
@@ -124,15 +126,22 @@ export class ReviewProcessor {
     batchId: string,
     opts: { manual?: boolean } = {},
   ): Promise<ReviewRunResult> {
+    const startedAt = Date.now();
     const project = await this.project(projectId);
     if (!project) {
-      console.warn(`[review] 项目 ${projectId} 不存在，跳过批次 ${batchId}`);
+      logWarn('review', `项目 ${projectId} 不存在，跳过批次 ${batchId}`);
       return { created: [], existing: [], skipped: true };
     }
     if (!project.auto_review && !opts.manual) {
+      logInfo('review', `评审批次跳过：项目 ${projectId}（${project.name}）未开启自动评审（batchId=${batchId}）`);
       await this.audit(projectId, { reason: 'auto_review_disabled', batchId });
       return { created: [], existing: [], skipped: true };
     }
+    logInfo(
+      'review',
+      `评审批次开始：项目 ${projectId}（${project.name}），${revisions.length} 个 revision` +
+        `（batchId=${batchId}${opts.manual ? '，手动加入' : ''}）`,
+    );
 
     const routes = await this.routes(projectId);
     const created: number[] = [];
@@ -181,6 +190,11 @@ export class ReviewProcessor {
       await this.enqueueAi(project, id);
     }
 
+    logInfo(
+      'review',
+      `评审批次完成：项目 ${projectId} 新建 ${created.length} 条（${created.join(',')}）` +
+        `、已存在 ${existing.length} 条（${existing.join(',')}），耗时 ${Date.now() - startedAt}ms`,
+    );
     return { created, existing, skipped: false };
   }
 
@@ -231,7 +245,14 @@ export class ReviewProcessor {
    * 幂等由上面那条唯一约束保证：只有**真的新建**的评审才会走到这里，重试不会再入队。
    */
   private async enqueueAi(project: ProjectRow, reviewId: number): Promise<void> {
-    if (!this.aiQueue || !project.ai_review_enabled) return;
+    if (!project.ai_review_enabled) return;
+    if (!this.aiQueue) {
+      // 项目开了 AI 但队列没装配（配置不完整）：评审行已是 pending，静默不入队会把
+      // 「初审永远不动」伪装成「初审排队中」，必须留一条线索
+      logWarn('review', `评审 ${reviewId}（项目 ${project.id}）已启用 AI 初审但 ai-review 队列未装配，未入队`);
+      return;
+    }
+    logInfo('review', `触发 AI 初审：评审 ${reviewId}（项目 ${project.id}）已入队 ${AI_REVIEW_JOB_NAME}`);
     await this.aiQueue.add(AI_REVIEW_JOB_NAME, { reviewId }, { removeOnComplete: true });
   }
 
@@ -378,7 +399,7 @@ export class ReviewProcessor {
     try {
       await writeAudit(this.ds, projectId, 'review', 'info', detail);
     } catch (e) {
-      console.warn(`[review] 项目 ${projectId} 审计未写入：${e instanceof Error ? e.message : String(e)}`);
+      logWarn('review', `项目 ${projectId} 审计未写入：${e instanceof Error ? e.message : String(e)}`);
     }
   }
 }
