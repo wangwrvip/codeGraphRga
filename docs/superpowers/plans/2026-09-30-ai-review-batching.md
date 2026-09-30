@@ -912,7 +912,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: `AiBatchSummary`（Task 1，经 api 回传 `review.aiBatch`）；`review-view-model.ts` 现有纯函数导出模式；`review-detail-wiring.spec.ts` 的「源码断言接线」模式（本仓 .vue 组件不做挂载单测，模板由 `vue-tsc` 把守）。
 - Produces: `function aiBatchNotice(batch: AiBatchSummary | null): string | null`（null = 不渲染提示条）。
 
-- [ ] **Step 1: 写失败测试（纯函数文案）**
+- [x] **Step 1: 写失败测试（纯函数文案）**
 
 `apps/web/src/views/review-view-model.spec.ts`：import 区加 `aiBatchNotice` 与 `import type { AiBatchSummary } from '@kb/shared';`，文件尾部追加：
 
@@ -946,12 +946,12 @@ describe('aiBatchNotice（分批评审提示条，ai-review-batching）', () => 
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `pnpm test:unit apps/web/src/views/review-view-model.spec.ts`
 Expected: FAIL（`aiBatchNotice` 未导出）
 
-- [ ] **Step 3: 实现 `aiBatchNotice`**
+- [x] **Step 3: 实现 `aiBatchNotice`**
 
 `apps/web/src/views/review-view-model.ts` 尾部追加：
 
@@ -976,12 +976,12 @@ export function aiBatchNotice(batch: AiBatchSummary | null): string | null {
 
 （文件头部 `@kb/shared` 的类型 import 加 `AiBatchSummary`；该文件现有 import 风格照抄。）
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `pnpm test:unit apps/web/src/views/review-view-model.spec.ts`
 Expected: PASS
 
-- [ ] **Step 5: 类型与视图接线**
+- [x] **Step 5: 类型与视图接线**
 
 1. `apps/web/src/api.ts`：顶部 `@kb/shared` type import 加 `AiBatchSummary`；`ReviewDetail` 接口的 `review` 块在 `aiError` 后加：
 
@@ -1026,7 +1026,7 @@ const aiNotice = computed(() => aiBatchNotice(detail.value?.review.aiBatch ?? nu
 .ai-batch-notice { margin-bottom: var(--kb-space-2); }
 ```
 
-- [ ] **Step 6: 接线断言（wiring spec）**
+- [x] **Step 6: 接线断言（wiring spec）**
 
 `apps/web/src/views/review-detail-wiring.spec.ts`：顶部 readFileSync 处补 `const listSrc = readFileSync(join(__dirname, 'ReviewListView.vue'), 'utf8');`，describe 内追加用例：
 
@@ -1041,7 +1041,7 @@ const aiNotice = computed(() => aiBatchNotice(detail.value?.review.aiBatch ?? nu
 Run: `pnpm test:unit apps/web/src/views/review-detail-wiring.spec.ts`
 Expected: PASS
 
-- [ ] **Step 7: web 构建（vue-tsc 是模板层唯一防线）+ Commit**
+- [x] **Step 7: web 构建（vue-tsc 是模板层唯一防线）+ Commit**
 
 Run: `pnpm -r build`
 Expected: web 的 `vue-tsc --noEmit && vite build` 成功
