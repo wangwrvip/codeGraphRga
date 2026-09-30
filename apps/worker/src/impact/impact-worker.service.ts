@@ -11,6 +11,9 @@ import {
   assertMasterKeyUsable,
   createCredentialCipher,
   loadPlatformConfig,
+  logError,
+  logInfo,
+  logWarn,
   type ImpactJobData,
   type NotifyJobData,
   type ReviewJobData,
@@ -78,8 +81,8 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
       lockDuration: IMPACT_LOCK_MS,
     });
     this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
-    this.worker.on('error', (err) => console.error(`[impact] worker 异常：${err.message}`));
-    console.log(`[impact] 已连接 ${QUEUE_IMPACT}（concurrency=1），下游投递 ${QUEUE_NOTIFY} / ${QUEUE_REVIEW}`);
+    this.worker.on('error', (err) => logError('impact', `worker 异常：${err.message}`));
+    logInfo('impact', `已连接 ${QUEUE_IMPACT}（concurrency=1），下游投递 ${QUEUE_NOTIFY} / ${QUEUE_REVIEW}`);
   }
 
   /**
@@ -93,11 +96,11 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
     const attempts = job.opts.attempts ?? 1;
     const message = err.message.slice(0, 300);
     if (job.attemptsMade < attempts) {
-      console.warn(`[impact] 任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${message}`);
+      logWarn('impact', `任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${message}`);
       return;
     }
     const { projectId, batchId } = (job.data ?? {}) as { projectId?: unknown; batchId?: unknown };
-    console.error(`[impact] 任务 ${job.id} 终态失败（项目 ${String(projectId)} 批次 ${String(batchId)}）：${message}`);
+    logError('impact', `任务 ${job.id} 终态失败（项目 ${String(projectId)} 批次 ${String(batchId)}）：${message}`);
     if (typeof projectId !== 'number') return;
     try {
       await writeAudit(this.ds, projectId, 'watch', 'error', {
@@ -107,7 +110,7 @@ export class ImpactWorkerService implements OnModuleInit, OnModuleDestroy {
       });
     } catch (e) {
       // 失败路径自身再失败不能把 worker 打挂（与 WatchWorkerService/SyncWorkerService 同款兜底）
-      console.error(`[impact] 终态审计写入失败：${String(e)}`);
+      logError('impact', `终态审计写入失败：${String(e)}`);
     }
   }
 

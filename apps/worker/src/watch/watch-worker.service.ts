@@ -9,6 +9,9 @@ import {
   assertMasterKeyUsable,
   createCredentialCipher,
   loadPlatformConfig,
+  logError,
+  logInfo,
+  logWarn,
   writeInboxToAdmins,
   type ImpactJobData,
 } from '@kb/shared';
@@ -51,7 +54,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     // 唤醒键连接独立于 BullMQ 的连接（后者被 blocking 命令长期占用）
     this.redis = new Redis(cfg.redis.port, cfg.redis.host, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
     // 无监听者的 'error' 事件会直接抛出并终止进程：Redis 抖动不该打挂 worker
-    this.redis.on('error', (e: Error) => console.warn(`[watch] Redis 连接异常：${e.message}`));
+    this.redis.on('error', (e: Error) => logWarn('watch', `Redis 连接异常：${e.message}`));
 
     this.watchQueue = new Queue(QUEUE_WATCH, { connection: cfg.redis });
     this.impactQueue = new Queue(QUEUE_IMPACT, { connection: cfg.redis });
@@ -78,11 +81,11 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
       lockDuration: WATCH_LOCK_DURATION_MS, // 与守卫的过期接管同源：超过它就认定持有者已死（见常量注释）
     });
     this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
-    this.worker.on('error', (err) => console.error(`[watch] worker 异常：${err.message}`));
+    this.worker.on('error', (err) => logError('watch', `worker 异常：${err.message}`));
 
     // 启动对账：进程重起后按 DB 全量重建调度（此后每轮 wake-scan tick 还会再对账一次，见 processor）
     await this.scheduler.syncSchedules();
-    console.log(`[watch] 已连接 ${QUEUE_WATCH}（concurrency=1）并完成调度对账`);
+    logInfo('watch', `已连接 ${QUEUE_WATCH}（concurrency=1）并完成调度对账`);
   }
 
   /**
@@ -114,7 +117,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
       [staleBefore],
     )) as [unknown, number];
     const healed = Number(affected) || 0;
-    if (healed > 0) console.warn(`[watch] 启动对账：回收 ${healed} 个卡在 syncing 的项目（上一个进程死在同步中途）`);
+    if (healed > 0) logWarn('watch', `启动对账：回收 ${healed} 个卡在 syncing 的项目（上一个进程死在同步中途）`);
     return healed;
   }
 
@@ -131,14 +134,14 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     if (!job) return;
     const attempts = job.opts.attempts ?? 1;
     if (job.attemptsMade < attempts) {
-      console.warn(`[watch] 任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${err.message}`);
+      logWarn('watch', `任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${err.message}`);
       return;
     }
 
     const { projectId } = (job.data ?? {}) as { projectId?: unknown };
     if (typeof projectId !== 'number') {
       // wake-scan 没有项目维度：只留日志（它的失败会表现为整体监听停滞）
-      console.error(`[watch] 任务 ${job.id} 终态失败（无项目维度）：${err.message}`);
+      logError('watch', `任务 ${job.id} 终态失败（无项目维度）：${err.message}`);
       return;
     }
 
@@ -149,7 +152,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
       const project = await repo.findOne({ where: { id: projectId }, select: { id: true, name: true } });
       // 项目已删：sync_events/notifications 都有外键，写入只会持续报错，且没有收件对象
       if (!project) {
-        console.error(`[watch] 项目 ${projectId} 不存在，跳过终态回写：${message}`);
+        logError('watch', `项目 ${projectId} 不存在，跳过终态回写：${message}`);
         return;
       }
       // 告警幂等闸：同因持续失败会每 tick 给每个 admin 刷一条告警（T3 的 template 现在有 attempts=3，
@@ -179,7 +182,7 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
       await repo.update(projectId, { status: 'error', errorMsg });
       await writeAudit(this.ds, projectId, 'watch', 'error', { phase: 'final', message });
       if (alreadyAlerted) {
-        console.warn(`[watch] 项目 ${projectId} 同因失败重复终态化，跳过站内信：${message}`);
+        logWarn('watch', `项目 ${projectId} 同因失败重复终态化，跳过站内信：${message}`);
         return;
       }
       await writeInboxToAdmins(
@@ -190,10 +193,10 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
         `/projects/${projectId}`,
         'alert',
       );
-      console.error(`[watch] 项目 ${projectId} 提交监听最终失败：${message}`);
+      logError('watch', `项目 ${projectId} 提交监听最终失败：${message}`);
     } catch (e) {
       // 失败路径自身再失败不能把 worker 打挂（与 SyncWorkerService 同款兜底）
-      console.error(`[watch] 终态回写失败：${String(e)}`);
+      logError('watch', `终态回写失败：${String(e)}`);
     }
   }
 

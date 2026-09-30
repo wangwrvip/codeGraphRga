@@ -16,7 +16,7 @@
 
 ## 4. 既有日志全量迁移 + api/mcp
 
-- [ ] 4.1 worker 剩余既有 `console.*` 全量迁移到 logger（含各 worker.service/main.ts 启动行）；核对既有 spec 的 console spy 断言仍命中（tag 在行内保留 `[xx]` 形态）
+- [x] 4.1 worker 剩余既有 `console.*` 全量迁移到 logger（含各 worker.service/main.ts 启动行）；核对既有 spec 的 console spy 断言仍命中（tag 在行内保留 `[xx]` 形态）
 - [ ] 4.2 api：QA 降级三级/缓存命中/429 拒绝、渠道 test 结果补点位，既有 console 迁移（NestJS Logger 文件不动）；mcp：三只读工具调用 stdout 镜像（与审计 detail 白名单同字段）
 
 ## 5. 文档与全量验证

@@ -8,6 +8,9 @@ import {
   createChannels,
   createCredentialCipher,
   loadPlatformConfig,
+  logError,
+  logInfo,
+  logWarn,
   writeInboxToAdmins,
   type ChannelKind,
   type ChannelRow,
@@ -89,8 +92,8 @@ export class NotifyWorkerService implements OnModuleInit, OnModuleDestroy {
       concurrency: 1, // 一个批次内含多渠道重试：并发只会让失败渠道互相放大（也更容易撞渠道侧限流）
     });
     this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
-    this.worker.on('error', (err) => console.error(`[notify] worker 异常：${err.message}`));
-    console.log(`[notify] 已连接 ${QUEUE_NOTIFY}（concurrency=1）`);
+    this.worker.on('error', (err) => logError('notify', `worker 异常：${err.message}`));
+    logInfo('notify', `已连接 ${QUEUE_NOTIFY}（concurrency=1）`);
   }
 
   /**
@@ -105,13 +108,13 @@ export class NotifyWorkerService implements OnModuleInit, OnModuleDestroy {
     if (!job) return;
     const attempts = job.opts.attempts ?? 1;
     if (job.attemptsMade < attempts) {
-      console.warn(`[notify] 任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${err.message}`);
+      logWarn('notify', `任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${err.message}`);
       return;
     }
 
     const { projectId, batchId } = (job.data ?? {}) as { projectId?: unknown; batchId?: unknown };
     if (typeof projectId !== 'number') {
-      console.error(`[notify] 任务 ${job.id} 终态失败（无项目维度）：${err.message}`);
+      logError('notify', `任务 ${job.id} 终态失败（无项目维度）：${err.message}`);
       return;
     }
     const message = err.message.slice(0, 300);
@@ -123,7 +126,7 @@ export class NotifyWorkerService implements OnModuleInit, OnModuleDestroy {
       const project = rows[0];
       // 项目已删：sync_events 有外键、notifications 也没有收件对象，写入只会持续报错
       if (!project) {
-        console.error(`[notify] 项目 ${projectId} 不存在，跳过终态回写：${message}`);
+        logError('notify', `项目 ${projectId} 不存在，跳过终态回写：${message}`);
         return;
       }
       await writeAudit(this.ds, projectId, 'notify', 'error', {
@@ -140,9 +143,9 @@ export class NotifyWorkerService implements OnModuleInit, OnModuleDestroy {
         `/projects/${projectId}`,
         'alert',
       );
-      console.error(`[notify] 项目 ${projectId} 通知投递最终失败：${message}`);
+      logError('notify', `项目 ${projectId} 通知投递最终失败：${message}`);
     } catch (e) {
-      console.error(`[notify] 终态回写失败：${String(e)}`);
+      logError('notify', `终态回写失败：${String(e)}`);
     }
   }
 

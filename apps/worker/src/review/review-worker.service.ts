@@ -9,6 +9,9 @@ import {
   assertMasterKeyUsable,
   createCredentialCipher,
   loadPlatformConfig,
+  logError,
+  logInfo,
+  logWarn,
   type AiReviewJobData,
   type ReviewJobData,
   type ReviewTimeoutJobData,
@@ -90,18 +93,18 @@ export class ReviewWorkerService implements OnModuleInit, OnModuleDestroy {
       concurrency: 1, // 一个批次内逐 revision 建评审 + 投递通知：并发只会让同一批互相抢唯一约束
     });
     this.worker.on('failed', (job, err) => logFailed('review', job, err));
-    this.worker.on('error', (err) => console.error(`[review] worker 异常：${err.message}`));
+    this.worker.on('error', (err) => logError('review', `worker 异常：${err.message}`));
 
     this.timeoutWorker = new Worker(QUEUE_REVIEW_TIMEOUT, (job) => dispatchTimeoutJob(timeout, job), {
       connection: cfg.redis,
       concurrency: 1, // 提醒要写站内信 + 可能推渠道：与 notify 同款，不并发放大
     });
     this.timeoutWorker.on('failed', (job, err) => logFailed('review-timeout', job, err));
-    this.timeoutWorker.on('error', (err) => console.error(`[review-timeout] worker 异常：${err.message}`));
+    this.timeoutWorker.on('error', (err) => logError('review-timeout', `worker 异常：${err.message}`));
 
-    console.log(
-      `[review] 已连接 ${QUEUE_REVIEW}（建评审）与 ${QUEUE_REVIEW_TIMEOUT}（超时提醒），` +
-        `AI 初审投递 ${QUEUE_AI_REVIEW}`,
+    logInfo(
+      'review',
+      `已连接 ${QUEUE_REVIEW}（建评审）与 ${QUEUE_REVIEW_TIMEOUT}（超时提醒），AI 初审投递 ${QUEUE_AI_REVIEW}`,
     );
   }
 
@@ -146,8 +149,8 @@ function logFailed(kind: string, job: Job<unknown> | undefined, err: Error): voi
   const attempts = job.opts.attempts ?? 1;
   const message = err.message.slice(0, 300);
   if (job.attemptsMade < attempts) {
-    console.warn(`[${kind}] 任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${message}`);
+    logWarn(kind, `任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${message}`);
     return;
   }
-  console.error(`[${kind}] 任务 ${job.id} 终态失败：${message}`);
+  logError(kind, `任务 ${job.id} 终态失败：${message}`);
 }

@@ -41,7 +41,7 @@ export type ContextProvider = (input: ReviewInput, workdir: string) => Promise<C
  * 2. **取不到上下文不阻塞初审**（设计意图）：命令失败、符号未找到都返回 `[]`。
  *    但「不阻塞」不等于「可以无声」——见下一条。
  * 3. **信号必须落到生产可查的地方**（T17 审查 I-1 的保留意见）：T17 的 `LlmRagReviewer`
- *    在 `contextProvider` 抛错时只 `console.warn`，那只到「有信号」，是否有人看取决于
+ *    在 `contextProvider` 抛错时只 `logWarn`，那只到「有信号」，是否有人看取决于
  *    部署侧收不收 worker stdout。本层是能碰 DB 的那一层，因此**在这里写审计**
  *    （`ai/info{reason:'context-unavailable'}`）：`drift`（格式漂移）与 `failed`（命令失败）
  *    分开计数——前者意味着 `codegraph` 的输出格式可能已经变了，运维据此能在页面上查出来。
