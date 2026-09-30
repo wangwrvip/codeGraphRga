@@ -6,6 +6,8 @@ import {
   SVN_TIMEOUT_MS,
   impactJobId,
   loadPlatformConfig,
+  logInfo,
+  logWarn,
   watchJobId,
   type ImpactJobData,
   type PlatformConfig,
@@ -169,7 +171,7 @@ export class WatchProcessor {
     }
     if (project.status === 'syncing') {
       await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'takeover', skip: 'stale-syncing' });
-      console.warn(`[watch] 项目 ${projectId} 的 syncing 已超过租约 ${WATCH_LOCK_DURATION_MS}ms，按陈旧接管并重跑本轮`);
+      logWarn('watch', `项目 ${projectId} 的 syncing 已超过租约 ${WATCH_LOCK_DURATION_MS}ms，按陈旧接管并重跑本轮`);
     }
 
     // ② 会话级咨询锁必须借 QueryRunner 独占一条连接：pg_advisory_lock 是会话级的，
@@ -201,11 +203,11 @@ export class WatchProcessor {
           // 返回 false = 本会话并未持有该锁：要么锁早已丢失，要么解锁落到了别的连接
           // （后者正是这套设计要防的回归，而它在这里会表现为「连接仍持锁、项目此后不再同步」）
           if (unlocked[0]?.ok !== true) {
-            console.warn(`[watch] 项目 ${projectId} 咨询锁解锁返回 false：本连接可能仍在持锁，需排查看守进程`);
+            logWarn('watch', `项目 ${projectId} 咨询锁解锁返回 false：本连接可能仍在持锁，需排查看守进程`);
           }
         } catch (e) {
           // 解锁失败不得覆盖原始异常（连接断开时锁会随会话释放，只留痕）
-          console.warn(`[watch] 项目 ${projectId} 咨询锁释放失败：${String(e)}`);
+          logWarn('watch', `项目 ${projectId} 咨询锁释放失败：${String(e)}`);
         }
       }
       await runner.release().catch(() => undefined);
@@ -231,7 +233,7 @@ export class WatchProcessor {
     // 非法键在自家命名空间下就是脏数据：留着会每轮占掉预算，直接清理并留痕
     if (invalid.length > 0) {
       await redis.del(...invalid);
-      console.warn(`[watch] 清理 ${invalid.length} 个格式非法的唤醒键：${invalid.slice(0, 5).join(',')}`);
+      logWarn('watch', `清理 ${invalid.length} 个格式非法的唤醒键：${invalid.slice(0, 5).join(',')}`);
     }
 
     // 单轮上限：按项目 id 升序取前 N —— 顺序稳定，未处理的键留到下一轮，不会出现「有的项目永远轮不到」
@@ -258,7 +260,9 @@ export class WatchProcessor {
       // 入队成功才删键：键是「本轮还没扫过这个项目」的唯一凭据，先删后入队会丢唤醒
       await redis.del(wakeKeyOf(projectId));
     }
-    if (picked.length > 0) console.log(`[watch] 唤醒扫描：入队 ${picked.length} 个项目（发现 ${ids.length} 个唤醒键）`);
+    if (picked.length > 0) {
+      logInfo('watch', `唤醒扫描：入队 ${picked.length} 个项目（发现 ${ids.length} 个唤醒键）`);
+    }
 
     // ⑨ 调度自愈（N-1）：wake-scan 是本进程里唯一「每 KB_WATCH_WAKE_TICK_SEC 必跑一次」的 tick，
     //    调度对账搭它的车，`PATCH ... {watchIntervalSec}` 与「新建项目」都在下一个 tick 内生效。
@@ -312,6 +316,7 @@ export class WatchProcessor {
     //    （下游按 jobId 去重；用时间戳会为同一 after 造出两个批次）
     const batchId = `${projectId}-${after}`;
     const jobId = impactJobId(projectId, batchId);
+    logInfo('watch', `发现新提交：项目 ${projectId} r${before + 1}:r${after} 共 ${revisions.length} 条（batchId=${batchId}）`);
 
     // ⑨ 入队前**先查同 jobId 的既有 job**：batchId 内容无关，同一个 after 重放（游标回拨是运维唯一的重放/
     //    恢复动作）会撞上同一个 jobId，而 bullmq 对仍在 completed/failed 集合里的 jobId 会让 `add` **静默
@@ -324,8 +329,10 @@ export class WatchProcessor {
       const state = await existing.getState();
       if (state === 'completed' || state === 'failed') {
         await existing.remove();
+        logInfo('watch', `项目 ${projectId} 批次重放：旧影响面 job 已 ${state}，移除后重投（batchId=${batchId}）`);
         await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'impact-rerun', batchId, after, state });
       } else {
+        logInfo('watch', `项目 ${projectId} 批次在途去重：影响面 job 当前 ${state}，跳过重复投递（batchId=${batchId}）`);
         await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'impact-duplicate', batchId, after, state });
         return { revisions, batchId };
       }

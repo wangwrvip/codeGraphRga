@@ -6,6 +6,8 @@ import {
   NOTIFY_RETRY_BACKOFF_MS,
   isQuietAt,
   loadPlatformConfig,
+  logInfo,
+  logWarn,
   renderBatch,
   toProjectRelativePath,
   writeInbox,
@@ -190,9 +192,10 @@ export class NotifyProcessor {
 
   /** 批次一条聚合消息；每人一条；站内信永远写入 */
   async runBatch(projectId: number, revisions: number[], batchId: string): Promise<NotifyResult> {
+    const startedAt = Date.now();
     const project = await this.project(projectId);
     if (!project) {
-      console.warn(`[notify] 项目 ${projectId} 不存在，跳过批次 ${batchId}（站内信/审计的外键会拒绝写入）`);
+      logWarn('notify', `项目 ${projectId} 不存在，跳过批次 ${batchId}（站内信/审计的外键会拒绝写入）`);
       return { ...EMPTY };
     }
 
@@ -204,6 +207,7 @@ export class NotifyProcessor {
 
     // 批内没有已知的 commits 行（空批次 / 全部 revision 已被清理）：不发「0 个新提交」这种空通知
     if (rows.length === 0) return { ...EMPTY };
+    logInfo('notify', `通知批次开始：项目 ${projectId}（${project.name}），${rows.length} 个 revision（batchId=${batchId}）`);
 
     const subs = (await this.ds.query(
       `SELECT user_id, path_pattern FROM subscriptions WHERE project_id=$1`,
@@ -239,6 +243,12 @@ export class NotifyProcessor {
       fallbackInbox: result.fallbackInbox,
       quiet: result.quiet,
     });
+    logInfo(
+      'notify',
+      `通知批次完成：项目 ${projectId}（${project.name}）${rows.length} 条提交 → 订阅 ${result.subscribers} 人` +
+        `、推送 ${result.pushed}、仅站内信 ${result.fallbackInbox}${result.quiet ? '（静默时段）' : ''}` +
+        `，耗时 ${Date.now() - startedAt}ms`,
+    );
     return result;
   }
 
@@ -256,7 +266,7 @@ export class NotifyProcessor {
   ): Promise<NotifyResult> {
     const project = await this.project(projectId);
     if (!project) {
-      console.warn(`[notify] 项目 ${projectId} 不存在，跳过定向通知（站内信/审计的外键会拒绝写入）`);
+      logWarn('notify', `项目 ${projectId} 不存在，跳过定向通知（站内信/审计的外键会拒绝写入）`);
       return { ...EMPTY };
     }
     const quiet = isQuietAt(new Date(), project.quiet_hours);
@@ -291,7 +301,7 @@ export class NotifyProcessor {
   async notifyEmail(projectId: number, address: string, msg: RenderedMessage): Promise<NotifyResult> {
     const project = await this.project(projectId);
     if (!project) {
-      console.warn(`[notify] 项目 ${projectId} 不存在，跳过报告邮件直发（站内信/审计的外键会拒绝写入）`);
+      logWarn('notify', `项目 ${projectId} 不存在，跳过报告邮件直发（站内信/审计的外键会拒绝写入）`);
       return { ...EMPTY, failures: [] };
     }
 
@@ -336,7 +346,7 @@ export class NotifyProcessor {
         'info',
       );
     } catch (e) {
-      console.warn(`[notify] 项目 ${projectId} 报告邮件兜底站内信未写入：${errorText(e)}`);
+      logWarn('notify', `项目 ${projectId} 报告邮件兜底站内信未写入：${errorText(e)}`);
     }
     try {
       await writeAudit(this.ds, projectId, 'notify', 'error', {
@@ -346,7 +356,7 @@ export class NotifyProcessor {
         ...(message !== undefined ? { message } : {}),
       });
     } catch (e) {
-      console.warn(`[notify] 项目 ${projectId} 报告邮件兜底审计未写入：${errorText(e)}`);
+      logWarn('notify', `项目 ${projectId} 报告邮件兜底审计未写入：${errorText(e)}`);
     }
   }
 
@@ -474,7 +484,7 @@ export class NotifyProcessor {
     try {
       await writeAudit(this.ds, projectId, 'notify', 'ok', detail);
     } catch (e) {
-      console.warn(`[notify] 项目 ${projectId} 审计未写入：${errorText(e)}`);
+      logWarn('notify', `项目 ${projectId} 审计未写入：${errorText(e)}`);
     }
   }
 
@@ -483,7 +493,7 @@ export class NotifyProcessor {
       // kind 必须留在 notify 域：T5 的告警幂等闸按 kind='watch' 取最后一条判事故（跨任务教训②）
       await writeAudit(this.ds, projectId, 'notify', 'error', { phase: 'channel-failed', userId, kind, message });
     } catch (e) {
-      console.warn(`[notify] 项目 ${projectId} 渠道失败审计未写入：${errorText(e)}`);
+      logWarn('notify', `项目 ${projectId} 渠道失败审计未写入：${errorText(e)}`);
     }
   }
 }

@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
 import {
-  COMMIT_DIFF_MAX_BYTES, joinSubPath, parseUnifiedDiff, toProjectRelativePath,
+  COMMIT_DIFF_MAX_BYTES, joinSubPath, logInfo, logWarn, parseUnifiedDiff, toProjectRelativePath,
   type CommitDiffJobData, type CredentialCipher, type DiffFile,
 } from '@kb/shared';
 import { SvnClient, decodeDiffSections, type SvnAuth } from '@kb/svn-client';
@@ -43,9 +43,14 @@ export async function processCommitDiff(deps: CommitDiffProcessorDeps, data: Com
       path: data.path ?? null,
       files: files.length, bytes: Buffer.byteLength(payload, 'utf8'),
     });
+    logInfo(
+      'commit-diff',
+      `项目 ${data.projectId} ${data.kind} r${data.fromRev}:r${data.toRev}${data.path ? ` @${data.path}` : ''}` +
+        ` 落库完成：${files.length} 个文件、${Buffer.byteLength(payload, 'utf8')} 字节`,
+    );
   } catch (e) {
     const message = String((e as Error).message).slice(0, 500);
-    console.warn(`[commit-diff] 项目 ${data.projectId} ${data.kind} r${data.fromRev}:r${data.toRev}${data.path ? ` @${data.path}` : ''} 拉取失败：${message}`);
+    logWarn('commit-diff', `项目 ${data.projectId} ${data.kind} r${data.fromRev}:r${data.toRev}${data.path ? ` @${data.path}` : ''} 拉取失败：${message}`);
     await upsert(deps.ds, data, { status: 'error', errorText: message });
     await writeAudit(deps.ds, data.projectId, 'svn', 'error', {
       phase: 'commit-diff-failed', kind: data.kind, fromRev: data.fromRev, toRev: data.toRev,

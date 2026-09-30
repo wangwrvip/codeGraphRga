@@ -3,6 +3,8 @@ import { ProjectEntity } from '@kb/db';
 import {
   REVIEW_FILE_MAX_BYTES,
   REVIEW_FILES_TOTAL_BUDGET_BYTES,
+  logInfo,
+  logWarn,
   parseUnifiedDiff,
   toProjectRelativePath,
   type CredentialCipher,
@@ -191,10 +193,15 @@ export async function storeReviewFilesSafe(
     await writeAudit(deps.ds, projectId, 'review', 'ok', {
       phase: 'files-stored', reviewId, revision, ...result,
     });
+    logInfo(
+      'review',
+      `评审 ${reviewId}（项目 ${projectId} r${revision}）变更文件落库完成：${result.stored} 个文件` +
+        (result.truncated + result.skipped > 0 ? `（截断 ${result.truncated}，跳过 ${result.skipped}）` : ''),
+    );
     return result;
   } catch (e) {
     const message = String((e as Error).message).slice(0, 500);
-    console.warn(`[review] 评审 ${reviewId} 的变更文件落库失败：${message}`);
+    logWarn('review', `评审 ${reviewId} 的变更文件落库失败：${message}`);
     await writeAudit(deps.ds, projectId, 'review', 'error', {
       phase: 'files-store-failed', reviewId, revision, message,
     }).catch(() => undefined); // 审计自身失败不能二次打断调用方

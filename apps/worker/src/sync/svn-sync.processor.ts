@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Job } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
-import { projectWorkdir, type CredentialCipher, type SvnSyncJobData } from '@kb/shared';
+import { logInfo, logWarn, projectWorkdir, type CredentialCipher, type SvnSyncJobData } from '@kb/shared';
 import type { SvnAuth, SvnClient } from '@kb/svn-client';
 import { SvnError } from '@kb/svn-client';
 import type { CodegraphClient } from '@kb/codegraph-client';
@@ -48,6 +48,11 @@ export class SvnSyncProcessor {
     const workdir = projectWorkdir(this.productsRoot, await this.productSlug(project.productId), project.slug);
 
     await repo.update(project.id, { status: 'syncing', errorMsg: null });
+    const startedAt = Date.now();
+    logInfo(
+      'worker',
+      `同步开始：项目 ${project.id}（${project.slug}）mode=${job.data.mode ?? 'auto'}，游标起点 r${project.lastSyncedRev ?? '（无，首同步）'}`,
+    );
     await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'start', jobId: String(job.id), mode: job.data.mode ?? 'auto' });
 
     // ① 解密凭据（api 加密 / worker 解密；每次解密写 cred 审计）
@@ -77,6 +82,7 @@ export class SvnSyncProcessor {
     } catch (err) {
       await repo.update(project.id, { indexStatus: 'error' });
       await writeAudit(this.ds, project.id, 'index', 'error', { message: String((err as Error).message).slice(0, 300) });
+      logWarn('worker', `项目 ${project.id}（${project.slug}）索引失败（不阻断同步）：${String((err as Error).message).slice(0, 300)}`);
       // 刻意不 rethrow：svn 数据同步不受索引失败阻断
     }
 
@@ -121,6 +127,11 @@ export class SvnSyncProcessor {
     if (advanceCursor && head > (project.lastSyncedRev ?? 0)) patch.lastSyncedRev = head;
     await repo.update(project.id, patch);
     await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'done', head, cursorAdvanced: advanceCursor });
+    logInfo(
+      'worker',
+      `同步完成：项目 ${project.id}（${project.slug}）${op} 本批 ${entries.length} 条提交，head r${head}` +
+        `，游标${patch.lastSyncedRev !== undefined ? `推进到 r${patch.lastSyncedRev}` : '不动'}，耗时 ${Date.now() - startedAt}ms`,
+    );
   }
 
   /** api 加密的凭据 blob（mTLS 起单三元组收敛全部 5 字段）→ worker 解密组装 SvnAuth；匿名项目返回 undefined */

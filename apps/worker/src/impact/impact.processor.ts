@@ -4,6 +4,9 @@ import { ProjectEntity } from '@kb/db';
 import {
   buildBrowseUrl,
   loadPlatformConfig,
+  logError,
+  logInfo,
+  logWarn,
   notifyJobId,
   parseUnifiedDiff,
   projectWorkdir,
@@ -88,6 +91,8 @@ export class ImpactProcessor {
 
   /** 处理一批 revision：返回本批里 level !== 'unavailable' 的 revision 数（回执/告警口径） */
   async runBatch(projectId: number, revisions: number[], batchId: string, opts: ImpactRunOptions = {}): Promise<number> {
+    const startedAt = Date.now();
+    logInfo('impact', `影响面批次开始：项目 ${projectId}，${revisions.length} 个 revision（batchId=${batchId}）`);
     let ok = 0;
     try {
       let prepared: Prepared;
@@ -106,6 +111,7 @@ export class ImpactProcessor {
         for (const revision of revisions) {
           const impact = await this.computeOne(prepared, revision);
           if (impact.level !== 'unavailable') ok += 1;
+          else logWarn('impact', `项目 ${projectId} r${revision} 影响面降级 unavailable：${impact.reason ?? '未知原因'}`);
           // 每 revision 一次 UPDATE，与 commits 行一一对应（不同 revision 互不覆盖）
           await this.ds.query('UPDATE commits SET impact=$1 WHERE project_id=$2 AND revision=$3', [
             JSON.stringify(impact),
@@ -119,6 +125,7 @@ export class ImpactProcessor {
       return ok;
     } finally {
       await this.enqueueDownstream(projectId, revisions, batchId, opts.attempt ?? 0);
+      logInfo('impact', `影响面批次完成：项目 ${projectId} 可用 ${ok}/${revisions.length} 条，耗时 ${Date.now() - startedAt}ms`);
     }
   }
 
@@ -175,7 +182,7 @@ export class ImpactProcessor {
   /** 整批标 unavailable：逐 revision 落库（单条 UPDATE 失败只忽略它自己，不影响其余 revision） */
   private async markUnavailable(projectId: number, revisions: number[], err: unknown): Promise<void> {
     const reason = String((err as Error).message).slice(0, REASON_MAX);
-    console.warn(`[impact] 项目 ${projectId} 的影响面整批降级：${reason}`);
+    logWarn('impact', `项目 ${projectId} 的影响面整批降级：${reason}`);
     for (const revision of revisions) {
       const body = JSON.stringify({ level: 'unavailable', computed_at: new Date().toISOString(), reason, files: [] });
       await this.ds
@@ -271,12 +278,12 @@ export class ImpactProcessor {
         await writeAudit(this.ds, projectId, j.kind, 'ok', { phase: 'enqueue', batchId, jobId: j.jobId, revisions: revisions.length });
       } catch (e) {
         const message = String((e as Error).message).slice(0, REASON_MAX);
-        console.error(`[impact] 项目 ${projectId} 批次 ${batchId} 投递 ${j.name} 失败：${message}`);
+        logError('impact', `项目 ${projectId} 批次 ${batchId} 投递 ${j.name} 失败：${message}`);
         try {
           await writeAudit(this.ds, projectId, j.kind, 'error', { phase: 'enqueue', batchId, jobId: j.jobId, message });
         } catch (auditErr) {
           // 审计也写不进去（多半是数据库本身的问题）时不再上抛：影响面已落库，重试只会重复这一轮
-          console.error(`[impact] 投递失败审计未写入：${String(auditErr)}`);
+          logError('impact', `投递失败审计未写入：${String(auditErr)}`);
         }
       }
     }
@@ -290,7 +297,7 @@ function closeLookup(lookup: NodeLookup): void {
     try {
       close.call(lookup);
     } catch (e) {
-      console.warn(`[impact] 索引库句柄关闭失败：${String(e)}`);
+      logWarn('impact', `索引库句柄关闭失败：${String(e)}`);
     }
   }
 }

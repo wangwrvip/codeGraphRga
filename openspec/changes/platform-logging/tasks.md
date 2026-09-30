@@ -12,7 +12,7 @@
 
 ## 3. worker 其余链路点位
 
-- [ ] 3.1 `apps/worker/src/`（watch/impact/notify/commit-diff/sync 模块）：各 runBatch/处理函数补开始/结束（条数/耗时）与分支（降级/重试/静默/跳过）日志；review-files.store 与 backfill 既有 console 迁移
+- [x] 3.1 `apps/worker/src/`（watch/impact/notify/commit-diff/sync 模块）：各 runBatch/处理函数补开始/结束（条数/耗时）与分支（降级/重试/静默/跳过）日志；review-files.store 与 backfill 既有 console 迁移
 
 ## 4. 既有日志全量迁移 + api/mcp
 

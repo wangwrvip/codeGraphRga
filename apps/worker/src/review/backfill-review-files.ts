@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import type { DataSource } from 'typeorm';
-import { loadPlatformConfig, assertMasterKeyUsable, createCredentialCipher } from '@kb/shared';
+import { loadPlatformConfig, assertMasterKeyUsable, createCredentialCipher, logError, logInfo } from '@kb/shared';
 import { createDataSource } from '@kb/db';
 import { SvnClient } from '@kb/svn-client';
 import { storeReviewFilesSafe, countReviewFiles, type ReviewFilesStoreResult } from './review-files.store';
@@ -15,7 +15,7 @@ import { storeReviewFilesSafe, countReviewFiles, type ReviewFilesStoreResult } f
  * - argv 为评审 id 列表；缺省 = 全部**没有** review_files 行的评审（落库失败/迁移前的旧评审）；
  * - 已有行的评审跳过不重拉（与 ensureFiles 同构的幂等闸：省一次 17MB 级 diff；
  *   确要重拉先手工 DELETE 该评审的 review_files 行）；
- * - 复用 storeReviewFilesSafe：失败降级为审计行 + console.warn，不中断其余评审；
+ * - 复用 storeReviewFilesSafe：失败降级为审计行 + logWarn，不中断其余评审；
  *   任一评审失败 ⇒ 退出码 1（操作者能看到、脚本能感知）；
  * - **不跑迁移**：`pnpm migrate` 是独立步骤，CLI 越权改 schema 不合适。
  */
@@ -28,7 +28,7 @@ async function main(): Promise<void> {
   const ids = raw.map((a) => {
     const n = Number(a);
     if (!Number.isInteger(n) || n < 1) {
-      console.error(`参数必须是评审 id（正整数），收到：${a}`);
+      logError('review', `参数必须是评审 id（正整数），收到：${a}`);
       process.exit(2);
     }
     return n;
@@ -48,16 +48,16 @@ async function main(): Promise<void> {
       : await pickAllMissing(ds);
 
     if (reviews.length === 0) {
-      console.log(ids.length > 0 ? '没有找到这些 id 的评审' : '没有缺 review_files 行的评审，无需回填');
+      logInfo('review', ids.length > 0 ? '没有找到这些 id 的评审' : '没有缺 review_files 行的评审，无需回填');
       return;
     }
-    console.log(`待回填 ${reviews.length} 个评审${ids.length > 0 ? '' : '（缺省全量=无 review_files 行者）'}：${reviews.map((r) => r.id).join(', ')}`);
+    logInfo('review', `待回填 ${reviews.length} 个评审${ids.length > 0 ? '' : '（缺省全量=无 review_files 行者）'}：${reviews.map((r) => r.id).join(', ')}`);
 
     let failed = 0;
     for (const r of reviews) {
       const have = await countReviewFiles(ds, r.id);
       if (have > 0) {
-        console.log(`评审 ${r.id}（r${r.revision}）：已有 ${have} 行，跳过`);
+        logInfo('review', `评审 ${r.id}（r${r.revision}）：已有 ${have} 行，跳过`);
         continue;
       }
       const t0 = Date.now();
@@ -66,13 +66,13 @@ async function main(): Promise<void> {
         failed++; // 失败详情已由 storeReviewFilesSafe 打印并落审计（phase=files-store-failed）
         continue;
       }
-      console.log(`评审 ${r.id}（r${r.revision}）：存 ${res.stored} 文件（截断 ${res.truncated}、跳过 ${res.skipped}），耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+      logInfo('review', `评审 ${r.id}（r${r.revision}）：存 ${res.stored} 文件（截断 ${res.truncated}、跳过 ${res.skipped}），耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     }
     if (failed > 0) {
-      console.error(`回填完成，${failed} 个评审失败（详见上方告警与 sync_events 审计）`);
+      logError('review', `回填完成，${failed} 个评审失败（详见上方告警与 sync_events 审计）`);
       process.exitCode = 1;
     } else {
-      console.log('回填完成，全部成功');
+      logInfo('review', '回填完成，全部成功');
     }
   } finally {
     await ds.destroy();
@@ -86,7 +86,7 @@ async function pickByIds(ds: DataSource, ids: number[]): Promise<ReviewRow[]> {
     [ids],
   )) as ReviewRow[];
   const found = new Set(rows.map((r) => r.id));
-  for (const id of ids) if (!found.has(id)) console.error(`评审 ${id} 不存在，跳过`);
+  for (const id of ids) if (!found.has(id)) logError('review', `评审 ${id} 不存在，跳过`);
   return rows;
 }
 
@@ -101,6 +101,6 @@ async function pickAllMissing(ds: DataSource): Promise<ReviewRow[]> {
 }
 
 void main().catch((e: unknown) => {
-  console.error(`回填执行失败：${(e as Error).message}`);
+  logError('review', `回填执行失败：${(e as Error).message}`);
   process.exitCode = 1;
 });
