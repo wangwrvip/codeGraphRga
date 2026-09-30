@@ -1,3 +1,5 @@
+import { logWarn } from './logger';
+
 /**
  * 静默时段判定（design §3.5）。纯函数、无 IO，跨零点正确。
  *
@@ -66,7 +68,7 @@ const warnedTz = new Set<string>();
 function warnInvalidTz(tz: string): void {
   if (warnedTz.has(tz)) return;
   warnedTz.add(tz);
-  console.warn(`[quiet-hours] 项目静默时段的时区非法（Intl 不认）：${tz}；本轮退化为按 UTC 判定，请修正项目配置`);
+  logWarn('quiet-hours', `项目静默时段的时区非法（Intl 不认）：${tz}；本轮退化为按 UTC 判定，请修正项目配置`);
 }
 
 /**

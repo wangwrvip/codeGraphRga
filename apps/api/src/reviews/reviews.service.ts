@@ -2,7 +2,7 @@ import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { ReviewCommentEntity, ReviewEntity, ReviewVerdictEntity } from '@kb/db';
 import { visibleProjectIds, type Viewer } from '@kb/kb-core';
-import type { AiEngine } from '@kb/shared';
+import { logWarn, type AiEngine } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { AiReviewQueueService } from '../queue/ai-review-queue.service';
 import { aggregate, isDecided, type TransitionTarget } from './state-machine';
@@ -234,7 +234,7 @@ export class ReviewsService {
     try {
       await this.removeTimeoutJob(review);
     } catch (e) {
-      console.warn(`[reviews] 移除 review-timeout 失败（评审 ${review.id}）：${(e as Error).message}`);
+      logWarn('reviews', `移除 review-timeout 失败（评审 ${review.id}）：${(e as Error).message}`);
     }
   }
 
@@ -248,7 +248,7 @@ export class ReviewsService {
     try {
       await this.notifyResult(review);
     } catch (e) {
-      console.warn(`[reviews] 评审结果回流失败（评审 ${review.id}）：${(e as Error).message}`);
+      logWarn('reviews', `评审结果回流失败（评审 ${review.id}）：${(e as Error).message}`);
     }
   }
 }

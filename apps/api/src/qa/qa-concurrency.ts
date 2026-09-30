@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { logWarn } from '@kb/shared';
 
 /**
  * §5.6 QA 并发护栏：全局并发上限（KB_QA_MAX_CONCURRENT，默认 4）+ 单用户并发 1。
@@ -18,7 +19,13 @@ export class QaConcurrency {
    * release 幂等（重复调用只归还一次），同时归还全局与单用户两个额度。
    */
   acquire(userId: number): () => void {
-    if (this.globalInFlight >= this.maxGlobal || (this.perUserInFlight.get(userId) ?? 0) >= 1) {
+    const perUser = this.perUserInFlight.get(userId) ?? 0;
+    if (this.globalInFlight >= this.maxGlobal || perUser >= 1) {
+      logWarn(
+        'qa',
+        `QA 并发拒绝（429）：用户 ${userId}（全局 ${this.globalInFlight}/${this.maxGlobal} 在途` +
+          `${perUser >= 1 ? '，该用户已有在途请求' : ''}）`,
+      );
       throw new HttpException('当前问答请求过多，请稍后再试', HttpStatus.TOO_MANY_REQUESTS);
     }
     this.globalInFlight += 1;

@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { logError, logInfo, logWarn } from '@kb/shared';
 import { kbExplore } from './kb-explore';
 import { kbProjects } from './kb-projects';
 import { kbSvnHistory } from './kb-svn-history';
@@ -49,7 +50,7 @@ async function runWithAudit(
   try {
     out = await fn();
   } catch (e) {
-    console.error(`[mcp] ${tool} 未捕获异常：${e instanceof Error ? e.message : String(e)}`);
+    logError('mcp', `${tool} 未捕获异常：${e instanceof Error ? e.message : String(e)}`);
     out = { isError: true, text: '工具内部错误，请稍后重试。', structuredContent: { tool } };
   }
   const projectId = typeof out.structuredContent['projectId'] === 'number' ? (out.structuredContent['projectId'] as number) : null;
@@ -62,9 +63,11 @@ async function runWithAudit(
         ...(out.isError ? { error: out.text } : {}),
       });
     } catch (e) {
-      console.warn(`[mcp] 项目 ${projectId} 审计未写入：${e instanceof Error ? e.message : String(e)}`);
+      logWarn('mcp', `项目 ${projectId} 审计未写入：${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // stdout 镜像：与审计 detail 白名单同字段（tool/user_id/ms），kb_projects（不写审计）也照打
+  logInfo('mcp', `工具调用：tool=${tool} user_id=${ctx.userId} ms=${Date.now() - started}${out.isError ? '（isError）' : ''}`);
   return toResult(out);
 }
 

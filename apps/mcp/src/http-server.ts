@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { PatIdentity } from '@kb/kb-core';
 import type { DataSource } from 'typeorm';
+import { logError } from '@kb/shared';
 import { authenticate } from './auth';
 import type { TokenBucket } from './rate-limit';
 
@@ -98,17 +99,12 @@ async function handle(deps: McpHttpDeps, req: IncomingMessage, res: ServerRespon
 }
 
 /** 组装 RequestListener：顶层兜底保证未预期异常不杀死进程（鉴权/限流的异常已各自收敛）。
- *  结构化日志只记 error message（T11 审查 M-2 顺带修）——绝不记请求头/请求体/token，
+ *  日志只记 error message（T11 审查 M-2 顺带修）——绝不记请求头/请求体/token，
  *  与「PAT 明文零落日志」红线对齐。 */
 export function createMcpApp(deps: McpHttpDeps): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
     handle(deps, req, res).catch((error: unknown) => {
-      console.error(JSON.stringify({
-        ts: new Date().toISOString(),
-        level: 'error',
-        scope: 'mcp-http',
-        msg: error instanceof Error ? error.message : String(error),
-      }));
+      logError('mcp-http', `顶层未预期异常：${error instanceof Error ? error.message : String(error)}`);
       if (!res.headersSent) sendJson(res, 500, { error: '服务内部错误' });
       else res.end();
     });

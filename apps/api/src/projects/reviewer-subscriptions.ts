@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm';
+import { logWarn } from '@kb/shared';
 
 export type ReviewerSource = 'list' | 'route';
 export interface LinkRow { userId: number; ownsSubscription: boolean }
@@ -119,6 +120,6 @@ export async function syncReviewerSubscriptionsSafe(
   try {
     await syncReviewerSubscriptions(ds, projectId, reviewerIds, source);
   } catch (e) {
-    console.warn(`[reviewer-subscriptions] 项目 ${projectId} 的评审人自动订阅同步失败（不阻塞保存）：${e instanceof Error ? e.message : String(e)}`);
+    logWarn('reviewer-subscriptions', `项目 ${projectId} 的评审人自动订阅同步失败（不阻塞保存）：${e instanceof Error ? e.message : String(e)}`);
   }
 }

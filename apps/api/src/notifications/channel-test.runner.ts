@@ -91,6 +91,7 @@ export class ChannelTestRunner {
     const target: ChannelTarget = { address };
     try {
       await channel.send(target, testMessage());
+      this.logger.log(`渠道测试发送成功：projectId=${projectId} kind=${kind}`);
       return { ok: true };
     } catch (e) {
       const safe = e instanceof ChannelSendError ? e.message : '渠道发送失败，请查看服务端日志';

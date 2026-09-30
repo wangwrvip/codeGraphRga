@@ -4,7 +4,7 @@ import { CodegraphQueryClient } from '@kb/codegraph-client';
 import { createDataSource } from '@kb/db';
 import { spawnCliRunner, writeAudit, type PatIdentity } from '@kb/kb-core';
 import { SvnClient } from '@kb/svn-client';
-import { MCP_RATE_BURST, loadPlatformConfig } from '@kb/shared';
+import { MCP_RATE_BURST, loadPlatformConfig, logError, logInfo, logWarn } from '@kb/shared';
 import { createMcpApp } from './http-server';
 import { TokenBucket } from './rate-limit';
 import { registerTools } from './tools/register';
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
       try {
         await writeAudit(ds, projectId, 'mcp', status, detail);
       } catch (e) {
-        console.warn(`[mcp] 项目 ${projectId} 审计未写入：${e instanceof Error ? e.message : String(e)}`);
+        logWarn('mcp', `项目 ${projectId} 审计未写入：${e instanceof Error ? e.message : String(e)}`);
       }
     },
   };
@@ -43,11 +43,11 @@ async function main(): Promise<void> {
     return server;
   };
   createServer(createMcpApp({ ds, makeServer, limiter })).listen(cfg.mcp.port, () => {
-    console.log(`[mcp] 已监听端口 ${cfg.mcp.port}（限流 ${cfg.mcp.rateLimitPerMin}/分钟，burst ${MCP_RATE_BURST}）`);
+    logInfo('mcp', `已监听端口 ${cfg.mcp.port}（限流 ${cfg.mcp.rateLimitPerMin}/分钟，burst ${MCP_RATE_BURST}）`);
   });
 }
 
 main().catch((error: unknown) => {
-  console.error('[mcp] 启动失败：', error);
+  logError('mcp', `启动失败：${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 });

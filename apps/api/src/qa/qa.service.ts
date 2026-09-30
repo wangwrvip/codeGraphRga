@@ -12,6 +12,8 @@ import {
   QA_HISTORY_MAX_TURNS,
   QA_MAX_SOURCE_SYMBOLS,
   QA_README_MAX_CHARS,
+  logInfo,
+  logWarn,
 } from '@kb/shared';
 import type { CliRunner, FtsRow, Retrieval } from '@kb/kb-core';
 import { assertIndexReady, codegraphNode, getProjectRowCore, queryMaxRevision, workdirOf, writeAudit } from '@kb/kb-core';
@@ -149,6 +151,7 @@ export class QaService {
       // 用户逐字重问的意图是重试，回放会把「上一轮没答上」钉死成「永远答不上」
       const repeat = isRepeatOfLast(question, lastUser);
       if (repeat && lastAssistant && shouldReplayRepeat(repeat, lastAssistant)) {
+        logInfo('qa', `项目 ${projectId} 重复问句命中会话短路，回放上一轮答案`);
         this.writeReplay(write, { ...metaBase, cached: true, maxRev: null }, lastAssistant.content, lastAssistant.citations, startedAt);
         await this.sessionSvc.finalizeAssistant(assistant.id, lastAssistant.content, lastAssistant.citations, { cached: true, degraded: false });
         finalized = true;
@@ -162,6 +165,7 @@ export class QaService {
       const key = qaCacheKey(normalizeQuestion(question), projectId, maxRev, fingerprint);
       const cachedRow = await ds.getRepository(QaCacheEntity).findOne({ where: { key } });
       if (cachedRow) {
+        logInfo('qa', `项目 ${projectId} 命中答案缓存（maxRev=r${maxRev}），回放缓存答案`);
         this.writeReplay(write, { ...metaBase, cached: true, maxRev }, cachedRow.answer, cachedRow.citations, startedAt);
         await this.sessionSvc.finalizeAssistant(assistant.id, cachedRow.answer, cachedRow.citations, { cached: true, degraded: false });
         finalized = true;
@@ -185,6 +189,7 @@ export class QaService {
 
       // —— 第三级「未找到」（§5.4/§5.6）：正常终态——固定文案 + done，不调 LLM、不走 error、不写缓存
       if (hits.length === 0) {
+        logInfo('qa', `项目 ${projectId} 检索零命中，走第三级「未找到」终态（不调 LLM、不写缓存）`);
         write({ event: 'delta', data: { text: NOT_FOUND_TEXT } });
         await this.sessionSvc.finalizeAssistant(assistant.id, NOT_FOUND_TEXT, null, { cached: false, degraded: false });
         finalized = true;
@@ -257,11 +262,13 @@ export class QaService {
       let outcome: StreamOutcome;
       try {
         outcome = await attempt(newSessionId());
-      } catch {
+      } catch (e) {
         // 一级重试（§5.6）：超时/网络错重试一次，两次间重置会话 sessionId（新 sessionId 整段重来）
+        logWarn('qa', `项目 ${projectId} 答案流失败，重置会话重试一次：${e instanceof Error ? e.message : String(e)}`);
         try {
           outcome = await attempt(newSessionId());
         } catch {
+          logWarn('qa', `项目 ${projectId} 答案流重试仍失败，进入二级降级（纯检索应答）`);
           await this.degrade(write, assistant.id, projectId, hits, startedAt);
           finalized = true;
           return;
@@ -347,6 +354,7 @@ export class QaService {
     startedAt: number,
   ): Promise<void> {
     const { ds } = this.deps;
+    logWarn('qa', `项目 ${projectId} 答案流两连败，降级纯检索应答（${hits.length} 条命中）`);
     const hourBucket = Math.floor(Date.now() / 3_600_000);
     const dedupKey = `${projectId}:${hourBucket}`;
     if (!this.degradedAuditHours.has(dedupKey)) {

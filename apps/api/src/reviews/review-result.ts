@@ -2,6 +2,7 @@ import type { Queue } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import {
   deriveAuthorEmail,
+  logWarn,
   parseAiCommentBody,
   renderReviewReport,
   writeInboxToAdmins,
@@ -74,7 +75,7 @@ export function createReviewResultNotifier(
       await ds.query(`SELECT name, svn_url FROM projects WHERE id=$1`, [review.projectId])
     ) as Array<{ name: string; svn_url: string | null }>;
     if (!project[0]) {
-      console.warn(`[reviews] 项目 ${review.projectId} 不存在，跳过评审结果回流（评审 ${review.id}）`);
+      logWarn('reviews', `项目 ${review.projectId} 不存在，跳过评审结果回流（评审 ${review.id}）`);
       return;
     }
     const projectName = project[0].name;
@@ -210,6 +211,6 @@ async function unmapped(
       JSON.stringify({ reason, author }),
     ]);
   } catch (e) {
-    console.warn(`[reviews] 项目 ${projectId} 提交人未映射的兜底通知/审计失败：${e instanceof Error ? e.message : String(e)}`);
+    logWarn('reviews', `项目 ${projectId} 提交人未映射的兜底通知/审计失败：${e instanceof Error ? e.message : String(e)}`);
   }
 }

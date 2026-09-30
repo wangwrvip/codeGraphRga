@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import session from 'express-session';
-import { SESSION_TTL_MS, loadPlatformConfig, loadRepoEnv } from '@kb/shared';
+import { SESSION_TTL_MS, loadPlatformConfig, loadRepoEnv, logInfo } from '@kb/shared';
 import { AppModule } from './app.module';
 import { PgSessionStore } from './auth/pg-session.store';
 import { DATA_SOURCE } from './bootstrap/data-source.provider';
@@ -26,7 +26,7 @@ async function bootstrap(): Promise<void> {
     }),
   );
   await app.listen(cfg.apiPort);
-  console.log(`[api] 已启动 http://127.0.0.1:${cfg.apiPort}`);
+  logInfo('api', `已启动 http://127.0.0.1:${cfg.apiPort}`);
 }
 
 void bootstrap();

@@ -1,6 +1,6 @@
 import type { Queue } from 'bullmq';
 import type { ReviewEntity } from '@kb/db';
-import { reviewTimeoutJobId, type ReviewTimeoutJobData, type ReviewTimeoutPhase } from '@kb/shared';
+import { logWarn, reviewTimeoutJobId, type ReviewTimeoutJobData, type ReviewTimeoutPhase } from '@kb/shared';
 import type { ReviewTimeoutRemover } from './types';
 
 /** 一条评审恒定有两个延迟任务：提醒评审人、超时升级提醒 admin（见 dto.ts 的 jobId 契约） */
@@ -23,8 +23,9 @@ export function createTimeoutRemover(queue: Queue<ReviewTimeoutJobData>): Review
         const job = await queue.getJob(jobId);
         if (job) await job.remove();
       } catch (e) {
-        console.warn(
-          `[reviews] 移除 review-timeout 任务 ${jobId} 失败：${e instanceof Error ? e.message : String(e)}`,
+        logWarn(
+          'reviews',
+          `移除 review-timeout 任务 ${jobId} 失败：${e instanceof Error ? e.message : String(e)}`,
         );
       }
     }

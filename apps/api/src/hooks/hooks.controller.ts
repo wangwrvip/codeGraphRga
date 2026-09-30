@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { Redis } from 'ioredis';
-import { HOOK_WAKE_KEY_PREFIX, HOOK_WAKE_TTL_SEC, createCredentialCipher, loadPlatformConfig } from '@kb/shared';
+import { HOOK_WAKE_KEY_PREFIX, HOOK_WAKE_TTL_SEC, createCredentialCipher, loadPlatformConfig, logWarn } from '@kb/shared';
 import { Public } from '../auth/public.decorator';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { getProjectRow, type ProjectRow } from '../common/project-row';
@@ -43,7 +43,7 @@ export class HooksController implements OnModuleDestroy {
       maxRetriesPerRequest: 1, enableOfflineQueue: false,
     });
     // 无监听者的 'error' 事件会直接抛出并终止进程：Redis 抖动不该打挂 api，这里兜住并告警。
-    this.redis.on('error', (e: Error) => console.warn(`[hooks] Redis 连接异常：${e.message}`));
+    this.redis.on('error', (e: Error) => logWarn('hooks', `Redis 连接异常：${e.message}`));
   }
 
   @Post('svn/:projectId')
