@@ -1,4 +1,5 @@
 import type { AIReviewer, ContextSnippet, ReviewInput } from '@kb/shared';
+import { logWarn } from '@kb/shared';
 import type { LlmClient } from '@kb/llm-client';
 import type { DataSource } from 'typeorm';
 import { writeAudit } from '../sync/audit';
@@ -144,11 +145,15 @@ export class EngineRegistry {
     }
 
     this.claudeFailures += 1;
-    if (this.claudeFailures < FALLBACK_THRESHOLD) return { ok: false, fallback: false };
+    if (this.claudeFailures < FALLBACK_THRESHOLD) {
+      logWarn('ai', `项目 ${this.ctx.projectId} claude-headless 探测失败（连续 ${this.claudeFailures}/${FALLBACK_THRESHOLD}，达标即降级）`);
+      return { ok: false, fallback: false };
+    }
 
     // 触发降级：计数先归零，再落降级副作用
     this.claudeFailures = 0;
     this.claudeDegraded = true;
+    logWarn('ai', `项目 ${this.ctx.projectId} claude-headless 连续 ${FALLBACK_THRESHOLD} 次探测失败，降级切换为 ${DEFAULT_ENGINE}（本进程内不可逆，重启重新评估）`);
     await this.reportFallback();
     return { ok: false, fallback: true };
   }
@@ -179,7 +184,7 @@ export class EngineRegistry {
         engine: 'claude-headless',
       });
     } catch (e) {
-      console.warn(`[ai] 项目 ${this.ctx.projectId} 引擎降级审计未写入：${errorText(e)}`);
+      logWarn('ai', `项目 ${this.ctx.projectId} 引擎降级审计未写入：${errorText(e)}`);
     }
 
     try {
@@ -197,7 +202,7 @@ export class EngineRegistry {
         null,
       );
     } catch (e) {
-      console.warn(`[ai] 项目 ${this.ctx.projectId} 引擎降级告警未送出：${errorText(e)}`);
+      logWarn('ai', `项目 ${this.ctx.projectId} 引擎降级告警未送出：${errorText(e)}`);
     }
   }
 
@@ -218,7 +223,7 @@ export async function adminUserIds(ds: DataSource, projectId: number): Promise<n
     const rows = (await ds.query(`SELECT id FROM users WHERE role='admin' ORDER BY id`)) as Array<{ id: number }>;
     return rows.map((r) => r.id);
   } catch (e) {
-    console.warn(`[ai] 项目 ${projectId} 取 admin 名单失败，告警将没有收件人：${errorText(e)}`);
+    logWarn('ai', `项目 ${projectId} 取 admin 名单失败，告警将没有收件人：${errorText(e)}`);
     return [];
   }
 }

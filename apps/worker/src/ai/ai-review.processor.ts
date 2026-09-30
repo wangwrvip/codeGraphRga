@@ -2,6 +2,8 @@ import type { DataSource } from 'typeorm';
 import { ReviewCommentEntity } from '@kb/db';
 import {
   loadPlatformConfig,
+  logInfo,
+  logWarn,
   projectWorkdir,
   type AiState,
   type CommitImpact,
@@ -107,6 +109,7 @@ export class AiReviewProcessor {
    * 换引擎再跑是用户的明确意志，重跑后该引擎旧意见整组替换（见 `writeComments`）。
    */
   async run(reviewId: number, opts: { engine?: string; force?: boolean } = {}): Promise<AiReviewResult> {
+    const startedAt = Date.now();
     const row = await this.review(reviewId);
     if (!row) {
       // 评审行不存在（并发清理把它删了）：没有可写的目标，也不是故障，静默收手
@@ -115,11 +118,14 @@ export class AiReviewProcessor {
 
     // 幂等：重复投递不重复写评论（「没找到问题」也是 done，见下）。手动重跑（force）例外
     if (row.ai_state === 'done' && !opts.force) {
-      return { state: 'done', findings: await this.aiCommentCount(reviewId) };
+      const existing = await this.aiCommentCount(reviewId);
+      logInfo('ai', `初审跳过（幂等早退）：评审 ${reviewId} 已 done，已有 ${existing} 条 AI 意见`);
+      return { state: 'done', findings: existing };
     }
 
     if (!row.ai_review_enabled) {
       const error = '项目未启用 AI 初审';
+      logWarn('ai', `初审跳过：评审 ${reviewId}（项目 ${row.project_id}）未启用 AI 初审`);
       await this.markUnavailable(reviewId, error);
       return { state: 'unavailable', findings: 0, error };
     }
@@ -129,6 +135,11 @@ export class AiReviewProcessor {
       // `reviews.ai_engine` 是 T13 建评审时的快照，不能代表这次初审用的是谁。
       // 手动重跑（opts.engine）优先——「这次到底用谁」以用户的明确意志为准。
       const requested = opts.engine ?? row.ai_engine ?? '';
+      logInfo(
+        'ai',
+        `初审开始：评审 ${reviewId}（项目 ${row.project_id} ${row.project_slug}，r${row.revision}，` +
+          `引擎 ${requested}${opts.force ? '，force 重跑' : ''}）`,
+      );
       await this.ds.query(`UPDATE reviews SET ai_engine=$2 WHERE id=$1`, [reviewId, requested]);
 
       const workdir = projectWorkdir(this.cfg.productsRoot, row.product_slug, row.project_slug);
@@ -145,20 +156,35 @@ export class AiReviewProcessor {
       if (!probe.ok && reviewer.engine === requested) {
         return await this.degrade(row, `引擎不可用：${requested}`, 'engine-unavailable');
       }
+      if (reviewer.engine !== requested) {
+        logWarn(
+          'ai',
+          `评审 ${reviewId} 引擎回退生效：请求 ${requested}，实际 ${reviewer.engine}` +
+            `${probe.ok ? '（降级粘滞）' : '（探测失败）'}`,
+        );
+      }
+      const diff = await this.deps.loadDiff(row.project_id, row.revision);
       const base: ReviewInput = {
-        diff: await this.deps.loadDiff(row.project_id, row.revision),
+        diff,
         // 影响面没算出来（NULL）时退成 unavailable：prompt 里会显示成「（无影响面信息）」，
         // 而不是一段看起来像「这个提交没影响任何符号」的空表
         impact: row.impact ?? { level: 'unavailable', computed_at: new Date().toISOString(), files: [] },
         context: [],
         projectId: row.project_id,
       };
-      const input: ReviewInput = { ...base, context: await this.deps.contextProvider(base, workdir) };
+      const ctxStartedAt = Date.now();
+      const context = await this.deps.contextProvider(base, workdir);
+      logInfo('ai', `评审 ${reviewId} 上下文检索完成：${context.length} 条片段，耗时 ${Date.now() - ctxStartedAt}ms`);
+      const input: ReviewInput = { ...base, context };
 
       const findings = await reviewer.review(input);
       const written = await this.writeComments(reviewId, reviewer.engine, findings);
       // findings 为 0 也记 done：「AI 看过了，没问题」是合法结果，与「没看成」是两件事
       await this.markDone(reviewId);
+      logInfo(
+        'ai',
+        `初审终态 done：评审 ${reviewId} 引擎 ${reviewer.engine} 写出 ${written} 条意见，总耗时 ${Date.now() - startedAt}ms`,
+      );
       return { state: 'done', findings: written };
     } catch (e) {
       return await this.degrade(row, errorText(e).slice(0, AI_ERROR_MAX), 'ai-review-failed');
@@ -230,6 +256,7 @@ export class AiReviewProcessor {
 
   /** 降级收口：落状态 → 告警 → 审计。三条到达路径互相独立，一条失败不带另一条走 */
   private async degrade(row: ReviewRow, error: string, reason: 'engine-unavailable' | 'ai-review-failed'): Promise<AiReviewResult> {
+    logWarn('ai', `初审终态 unavailable：评审 ${row.id}（项目 ${row.project_id} r${row.revision}）${reason}：${error}`);
     await this.markUnavailable(row.id, error);
 
     // 告警**去重**（进程内，按「原因 + 引擎」）：同一条告警只发一次。
@@ -256,7 +283,7 @@ export class AiReviewProcessor {
           `/reviews/${row.id}`,
         );
       } catch (e) {
-        console.warn(`[ai] 项目 ${row.project_id} 初审降级告警未送出：${errorText(e)}`);
+        logWarn('ai', `项目 ${row.project_id} 初审降级告警未送出：${errorText(e)}`);
       }
     }
 
@@ -268,7 +295,7 @@ export class AiReviewProcessor {
         message: error,
       });
     } catch (e) {
-      console.warn(`[ai] 项目 ${row.project_id} 初审降级审计未写入：${errorText(e)}`);
+      logWarn('ai', `项目 ${row.project_id} 初审降级审计未写入：${errorText(e)}`);
     }
 
     return { state: 'unavailable', findings: 0, error };

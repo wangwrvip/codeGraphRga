@@ -8,6 +8,9 @@ import {
   assertMasterKeyUsable,
   createCredentialCipher,
   loadPlatformConfig,
+  logError,
+  logInfo,
+  logWarn,
   parseUnifiedDiff,
   toProjectRelativePath,
   type AiReviewJobData,
@@ -97,8 +100,8 @@ export class AiReviewWorkerService implements OnModuleInit, OnModuleDestroy {
       lockDuration: AI_LOCK_MS,
     });
     this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
-    this.worker.on('error', (err) => console.error(`[ai] worker 异常：${err.message}`));
-    console.log(`[ai] 已连接 ${QUEUE_AI_REVIEW}（初审，concurrency=1）`);
+    this.worker.on('error', (err) => logError('ai', `worker 异常：${err.message}`));
+    logInfo('ai', `已连接 ${QUEUE_AI_REVIEW}（初审，concurrency=1）`);
   }
 
   /**
@@ -147,11 +150,11 @@ export class AiReviewWorkerService implements OnModuleInit, OnModuleDestroy {
     const attempts = job.opts.attempts ?? 1;
     const message = err.message.slice(0, 300);
     if (job.attemptsMade < attempts) {
-      console.warn(`[ai] 任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${message}`);
+      logWarn('ai', `任务 ${job.id} 第 ${job.attemptsMade}/${attempts} 次失败，将重试：${message}`);
       return;
     }
     const { reviewId } = (job.data ?? {}) as { reviewId?: unknown };
-    console.error(`[ai] 任务 ${job.id} 终态失败（评审 ${String(reviewId)}）：${message}`);
+    logError('ai', `任务 ${job.id} 终态失败（评审 ${String(reviewId)}）：${message}`);
     if (typeof reviewId !== 'number') return;
 
     try {
@@ -163,7 +166,7 @@ export class AiReviewWorkerService implements OnModuleInit, OnModuleDestroy {
       await writeAudit(this.ds, projectId, 'ai', 'error', { reason: 'ai-review-job-failed', reviewId, message });
     } catch (e) {
       // 失败路径自身再失败不能把 worker 打挂（与 Watch/Impact/Sync 同款兜底）
-      console.error(`[ai] 终态审计写入失败：${errorText(e)}`);
+      logError('ai', `终态审计写入失败：${errorText(e)}`);
     }
   }
 
@@ -217,12 +220,18 @@ export function createDiffLoader(deps: {
       [projectId, revision],
     )) as Array<{ path: string; additions: number; deletions: number; skipped: boolean; hunks: DiffHunk[] }>;
     if (cached.length > 0 && !cached.some((f) => f.skipped)) {
+      logInfo('ai', `diff 来源=review_files 缓存：${cached.length} 个文件`);
       return cached.map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions, hunks: f.hunks }));
     }
 
     // ② 回退实时拉取：无库存（迁移前的老评审 / 落库失败）或库存被截断。回退路径换成
     //    diffRaw+decodeDiffSections——与落库（review-files.store）同源（GBK 注释与 UTF-8
     //    文档混编仓库逐段解码），AI 与人工看到的中文一致。
+    //    来源要落在日志里：实时拉取是 17.5MB 级的慢路径，初审耗时异常时先看这里。
+    logInfo(
+      'ai',
+      `diff 来源=实时拉取：${cached.length === 0 ? 'review_files 无库存' : '库存被总预算截断（skipped），输入不完整'}`,
+    );
     const project = await deps.ds.getRepository(ProjectEntity).findOneBy({ id: projectId });
     if (!project) throw new Error(`项目 ${projectId} 不存在，无法取 diff`);
 

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { DataSource } from 'typeorm';
 import type { ContextSnippet, ReviewInput } from '@kb/shared';
+import { logInfo, logWarn } from '@kb/shared';
 import { UnparsableCodegraphOutputError, codegraphNodeArgs, parseCodegraphNodeOutput } from './codegraph-source';
 import { writeAudit } from '../sync/audit';
 
@@ -57,6 +58,7 @@ export function createContextProvider(deps: ContextProviderDeps): ContextProvide
     // 没有变更符号可查（影响面 unavailable / 文件级降级）：这不是失败，是「本来就没有可查的」
     if (symbols.length === 0) return [];
 
+    const startedAt = Date.now();
     const snippets: ContextSnippet[] = [];
     let failed = 0;
     let drift = 0;
@@ -68,15 +70,22 @@ export function createContextProvider(deps: ContextProviderDeps): ContextProvide
       } catch (e) {
         if (e instanceof UnparsableCodegraphOutputError) {
           drift += 1;
-          console.warn(`[ai] 项目 ${input.projectId} codegraph 输出无法解析（格式可能已漂移）：${e.message}`);
+          logWarn('ai', `项目 ${input.projectId} codegraph 输出无法解析（格式可能已漂移）：${e.message}`);
         } else {
           failed += 1;
-          console.warn(`[ai] 项目 ${input.projectId} 取符号 ${symbol} 的源码失败：${errorText(e)}`);
+          logWarn('ai', `项目 ${input.projectId} 取符号 ${symbol} 的源码失败：${errorText(e)}`);
         }
       }
     }
 
     if (failed + drift > 0) await auditUnavailable(deps.ds, input.projectId, symbols.length, failed, drift);
+    // 每次检索一条汇总（5 个符号 = 5 个 codegraph 进程，逐符号打日志会刷屏；失败明细已在上面各自记过）
+    logInfo(
+      'ai',
+      `项目 ${input.projectId} 上下文检索：${symbols.length} 个符号取回 ${snippets.length} 条片段` +
+        (failed + drift > 0 ? `（失败 ${failed}，漂移 ${drift}）` : '') +
+        `，耗时 ${Date.now() - startedAt}ms`,
+    );
     return snippets;
   };
 }
@@ -112,7 +121,7 @@ async function auditUnavailable(ds: DataSource, projectId: number, symbols: numb
   try {
     await writeAudit(ds, projectId, 'ai', 'info', { reason: 'context-unavailable', symbols, failed, drift });
   } catch (e) {
-    console.warn(`[ai] 项目 ${projectId} 上下文审计未写入：${errorText(e)}`);
+    logWarn('ai', `项目 ${projectId} 上下文审计未写入：${errorText(e)}`);
   }
 }
 

@@ -3,6 +3,8 @@ import {
   AI_OUTPUT_DEFAULT_BUDGET_TOKENS,
   AI_REQUEST_DEFAULT_TIMEOUT_MS,
   changedRanges,
+  logInfo,
+  logWarn,
   type AIReviewer,
   type ContextSnippet,
   type Finding,
@@ -70,9 +72,21 @@ export class LlmRagReviewer implements AIReviewer {
         // **能通过解析的**坏输出（实测反例 `'[{"findings":[]}]'`：正则命中、解析层判 false，
         // 见 `parseFindings` 的 docstring，修复轮 I-2）。
         if (findings.length === 0 && !emptyArrayAnswer) throw new Error('LLM 未产出任何合法 Finding');
-        return this.anchor(input.diff, findings);
+        const anchored = this.anchor(input.diff, findings);
+        // 行号没锚住的（模型给了「看起来像」的行号）：退化为整体意见。数量多意味着模型在
+        // 对着旧版本行号猜，值得在日志里直接看见，而不是到评审页上逐条点开才发现全是无锚点意见
+        const dropped = findings.filter((f, i) => f.line !== null && anchored[i].line === null).length;
+        if (dropped > 0) {
+          logInfo('ai', `项目 ${input.projectId} llm-rag 解析：${findings.length} 条意见中 ${dropped} 条行号未命中变更区间，退化为整体意见`);
+        }
+        return anchored;
       } catch (e) {
         lastError = e;
+        // 只在首次失败时记重试日志：第二次失败的上下文由抛出的错误（含「已重试 1 次」）带给
+        // 编排层落终态日志，这里再记一条就是同一故障打两遍
+        if (attempt === 0) {
+          logWarn('ai', `项目 ${input.projectId} llm-rag 首次调用失败，同会话重试一次：${e instanceof Error ? e.message : String(e)}`);
+        }
       }
     }
     // 两次都没成：抛错而不是返回 []——T19 靠这个区分 done 与 unavailable
@@ -93,8 +107,9 @@ export class LlmRagReviewer implements AIReviewer {
     try {
       snippets = await this.deps.contextProvider(input);
     } catch (e) {
-      console.warn(
-        `[ai] 项目 ${input.projectId} 取源码上下文失败，本次初审按无上下文继续：${
+      logWarn(
+        'ai',
+        `项目 ${input.projectId} 取源码上下文失败，本次初审按无上下文继续：${
           e instanceof Error ? e.message : String(e)
         }`,
       );
