@@ -25,6 +25,10 @@
 ## 数据
 
 - 迁移：`pnpm migrate`（生产禁用 `KB_DB_SYNCHRONIZE`——synchronize 仅 dev 首启逃生门，生产建表一律走迁移）。
+- **ai-review-batching 带 1 个迁移，升级必重跑**（与上一迭代的「零新迁移勿重跑」相反）：迁移
+  `1760000000012-AiReviewBatch`（`reviews` 加 `ai_batch` jsonb，additive nullable）——load 新镜像后
+  **必须重跑 `pnpm migrate` 再 up**（服务器侧 typeorm 命令形态见 runbook §4）；漏跑的直接症状是
+  worker 回写 `ai_batch` 报「column does not exist」。
 - 备份：`docker compose --env-file .env -f ops/docker-compose.yml exec postgres pg_dump -U kb kb > backup.sql`。
 - 回滚：`git revert` 或删 `apps/ packages/ ops/` + `docker compose -f ops/docker-compose.yml down -v`；`products/` 数据区不受影响（平台只读原则，工作副本由 svn 管理）。
 - **项目凭据的存储形态（svn-mtls-cred 起）**：`projects.cred_*` 单 AES-256-GCM 三元组加密整个凭据 blob，
@@ -77,7 +81,8 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_NOTIFY_MAX_REVS_PER_MESSAGE` | `20` | **worker** | 一条聚合通知最多列几个 revision（超出折叠为「另有 N 个提交」） |
 | `KB_REVIEW_TIMEOUT_HOURS` | `24` | **worker** | 评审超时提醒的默认时限（小时）；项目级可覆盖，`reviewEscalateHours` 未配时升级点 = 再过一个此时限 |
 | `KB_AI_CONTEXT_BUDGET` | `8192` | **worker** | `llm-rag` 检索回的源码片段预算（字符） |
-| `KB_AI_DIFF_BUDGET` | `4096` | **worker** | 两引擎共用的 diff 文本预算（字符） |
+| `KB_AI_DIFF_BUDGET` | `4096` | **worker** | 两引擎共用的**单批阈值**（字符）：摊平 diff 不超过它的提交走单次调用路径（行为与分批能力引入前完全一致）；超过则按文件路径排序贪心分批，每批各享该额度（批内仍兜底截断）——ai-review-batching 语义升级 |
+| `KB_AI_REVIEW_MAX_BATCHES` | `4` | **worker** | 分批评审批数上限：超出上限只评审字典序前 N 批，其余文件在评审页标注「未覆盖 X 个文件」（不静默丢弃）。0/负数/非法值回退 4——ai-review-batching 新增 |
 | `KB_AI_IMPACT_BUDGET` | **`8192`** | **worker** | 两引擎共用的影响面段落预算（字符）。**T21 新增并把默认值提到 8192**：实测 r4155 在 4096 下调用方列被清零 |
 | `KB_AI_OUTPUT_BUDGET_TOKENS` | `2000` | **worker** | 初审（`llm-rag`）LLM 输出预算（token）：适配层按 ~4× 放大成 max_tokens 下发（设 3000 → 下发 12000），**仅初审这一处调用**，notify 摘要与 QA 不受影响。⚠ 实测 3200 曾被 reasoning 长尾撞满致 content 空 → `ai_state='unavailable'`；调大后若生成变慢撞超时，同步调大 `KB_AI_REQUEST_TIMEOUT_MS`——ai-output-budget-env 新增 |
 | `KB_AI_REQUEST_TIMEOUT_MS` | `300000` | **worker** | 初审 LLM 请求超时（ms）：**仅初审这一处调用**（notify 摘要 / QA 维持适配层默认 120s）。预算调大后生成时长随之变长，撞超时（表现同为 unavailable）就调它——ai-output-budget-env 新增 |

@@ -93,10 +93,18 @@ KB_LLM_MODEL=deepseek-v4.1-flash        # 示例
 | 变量 | 默认 | 作用域 | 管什么 |
 |---|---|---|---|
 | `KB_AI_CONTEXT_BUDGET` | **8192** | `llm-rag` **专用** | 检索回的源码片段总量（`pickContext` 按顺序保序裁剪，不做半条截断） |
-| `KB_AI_DIFF_BUDGET` | **4096** | **两引擎共用** | 塞进 prompt 的 diff 文本量（`flattenDiff`，超预算则整段丢弃并追加「…（已截断）」） |
+| `KB_AI_DIFF_BUDGET` | **4096** | **两引擎共用** | 塞进**单批** prompt 的 diff 文本量（`flattenDiff`，批内超预算则整段丢弃并追加「…（已截断）」） |
+| `KB_AI_REVIEW_MAX_BATCHES` | **4** | **两引擎共用** | 分批评审批数上限（摊平总量超单批阈值时启用分批；超出文件标注未覆盖） |
 | `KB_AI_IMPACT_BUDGET` | **8192** | **两引擎共用** | 影响面段落（`formatImpact`，逐符号印「符号 ← 调用方列表」） |
 
 预算单位是 **UTF-16 字符数**（`String.length`），不是 token——只求「量级可控」。
+
+> **ai-review-batching 对预算语义的升级**：`KB_AI_DIFF_BUDGET` 现在是**单批阈值**——摊平总量超过它的
+> 提交不再「弃后续全部」，而是**按文件路径排序贪心分成多批、逐批评审后合并意见**，每批仍各享
+> 三个段落预算的全额（批内超预算照样整段截断兜底）。批数上限由 `KB_AI_REVIEW_MAX_BATCHES`（默认 4）
+> 控制：超出上限只评审字典序前 N 批，其余文件在评审页标注「未覆盖」。**它不是「三兄弟」的第四个预算**：
+> 语义是严格正数（`positiveFromEnv`），`0`/负数/非法值一律回退 4——上文「`0` 是合法值」的规则
+> 只适用于三个预算变量，不适用于它。
 
 ### 3.1 ⚠ `KB_AI_IMPACT_BUDGET` 的默认值是 8192，不是 4096（本 change 实测结论）
 
@@ -290,8 +298,10 @@ probe.ok === false  且  reviewer.engine === 请求的引擎   ⇒  才落 unava
 
 `KB_AI_IMPACT_BUDGET` 的 8192 默认值 + `KB_AI_DIFF_BUDGET` 的 4096 已经把 prompt 压在
 上限之内（这正是 T21 把默认值从 4096 提到 8192 时**同时**保留预算纪律的原因），
-但**若你把这两个预算调到很大的值，E2BIG 就会回来**。修法（把 prompt 走文件/stream 而非 argv）
-属另一任务。
+但**若你把这两个预算调到很大的值，E2BIG 就会回来**。分批评审（ai-review-batching）落地后，
+大提交的单批 diff 进一步被**单批阈值**兜住（默认 4096 字符量级），prompt 离 `MAX_ARG_STRLEN`
+更远；分批也正是对大提交 E2BIG 与覆盖面缺失的**编排层**解法——argv 根治（把 prompt 走
+文件/stream 而非 argv）仍属非目标、留待另一任务。
 
 ### 7.3 `llm-rag` 在大提交上约 **1/9** 概率降级为 `unavailable`
 

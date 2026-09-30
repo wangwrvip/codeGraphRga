@@ -71,6 +71,9 @@ services:
       KB_REVIEW_TIMEOUT_HOURS: "${KB_REVIEW_TIMEOUT_HOURS:-24}"
       KB_AI_CONTEXT_BUDGET: "${KB_AI_CONTEXT_BUDGET:-8192}"
       KB_AI_DIFF_BUDGET: "${KB_AI_DIFF_BUDGET:-4096}"
+      # 分批评审批数上限（ai-review-batching）：摊平 diff 超单批阈值时最多拆几批调用引擎，
+      # 超出文件页面标注「未覆盖」。非正数/未配回退 4（positiveFromEnv）
+      KB_AI_REVIEW_MAX_BATCHES: "${KB_AI_REVIEW_MAX_BATCHES:-4}"
       KB_AI_IMPACT_BUDGET: "${KB_AI_IMPACT_BUDGET:-8192}"
       # 初审输出预算（token，适配层 ~4× 放大成 max_tokens）与初审请求超时（ms）——ai-output-budget-env
       KB_AI_OUTPUT_BUDGET_TOKENS: "${KB_AI_OUTPUT_BUDGET_TOKENS:-2000}"
