@@ -321,8 +321,8 @@ describe('项目详情页 AI 初审设置与重跑链路', () => {
     expect(queueSrc).toMatch(/force: true/);
   });
 
-  it('worker 替换语义：force 绕过 done 闸 + 同引擎整组 DELETE（另一引擎意见保留）', () => {
-    expect(processorSrc).toMatch(/ai_state === 'done' && !opts\.force/);
+  it('worker 替换语义：force 绕过 done/partial 终态闸 + 同引擎整组 DELETE（另一引擎意见保留）', () => {
+    expect(processorSrc).toMatch(/\(row\.ai_state === 'done' \|\| row\.ai_state === 'partial'\) && !opts\.force/);
     expect(processorSrc).toMatch(/DELETE FROM review_comments WHERE review_id=\$1 AND source='ai' AND engine=\$2/);
   });
 
