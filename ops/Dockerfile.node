@@ -26,6 +26,10 @@ RUN apk add --no-cache subversion openssl && npm i -g @colbymchenry/codegraph
 # exit 127）——换成软链到本镜像的 musl node（v22.23.2 实测可跑 codegraph 1.6.0 JS）。
 RUN CG="$(npm root -g)/@colbymchenry/codegraph/node_modules/@colbymchenry/codegraph-linux-x64" \
     && mv "$CG/node" "$CG/node.glibc-unusable" && ln -s /usr/local/bin/node "$CG/node"
+# claude-headless 引擎的 CLI（钉版本：升级走显式改版本重建，保证镜像可复现）。
+# 认证不进镜像——运行期由 compose 从 .env 透传 ANTHROPIC_* 环境变量
+# （见 docs/kb-platform/ai-engine-setup.md §四），令牌永不落镜像层。
+RUN npm i -g @anthropic-ai/claude-code@2.1.285
 ENV http_proxy= https_proxy=
 WORKDIR /app
 ENV NODE_ENV=production
