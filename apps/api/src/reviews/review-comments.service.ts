@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { ReviewCommentEntity } from '@kb/db';
-import { FINDING_SEVERITIES, type CommitImpact, type FindingSeverity } from '@kb/shared';
+import { FINDING_SEVERITIES, type AiBatchSummary, type CommitImpact, type FindingSeverity } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 
 /**
@@ -59,6 +59,7 @@ export interface ReviewDetailView {
     aiState: string;
     aiEngine: string | null;
     aiError: string | null;
+    aiBatch: AiBatchSummary | null;
   };
   changedFiles: string[];
   /**
@@ -235,6 +236,7 @@ export class ReviewCommentsService {
         aiState: review.ai_state as string,
         aiEngine: (review.ai_engine ?? null) as string | null,
         aiError: (review.ai_error ?? null) as string | null,
+        aiBatch: (review.ai_batch ?? null) as AiBatchSummary | null,
       },
       changedFiles: (commit.changed_files ?? []) as string[],
       // 未计算即 null（**不**套 /impact 那层 unavailable 合成，见 ReviewDetailView 注释）
@@ -277,7 +279,7 @@ export class ReviewCommentsService {
   private async reviewRow(reviewId: number): Promise<Record<string, unknown>> {
     const rows = (await this.ds.query(
       `SELECT id, project_id, revision, status, assignee_ids, default_reviewer_ids, created_at,
-              decided_at, decided_by, ai_state, ai_engine, ai_error
+              decided_at, decided_by, ai_state, ai_engine, ai_error, ai_batch
        FROM reviews WHERE id = $1`,
       [reviewId],
     )) as Record<string, unknown>[];

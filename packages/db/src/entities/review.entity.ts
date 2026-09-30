@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
-import type { AiState, ReviewStatus } from '@kb/shared';
+import type { AiBatchSummary, AiState, ReviewStatus } from '@kb/shared';
 
 /** 一笔提交对应的评审批次：(project_id, revision) 唯一。decided_by 无外键，保留历史判定人。 */
 @Entity('reviews')
@@ -18,4 +18,6 @@ export class ReviewEntity {
   @Column({ name: 'ai_state', type: 'varchar', length: 16, default: 'pending' }) aiState!: AiState;
   @Column({ name: 'ai_engine', type: 'varchar', length: 32, nullable: true }) aiEngine!: string | null;
   @Column({ name: 'ai_error', type: 'text', nullable: true }) aiError!: string | null;
+  /** 分批评审的批次摘要快照（design §5.2）；单次路径与小提交恒 NULL，旧行天然 NULL */
+  @Column({ name: 'ai_batch', type: 'jsonb', nullable: true }) aiBatch!: AiBatchSummary | null;
 }
