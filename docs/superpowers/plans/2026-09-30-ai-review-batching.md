@@ -1146,17 +1146,17 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: 前 6 个任务的全部交付物；dev 环境（`pnpm dev:pg` / `pnpm migrate` / `pnpm dev:api` / `pnpm dev:worker` / web `:5173`）。
 
-- [ ] **Step 1: 全量构建 + 单测**
+- [x] **Step 1: 全量构建 + 单测**
 
 Run: `pnpm -r build && pnpm test:unit`
 Expected: 全绿（本计划新增/修改的所有 spec + 既有套件零回归）
 
-- [ ] **Step 2: 集成测试回归（有 PG 时）**
+- [x] **Step 2: 集成测试回归（有 PG 时）**
 
 Run: `pnpm dev:pg && KB_IT=1 pnpm test:int`
 Expected: 全绿（重点：`apps/worker/test/ai-review.int.spec.ts`、`apps/worker/test/full-loop.int.spec.ts`、`packages/db/test/migrate.int.spec.ts`——迁移链与自动路径落库形态不回归）
 
-- [ ] **Step 3: dev 迁移验证（新列落库）**
+- [x] **Step 3: dev 迁移验证（新列落库）**
 
 ```bash
 pnpm dev:pg && pnpm migrate
@@ -1166,7 +1166,7 @@ docker exec -it $(docker ps -qf name=pg) psql -U kb -d kb -c "\d reviews" 2>/dev
 
 Expected: `ai_batch | jsonb | YES`
 
-- [ ] **Step 4: dev 分批链路实证（r4161 量级）**
+- [x] **Step 4: dev 分批链路实证（r4161 量级）**
 
 启动 `pnpm dev:api` + `pnpm dev:worker` + web（`pnpm --filter @kb/web dev`，:5173）。fgv100 工作副本只做 `svn update`（products/ 只读纪律）。二选一路径：
 
@@ -1179,7 +1179,7 @@ Expected: `ai_batch | jsonb | YES`
 - `SELECT ai_state, ai_batch FROM reviews WHERE id=<id>;` 的摘要形状与 `AiBatchSummary` 一致；
 - 小提交对照：任一不超阈值的评审 force 重跑，日志无分批字样、`ai_batch` 为 NULL（小提交零影响场景）。
 
-- [ ] **Step 5: 勾选 tasks.md 并记录证据**
+- [x] **Step 5: 勾选 tasks.md 并记录证据**
 
 按 `comet-build` 流程勾选 `openspec/changes/ai-review-batching/tasks.md` 的 7 个任务（整行勾选）；验证证据（命令输出/页面截图路径）记入 Comet 状态，不新建独立报告文件。若勾选产生文件变更：
 

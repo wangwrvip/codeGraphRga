@@ -6,4 +6,4 @@
 - [x] 4. web 评审页提示：列表 `AI_STATE_LABELS` 加 `partial` 标签；详情页 AI 区提示条「分 N 批评审/未覆盖 X 文件」
 - [x] 5. 配置面：批数上限 `.env` 变量（含默认值与非法回退）+ compose appenv 白名单追加 + `deploy.md` 变量表登记；单批阈值口径按 design 定案落地（复用 `KB_AI_DIFF_BUDGET` 语义升级或新变量）
 - [x] 6. 文档口径：`ai-engine-setup.md` §三预算语义与 §7 大提交限制改写（截断→分批、E2BIG 表述同步）、`review-workflow-guide.md` §七 partial/未覆盖口径
-- [ ] 7. 回归验证：`pnpm -r build` + `pnpm test:unit` 全绿；用真实大提交（r4161 量级）在 dev 验证分批链路与页面提示
+- [x] 7. 回归验证：`pnpm -r build` + `pnpm test:unit` 全绿；用真实大提交（r4161 量级）在 dev 验证分批链路与页面提示
