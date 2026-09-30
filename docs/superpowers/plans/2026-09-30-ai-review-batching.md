@@ -537,7 +537,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
   - `private async markDone(reviewId: number, batch: AiBatchSummary | null = null): Promise<void>`（默认参保持单次路径调用点零改动）
   - `private async markPartial(reviewId: number, error: string, batch: AiBatchSummary): Promise<void>`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `apps/worker/src/ai/ai-review.processor.spec.ts`：import 区补 `import type { DiffFile } from '@kb/shared';` 与 `import { splitIntoBatches } from './budget';`，`vi` 已有。文件尾部追加（复用既有 `baseRow`/`FINDINGS` 常量与 `makeHarness` 的 ds stub 形态，另起独立 harness 使 diff 与「第几次引擎调用失败」可控）：
 
@@ -717,12 +717,12 @@ describe('AiReviewProcessor：大提交分批（ai-review-batching）', () => {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `pnpm test:unit apps/worker/src/ai/ai-review.processor.spec.ts`
 Expected: FAIL（分批路径不存在：新 describe 全红；既有「换引擎重跑」describe 应保持全绿）
 
-- [ ] **Step 3: 实现编排改造**
+- [x] **Step 3: 实现编排改造**
 
 `apps/worker/src/ai/ai-review.processor.ts`，改动分六处：
 
@@ -873,17 +873,17 @@ export interface AiReviewResult {
   }
 ```
 
-- [ ] **Step 4: 运行确认通过（新 describe 全绿 + 既有用例不回归）**
+- [x] **Step 4: 运行确认通过（新 describe 全绿 + 既有用例不回归）**
 
 Run: `pnpm test:unit apps/worker/src/ai/ai-review.processor.spec.ts`
 Expected: PASS（新 9 用例 + 既有 4 用例全绿）
 
-- [ ] **Step 5: worker 全量单测 + 构建**
+- [x] **Step 5: worker 全量单测 + 构建**
 
 Run: `pnpm test:unit apps/worker && pnpm -r build`
 Expected: PASS + 构建成功
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/worker/src/ai/ai-review.processor.ts apps/worker/src/ai/ai-review.processor.spec.ts
