@@ -64,3 +64,26 @@ export interface AIReviewer {
   review(input: ReviewInput): Promise<Finding[]>;
   health(): Promise<boolean>;
 }
+
+// —— ai-review-batching：分批评审的批次摘要（design §5.2，落 reviews.ai_batch jsonb）——
+
+/** 一个失败批次的记录。index 是 0-based 批序（与 splitIntoBatches 的输出批序一致），
+ *  error 取引擎抛错信息的前 200 字符（排查够用，不把整段 stack 塞进 jsonb）。 */
+export interface AiBatchFailedBatch {
+  index: number;
+  error: string;
+}
+
+/** 一次分批评审的完整快照：threshold/maxBatches 是本次实际生效的配置（便于回溯当时值），
+ *  uncovered 是超批数上限未评审的文件路径（字典序，页面明示、不静默丢），
+ *  oversized 是单文件超预算、批内被引擎侧 flattenDiff 兜底截断评审的路径
+ *  （「被截断地看了」≠「未覆盖」，与 uncovered 分列）。 */
+export interface AiBatchSummary {
+  threshold: number;
+  maxBatches: number;
+  batches: number;
+  succeeded: number;
+  failed: AiBatchFailedBatch[];
+  uncovered: string[];
+  oversized: string[];
+}

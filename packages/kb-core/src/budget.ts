@@ -199,3 +199,55 @@ function renderSymbolRow(row: { prefix: string; callers: string[] }, maxChars: n
   }
   return text;
 }
+
+// —— ai-review-batching：大提交分批装箱（design §3）——
+
+/**
+ * 单个文件摊平后的成本（UTF-16 字符）：`flattenDiff([file], Infinity).length + 1`
+ * （+1 = 文件间换行分隔），与 flattenDiff 的 push 成本模型（文本长 + 分隔 1）同源。
+ * 编排层用 Σ diffFileCost 与 budgetChars 比较决定「是否进分批」。
+ */
+export function diffFileCost(file: DiffFile): number {
+  return flattenDiff([file], Infinity).length + 1;
+}
+
+/**
+ * 按文件路径排序的贪心装箱（design §3）：
+ * 1. 排序：path 字典序（JS 默认字符串比较即 code unit 序，确定性；同目录文件天然相邻
+ *    ⇒ 同批，保住头文件+实现文件的跨文件推理上下文）；
+ * 2. 贪心：当前批 `used + cost ≤ budgetChars` 则装入，否则封批开新批；
+ * 3. 单文件超预算：`current` 为空时无条件装入（独占一批；批内由引擎侧
+ *    `flattenDiff(batch, budget)` 兜底截断并带 TRUNCATION_MARK——「被截断地看了」
+ *    ≠「未覆盖」，不进 uncovered，调用方另记 oversized）；
+ * 4. 批数上限：超出 maxBatches 时保留字典序前 maxBatches 批，尾部文件路径进
+ *    uncovered（确定可复现、页面明示，静默丢弃被禁止）。
+ *
+ * 不变式：Σ diffFileCost ≤ budgetChars ⇒ flattenDiff(files, budgetChars) 无 TRUNCATION_MARK
+ * （单测钉住）——所以编排层「总量不超阈值走单次路径」的分流判据与本函数的装箱粒度天然一致。
+ */
+export function splitIntoBatches(
+  files: DiffFile[],
+  budgetChars: number,
+  maxBatches: number,
+): { batches: DiffFile[][]; uncovered: string[] } {
+  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const batches: DiffFile[][] = [];
+  let current: DiffFile[] = [];
+  let used = 0;
+  for (const f of sorted) {
+    const cost = diffFileCost(f);
+    // current 为空时无条件装入：单文件超预算独占一批（避免空批/死循环），下一文件必然封批
+    if (current.length > 0 && used + cost > budgetChars) {
+      batches.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(f);
+    used += cost;
+  }
+  if (current.length > 0) batches.push(current);
+  if (batches.length <= maxBatches) return { batches, uncovered: [] };
+  // 尾部批内的路径摊平输出（批间与批内都保持字典序）
+  const uncovered = batches.slice(maxBatches).flatMap((b) => b.map((f) => f.path));
+  return { batches: batches.slice(0, maxBatches), uncovered };
+}

@@ -273,7 +273,7 @@ describe('constants：队列名、阈值与枚举元组', () => {
   it('枚举元组与简报逐字一致', () => {
     expect([...IMPACT_LEVELS]).toEqual(['symbol', 'file', 'unavailable']);
     expect([...REVIEW_STATUS]).toEqual(['pending', 'reviewing', 'approved', 'rejected']);
-    expect([...AI_STATES]).toEqual(['pending', 'done', 'unavailable']);
+    expect([...AI_STATES]).toEqual(['pending', 'done', 'partial', 'unavailable']);
     expect([...COMMENT_SOURCES]).toEqual(['human', 'ai']);
     expect([...CHANNEL_KINDS]).toEqual(['wecom', 'dingtalk', 'email']);
     expect([...NOTIFY_LEVELS]).toEqual(['info', 'alert']);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DiffFile } from '@kb/shared';
 import type { ContextSnippet } from '@kb/shared';
 import type { CommitImpact, ImpactFile, ImpactSymbol } from '@kb/shared';
-import { TRUNCATION_MARK, flattenDiff, formatImpact, pickContext } from './budget';
+import { TRUNCATION_MARK, flattenDiff, formatImpact, pickContext, diffFileCost, splitIntoBatches } from './budget';
 
 /**
  * 两个纯函数各有真值断言：
@@ -280,5 +280,77 @@ describe('formatImpact：预算（N2 的 Σ 膨胀必须有闸）', () => {
     for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1]);
     expect(counts[counts.length - 1]).toBeGreaterThan(counts[0]); // 不是开关：预算翻上去确实多印了
     expect(entries(1_000_000)).toBe(64 * 85); // 预算足够大 → 一条不少
+  });
+});
+
+// —— ai-review-batching：大提交分批装箱（design §3）——
+
+/** 单条 '+x' 行的文件：flatten = len('Index: '+path) + 1 + len('@@ -1,1 +1,1 @@') + 1 + len('+x')。
+ *  path 为 3 字符（a.c/b.c/…）时 flatten 长 29 ⇒ diffFileCost = 30（手工可核，下面断言都用它）。 */
+const oneLine = (path: string): DiffFile =>
+  diffFile(path, [{ newStart: 1, lines: [{ t: '+', s: 'x' }] }]);
+
+describe('splitIntoBatches', () => {
+  it('总量恰等于阈值 → 仍单批（used + cost === budget 照样装入；编排层不超阈值根本不进本函数，这里钉「进了也不误拆」', () => {
+    const r = splitIntoBatches([oneLine('a.c'), oneLine('b.c')], 60, 4);
+    expect(r.batches.map((b) => b.map((f) => f.path))).toEqual([['a.c', 'b.c']]);
+    expect(r.uncovered).toEqual([]);
+  });
+
+  it('超阈值 → 封批开新批；输入乱序时先按 path 排序（字典序，确定性）', () => {
+    const r = splitIntoBatches([oneLine('c.c'), oneLine('a.c'), oneLine('b.c')], 60, 4);
+    expect(r.batches.map((b) => b.map((f) => f.path))).toEqual([['a.c', 'b.c'], ['c.c']]);
+    expect(r.uncovered).toEqual([]);
+  });
+
+  it('同目录文件字典序天然相邻 → 同批（头文件+实现文件的跨文件推理上下文不被拆散）', () => {
+    // 7 字符 path 的 cost = 34（'Index: '+7=14，hunk 头 15，'+x' 2，分隔 +3 ⇒ flatten 33 + 1），
+    // 两文件 68 ≤ 70 同批。（brief 原文 budget 60 系按 3 字符 path 的 cost 30 误算：34×2=68>60
+    // 必拆批，与本用例意图相悖；60/30 边界已被其余用例钉死，故修断言侧参数、不动实现。）
+    const r = splitIntoBatches([oneLine('lib/b.c'), oneLine('lib/a.c')], 70, 4);
+    expect(r.batches.map((b) => b.map((f) => f.path))).toEqual([['lib/a.c', 'lib/b.c']]);
+  });
+
+  it('单文件超预算 → 独占一批，不进 uncovered（「被截断地看了」≠「未覆盖」，批内由引擎侧兜底截断）', () => {
+    const big = diffFile('big.c', [{ newStart: 1, lines: [{ t: '+', s: 'x'.repeat(100) }] }]); // cost ≈ 132 > 60
+    const r = splitIntoBatches([oneLine('a.c'), big], 60, 4);
+    expect(r.batches.map((b) => b.map((f) => f.path))).toEqual([['a.c'], ['big.c']]);
+    expect(r.uncovered).toEqual([]);
+  });
+
+  it('批数超上限 → 保留字典序前 maxBatches 批（确定可复现），尾部进 uncovered（不静默丢）', () => {
+    const files = ['a.c', 'b.c', 'c.c', 'd.c', 'e.c'].map(oneLine); // 预算 60 → [a,b],[c,d],[e]
+    const r = splitIntoBatches(files, 60, 2);
+    expect(r.batches.map((b) => b.map((f) => f.path))).toEqual([['a.c', 'b.c'], ['c.c', 'd.c']]);
+    expect(r.uncovered).toEqual(['e.c']);
+  });
+
+  it('budgetChars=0 → 每文件独占批，受 maxBatches 兜住（行为有定义，不特判；该组合无意义属文档口径）', () => {
+    const r = splitIntoBatches(['a.c', 'b.c', 'c.c'].map(oneLine), 0, 2);
+    expect(r.batches.map((b) => b.map((f) => f.path))).toEqual([['a.c'], ['b.c']]);
+    expect(r.uncovered).toEqual(['c.c']);
+  });
+
+  it('确定性：同输入两次调用结果 deepEqual（排序 + 贪心均无随机性）', () => {
+    const files = ['d/x.c', 'a.c', 'd/y.c', 'b.c'].map(oneLine);
+    expect(splitIntoBatches(files, 60, 3)).toEqual(splitIntoBatches(files, 60, 3));
+  });
+
+  it('diffFileCost：与 flattenDiff 成本模型同源（单文件成本 = flatten 长度 + 1 分隔）', () => {
+    expect(diffFileCost(oneLine('a.c'))).toBe(flattenDiff([oneLine('a.c')], Infinity).length + 1);
+  });
+
+  it('不变式（design §3.1）：Σ diffFileCost ≤ budget ⇒ flattenDiff 全量无 TRUNCATION_MARK；预算再小 2 即截断', () => {
+    const files = [oneLine('a.c'), oneLine('b.c')];
+    const budget = files.reduce((n, f) => n + diffFileCost(f), 0); // = 60
+    expect(flattenDiff(files, budget)).not.toContain(TRUNCATION_MARK);
+    // 反向钉边界不是巧合宽裕：flatten 全量长 59（首文件的 +1 分隔在整批拼接时并不发生），
+    // 预算 58 时最后一段装不下 → 输出确实截短。但带标记形态长 63（56+1+6）同样装不下，
+    // flattenDiff 按既定纪律「宁可少个标记，不可越预算」退回不带标记的截断结果——
+    // 58 这一档本就没有标记可看（brief 原文断言「标记出现」与该纪律矛盾，修断言侧）。
+    const full = flattenDiff(files, budget);
+    const cut = flattenDiff(files, budget - 2);
+    expect(cut.length).toBeLessThan(full.length);
+    expect(cut).not.toContain(TRUNCATION_MARK);
   });
 });
