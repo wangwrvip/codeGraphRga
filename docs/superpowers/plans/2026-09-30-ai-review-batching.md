@@ -402,7 +402,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: `AiBatchSummary`（Task 1）；TypeORM `MigrationInterface` 模式（参照 `1760000000002-CommitNotifyReview.ts`）；`data-source.ts` 的 `migrations` 导出数组。
 - Produces: `reviews.ai_batch` jsonb nullable 列；`ReviewDetailView.review.aiBatch: AiBatchSummary | null`（web Task 5 消费）；entity 字段 `ReviewEntity.aiBatch!: AiBatchSummary | null`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `apps/api/src/reviews/review-comments.service.spec.ts`：`makeDs` 的 opts 加 `aiBatch`（默认 null），`REVIEW_ROW` 夹具补齐 detail() 读的 ai_* 列；文件尾部追加 describe。改动：
 
@@ -438,12 +438,12 @@ describe('detail() 批次摘要回传（ai-review-batching）', () => {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `pnpm test:unit apps/api/src/reviews/review-comments.service.spec.ts`
 Expected: FAIL（`view.review.aiBatch` 为 undefined / 类型不存在）
 
-- [ ] **Step 3: 新建迁移 + entity 列 + 注册**
+- [x] **Step 3: 新建迁移 + entity 列 + 注册**
 
 Create `packages/db/src/migrations/1760000000012-AiReviewBatch.ts`：
 
@@ -481,7 +481,7 @@ import { AiReviewBatch1760000000012 } from './migrations/1760000000012-AiReviewB
   @Column({ name: 'ai_batch', type: 'jsonb', nullable: true }) aiBatch!: AiBatchSummary | null;
 ```
 
-- [ ] **Step 4: api 回传**
+- [x] **Step 4: api 回传**
 
 `apps/api/src/reviews/review-comments.service.ts` 三处：
 
@@ -500,17 +500,17 @@ import { AiReviewBatch1760000000012 } from './migrations/1760000000012-AiReviewB
 
 列表接口（`reviews.service.ts` / 列表 SQL）**不加** ai_batch——列表只需 `aiState` 出 partial 标签（Design Doc §5.3）。
 
-- [ ] **Step 5: 运行确认通过 + 构建面**
+- [x] **Step 5: 运行确认通过 + 构建面**
 
 Run: `pnpm test:unit apps/api/src/reviews/review-comments.service.spec.ts && pnpm -r build`
 Expected: PASS + 全包构建成功
 
-- [ ] **Step 6:（有 PG 时）迁移回归**
+- [x] **Step 6:（有 PG 时）迁移回归**
 
 Run: `pnpm dev:pg && KB_IT=1 pnpm test:int packages/db`
 Expected: `migrate.int.spec.ts` 全绿（迁移链含 1760000000012 可 up/down）。无 PG 环境可推迟到 Task 7。
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/db/src/migrations/1760000000012-AiReviewBatch.ts packages/db/src/data-source.ts \
