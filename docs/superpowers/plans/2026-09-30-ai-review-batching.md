@@ -1070,7 +1070,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: Task 2 的变量语义（默认 4、positiveFromEnv）；Design Doc §6 / §11。
 - Produces: 运维可见的完整配置面与口径一致的文档。
 
-- [ ] **Step 1: compose 白名单追加**
+- [x] **Step 1: compose 白名单追加**
 
 `ops/docker-compose.yml` 在 `KB_AI_DIFF_BUDGET: "${KB_AI_DIFF_BUDGET:-4096}"` 行后追加（数值项加引号的既定纪律）：
 
@@ -1082,7 +1082,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 （该段属 `*appenv` 锚点，api/worker/mcp 三容器共用——只有 worker 读它，注入无害。）
 
-- [ ] **Step 2: deploy.md 变量表登记 + 阈值行注释升级**
+- [x] **Step 2: deploy.md 变量表登记 + 阈值行注释升级**
 
 `docs/kb-platform/deploy.md` 环境变量表（`svn-commit-notify-review` 段）：
 
@@ -1100,16 +1100,16 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 3. 在 deploy.md 中 grep `migrate`（`grep -n "migrate" docs/kb-platform/deploy.md`），在部署/升级步骤处补充口径：**本 change 引入 1 个迁移（reviews.ai_batch jsonb）——load 新镜像后必须重跑 `pnpm migrate` 再 up**（与上一 change 的「零新迁移勿重跑」相反；漏跑的直接症状是 worker 写 ai_batch 报「column does not exist」）。
 
-- [ ] **Step 3: runbook 迁移口径**
+- [x] **Step 3: runbook 迁移口径**
 
 `grep -n "迁移\|migrate\|零新迁移" docs/kb-platform/server-deploy-runbook.md` 定位上一 change 的迁移口径段（claude-headless-container 的「零新迁移勿重跑」），更新为：本次交付包含迁移 `1760000000012-AiReviewBatch`（reviews 加 ai_batch jsonb，additive nullable），服务器侧顺序 = `load 新镜像 → 重跑 migrate → up`；`.env` 可选追加 `KB_AI_REVIEW_MAX_BATCHES=4`（省略走默认）；`KB_AI_DIFF_BUDGET` 现值 4096 不需要改——语义升级后它就是单批阈值，调大它 = 每批装更多、批数更少（Design Doc §11.2/11.3）。
 
-- [ ] **Step 4: ai-engine-setup.md §三 与 §7**
+- [x] **Step 4: ai-engine-setup.md §三 与 §7**
 
 1. §三（L87-101）：预算表 `KB_AI_DIFF_BUDGET` 行的「管什么」改为「塞进**单批** prompt 的 diff 文本量（`flattenDiff`，批内超预算则整段丢弃并追加「…（已截断）」）」；表下补一段与表格新行 `KB_AI_REVIEW_MAX_BATCHES | 4 | 两引擎共用 | 分批评审批数上限（摊平总量超单批阈值时启用分批；超出文件标注未覆盖）`；并注明「摊平总量超过 `KB_AI_DIFF_BUDGET` 的提交不再『弃后续全部』，而是按文件路径排序贪心分成多批、逐批评审后合并意见——每批仍各享三个段落预算的全额」。
 2. §7.2（E2BIG，L281-295）：保留「argv 131,072 字节硬限制」与「把预算调到很大 E2BIG 会回来」的警告，更新表述为：分批评审后单批 diff 被单批阈值兜住（默认 4096 字符量级），prompt 进一步远离 `MAX_ARG_STRLEN`；分批正是对大提交 E2BIG 与覆盖面缺失的编排层解法（argv 根治仍属非目标，表述同步 design §8）。
 
-- [ ] **Step 5: review-workflow-guide.md §七**
+- [x] **Step 5: review-workflow-guide.md §七**
 
 §7.1（L317-341）`ai_state` 取值表加一行（插在 `done` 之后）：
 
@@ -1119,7 +1119,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 并补两段口径：① 大提交分批——摊平 diff 超单批阈值（`KB_AI_DIFF_BUDGET`）时 AI 按文件路径排序分 N 批评审（上限 `KB_AI_REVIEW_MAX_BATCHES`，默认 4），详情页 AI 区顶部提示「本提交改动较大，AI 分 N 批评审」；超上限文件标注「X 个文件未覆盖」，单文件超预算标注「K 个超大文件内容有截断」。② 手动重跑 partial：整组替换该引擎旧意见，批次与 `ai_state` 按本次重跑重新计算；`running`/`failed` 两个文案分支仍是防御性死分支（当前永不落库），`partial` 是真实落库值。
 
-- [ ] **Step 6: 文档自检 + Commit**
+- [x] **Step 6: 文档自检 + Commit**
 
 Run: `grep -rn "KB_AI_REVIEW_MAX_BATCHES" ops/docker-compose.yml docs/kb-platform/ | wc -l`
 Expected: ≥ 3（compose 1 + deploy.md 1 + ai-engine-setup.md 1；runbook 视 Step 3 落点另计）
