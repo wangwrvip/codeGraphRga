@@ -2,5 +2,6 @@
   "openspec_proposal": "openspec/changes/platform-logging/proposal.md",
   "openspec_design": "openspec/changes/platform-logging/design.md",
   "openspec_tasks": "openspec/changes/platform-logging/tasks.md",
-  "openspec_delta_spec": "openspec/changes/platform-logging/specs/observability/spec.md"
+  "openspec_delta_spec": "openspec/changes/platform-logging/specs/observability/spec.md",
+  "archive_directory": "openspec/changes/archive/2026-09-30-platform-logging"
 }
