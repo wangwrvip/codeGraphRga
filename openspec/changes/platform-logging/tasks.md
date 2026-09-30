@@ -3,7 +3,7 @@
 ## 1. 统一 logger 基建
 
 - [x] 1.1 `packages/shared/src/logger.ts`：`logInfo/logWarn/logError(tag, message)`，输出行 `YYYY-MM-DD HH:mm:ss.SSS [tag] message`（本地时区毫秒，级别分流 console.log/warn/error）；`index.ts` 桶导出；`logger.spec.ts` 断言行格式正则与级别分流
-- [ ] 1.2 `packages/llm-client/src/client.ts`：自备同款 `tsLine()`（与 shared 格式逐字一致）；`ChatCompletion` 补读 `usage`（prompt/completion/total_tokens）与 `choices[0].finish_reason`；chat/chatStream 完成日志（model/下发 max_tokens/session 前 8 位/耗时/状态/usage/截断信号；流式记耗时+增量段数）与失败日志（掩码错误）；`client.spec.ts` 补解析、掩码与行格式断言
+- [x] 1.2 `packages/llm-client/src/client.ts`：自备同款 `tsLine()`（与 shared 格式逐字一致）；`ChatCompletion` 补读 `usage`（prompt/completion/total_tokens）与 `choices[0].finish_reason`；chat/chatStream 完成日志（model/下发 max_tokens/session 前 8 位/耗时/状态/usage/截断信号；流式记耗时+增量段数）与失败日志（掩码错误）；`client.spec.ts` 补解析、掩码与行格式断言
 
 ## 2. worker AI 链路点位
 

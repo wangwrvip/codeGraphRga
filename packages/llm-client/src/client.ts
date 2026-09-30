@@ -50,9 +50,10 @@ export interface LlmClientConfig {
   now?: () => number;
 }
 
-/** OpenAI 兼容的非流式响应（只声明真正读到的字段） */
+/** OpenAI 兼容的非流式响应（只声明真正读到的字段；usage/finish_reason 为通信日志而读） */
 interface ChatCompletion {
-  choices?: Array<{ message?: { content?: unknown; reasoning_content?: unknown } }>;
+  choices?: Array<{ message?: { content?: unknown; reasoning_content?: unknown }; finish_reason?: unknown }>;
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; total_tokens?: unknown };
 }
 
 /** 响应体进错误信息前的截断长度：网关可能回一整页 HTML，不能整段落进日志 */
@@ -75,6 +76,29 @@ async function httpError(res: Response): Promise<Error> {
   }
   const status = res.statusText ? `${res.status} ${res.statusText}` : `${res.status}`;
   return new Error(`LLM 请求失败：HTTP ${status}，响应体：${excerpt}`);
+}
+
+/**
+ * 通信日志（observability）：**元数据级**——model/max_tokens/session 短形/耗时/状态/usage/
+ * 截断信号；prompt 与响应正文**一律不落**（含产品源码，敏感且单次 20KB+）。
+ * 行格式与 `@kb/shared` 的 logger **逐字同款**（`YYYY-MM-DD HH:mm:ss.SSS [tag] msg`）：
+ * llm-client 是零内部依赖的底层包、不引 shared，两边一致性由各自 spec 的格式断言互钉。
+ */
+function llmLog(level: 'log' | 'error', message: string): void {
+  const d = new Date();
+  const p = (n: number, w = 2): string => String(n).padStart(w, '0');
+  const ts =
+    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ` +
+    `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+  console[level](`${ts} [llm] ${message}`);
+}
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** usage 三元组：缺字段/非数值记 undefined（日志显示 `-`；旧端点不回 usage 也能对齐读） */
+function usageOf(data: ChatCompletion | undefined): { prompt?: number; completion?: number; total?: number } {
+  const toNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  return { prompt: toNum(data?.usage?.prompt_tokens), completion: toNum(data?.usage?.completion_tokens), total: toNum(data?.usage?.total_tokens) };
 }
 
 /**
@@ -166,69 +190,113 @@ export function createLlmClient(cfg: LlmClientConfig): LlmClient {
 
   return {
     async chat(req: LlmChatRequest): Promise<string> {
-      return withDeadline(req.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS, async (signal) => {
-        const res = await fetchImpl(endpoint('/v1/chat/completions'), {
-          method: 'POST',
-          headers: headers(req.sessionId),
-          body: JSON.stringify(payload(req, false)),
-          signal,
-        });
-        if (!res.ok) throw await httpError(res);
+      // 会话 id 在此解析一次：请求头与通信日志必须是同一个值（缺省时每次调用新生成，T11 口径）
+      const sessionId = req.sessionId ?? newSessionId();
+      const startedAt = now();
+      try {
+        return await withDeadline(req.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS, async (signal) => {
+          const res = await fetchImpl(endpoint('/v1/chat/completions'), {
+            method: 'POST',
+            headers: headers(sessionId),
+            body: JSON.stringify(payload(req, false)),
+            signal,
+          });
+          if (!res.ok) throw await httpError(res);
 
-        // `res.json()` 在 deadline **之内**：对端发完头后卡住不吐 body 时，
-        // 这里会以超时错收口，而不是把调用方永久挂住（T11 审查 I-1）
-        const data = (await res.json()) as ChatCompletion;
-        const content = data?.choices?.[0]?.message?.content;
-        // 只认 content：reasoning_content 是思考过程，拿它当答案等于整段胡说
-        const answer = typeof content === 'string' ? content : '';
-        if (answer.trim() === '') throw new Error('LLM 未产出 content（reasoning 可能占满预算）');
-        return answer;
-      });
+          // `res.json()` 在 deadline **之内**：对端发完头后卡住不吐 body 时，
+          // 这里会以超时错收口，而不是把调用方永久挂住（T11 审查 I-1）
+          const data = (await res.json()) as ChatCompletion;
+          const content = data?.choices?.[0]?.message?.content;
+          // 只认 content：reasoning_content 是思考过程，拿它当答案等于整段胡说
+          const answer = typeof content === 'string' ? content : '';
+          if (answer.trim() === '') throw new Error('LLM 未产出 content（reasoning 可能占满预算）');
+          const u = usageOf(data);
+          llmLog(
+            'log',
+            `chat 完成：model=${cfg.model} max_tokens=${resolveMaxTokens(req)} session=${sessionId.slice(0, 8)} ` +
+              `耗时=${now() - startedAt}ms 状态=${res.status} usage=${u.prompt ?? '-'}/${u.completion ?? '-'}/${u.total ?? '-'}` +
+              ` 截断=${data?.choices?.[0]?.finish_reason === 'length'}`,
+          );
+          return answer;
+        });
+      } catch (e) {
+        llmLog('error', `chat 失败：model=${cfg.model} session=${sessionId.slice(0, 8)} 耗时=${now() - startedAt}ms ${errorText(e)}`);
+        throw e;
+      }
     },
 
     async *chatStream(req: LlmChatRequest): AsyncIterable<string> {
-      // 生成器要「边收边吐」，没法整体包进 withDeadline；改为让**每一步可能挂住的等待**
-      // （发请求 / 读错误体 / 每一次 read）都与同一个 deadline 赛跑。
-      const { signal, expired, cleanup } = startDeadline(req.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS);
+      const sessionId = req.sessionId ?? newSessionId();
+      const startedAt = now();
+      let chunks = 0;
+      let completed = false; // 正常走完（[DONE] 或流自然结束）才打完成行；消费方提前 break 不打
+      let status = 0;
       try {
-        const res = await withExpiry(expired, () =>
-          fetchImpl(endpoint('/v1/chat/completions'), {
-            method: 'POST',
-            headers: headers(req.sessionId),
-            body: JSON.stringify(payload(req, true)),
-            signal,
-          }),
-        );
-        if (!res.ok) throw await withExpiry(expired, () => httpError(res));
-        if (!res.body) throw new Error(`LLM 流式响应没有正文（HTTP ${res.status}）`);
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
+        // 生成器要「边收边吐」，没法整体包进 withDeadline；改为让**每一步可能挂住的等待**
+        // （发请求 / 读错误体 / 每一次 read）都与同一个 deadline 赛跑。
+        const { signal, expired, cleanup } = startDeadline(req.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS);
         try {
-          for (;;) {
-            // 每一次 read 都在 deadline 内：头到了但流不再吐数据时同样以超时错收口
-            const { value, done } = await withExpiry(expired, () => reader.read());
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            let index: number;
-            while ((index = buffer.indexOf('\n')) !== -1) {
-              const line = buffer.slice(0, index);
-              buffer = buffer.slice(index + 1);
-              const chunk = parseSseChunk(line);
-              if (!chunk) continue;
-              if (chunk.done) return; // data: [DONE]
-              if (chunk.content !== undefined) yield chunk.content;
+          const res = await withExpiry(expired, () =>
+            fetchImpl(endpoint('/v1/chat/completions'), {
+              method: 'POST',
+              headers: headers(sessionId),
+              body: JSON.stringify(payload(req, true)),
+              signal,
+            }),
+          );
+          status = res.status;
+          if (!res.ok) throw await withExpiry(expired, () => httpError(res));
+          if (!res.body) throw new Error(`LLM 流式响应没有正文（HTTP ${res.status}）`);
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          try {
+            for (;;) {
+              // 每一次 read 都在 deadline 内：头到了但流不再吐数据时同样以超时错收口
+              const { value, done } = await withExpiry(expired, () => reader.read());
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              let index: number;
+              while ((index = buffer.indexOf('\n')) !== -1) {
+                const line = buffer.slice(0, index);
+                buffer = buffer.slice(index + 1);
+                const chunk = parseSseChunk(line);
+                if (!chunk) continue;
+                if (chunk.done) {
+                  completed = true; // data: [DONE]：正常出口之一（finally 里打完成行）
+                  return;
+                }
+                if (chunk.content !== undefined) {
+                  chunks += 1;
+                  yield chunk.content;
+                }
+              }
             }
+            // 尾行可能没有换行结尾
+            const tail = parseSseChunk(buffer);
+            if (tail?.content !== undefined) {
+              chunks += 1;
+              yield tail.content;
+            }
+            completed = true;
+          } finally {
+            await reader.cancel().catch(() => {});
           }
-          // 尾行可能没有换行结尾
-          const tail = parseSseChunk(buffer);
-          if (tail?.content !== undefined) yield tail.content;
         } finally {
-          await reader.cancel().catch(() => {});
+          // SSE 拿不到可靠 usage，完成行只记增量段数与耗时
+          if (completed) {
+            llmLog(
+              'log',
+              `chatStream 完成：model=${cfg.model} max_tokens=${resolveMaxTokens(req)} session=${sessionId.slice(0, 8)} ` +
+                `耗时=${now() - startedAt}ms 状态=${status} 增量=${chunks} 段`,
+            );
+          }
+          cleanup();
         }
-      } finally {
-        cleanup();
+      } catch (e) {
+        llmLog('error', `chatStream 失败：model=${cfg.model} session=${sessionId.slice(0, 8)} 耗时=${now() - startedAt}ms 增量=${chunks} 段 ${errorText(e)}`);
+        throw e;
       }
     },
 

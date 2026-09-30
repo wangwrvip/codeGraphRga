@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createLlmClient, newSessionId, type LlmChatRequest, type LlmClient } from './client';
 
 /**
@@ -281,6 +281,113 @@ describe('createLlmClient：health', () => {
     // 网络不可达同样是「不健康」而不是抛错：调用方（T18 健康检查）只想要一个布尔
     const broken = makeClient(() => Promise.reject(new Error('ECONNREFUSED')));
     await expect(broken.llm.health()).resolves.toBe(false);
+  });
+});
+
+// —— platform-logging：通信元数据日志（元数据级；prompt/响应正文一律不落） ——
+describe('createLlmClient：通信元数据日志（platform-logging）', () => {
+  it('chat 成功 → 一条完成日志：model/max_tokens 下发值/session 前 8 位/状态/usage/截断信号，行首时间戳与 @kb/shared logger 同款', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const { llm } = makeClient(() =>
+        jsonResponse({
+          choices: [{ message: { role: 'assistant', content: '答' }, finish_reason: 'length' }],
+          usage: { prompt_tokens: 3210, completion_tokens: 7938, total_tokens: 11148 },
+        }),
+      );
+
+      const out = await llm.chat({ user: 'hi', maxTokens: 2000, sessionId: 'a1b2c3d4-0000-0000-0000-000000000000' });
+
+      expect(out).toBe('答');
+      expect(log).toHaveBeenCalledTimes(1);
+      const line = String(log.mock.calls[0][0]);
+      // 行格式与 shared logger 逐字同款（llm-client 不依赖 shared，两边 spec 断言互钉）
+      expect(line).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[llm\] /);
+      expect(line).toContain('chat 完成：');
+      expect(line).toContain(`model=${MODEL}`);
+      expect(line).toContain('max_tokens=8000'); // 记下发值（2000 × 4），不是调用方预算
+      expect(line).toContain('session=a1b2c3d4'); // sessionId 前 8 位
+      expect(line).toContain('耗时=');
+      expect(line).toContain('状态=200');
+      expect(line).toContain('usage=3210/7938/11148');
+      expect(line).toContain('截断=true'); // finish_reason=length：输出被 max_tokens 切断的直接信号
+      expect(line).not.toContain('答'); // 元数据级：不落响应正文
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('usage/finish_reason 缺省 → 完成日志记 -/-/- 与 截断=false（旧端点不回 usage 也能对齐读）', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const { llm } = okClient();
+
+      await llm.chat({ user: 'hi' });
+
+      const line = String(log.mock.calls[0][0]);
+      expect(line).toContain('usage=-/-/-');
+      expect(line).toContain('截断=false');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('chat 失败（HTTP 400 回显 key）→ 一条失败日志：sk- 已掩码、不含响应全文', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { llm } = makeClient(() => jsonResponse({ error: { message: `invalid api key ${API_KEY}` } }, 400));
+
+      await llm.chat({ user: 'hi' }).catch(() => undefined);
+
+      expect(error).toHaveBeenCalledTimes(1);
+      const line = String(error.mock.calls[0][0]);
+      expect(line).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[llm\] chat 失败：/);
+      expect(line).toContain('400');
+      expect(line).not.toContain(API_KEY);
+      expect(line).toContain('sk-***');
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('chat 失败（content 空，reasoning 占满预算）→ 失败日志含该信号（预算截断问题的直接线索）', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { llm } = makeClient(() => chatResponse(null, 'reasoning 占满了预算'));
+
+      await llm.chat({ user: 'hi' }).catch(() => undefined);
+
+      const line = String(error.mock.calls[0][0]);
+      expect(line).toContain('chat 失败');
+      expect(line).toContain('未产出 content');
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('chatStream 正常走完 → 完成日志含增量段数与耗时；health 探活不打常规日志', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const { llm } = makeClient(() =>
+        sseResponse(['data: {"choices":[{"delta":{"content":"你"}}]}\n\n', 'data: [DONE]\n\n']),
+      );
+
+      const out: string[] = [];
+      for await (const piece of llm.chatStream({ user: 'hi' })) out.push(piece);
+
+      expect(out).toEqual(['你']);
+      const line = String(log.mock.calls[0][0]);
+      expect(line).toContain('chatStream 完成：');
+      expect(line).toContain('增量=1 段');
+      expect(line).toContain('耗时=');
+
+      // health 探活高频，打常规日志会刷屏；失败的可观测性由上层降级/告警路径承担（delta spec 场景）
+      log.mockClear();
+      await llm.health();
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 
