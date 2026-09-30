@@ -123,7 +123,21 @@ services:
         HTTPS_PROXY: ${HTTPS_PROXY:-}
     command: ["node", "apps/worker/dist/main.js"]
     restart: unless-stopped
-    environment: *appenv
+    # 同 api 基底 env（*appenv），再透传 claude CLI 的认证与模型映射（claude-headless 引擎，
+    # 唯 worker 用）。ANTHROPIC_* 是 claude CLI 原生变量名，平台仅从 .env 透传不加工
+    # （ClaudeHeadlessReviewer.childEnv 全量继承容器 env）。未配置时为空 = 探测能过但
+    # 初审 401 → unavailable：配齐才启用（见 ai-engine-setup.md §四）。中转端点按内网
+    # IP 直连（http://192.168.x.x:3000），不依赖下方 dns/extra_hosts 防护；若换域名端点
+    # 需同步 extra_hosts 钉 IP。
+    environment:
+      <<: *appenv
+      ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      ANTHROPIC_DEFAULT_OPUS_MODEL: ${ANTHROPIC_DEFAULT_OPUS_MODEL:-}
+      ANTHROPIC_DEFAULT_SONNET_MODEL: ${ANTHROPIC_DEFAULT_SONNET_MODEL:-}
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: ${ANTHROPIC_DEFAULT_HAIKU_MODEL:-}
+      # CLI 侧请求超时（ms）：可配大于 worker spawn 上限，但实际生效上限 = spawn 300s
+      API_TIMEOUT_MS: "${API_TIMEOUT_MS:-300000}"
     volumes:
       - ../products:/data/products
       - ./openssl-seclevel0.cnf:/etc/kb/openssl-seclevel0.cnf:ro   # SECLEVEL=0（OPENSSL_CONF 经锚点继承）
