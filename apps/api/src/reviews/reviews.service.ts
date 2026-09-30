@@ -69,13 +69,14 @@ export class ReviewsService {
    * `AiReviewProcessor.run(reviewId, { engine, force })` 里。
    *
    * 重置成 `pending`（`AI_STATES` 没有 running）：页面据此显示「进行中」口径的空态文案，
-   * 旧的 `ai_error` 一并清掉——重跑就是为了把上一次的失败翻篇。
+   * 旧的 `ai_error` 一并清掉——重跑就是为了把上一次的失败翻篇；上一轮分批摘要
+   * （`ai_batch`）同样清掉——重跑期间与重跑后提示条不会显示旧一轮的「分 N 批评审」数据。
    */
   async rerunAi(reviewId: number, engine: AiEngine): Promise<{ queued: true; jobId: string }> {
     const rows = (await this.ds.query(`SELECT id FROM reviews WHERE id=$1`, [reviewId])) as Array<{ id: number }>;
     if (!rows[0]) throw new HttpException('评审不存在', HttpStatus.NOT_FOUND);
     await this.ds.query(
-      `UPDATE reviews SET ai_state='pending', ai_error=NULL, ai_engine=$2 WHERE id=$1`,
+      `UPDATE reviews SET ai_state='pending', ai_error=NULL, ai_batch=NULL, ai_engine=$2 WHERE id=$1`,
       [reviewId, engine],
     );
     const jobId = await this.aiQueue.enqueueRerun(reviewId, engine);

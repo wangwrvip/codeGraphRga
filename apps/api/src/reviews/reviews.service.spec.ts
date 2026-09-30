@@ -140,6 +140,35 @@ function makeListDs(rows: Record<string, unknown>[] = [], total = 0) {
 const makeListService = (d: ReturnType<typeof makeListDs>) =>
   new ReviewsService(d.ds as never, vi.fn() as never, vi.fn() as never, {} as never);
 
+/** rerunAi() 同走**顶层 ds.query**（存在性检查 + 重置两连发，按 SQL 文本分流）；
+ *  aiQueue 是第 4 个构造注入，直接给可断言的 fake。 */
+function makeRerunDs() {
+  const calls: Array<{ sql: string; params: unknown[] }> = [];
+  const ds = {
+    query: vi.fn(async (sql: string, params: unknown[] = []) => {
+      calls.push({ sql, params });
+      return sql.includes('SELECT id FROM reviews') ? [{ id: 11 }] : [];
+    }),
+  };
+  const enqueueRerun = vi.fn(async () => 'job-ai-1');
+  return { ds, calls, enqueueRerun };
+}
+
+describe('ReviewsService.rerunAi（重置口径）', () => {
+  it('重置 SQL 连 ai_batch 一起清 NULL（含次序：ai_error 后紧跟 ai_batch），重跑从 NULL 开始', async () => {
+    const { ds, calls, enqueueRerun } = makeRerunDs();
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, { enqueueRerun } as never);
+    const r = await svc.rerunAi(11, 'llm-rag');
+    const reset = calls.find((c) => c.sql.includes('UPDATE reviews SET'));
+    expect(reset).toBeDefined();
+    expect(reset!.sql).toContain("ai_state='pending'");
+    expect(reset!.sql).toMatch(/ai_error=NULL,\s*ai_batch=NULL/);
+    expect(reset!.params).toEqual([11, 'llm-rag']);
+    expect(enqueueRerun).toHaveBeenCalledWith(11, 'llm-rag');
+    expect(r).toEqual({ queued: true, jobId: 'job-ai-1' });
+  });
+});
+
 describe('ReviewsService.list（排序口径）', () => {
   it('明细查询 ORDER BY created_at DESC, id DESC（最新在前 + id 稳定并列序），不再是 revision DESC', async () => {
     const { ds, calls } = makeListDs();

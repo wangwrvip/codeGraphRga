@@ -311,8 +311,8 @@ describe('项目详情页 AI 初审设置与重跑链路', () => {
     expect(ctrlSrc).toMatch(/RerunAiReviewDto/);
   });
 
-  it('service 重置语义：ai_state 回 pending、清 ai_error、落用户选的引擎后再入队', () => {
-    expect(svcSrc).toMatch(/UPDATE reviews SET ai_state='pending', ai_error=NULL, ai_engine=\$2 WHERE id=\$1/);
+  it('service 重置语义：ai_state 回 pending、清 ai_error 与 ai_batch（旧分批摘要不留）、落用户选的引擎后再入队', () => {
+    expect(svcSrc).toMatch(/UPDATE reviews SET ai_state='pending', ai_error=NULL, ai_batch=NULL, ai_engine=\$2 WHERE id=\$1/);
     expect(svcSrc).toMatch(/enqueueRerun\(reviewId, engine\)/);
   });
 

@@ -175,7 +175,8 @@ watch(() => detail.value?.review.aiEngine, (e) => {
 
 /**
  * 重新初审：服务端重置 ai_state 后入队（202）。此后轮询刷新——claude CLI 一次跑几十秒，
- * 5s 一次、最多 24 次（2 分钟）；ai_state 离开 pending（done/unavailable）即收手。
+ * 5s 一次、最多 24 次（2 分钟）；ai_state 离开 pending 即收手（判断是泛化的
+ * !== 'pending'，done/partial/unavailable 等任何非 pending 值都停）。
  * 到点仍未出结果就停在「按钮可再点」状态，用户手动刷新也能看到（评论列表独立于轮询）。
  */
 async function rerunAi(): Promise<void> {
