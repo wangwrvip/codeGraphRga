@@ -70,7 +70,7 @@ base-ref: 984ef5340415b418aca4452f86962edeec4ab054
   - `function diffFileCost(file: DiffFile): number`
   - `function splitIntoBatches(files: DiffFile[], budgetChars: number, maxBatches: number): { batches: DiffFile[][]; uncovered: string[] }`
 
-- [ ] **Step 1: 改词表断言使其先红（TDD）**
+- [x] **Step 1: 改词表断言使其先红（TDD）**
 
 `packages/shared/src/config.spec.ts:276` 现断言：
 
@@ -84,12 +84,12 @@ expect([...AI_STATES]).toEqual(['pending', 'done', 'unavailable']);
 expect([...AI_STATES]).toEqual(['pending', 'done', 'partial', 'unavailable']);
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `pnpm test:unit packages/shared/src/config.spec.ts`
 Expected: FAIL（`AI_STATES` 实际值不含 `partial`）
 
-- [ ] **Step 3: 扩展 `AI_STATES`**
+- [x] **Step 3: 扩展 `AI_STATES`**
 
 `packages/shared/src/constants.ts:88`：
 
@@ -100,12 +100,12 @@ export type AiState = (typeof AI_STATES)[number];
 
 （仅改第一行的数组字面量，`AiState` 行原样；不打乱既有行序。）
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `pnpm test:unit packages/shared/src/config.spec.ts`
 Expected: PASS（该文件全部用例绿——若 `AI_STATES` 顺序断言外的用例受影响，按实际失败修正断言侧而非实现侧）
 
-- [ ] **Step 5: shared 定义批次摘要类型**
+- [x] **Step 5: shared 定义批次摘要类型**
 
 `packages/shared/src/ai.ts` 文件尾部（`AIReviewer` 接口之后）追加：
 
@@ -134,7 +134,7 @@ export interface AiBatchSummary {
 }
 ```
 
-- [ ] **Step 6: 写装箱函数的失败测试**
+- [x] **Step 6: 写装箱函数的失败测试**
 
 `packages/kb-core/src/budget.spec.ts`：现有 import 行合并加 `diffFileCost, splitIntoBatches`；文件尾部追加（`diffFile` helper 已存在于该文件，直接复用）：
 
@@ -204,12 +204,12 @@ describe('splitIntoBatches', () => {
 });
 ```
 
-- [ ] **Step 7: 运行确认失败**
+- [x] **Step 7: 运行确认失败**
 
 Run: `pnpm test:unit packages/kb-core/src/budget.spec.ts`
 Expected: FAIL（`splitIntoBatches` / `diffFileCost` 未导出）
 
-- [ ] **Step 8: 实现装箱函数**
+- [x] **Step 8: 实现装箱函数**
 
 `packages/kb-core/src/budget.ts` 文件尾部（`flattenDiff` 之后、`formatImpact` 之前或文件末尾均可，保持同文件）追加：
 
@@ -267,12 +267,12 @@ export function splitIntoBatches(
 }
 ```
 
-- [ ] **Step 9: 运行确认通过**
+- [x] **Step 9: 运行确认通过**
 
 Run: `pnpm test:unit packages/kb-core/src/budget.spec.ts`
 Expected: PASS（新旧 describe 全绿）
 
-- [ ] **Step 10: 导出面接线（kb-core index + worker shim）**
+- [x] **Step 10: 导出面接线（kb-core index + worker shim）**
 
 `packages/kb-core/src/index.ts:11`：
 
@@ -287,12 +287,12 @@ export { TRUNCATION_MARK, pickContext, flattenDiff, formatImpact, diffFileCost, 
 export { TRUNCATION_MARK, pickContext, flattenDiff, formatImpact, diffFileCost, splitIntoBatches } from '@kb/kb-core';
 ```
 
-- [ ] **Step 11: 跨包编译面验证**
+- [x] **Step 11: 跨包编译面验证**
 
 Run: `pnpm -r build`
 Expected: 全部包构建成功（`@kb/shared` 类型与 `@kb/kb-core` 新导出经 web/worker/api 消费编译通过；`AiState` 联合扩 `'partial'` 后所有 switch/比较处无类型错误）
 
-- [ ] **Step 12: Commit**
+- [x] **Step 12: Commit**
 
 ```bash
 git add packages/shared/src/constants.ts packages/shared/src/ai.ts packages/shared/src/config.spec.ts \
