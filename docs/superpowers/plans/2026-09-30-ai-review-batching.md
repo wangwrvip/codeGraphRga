@@ -320,7 +320,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - Consumes: `positiveFromEnv(raw, fallback)`（`packages/shared/src/config.ts:98`——**严格正数**兜底：0/负/非数值回退默认，正合「上限没有 0=关闭语义」）。
 - Produces: `PlatformConfig.ai.reviewMaxBatches: number`（默认 4，环境变量 `KB_AI_REVIEW_MAX_BATCHES`）；常量 `AI_REVIEW_MAX_BATCHES_DEFAULT = 4`（worker 编排 Task 4 经 `this.cfg.ai.reviewMaxBatches` 消费）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `packages/shared/src/config.spec.ts` 的 `describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追加字段')` 内（该文件已有 `emptyCwd` + `beforeEach` 清 KB_* env + `afterEach` 恢复的基建，直接用）追加用例；同时在该 describe 既有的「合法数值生效」用例（设置 `KB_AI_*` 一组 env 的那个）里补一行断言。新增用例：
 
@@ -338,12 +338,12 @@ it('KB_AI_REVIEW_MAX_BATCHES：未设 → 默认 4；合法正数生效；0/负/
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `pnpm test:unit packages/shared/src/config.spec.ts`
 Expected: FAIL（`reviewMaxBatches` 属性不存在，TS 编译/运行时 undefined）
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `packages/shared/src/constants.ts`（`AI_REQUEST_DEFAULT_TIMEOUT_MS` 附近的 AI 词汇表段）追加：
 
@@ -373,12 +373,12 @@ export const AI_REVIEW_MAX_BATCHES_DEFAULT = 4;
 
 `KB_AI_DIFF_BUDGET` 的读取行（`budgetFromEnv`）**不动**——语义升级（diff 截断上限 → 单批阈值）只改文档口径与消费方语义，解析口径不变（Design Doc §6）。
 
-- [ ] **Step 4: 运行确认通过 + 全量 shared 单测**
+- [x] **Step 4: 运行确认通过 + 全量 shared 单测**
 
 Run: `pnpm test:unit packages/shared/src/config.spec.ts && pnpm test:unit packages/shared`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/shared/src/constants.ts packages/shared/src/config.ts packages/shared/src/config.spec.ts
