@@ -20,3 +20,4 @@ export * from './quiet-hours';
 export * from './render-batch';
 export * from './qa-events';
 export * from './user-rules';
+export * from './logger';
