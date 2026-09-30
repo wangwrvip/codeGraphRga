@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 describe('评审详情页接线', () => {
   const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
   const panelSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewFilesPanel.vue'), 'utf8');
+  const listSrc = readFileSync(join(__dirname, 'ReviewListView.vue'), 'utf8');
 
   it('真的引用了 ImpactPanel 并在模板里挂载它（T7 遗留：交付物不得无调用方）', () => {
     expect(detailSrc).toMatch(/import\s+ImpactPanel\s+from\s+'\.\.\/components\/ImpactPanel\.vue'/);
@@ -98,6 +99,12 @@ describe('评审详情页接线', () => {
   it('提交评论只传 path/line/body（authorId/source/engine 会被 whitelist 剥掉，传了就是误会）', () => {
     const call = detailSrc.match(/addReviewComment\s*\([^;]*?\)/s)?.[0] ?? '';
     expect(call).not.toMatch(/authorId|source\s*:|engine\s*:/);
+  });
+
+  it('分批评审：详情页真的接了 aiBatchNotice 提示条，列表标签字典含 partial（ai-review-batching）', () => {
+    expect(detailSrc).toMatch(/aiBatchNotice\s*\(/);
+    expect(detailSrc).toMatch(/<el-alert[^>]*ai-batch-notice/);
+    expect(listSrc).toMatch(/partial:\s*'部分完成'/);
   });
 });
 

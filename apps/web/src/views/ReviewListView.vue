@@ -69,7 +69,7 @@ const STATUS_OPTIONS = [
 const STATUS_TAG: Record<string, string> = { pending: 'warning', reviewing: '', approved: 'success', rejected: 'danger' };
 
 const AI_STATE_LABELS: Record<string, string> = {
-  pending: '待初判', running: '初判中', done: '已初判', unavailable: '不可用', failed: '失败',
+  pending: '待初判', running: '初判中', done: '已初判', partial: '部分完成', unavailable: '不可用', failed: '失败',
 };
 
 // keep-alive 的 include 按组件名匹配（见 App.vue），script setup 不会自动带名字

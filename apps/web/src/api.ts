@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { CommitImpact } from '@kb/shared';
+import type { AiBatchSummary, CommitImpact } from '@kb/shared';
 import type { QaCitation, QaDegradedHit, QaSseEvent } from '@kb/shared';
 // 唯一 SSE 拆包器（views/qa-view-model.ts）：askQuestion 的流式读取消费它，
 // 禁止在 api 层再写第二份拆包实现（两份实现必然漂移）。
@@ -67,7 +67,7 @@ export interface ReviewDetail {
   review: {
     id: number; projectId: number; revision: number; status: string; assigneeIds: number[];
     defaultReviewerIds: number[] | null; createdAt: string; decidedAt: string | null; decidedBy: number | null;
-    aiState: string; aiEngine: string | null; aiError: string | null;
+    aiState: string; aiEngine: string | null; aiError: string | null; aiBatch: AiBatchSummary | null;
   };
   changedFiles: string[];
   impact: CommitImpact | null;

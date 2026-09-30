@@ -11,6 +11,7 @@
  * 见文件末尾一节）也是先把可测逻辑搬出来再接线。
  */
 
+import type { AiBatchSummary } from '@kb/shared';
 import type { CommitImpact, DiffFileDto, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 
 /**
@@ -371,4 +372,21 @@ export function fileDiffErrorText(status?: number): string {
  */
 export function diffFilesToItems(files: readonly DiffFileDto[]): ReviewFileItem[] {
   return files.map((f) => ({ ...f, isBinary: false, isTruncated: false, skipped: false, stored: true }));
+}
+
+/** 分批评审提示条文案（design §7）：`ai_batch` 为空（小提交/存量行）返回 null 不渲染。
+ *  三分支：全成功 / partial（M/N 批成功）；uncovered 与 oversized 各自追加一句。 */
+export function aiBatchNotice(batch: AiBatchSummary | null): string | null {
+  if (!batch) return null;
+  const n = batch.batches;
+  let text: string;
+  if (batch.failed.length === 0) {
+    text = `本提交改动较大，AI 分 ${n} 批评审`;
+    if (batch.uncovered.length > 0) text += `，${batch.uncovered.length} 个文件未覆盖`;
+  } else {
+    text = `AI 分 ${n} 批评审，${batch.succeeded}/${n} 批成功`;
+    if (batch.uncovered.length > 0) text += `（${batch.uncovered.length} 个文件未覆盖）`;
+  }
+  if (batch.oversized.length > 0) text += `；其中 ${batch.oversized.length} 个超大文件内容有截断`;
+  return text;
 }

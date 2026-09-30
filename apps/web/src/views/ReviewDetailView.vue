@@ -54,6 +54,7 @@
       <!-- 行级评论锚点：点「在这一行写评论」打开输入框并带上 {path, line} -->
       <div class="kb-card gap">
         <div class="section-title">意见</div>
+        <el-alert v-if="aiNotice" type="info" :closable="false" show-icon class="ai-batch-notice" :title="aiNotice" />
         <!-- AI 引擎切换（admin）：「llm-rag / Claude 哪个评得准」的对比入口。重跑会**替换所选
              引擎**的旧意见、保留另一引擎的意见，两份结论在下方各自带引擎标签并列展示。 -->
         <div v-if="isAdmin" class="ai-bar">
@@ -96,7 +97,7 @@ import PageHeader from '../components/PageHeader.vue';
 import ReviewCommentList from '../components/ReviewCommentList.vue';
 import ReviewFilesPanel from '../components/ReviewFilesPanel.vue';
 import { authState, ensureAuthState } from '../auth-state';
-import { canVoteReview, impactSectionState, statusLabel, verdictProgress, voteAvailability } from './review-view-model';
+import { aiBatchNotice, canVoteReview, impactSectionState, statusLabel, verdictProgress, voteAvailability } from './review-view-model';
 
 const STATUS_TAG: Record<string, string> = { pending: 'warning', reviewing: '', approved: 'success', rejected: 'danger' };
 
@@ -146,10 +147,14 @@ const aiEmptyText = computed(() => {
   const s = detail.value?.review.aiState;
   if (s === 'pending') return 'AI 初审尚未开始';
   if (s === 'running') return 'AI 初审进行中';
+  if (s === 'partial') return `AI 初审部分完成：${detail.value?.review.aiError ?? '有批次失败'}，成功批次意见见下方`;
   if (s === 'unavailable') return `AI 初审不可用：${detail.value?.review.aiError ?? '原因未知'}`;
   if (s === 'failed') return `AI 初审失败：${detail.value?.review.aiError ?? '原因未知'}`;
   return '暂无 AI 意见';
 });
+
+/** 分批评审提示条（ai_batch 非空才渲染；小提交与存量行不出现） */
+const aiNotice = computed(() => aiBatchNotice(detail.value?.review.aiBatch ?? null));
 
 onMounted(async () => {
   await Promise.all([loadDetail(), loadComments(), loadImpact(), loadMe()]);
@@ -311,4 +316,5 @@ async function doVote(to: 'approved' | 'rejected'): Promise<void> {
 .composer { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); padding: 8px; margin-bottom: 8px; }
 .anchor-hint { color: var(--kb-text-secondary); font-size: 12px; }
 .composer-actions { margin-top: 6px; display: flex; gap: 8px; }
+.ai-batch-notice { margin-bottom: var(--kb-space-2); }
 </style>

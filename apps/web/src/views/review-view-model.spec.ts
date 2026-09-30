@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { AiBatchSummary } from '@kb/shared';
 import type { CommitImpact, DiffFileDto, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 import {
+  aiBatchNotice,
   anchorTargets,
   buildFileTree,
   buildReviewsQuery,
@@ -391,5 +393,33 @@ describe('历史 diff 详情页适配', () => {
     expect(out[0]).not.toBe(src[0]);
     expect('stored' in src[0]).toBe(false);   // 原始 DiffFileDto 上没有补的状态位
     expect(diffFilesToItems([])).toEqual([]);
+  });
+});
+
+describe('aiBatchNotice（分批评审提示条，ai-review-batching）', () => {
+  const batch = (over: Partial<AiBatchSummary>): AiBatchSummary => ({
+    threshold: 4096, maxBatches: 4, batches: 3, succeeded: 3, failed: [], uncovered: [], oversized: [], ...over,
+  });
+
+  it('null（小提交/存量行）→ null，不渲染', () => {
+    expect(aiBatchNotice(null)).toBeNull();
+  });
+
+  it('全成功：本提交改动较大，AI 分 N 批评审；uncovered 非空追加「X 个文件未覆盖」', () => {
+    expect(aiBatchNotice(batch({}))).toBe('本提交改动较大，AI 分 3 批评审');
+    expect(aiBatchNotice(batch({ uncovered: ['z/late.c', 'y/late.c'] })))
+      .toBe('本提交改动较大，AI 分 3 批评审，2 个文件未覆盖');
+  });
+
+  it('partial：AI 分 N 批评审，M/N 批成功；uncovered 非空再追加（X 个文件未覆盖）', () => {
+    expect(aiBatchNotice(batch({ succeeded: 2, failed: [{ index: 1, error: 'boom' }] })))
+      .toBe('AI 分 3 批评审，2/3 批成功');
+    expect(aiBatchNotice(batch({ succeeded: 2, failed: [{ index: 0, error: 'x' }], uncovered: ['z.c'] })))
+      .toBe('AI 分 3 批评审，2/3 批成功（1 个文件未覆盖）');
+  });
+
+  it('oversized 非空 → 追加「其中 K 个超大文件内容有截断」', () => {
+    expect(aiBatchNotice(batch({ oversized: ['big.c'] })))
+      .toBe('本提交改动较大，AI 分 3 批评审；其中 1 个超大文件内容有截断');
   });
 });
