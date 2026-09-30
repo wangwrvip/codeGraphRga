@@ -7,6 +7,7 @@ import {
   AI_IMPACT_DEFAULT_BUDGET,
   AI_OUTPUT_DEFAULT_BUDGET_TOKENS,
   AI_REQUEST_DEFAULT_TIMEOUT_MS,
+  AI_REVIEW_MAX_BATCHES_DEFAULT,
   LLM_DEFAULT_MAX_TOKENS,
   NOTIFY_MAX_REVS_PER_MESSAGE,
   REVIEW_DEFAULT_TIMEOUT_HOURS,
@@ -50,7 +51,7 @@ export interface PlatformConfig {
   watch: { defaultIntervalSec: number; maxProjectsPerTick: number; wakeTickSec: number };
   notify: { maxRevsPerMessage: number };
   review: { defaultTimeoutHours: number };
-  ai: { contextBudget: number; diffBudget: number; impactBudget: number; outputBudgetTokens: number; requestTimeoutMs: number };
+  ai: { contextBudget: number; diffBudget: number; impactBudget: number; outputBudgetTokens: number; requestTimeoutMs: number; reviewMaxBatches: number };
   /** baseUrl 存 OpenAI 兼容的原始根，不带 /v1；/v1 由 LLM 适配层拼接 */
   llm: { baseUrl?: string; apiKey?: string; model?: string; maxTokens: number };
   claude: { proxy?: string; binary: string };
@@ -164,6 +165,9 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
       // 与三个段落预算不同，这两个键没有「0 = 关闭」语义，故走 positiveFromEnv
       outputBudgetTokens: positiveFromEnv(process.env.KB_AI_OUTPUT_BUDGET_TOKENS, AI_OUTPUT_DEFAULT_BUDGET_TOKENS),
       requestTimeoutMs: positiveFromEnv(process.env.KB_AI_REQUEST_TIMEOUT_MS, AI_REQUEST_DEFAULT_TIMEOUT_MS),
+      // 分批评审批数上限（ai-review-batching）：与输出预算/超时同走 positiveFromEnv——
+      // 上限没有「0 = 关闭」语义（0 批 = 什么都评不了），非正数一律回退默认
+      reviewMaxBatches: positiveFromEnv(process.env.KB_AI_REVIEW_MAX_BATCHES, AI_REVIEW_MAX_BATCHES_DEFAULT),
     },
     llm: {
       // 存 OpenAI 兼容的原始根（如 https://opencode.ai/zen/go），不带 /v1——/v1 由 LLM 适配层拼接

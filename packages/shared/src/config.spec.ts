@@ -100,7 +100,7 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     expect(cfg.watch.defaultIntervalSec).toBe(5);
   });
 
-  it('环境变量覆盖：KB_WATCH_MAX_PROJECTS_PER_TICK / KB_WATCH_WAKE_TICK_SEC / KB_NOTIFY_MAX_REVS_PER_MESSAGE / KB_REVIEW_TIMEOUT_HOURS / KB_AI_*_BUDGET / KB_LLM_MAX_TOKENS 逐项生效', () => {
+  it('环境变量覆盖：KB_WATCH_MAX_PROJECTS_PER_TICK / KB_WATCH_WAKE_TICK_SEC / KB_NOTIFY_MAX_REVS_PER_MESSAGE / KB_REVIEW_TIMEOUT_HOURS / KB_AI_*_BUDGET / KB_AI_REVIEW_MAX_BATCHES / KB_LLM_MAX_TOKENS 逐项生效', () => {
     process.env.KB_WATCH_MAX_PROJECTS_PER_TICK = '7';
     process.env.KB_WATCH_WAKE_TICK_SEC = '3';
     process.env.KB_NOTIFY_MAX_REVS_PER_MESSAGE = '5';
@@ -108,6 +108,7 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     process.env.KB_AI_CONTEXT_BUDGET = '2048';
     process.env.KB_AI_DIFF_BUDGET = '1024';
     process.env.KB_AI_IMPACT_BUDGET = '512';
+    process.env.KB_AI_REVIEW_MAX_BATCHES = '2';
     process.env.KB_LLM_MAX_TOKENS = '512';
     const cfg = loadPlatformConfig(emptyCwd);
     expect(cfg.watch.maxProjectsPerTick).toBe(7);
@@ -117,6 +118,7 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     expect(cfg.ai.contextBudget).toBe(2048);
     expect(cfg.ai.diffBudget).toBe(1024);
     expect(cfg.ai.impactBudget).toBe(512);
+    expect(cfg.ai.reviewMaxBatches).toBe(2);
     expect(cfg.llm.maxTokens).toBe(512);
   });
 
@@ -164,6 +166,18 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
 
     process.env.KB_AI_OUTPUT_BUDGET_TOKENS = '-1';
     expect(loadPlatformConfig(emptyCwd).ai.outputBudgetTokens).toBe(AI_OUTPUT_DEFAULT_BUDGET_TOKENS);
+  });
+
+  it('KB_AI_REVIEW_MAX_BATCHES：未设 → 默认 4；合法正数生效；0/负/非法回退 4（positiveFromEnv 口径）', () => {
+    expect(loadPlatformConfig(emptyCwd).ai.reviewMaxBatches).toBe(4);
+
+    process.env.KB_AI_REVIEW_MAX_BATCHES = '8';
+    expect(loadPlatformConfig(emptyCwd).ai.reviewMaxBatches).toBe(8);
+
+    for (const bad of ['0', '-1', 'abc', '  ']) {
+      process.env.KB_AI_REVIEW_MAX_BATCHES = bad;
+      expect(loadPlatformConfig(emptyCwd).ai.reviewMaxBatches).toBe(4);
+    }
   });
 
   it('claude：KB_CLAUDE_BINARY 默认 claude，KB_CLAUDE_HEADLESS_PROXY 未配时 proxy 为 undefined', () => {

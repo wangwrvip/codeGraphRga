@@ -77,6 +77,10 @@ export const AI_OUTPUT_DEFAULT_BUDGET_TOKENS = 2000;
  * notify 摘要 / QA 等其他 LLM 调用方预算小、维持适配层默认不受影响。
  */
 export const AI_REQUEST_DEFAULT_TIMEOUT_MS = 300_000;
+/** 分批评审的批数上限（design §6）：摊平 diff 超单批阈值时最多拆多少批调用引擎。
+ *  上限是对时长（claude-headless 每批 ~165s）与 token 成本的兜底；超过上限的文件
+ *  进 uncovered 由页面明示。没有「0=关闭」语义，故解析走 positiveFromEnv。 */
+export const AI_REVIEW_MAX_BATCHES_DEFAULT = 4;
 export const LLM_DEFAULT_MAX_TOKENS = 1024;
 export const LLM_BUDGET_MULTIPLIER = 4;
 export const LLM_REQUEST_TIMEOUT_MS = 120_000;
