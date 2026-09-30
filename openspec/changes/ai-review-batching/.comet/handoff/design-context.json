@@ -1,0 +1,14 @@
+{
+  "change": "ai-review-batching",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "ea4d7134aa11fd629cbf10b264720bcbf9022af4da45d06d7b57d99fd9930665",
+  "files": [
+    { "path": "openspec/changes/ai-review-batching/proposal.md", "sha256": "936a97184021bb538d9dde466233095e3818684ace39b2d172b315dc3358901a" },
+    { "path": "openspec/changes/ai-review-batching/design.md", "sha256": "f397085bbc4124b571c95d656d21d0464bd6f3ec10c817734ef9a95c447c3ce7" },
+    { "path": "openspec/changes/ai-review-batching/tasks.md", "sha256": "8cdd14f333c8a8454f42cb10f41cf62257140c1f9009c2565838b86c251b10b3" },
+    { "path": "openspec/changes/ai-review-batching/specs/ai-reviewer/spec.md", "sha256": "b3bee42bd3779a9ae983cd3d29a65f47d833172436028e8e5fb95443c830ad6f" }
+  ]
+}
