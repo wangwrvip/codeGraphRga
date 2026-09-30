@@ -21,5 +21,5 @@
 
 ## 5. 文档与全量验证
 
-- [ ] 5.1 `docs/kb-platform/logging.md`：格式说明、时区口径（容器 UTC 与 docker logs 对齐）、grep 建议、日志量预期
+- [x] 5.1 `docs/kb-platform/logging.md`：格式说明、时区口径（容器 UTC 与 docker logs 对齐）、grep 建议、日志量预期
 - [ ] 5.2 全量验证：`pnpm test:unit` 全绿 + `pnpm -r build`（shared 先行）退出码 0；`grep` 复核生产代码无残留裸 console 调用
