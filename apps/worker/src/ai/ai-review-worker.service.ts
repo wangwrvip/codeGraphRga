@@ -237,10 +237,13 @@ export function createDiffLoader(deps: {
 
     const auth = await resolveAuth(deps, project);
     const raw = await deps.svn.diffRaw(project.svnUrl, revision - 1, revision, auth);
-    return parseUnifiedDiff(decodeDiffSections(raw)).map((f) => ({
+    const files = parseUnifiedDiff(decodeDiffSections(raw)).map((f) => ({
       ...f,
       path: toProjectRelativePath(project.svnUrl, f.path),
     }));
+    // 与缓存命中行同口径记文件数（observability：diff 加载结果要带数量，两分支一致）
+    logInfo('ai', `diff 实时拉取完成：${files.length} 个文件`);
+    return files;
   };
 }
 
