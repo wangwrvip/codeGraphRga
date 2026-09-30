@@ -5,7 +5,9 @@ import {
   logInfo,
   logWarn,
   projectWorkdir,
+  type AiBatchSummary,
   type AiState,
+  type AIReviewer,
   type CommitImpact,
   type ContextSnippet,
   type DiffFile,
@@ -13,6 +15,7 @@ import {
   type PlatformConfig,
   type ReviewInput,
 } from '@kb/shared';
+import { diffFileCost, splitIntoBatches } from './budget';
 import { adminUserIds, type EngineNotifier, type EngineRegistry } from './engine-registry';
 import { writeAudit } from '../sync/audit';
 
@@ -43,6 +46,8 @@ export interface AiReviewResult {
   /** 本次**写出**的评论条数（幂等早退时为该评审已有的 AI 评论数） */
   findings: number;
   error?: string;
+  /** 分批路径回执的批次摘要（单次路径不带）；job 层不需要为此新分支——只透传 */
+  batches?: AiBatchSummary;
 }
 
 /** 评审 + 项目 + 产品 + 提交影响面的一次性投影（AI 初审需要的全部输入） */
@@ -116,11 +121,12 @@ export class AiReviewProcessor {
       return { state: 'unavailable', findings: 0 };
     }
 
-    // 幂等：重复投递不重复写评论（「没找到问题」也是 done，见下）。手动重跑（force）例外
-    if (row.ai_state === 'done' && !opts.force) {
+    // 幂等：重复投递不重复写评论（「没找到问题」也是 done，见下）。手动重跑（force）例外。
+    // partial 与 done 同为「已有结论」终态：成功批意见已落库，重跑必须走 force（design §4.4）
+    if ((row.ai_state === 'done' || row.ai_state === 'partial') && !opts.force) {
       const existing = await this.aiCommentCount(reviewId);
-      logInfo('ai', `初审跳过（幂等早退）：评审 ${reviewId} 已 done，已有 ${existing} 条 AI 意见`);
-      return { state: 'done', findings: existing };
+      logInfo('ai', `初审跳过（幂等早退）：评审 ${reviewId} 已 ${row.ai_state}，已有 ${existing} 条 AI 意见`);
+      return { state: row.ai_state, findings: existing };
     }
 
     if (!row.ai_review_enabled) {
@@ -164,6 +170,12 @@ export class AiReviewProcessor {
         );
       }
       const diff = await this.deps.loadDiff(row.project_id, row.revision);
+      // 分批决策点（design §4.1）：摊平总量（与 splitIntoBatches 同一成本模型）超单批阈值才进
+      // 分批；不超走下面的单次路径**逐行不动**——小提交零影响由代码路径分离保证，不靠运行时等价。
+      const totalCost = diff.reduce((n, f) => n + diffFileCost(f), 0);
+      if (totalCost > this.cfg.ai.diffBudget) {
+        return await this.runBatched(row, reviewer, diff, workdir);
+      }
       const base: ReviewInput = {
         diff,
         // 影响面没算出来（NULL）时退成 unavailable：prompt 里会显示成「（无影响面信息）」，
@@ -189,6 +201,77 @@ export class AiReviewProcessor {
     } catch (e) {
       return await this.degrade(row, errorText(e).slice(0, AI_ERROR_MAX), 'ai-review-failed');
     }
+  }
+
+  /**
+   * 分批路径（design §4.2-4.4）：路径排序贪心装箱 → 逐批构造 ReviewInput（impact/context
+   * 按批切片跟随）→ 成功批 findings 收尾一次落库（writeComments 同引擎整组替换语义原样复用）。
+   * 引擎内部既有重试（两引擎各 ×2）已在引擎里做，编排层不重试整批：失败记 failed[index] 继续。
+   * 进程中途崩溃时已成功批不落库，由 BullMQ job 重试（attempts: 3）整体重跑补齐——与现状
+   * all-or-nothing 同构（design §4.3 取舍）。
+   */
+  private async runBatched(row: ReviewRow, reviewer: AIReviewer, diff: DiffFile[], workdir: string): Promise<AiReviewResult> {
+    const threshold = this.cfg.ai.diffBudget;
+    const maxBatches = this.cfg.ai.reviewMaxBatches;
+    const { batches, uncovered } = splitIntoBatches(diff, threshold, maxBatches);
+    // 「被截断地看了」≠「未覆盖」：单文件超预算的路径另记 oversized（design §3.4）
+    const oversized = diff.filter((f) => diffFileCost(f) > threshold).map((f) => f.path);
+    const summary: AiBatchSummary = {
+      threshold, maxBatches, batches: batches.length, succeeded: 0, failed: [], uncovered, oversized,
+    };
+    const merged: Finding[] = [];
+
+    for (let i = 0; i < batches.length; i++) {
+      const batch = batches[i];
+      const paths = new Set(batch.map((f) => f.path));
+      // 影响面按批过滤（CommitImpact.files 天然按文件组织）；impact=NULL 透传合成 unavailable
+      // 形态（与单次路径同款）；每批各享全部段落预算（KB_AI_IMPACT/CONTEXT_BUDGET 等口径不变）
+      const impact = row.impact
+        ? { ...row.impact, files: row.impact.files.filter((f) => paths.has(f.path)) }
+        : { level: 'unavailable' as const, computed_at: new Date().toISOString(), files: [] };
+      try {
+        const base: ReviewInput = { diff: batch, impact, context: [], projectId: row.project_id };
+        const input: ReviewInput = { ...base, context: await this.deps.contextProvider(base, workdir) };
+        merged.push(...(await reviewer.review(input)));
+        summary.succeeded += 1;
+      } catch (e) {
+        // 前 200 字符够排查（整段 stack 不进 jsonb；终态 ai_error 另有 AI_ERROR_MAX 截断）
+        summary.failed.push({ index: i, error: errorText(e).slice(0, 200) });
+      }
+    }
+
+    if (summary.failed.length === 0) {
+      const written = await this.writeComments(row.id, reviewer.engine, merged);
+      await this.markDone(row.id, summary);
+      logInfo(
+        'ai',
+        `初审终态 done（分批 ${summary.batches} 批）：评审 ${row.id} 引擎 ${reviewer.engine} ` +
+          `写出 ${written} 条意见${uncovered.length > 0 ? `，${uncovered.length} 个文件未覆盖` : ''}`,
+      );
+      return { state: 'done', findings: written, batches: summary };
+    }
+    if (summary.succeeded === 0) {
+      // 全部批次失败 = 引擎不可用：走既有 degrade 三段收口（告警去重 + 审计不去重，design §4.4）
+      return await this.degrade(row, (summary.failed[0]?.error ?? '').slice(0, AI_ERROR_MAX), 'ai-review-failed');
+    }
+
+    // partial：成功批意见照常落库（收尾一次整组替换）；**不发 alert**——告警面向「需要管理员
+    // 出手」的故障（引擎不可用），部分批失败是可自愈的增强面降级，页面标注即可（design §12）
+    const written = await this.writeComments(row.id, reviewer.engine, merged);
+    const error = summary.failed
+      .map((f) => `第 ${f.index + 1}/${summary.batches} 批失败：${f.error}`)
+      .join('；')
+      .slice(0, AI_ERROR_MAX);
+    logWarn('ai', `初审终态 partial：评审 ${row.id} ${summary.succeeded}/${summary.batches} 批成功（${error}）`);
+    await this.markPartial(row.id, error, summary);
+    try {
+      await writeAudit(this.ds, row.project_id, 'ai', 'error', {
+        reason: 'ai-review-partial', reviewId: row.id, batches: summary.batches, failed: summary.failed,
+      });
+    } catch (e) {
+      logWarn('ai', `项目 ${row.project_id} 初审 partial 审计未写入：${errorText(e)}`);
+    }
+    return { state: 'partial', findings: written, error, batches: summary };
   }
 
   /** 评审 + 项目 + 产品 + 影响面（一条 SQL 取全，避免「评审行存在但项目已被删」这类中间态） */
@@ -304,12 +387,33 @@ export class AiReviewProcessor {
   // 本处理器不调用 transition()：AI 无状态变更权（设计 §5.3）。
   // 下面两条只写 ai_*（ai_state / ai_engine / ai_error），评审状态与决策人一概不碰。
 
-  private async markDone(reviewId: number): Promise<void> {
-    await this.ds.query(`UPDATE reviews SET ai_state='done', ai_error=NULL WHERE id=$1`, [reviewId]);
+  private async markDone(reviewId: number, batch: AiBatchSummary | null = null): Promise<void> {
+    // 单次路径（不传 batch）SQL 与既有逐字一致：小提交零影响钉死在「不含 ai_batch 列」上
+    //（spec：单次路径不得出现 ai_batch）。分批路径写本次摘要（jsonb，整对象覆盖）。
+    if (batch === null) {
+      await this.ds.query(`UPDATE reviews SET ai_state='done', ai_error=NULL WHERE id=$1`, [reviewId]);
+      return;
+    }
+    await this.ds.query(
+      `UPDATE reviews SET ai_state='done', ai_error=NULL, ai_batch=$2 WHERE id=$1`,
+      [reviewId, JSON.stringify(batch)],
+    );
+  }
+
+  /** partial 终态：ai_error 标注失败批，ai_batch 带完整摘要（design §4.4） */
+  private async markPartial(reviewId: number, error: string, batch: AiBatchSummary): Promise<void> {
+    await this.ds.query(
+      `UPDATE reviews SET ai_state='partial', ai_error=$2, ai_batch=$3 WHERE id=$1`,
+      [reviewId, error, JSON.stringify(batch)],
+    );
   }
 
   private async markUnavailable(reviewId: number, error: string): Promise<void> {
-    await this.ds.query(`UPDATE reviews SET ai_state='unavailable', ai_error=$2 WHERE id=$1`, [reviewId, error]);
+    // ai_batch=NULL：force 重跑从 partial 转全失败时，不留上一轮的 partial 标注（场景①「批次按本次重算」）
+    await this.ds.query(
+      `UPDATE reviews SET ai_state='unavailable', ai_error=$2, ai_batch=NULL WHERE id=$1`,
+      [reviewId, error],
+    );
   }
 }
 

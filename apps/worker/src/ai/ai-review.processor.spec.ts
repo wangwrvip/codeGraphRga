@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DataSource } from 'typeorm';
 import type { AIReviewer, Finding, ReviewInput } from '@kb/shared';
+import type { DiffFile } from '@kb/shared';
 import { AiReviewProcessor, type AiReviewDeps } from './ai-review.processor';
 import { dispatchAiReviewJob } from './ai-review-worker.service';
+import { splitIntoBatches } from './budget';
 import type { EngineNotifier, EngineRegistry } from './engine-registry';
 
 /**
@@ -185,5 +187,179 @@ describe('dispatchAiReviewJob：重跑载荷的入口校验', () => {
     // force 缺省/假值不绕幂等闸（老载荷语义逐字兼容）
     await dispatchAiReviewJob({ run } as unknown as AiReviewProcessor, { data: { reviewId: 6, force: 'yes' as never } });
     expect(run).toHaveBeenLastCalledWith(6, { engine: undefined, force: false });
+  });
+});
+
+// —— ai-review-batching：大提交分批编排（design §4）——
+
+/** 与 kb-core 测试同构的单行文件（cost = 30/个，见 budget.spec 的推导） */
+const smallFile = (path: string): DiffFile => ({
+  path, additions: 1, deletions: 0,
+  hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [{ t: '+', s: 'x' }] }],
+});
+
+const BUDGET = '60'; // 两个 smallFile 恰好装满一批
+const MAX_BATCHES = '4';
+
+/** 分批用例 harness：diff 可控、引擎第 n 次（0-based）调用抛错；cfg 经 stubEnv 注入
+ *  （processor 构造期 loadPlatformConfig 读一次；loadRepoEnv 不覆盖已设 env，stub 稳定生效） */
+function makeBatchHarness(opts: { row?: Partial<typeof baseRow>; diff: DiffFile[]; failAt?: number[] }) {
+  const sqls: Array<{ sql: string; params: unknown[] }> = [];
+  const inserts: Array<Record<string, unknown>> = [];
+  const notifyUsers = vi.fn(async () => undefined);
+  let calls = 0;
+
+  const ds = {
+    query: vi.fn(async (sql: string, params: unknown[] = []) => {
+      sqls.push({ sql, params });
+      if (sql.includes('FROM reviews r')) return [{ ...baseRow, ...opts.row }];
+      if (sql.includes('count(*)')) return [{ n: 7 }];
+      return [];
+    }),
+    transaction: vi.fn(async (fn: (mgr: unknown) => Promise<unknown>) =>
+      fn({
+        query: async (sql: string, params: unknown[] = []) => { sqls.push({ sql, params }); return []; },
+        getRepository: () => ({
+          insert: async (entity: Record<string, unknown>) => {
+            sqls.push({ sql: 'INSERT INTO review_comments', params: [entity.engine] });
+            inserts.push(entity);
+          },
+        }),
+      })),
+  } as unknown as DataSource;
+
+  const deps: AiReviewDeps = {
+    ds,
+    engines: () => ({
+      probe: async () => ({ ok: true, fallback: false }),
+      get: (name: string) => ({
+        engine: name,
+        health: async () => true,
+        review: async () => {
+          const index = calls++;
+          if (opts.failAt?.includes(index)) throw new Error(`boom-${index}`);
+          return [{ path: `f${index}.c`, line: 1, severity: 'info' as const, message: `ok-${index}` }];
+        },
+      }),
+    }) as unknown as EngineRegistry,
+    contextProvider: vi.fn(async () => []),
+    loadDiff: async () => opts.diff,
+    notify: { notifyUsers } as unknown as EngineNotifier,
+  };
+  return { deps, sqls, inserts, notifyUsers, engineCalls: () => calls };
+}
+
+/** 期望批划分直接取 kb-core 已测的装箱结果（算法正确性在 budget.spec 钉住，这里钉编排接入） */
+const batchPathsOf = (diff: DiffFile[]): string[][] =>
+  splitIntoBatches(diff, Number(BUDGET), Number(MAX_BATCHES)).batches.map((b) => b.map((f) => f.path));
+
+describe('AiReviewProcessor：大提交分批（ai-review-batching）', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const run = (h: ReturnType<typeof makeBatchHarness>, opts?: { force?: boolean }) => {
+    vi.stubEnv('KB_AI_DIFF_BUDGET', BUDGET);
+    vi.stubEnv('KB_AI_REVIEW_MAX_BATCHES', MAX_BATCHES);
+    return new AiReviewProcessor(h.deps).run(5, opts);
+  };
+  const summaryOf = (sqls: Array<{ sql: string; params: unknown[] }>, state: string) => {
+    const row = sqls.find((s) => s.sql.includes(`UPDATE reviews SET ai_state='${state}'`));
+    return row ? (JSON.parse(String(row.params.at(-1))) as Record<string, unknown>) : null;
+  };
+
+  it('不超阈值 → 单次路径：引擎只调 1 次、不写 ai_batch（小提交零影响，design §4.1）', async () => {
+    const h = makeBatchHarness({ diff: [smallFile('a.c'), smallFile('b.c')] }); // Σ=60 ≤ 60
+    const result = await run(h);
+    expect(result).toEqual({ state: 'done', findings: 1 });
+    expect(h.engineCalls()).toBe(1);
+    expect(h.sqls.some((s) => s.sql.includes('ai_batch'))).toBe(false);
+    expect(result.batches).toBeUndefined();
+  });
+
+  it('超阈值全成功 → done + ai_batch 摘要落库（合并批序 findings，一次 writeComments）', async () => {
+    const diff = ['a.c', 'b.c', 'c.c', 'd.c', 'e.c'].map(smallFile); // → [a,b],[c,d],[e] 3 批
+    const h = makeBatchHarness({ diff });
+    const result = await run(h);
+    expect(h.engineCalls()).toBe(3);
+    expect(batchPathsOf(diff)).toHaveLength(3);
+    expect(result.state).toBe('done');
+    expect(result.findings).toBe(3);
+    const summary = summaryOf(h.sqls, 'done');
+    expect(summary).toMatchObject({ threshold: 60, maxBatches: 4, batches: 3, succeeded: 3, failed: [], uncovered: [] });
+    expect(h.inserts).toHaveLength(3);
+  });
+
+  it('部分失败 → partial：成功批意见照常落库、失败批进摘要、ai_error 标注第 x/N 批', async () => {
+    const diff = ['a.c', 'b.c', 'c.c', 'd.c', 'e.c'].map(smallFile); // 3 批，第 2 批（index 1）失败
+    const h = makeBatchHarness({ diff, failAt: [1] });
+    const result = await run(h);
+    expect(h.engineCalls()).toBe(3); // 失败不中断，继续下一批（编排层不重试整批）
+    expect(result.state).toBe('partial');
+    expect(result.findings).toBe(2);
+    expect(result.error).toContain('第 2/3 批失败');
+    expect(result.error).toContain('boom-1');
+    const summary = summaryOf(h.sqls, 'partial');
+    expect(summary).toMatchObject({ batches: 3, succeeded: 2, failed: [{ index: 1, error: 'boom-1' }] });
+    expect(h.inserts).toHaveLength(2);
+  });
+
+  it("partial 不发 alert：notifyUsers 不被调用；审计 kind='ai' 落 ai-review-partial（不去重）", async () => {
+    const diff = ['a.c', 'b.c', 'c.c', 'd.c', 'e.c'].map(smallFile);
+    const h = makeBatchHarness({ diff, failAt: [2] });
+    await run(h);
+    expect(h.notifyUsers).not.toHaveBeenCalled();
+    expect(h.sqls.some((s) => s.sql.includes('sync_events') && JSON.stringify(s.params).includes('ai-review-partial'))).toBe(true);
+  });
+
+  it('全部批次失败 → unavailable 走既有 degrade 收口：不落评论、告警发出（alert 语义不变）', async () => {
+    const diff = ['a.c', 'b.c', 'c.c', 'd.c', 'e.c'].map(smallFile);
+    const h = makeBatchHarness({ diff, failAt: [0, 1, 2] });
+    const result = await run(h);
+    expect(result.state).toBe('unavailable');
+    expect(result.error).toContain('boom-0'); // 首个错误
+    expect(h.inserts).toHaveLength(0);
+    expect(h.notifyUsers).toHaveBeenCalledTimes(1);
+    expect(h.sqls.some((s) => s.sql.includes(`ai_state='unavailable'`))).toBe(true);
+  });
+
+  it('partial 幂等早退：非 force 重复投递不重跑，回报已有条数与 state（design §4.4）', async () => {
+    const h = makeBatchHarness({ row: { ai_state: 'partial' }, diff: [smallFile('a.c')] });
+    const result = await run(h);
+    expect(result).toEqual({ state: 'partial', findings: 7 });
+    expect(h.engineCalls()).toBe(0);
+  });
+
+  it('force 重跑 partial → 放行 + 同引擎整组替换 + 批次按本次重算（场景①，不留上一轮标注）', async () => {
+    const diff = ['a.c', 'b.c', 'c.c', 'd.c', 'e.c'].map(smallFile);
+    const h = makeBatchHarness({ row: { ai_state: 'partial' }, diff });
+    const result = await run(h, { force: true });
+    expect(h.engineCalls()).toBe(3);
+    expect(result.state).toBe('done');
+    // DELETE 先于 INSERT（writeComments 整组替换语义原样），且终态 UPDATE 带 ai_batch（本次摘要）
+    const delIdx = h.sqls.findIndex((s) => s.sql.includes('DELETE FROM review_comments'));
+    const insIdx = h.sqls.findIndex((s) => s.sql === 'INSERT INTO review_comments');
+    expect(delIdx).toBeGreaterThanOrEqual(0);
+    expect(insIdx).toBeGreaterThan(delIdx);
+    expect(summaryOf(h.sqls, 'done')).toMatchObject({ batches: 3, succeeded: 3 });
+  });
+
+  it('批数达上限 → 只跑前 N 批，uncovered 路径落摘要（页面可见，不静默丢）', async () => {
+    vi.stubEnv('KB_AI_REVIEW_MAX_BATCHES', '2');
+    vi.stubEnv('KB_AI_DIFF_BUDGET', BUDGET);
+    const diff = ['a.c', 'b.c', 'c.c', 'd.c', 'e.c'].map(smallFile); // 上限 2 → [a,b],[c,d]，e 未覆盖
+    const h = makeBatchHarness({ diff });
+    const result = await new AiReviewProcessor(h.deps).run(5);
+    expect(h.engineCalls()).toBe(2);
+    expect(result.state).toBe('done');
+    expect(summaryOf(h.sqls, 'done')).toMatchObject({ batches: 2, succeeded: 2, uncovered: ['e.c'] });
+  });
+
+  it('contextProvider 每批独立调用，收到的 diff 就是该批文件（切片跟随，design §4.2）', async () => {
+    const diff = ['a.c', 'b.c', 'c.c', 'd.c', 'e.c'].map(smallFile);
+    const h = makeBatchHarness({ diff });
+    await run(h);
+    const provider = h.deps.contextProvider as ReturnType<typeof vi.fn>;
+    expect(provider).toHaveBeenCalledTimes(3);
+    const batch0 = (provider.mock.calls[0][0] as { diff: DiffFile[] }).diff.map((f) => f.path);
+    expect(batch0).toEqual(['a.c', 'b.c']);
   });
 });
