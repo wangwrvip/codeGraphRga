@@ -21,7 +21,7 @@
 | 可定位性 | 好：意见锚到 diff 的真实行 | 好：意见指向真实文件与行号，**但无锚点校验**（见 §7） |
 | 适用 | **生产默认**；内网端点、可预期、可审计 | 想在投产前**对比一次**质量、或作为人工评审的补充参考 |
 
-**推荐：用 `llm-rag` 作为生产引擎。** `claude-headless` 目前**仅冒烟、不作验收依据**（§7）。
+**推荐：用 `llm-rag` 作为生产引擎。** `claude-headless` 自 2026-09-30 起可在容器内启用（**实验性**：镜像内置 CLI + `.env` 透传中转认证，见 §四；大提交 `spawn E2BIG` 限制仍在，见 §7），**不作验收依据**。
 
 ### 引擎选择是**项目级**配置
 
@@ -128,15 +128,31 @@ KB_LLM_MODEL=deepseek-v4.1-flash        # 示例
 
 ### 4.1 装 `claude` CLI
 
-- 需要 CLI **在 worker 进程的 PATH 里**（容器部署时注意镜像内是否装了）。
+- **容器部署：镜像已内置**（`ops/Dockerfile.node` 运行段 `npm i -g @anthropic-ai/claude-code@2.1.285`，钉版本、升级走显式改版本重建重传）；**裸机 dev 才需要自装**。
+- 需要 CLI **在 worker 进程的 PATH 里**。
 - 可执行文件名可用 `KB_CLAUDE_BINARY` 覆盖（默认 `claude`）。
 - **探活是 `<binary> --version`**，要求输出里能匹配 `\d+\.\d+`（版本号）；
   「能跑但话不对」同样判 false。
 
-### 4.2 完成认证
+### 4.2 完成认证（容器 = `.env` 配齐 `ANTHROPIC_*`）
 
 CLI 自身的登录态（账号/token）由宿主环境持有，平台不代管。**认证过期 = 引擎不可用**，
 由健康探测发现（见 §6）。
+
+容器部署的认证走**内网 Anthropic 兼容中转**：`.env` 配齐以下变量，compose worker 段
+原样透传（`ANTHROPIC_*` 是 claude CLI 原生变量名，平台仅透传不加工，worker 代码零改动）：
+
+```bash
+ANTHROPIC_AUTH_TOKEN=<中转站令牌>          # 令牌泄漏后在中转站换发，勿落文档/聊天
+ANTHROPIC_BASE_URL=http://<中转IP>:3000
+ANTHROPIC_DEFAULT_OPUS_MODEL=<映射模型>
+ANTHROPIC_DEFAULT_SONNET_MODEL=<映射模型>   # 初审不带 --model，实际生效本档
+ANTHROPIC_DEFAULT_HAIKU_MODEL=<映射模型>
+API_TIMEOUT_MS=300000                      # CLI 侧超时；实际生效上限 = worker spawn 300s
+```
+
+**配齐才启用**：探测 `claude --version` 不需要认证、能通过，缺认证时初审真正调模型
+401 → `unavailable`——比「探测失败」更迷惑，务必一次配齐。
 
 ### 4.3 `codegraph` 也在 PATH 里（MCP 服务）
 
@@ -168,7 +184,9 @@ KB_CLAUDE_HEADLESS_PROXY=http://192.168.50.32:7890
 - 子进程环境继承 `PATH`/`HOME`（不可丢），并设 `LC_ALL=C.UTF-8`。
 
 单次调用超时 **300s**（CLI 带 MCP 起手慢），**探测与初审共用这一个值**
-（给探测更短的上限只会让降级更容易被误触发）。
+（给探测更短的上限只会让降级更容易被误触发）。容器内可配 `API_TIMEOUT_MS`
+调 CLI 自身超时，但**实际生效上限仍是 worker spawn 的 300s**——超出的等待会被
+spawn 掐断。
 
 ---
 

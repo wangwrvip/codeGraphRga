@@ -87,6 +87,12 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_LLM_MODEL` | （无） | **worker** | 模型名 |
 | `KB_CLAUDE_HEADLESS_PROXY` | （无） | **worker** | `claude-headless` 的出网代理。**未配时平台显式删掉继承来的 `HTTP_PROXY`/`HTTPS_PROXY`** |
 | `KB_CLAUDE_BINARY` | `claude` | **worker** | `claude` CLI 可执行文件名 |
+| `ANTHROPIC_AUTH_TOKEN` | （无） | **worker** | claude CLI 原生变量（平台仅透传）：中转站令牌。**配齐 `ANTHROPIC_*` 才启用 claude-headless**（见 ai-engine-setup.md §4.2）；令牌泄漏后在中转站换发 |
+| `ANTHROPIC_BASE_URL` | （无） | **worker** | claude CLI 原生变量：内网 Anthropic 兼容中转端点（IP 直连，不依赖 dns/extra_hosts 防护） |
+| `ANTHROPIC_DEFAULT_OPUS_MODEL` | （无） | **worker** | claude CLI 原生变量：opus 档模型映射 |
+| `ANTHROPIC_DEFAULT_SONNET_MODEL` | （无） | **worker** | claude CLI 原生变量：sonnet 档模型映射（**初审实际生效档**） |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL` | （无） | **worker** | claude CLI 原生变量：haiku 档模型映射 |
+| `API_TIMEOUT_MS` | `300000` | **worker** | claude CLI 原生变量：CLI 侧请求超时（ms）；实际生效上限 = worker spawn 300s |
 | `KB_WEB_BASE_URL` | （无） | **worker** | 通知里绝对链接的前缀（尾部 `/` 会被剥掉）。**未配 → 通知生成相对链接** |
 | `KB_QA_CONTEXT_BUDGET` | `8192` | **api** | QA 引用召回拼进提示词的上下文预算（字符）——`ai-qa-and-mcp` 新增 |
 | `KB_QA_MAX_CONCURRENT` | `4` | **api** | QA 全局并发上限（**单用户并发恒 1**，超限直接 429 拒绝）——`ai-qa-and-mcp` 新增 |
