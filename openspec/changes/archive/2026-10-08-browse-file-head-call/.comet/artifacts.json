@@ -1,5 +1,6 @@
 {
   "openspec_proposal": "openspec/changes/browse-file-head-call/proposal.md",
   "openspec_design": "openspec/changes/browse-file-head-call/design.md",
-  "openspec_tasks": "openspec/changes/browse-file-head-call/tasks.md"
+  "openspec_tasks": "openspec/changes/browse-file-head-call/tasks.md",
+  "archive_directory": "openspec/changes/archive/2026-10-08-browse-file-head-call"
 }
