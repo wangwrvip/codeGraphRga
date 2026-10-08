@@ -28,7 +28,7 @@
         <el-alert v-if="fileErr" :title="fileErr" type="warning" show-icon :closable="false" />
         <template v-else-if="html">
           <div class="file-head">
-            <b>{{ routePath }}</b>
+            <b>{{ routePath() }}</b>
             <span class="loc" v-if="fileMeta">{{ fileMeta.size }} 字节 · {{ fileMeta.lineCount }} 行</span>
             <span class="spacer"></span>
             <!-- GitHub blob 页右上角同款：看这个文件的提交历史（带 path 过滤去历史页） -->

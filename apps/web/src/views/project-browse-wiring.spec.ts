@@ -57,6 +57,12 @@ describe('项目详情页 GitHub 化接线', () => {
     expect(browseSrc).toMatch(/query:\s*\{\s*path:\s*routePath\(\)\s*\}/);
   });
 
+  it('文件头显示文件路径本身：插值必须调用 routePath()（裸 {{ routePath }} 渲染的是函数源码）', () => {
+    // routePath 是普通箭头函数（非 computed/ref），模板插值不解包不调用，裸写渲染 toString()
+    expect(browseSrc).toMatch(/<b>\{\{ routePath\(\) \}\}<\/b>/);
+    expect(browseSrc).not.toMatch(/\{\{ routePath \}\}/);
+  });
+
   it('历史页真的消费 query.path：请求带 path 参数、标签可清除回全项目历史', () => {
     expect(historySrc).toMatch(/route\.query\.path/);
     expect(historySrc).toMatch(/params\.path\s*=\s*filePath\.value/);
