@@ -1,3 +1,7 @@
+---
+archived-with: 2026-10-08-ai-review-batching
+status: final
+---
 # ai-review-batching 技术设计（Design Doc）
 
 ---

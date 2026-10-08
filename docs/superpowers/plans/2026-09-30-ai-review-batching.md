@@ -2,6 +2,7 @@
 change: ai-review-batching
 design-doc: docs/superpowers/specs/2026-09-30-ai-review-batching-design.md
 base-ref: 984ef5340415b418aca4452f86962edeec4ab054
+archived-with: 2026-10-08-ai-review-batching
 ---
 
 # ai-review-batching 实施计划

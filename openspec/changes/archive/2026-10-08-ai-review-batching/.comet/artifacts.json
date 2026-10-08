@@ -4,5 +4,6 @@
   "openspec_tasks": "openspec/changes/ai-review-batching/tasks.md",
   "openspec_delta_spec": "openspec/changes/ai-review-batching/specs/ai-reviewer/spec.md",
   "handoff_context": "openspec/changes/ai-review-batching/.comet/handoff/design-context.json",
-  "handoff_markdown": "openspec/changes/ai-review-batching/.comet/handoff/design-context.md"
+  "handoff_markdown": "openspec/changes/ai-review-batching/.comet/handoff/design-context.md",
+  "archive_directory": "openspec/changes/archive/2026-10-08-ai-review-batching"
 }
