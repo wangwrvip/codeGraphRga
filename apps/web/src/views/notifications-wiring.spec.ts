@@ -70,10 +70,12 @@ describe('订阅设置页与通知中心接线', () => {
     expect(subsSrc).toMatch(/deleteNotifyPref\s*\(/);
   });
 
-  it('订阅页三个渠道地址都在 UI 里（企微/钉钉/邮箱）', () => {
-    for (const kind of ['wecom', 'dingtalk', 'email']) {
-      expect(subsSrc).toContain(kind);
-    }
+  it('订阅页投递地址只渲染邮箱输入（企微/钉钉渠道服务端已屏蔽，输入框同步隐藏）', () => {
+    // 渲染遍历源收敛为可见渠道子集；后端渠道实现保留，恢复时把 kind 加回数组即可
+    expect(subsSrc).toMatch(/v-for="k in VISIBLE_KINDS"/);
+    expect(subsSrc).toMatch(/const VISIBLE_KINDS: ChannelKind\[\] = \['email'\]/);
+    // 旧遍历源常量零残留（防回退成三渠道输入面）
+    expect(subsSrc).not.toMatch(/CHANNEL_KINDS/);
   });
 
   it('偏好地址只按掩码展示：源码里出现 maskedAddress，且不得出现 *_enc/*_iv/*_tag 字段名', () => {

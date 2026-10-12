@@ -16,8 +16,8 @@
     </section>
 
     <section class="kb-card section">
-      <h4 class="section-title">投递地址（三渠道各自一条）</h4>
-      <div v-for="k in CHANNEL_KINDS" :key="k" class="row">
+      <h4 class="section-title">投递地址（邮箱）</h4>
+      <div v-for="k in VISIBLE_KINDS" :key="k" class="row">
         <span class="kind">{{ CHANNEL_LABELS[k] }}</span>
         <el-input v-model="prefDraft[k]" :placeholder="PREF_PLACEHOLDER[k]" class="f-pref"
           :data-test="`pref-${k}`" />
@@ -62,7 +62,9 @@ import {
 } from '../api';
 import PageHeader from '../components/PageHeader.vue';
 
-const CHANNEL_KINDS: ChannelKind[] = ['wecom', 'dingtalk', 'email'];
+/** 服务端企微/钉钉渠道已屏蔽（项目渠道表无 enabled 行），输入框同步隐藏只留邮箱；
+ *  后端渠道实现保留不动，恢复投递时把 'wecom'/'dingtalk' 加回本数组即可 */
+const VISIBLE_KINDS: ChannelKind[] = ['email'];
 const PREF_PLACEHOLDER: Record<ChannelKind, string> = {
   wecom: '企微 userid', dingtalk: '钉钉手机号', email: '邮箱地址',
 };
