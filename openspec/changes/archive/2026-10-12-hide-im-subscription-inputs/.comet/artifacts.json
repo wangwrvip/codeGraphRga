@@ -1,0 +1,7 @@
+{
+  "openspec_proposal": "openspec/changes/hide-im-subscription-inputs/proposal.md",
+  "openspec_design": "openspec/changes/hide-im-subscription-inputs/design.md",
+  "openspec_tasks": "openspec/changes/hide-im-subscription-inputs/tasks.md",
+  "openspec_delta_spec": "openspec/changes/hide-im-subscription-inputs/specs/commit-watch-notify/spec.md",
+  "archive_directory": "openspec/changes/archive/2026-10-12-hide-im-subscription-inputs"
+}
