@@ -23,7 +23,7 @@ canonical_spec: openspec
 | 项 | 旧 | 新 |
 |---|---|---|
 | 业务表数 | 17 | 22 |
-| 迁移文件 | 4（0000–0003） | 11（0000–0010＋0012，无 0011） |
+| 迁移文件 | 4（0000–0003） | 12（0000–0010＋0012，无 0011） |
 | BullMQ 队列 | 7 | 8（补 `commit-diff`） |
 | worker 处理器组 | 6 | 7（补 commitdiff） |
 | `reviews.ai_state` | pending/done/unavailable | ＋`partial`（成功批保留＋批次摘要） |
