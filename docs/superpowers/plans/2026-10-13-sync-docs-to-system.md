@@ -896,7 +896,7 @@ git commit -m "docs: CLAUDE.md 速览行渠道 REST-only、评审人设置卡口
 **Interfaces:**
 - Consumes: Task 12 的同一替换文案（两文件同句重复承载同一事实，只改一份会留第二套过期口径）。
 
-- [ ] **Step 1: 与 CLAUDE.md 完全相同的整句替换**
+- [x] **Step 1: 与 CLAUDE.md 完全相同的整句替换**
 
 在 L33 的配置面条目内，将：
 
@@ -910,7 +910,7 @@ git commit -m "docs: CLAUDE.md 速览行渠道 REST-only、评审人设置卡口
 渠道配置走 `PUT /admin/projects/:id/channels/:kind`（含 `POST …/:kind/test`，**REST-only 无管理端 UI**）；评审人路由走 `PUT /admin/projects/:id/review-routes`（**整体替换**，项目详情「评审人设置」卡片可维护，GET/PUT 对 admin 与项目管理员开放）。
 ```
 
-- [ ] **Step 2: grep 验证**
+- [x] **Step 2: grep 验证**
 
 ```bash
 grep -n "暂无管理端 UI\|后两者" AGENTS.md    # 期望零命中
@@ -919,7 +919,7 @@ grep -n "评审人设置」卡片可维护" AGENTS.md    # 期望 1 处命中
 diff <(grep "渠道配置走" CLAUDE.md) <(grep "渠道配置走" AGENTS.md)   # 期望无输出
 ```
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add AGENTS.md
