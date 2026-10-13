@@ -8,8 +8,8 @@
 
 ## 当前任务
 
-- 无（plan Task 1–14 全部完成，OpenSpec tasks.md 13 项全勾；待 build 退出：显式验证 record-check → guard build --apply → state next）
-- 阶段：build 收尾（review_mode=off 跳过审查原因已记录于本文件头部与 ledger）
+- 无（plan Task 1–14 全部完成，OpenSpec tasks.md **15 项**全勾——前次叙述「13 项」为统计笔误；verify 修复循环第 2 轮完成：proposal L5 勘误〔Ruling 5〕，guard build --apply 后重返 verify 收尾）
+- 阶段：verify（review_mode=off 跳过审查原因记录于本文件头部与 ledger；验证报告落盘后 guard verify --apply）
 - 风险信号自报：无未决项
 
 ## 已完成

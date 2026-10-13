@@ -2,6 +2,8 @@
 comet_change: sync-docs-to-system
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-10-13-sync-docs-to-system
+status: final
 ---
 
 # sync-docs-to-system 技术设计（Design Doc）

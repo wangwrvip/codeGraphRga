@@ -2,6 +2,7 @@
 change: sync-docs-to-system
 design-doc: docs/superpowers/specs/2026-10-13-sync-docs-to-system-design.md
 base-ref: c0f97ba12f1cacdd586a42b1be9e5aa2ada973f0
+archived-with: 2026-10-13-sync-docs-to-system
 ---
 
 # sync-docs-to-system 实施计划（纯文档同步）
