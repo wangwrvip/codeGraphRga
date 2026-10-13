@@ -1,0 +1,13 @@
+{
+  "change": "sync-docs-to-system",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "4c1f6274483195ce2d22283bbfaca1d3c82dee8c1f960d64ff68c1a2d1fbffb4",
+  "files": [
+    { "path": "openspec/changes/sync-docs-to-system/proposal.md", "sha256": "aa9246bcf611ae91c5952c31f6309fbe15b7effa325a5c2cafb60309d9af351e" },
+    { "path": "openspec/changes/sync-docs-to-system/design.md", "sha256": "39c9f8cda444f2a33ad7670a58f066c0e230a6443a2aef900652528e76361c6b" },
+    { "path": "openspec/changes/sync-docs-to-system/tasks.md", "sha256": "596a40472451875762e8d6d192ef179dce606bf40aa7c9e55936b7498079917e" }
+  ]
+}

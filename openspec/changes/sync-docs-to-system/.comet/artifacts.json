@@ -1,0 +1,7 @@
+{
+  "openspec_proposal": "openspec/changes/sync-docs-to-system/proposal.md",
+  "openspec_design": "openspec/changes/sync-docs-to-system/design.md",
+  "openspec_tasks": "openspec/changes/sync-docs-to-system/tasks.md",
+  "handoff_context": "openspec/changes/sync-docs-to-system/.comet/handoff/design-context.json",
+  "handoff_markdown": "openspec/changes/sync-docs-to-system/.comet/handoff/design-context.md"
+}
