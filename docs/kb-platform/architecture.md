@@ -190,7 +190,7 @@ web /qa → POST /projects/:id/qa（SSE；body {sessionId, question}）
 「权限等同登录用户、但只读」以**不注册任何写类/admin 工具**达成。
 ```
 
-## 4. 数据模型（17 表，表名以 packages/db 实体为准）
+## 4. 数据模型（22 表，表名以 packages/db 实体与迁移为准）
 
 | 域 | 表 | 要点 |
 |---|---|---|
@@ -199,21 +199,29 @@ web /qa → POST /projects/:id/qa（SSE；body {sessionId, question}）
 | | `personal_access_tokens` | **只存 sha256（token_hash UNIQUE）＋prefix 前 8 位**；明文仅生成响应回显一次；last_used_at / revoked_at |
 | 产品与项目 | `products` | slug UNIQUE（kebab-case 校验）；四产品位数据化 |
 | | `projects` | (product_id,slug) 复合唯一；svn_url；**cred_enc/cred_iv/cred_tag AES-256-GCM 三元组**＋证书三元组＋用户名掩码；hook_token 三元组＋掩码；watch_interval_sec / quiet_hours / auto_review / default_reviewer_ids / review_timeout_hours / review_escalate_hours / ai_review_enabled / ai_engine / llm_summary_enabled；status / index_status / last_synced_rev |
+| | `project_user_access` | 项目访问白名单（(project_id,user_id) 唯一，PUT 整体替换）；名单内用户＝项目管理员；移除用户级联删其对该项目的订阅 |
 | 同步与审计 | `sync_events` | kind ∈ svn/index/cred/watch/notify/review/ai/impact/qa/mcp；**project_id NOT NULL**（kb_projects 工具因此不写审计）；detail 白名单 |
 | | `commits` | (project_id,revision) UNIQUE；changed_files jsonb（**仓库根锚定**路径，读侧归一到项目相对）；impact jsonb（level/symbols/callers） |
+| | `commit_diffs` | 历史页 diff/对比按需落库（(project,kind,from,to) 唯一）；api 只读、worker 经 `commit-diff` 队列拉取；未命中 202 前端轮询；error 行带冷却窗 |
 | 通知 | `notification_channels` | (project_id,kind) 唯一；**config_enc 三元组**（渠道配置 JSON 加密）＋masked_hint；api 加密、解密只在 worker |
 | | `subscriptions` | user×project×path_pattern（空＝订阅整个项目；glob 按项目相对路径，与评审路由共用匹配器） |
 | | `user_notify_prefs` | (user_id,kind) 唯一；用户在某渠道的投递地址 |
 | | `notifications` | 站内信——**永远写入的兜底落点**（无论渠道成败），通知中心页读它 |
-| 评审 | `reviews` | (project_id,revision) 唯一；status（pending→reviewing→approved/rejected）与 ai_state（pending/done/unavailable）**相互独立** |
+| 评审 | `reviews` | (project_id,revision) 唯一；status（pending→reviewing→approved/rejected）与 ai_state（pending/done/partial/unavailable）**相互独立**；ai_batch jsonb＝分批评审批次摘要、ai_error＝失败原因（页面不展示，排障查库） |
 | | `review_comments` | source ∈ human/ai；source='ai' 当且仅当 author_id 为 NULL；行级评论要求 path 与 line 同时非空 |
 | | `review_routes` | pattern（项目相对 glob）＋reviewer_ids＋priority；首个命中规则指派 |
+| | `review_files` | 评审×文件一行（(review_id,path) 唯一）；hunks jsonb、path 项目相对；is_truncated/skipped 标注截尾与超预算跳过 |
+| | `review_verdicts` | (review,user) 唯一；approved/rejected 个人结论（一人一票，多票共识聚合） |
+| | `reviewer_subscription_links` | 评审人自动订阅「系统代建」映射（source=list/route）；owns_subscription 决定移出名单/路由时是否连订阅一起删 |
 | 问答 | `qa_sessions` | 会话绑定单项目（跨项目问答是非目标）；title＝首问截断 |
 | | `qa_messages` | role ∈ user/assistant；citations jsonb 落库供回放；cached / degraded 标注 |
 | | `qa_cache` | key char(64)（sha256）；**降级答案不进缓存**；TTL 清理默认 30 天 |
 
-迁移 4 个文件：`1760000000000-InitFoundation` → `…0001-ProjectsSlugComposite` →
-`…0002-CommitNotifyReview` → `…0003-AiQaMcp`；生产建表一律走迁移，
+迁移 11 个文件（0000–0010＋0012，**无 0011**）：`1760000000000-InitFoundation` →
+`…0001-ProjectsSlugComposite` → `…0002-CommitNotifyReview` → `…0003-AiQaMcp` →
+`…0004-SvnMtlsCred` → `…0005-ReviewFiles` → `…0006-CommitDiffs` → `…0007-CommitDiffPath` →
+`…0008-UserAdmin` → `…0009-ProjectUserAccess` → `…0010-ReviewerConsensus` →
+`…0012-AiReviewBatch`；生产建表一律走迁移，
 `KB_DB_SYNCHRONIZE` 仅 dev 首启逃生门（生产强制 false）。
 
 ## 5. 横切设计
