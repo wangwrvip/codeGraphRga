@@ -34,12 +34,12 @@ AI 初审、检索先行的 RAG 问答，并经 MCP 协议向外部 AI 工具（
             │  全局守卫：SessionsGuard（未登录 401）→ RolesGuard（非 admin 403）
             │
      ┌──────┴────────┬─────────────────────────────┐
-     ▼               ▼                             │ 投递 job（7 条队列）
+     ▼               ▼                             │ 投递 job（8 条队列）
  PostgreSQL        Redis（BullMQ 专职）             ▼
- dev 127.0.0.1:5433 └────────── apps/worker（六组处理器，全部 concurrency=1）
+ dev 127.0.0.1:5433 └────────── apps/worker（七组处理器，全部 concurrency=1）
  库名 kb                       sync → 同步管线（update→index→commits upsert）
  （KB_PG_DB）                  watch → 提交轮询（游标＝projects.last_synced_rev）
-                              impact / notify / review / ai
+                              impact / notify / review / ai / commitdiff
      │                            │                    │
      │                            ▼                    ▼
      │                       svn 命令（走 URL）    codegraph CLI（-p 项目目录）
@@ -64,7 +64,7 @@ AI 初审、检索先行的 RAG 问答，并经 MCP 协议向外部 AI 工具（
 | 模块 | 职责（一句话） |
 |---|---|
 | `apps/api` | NestJS HTTP 服务：鉴权与管理端 REST、检索/浏览/历史、QA（SSE）、评审流转、PAT 自服务、hook 端点 |
-| `apps/worker` | BullMQ 消费者：svn-sync 同步管线 + watch/impact/notify/review/ai 处理器（全部 concurrency=1） |
+| `apps/worker` | BullMQ 消费者：svn-sync 同步管线 + watch/impact/notify/review/ai/commitdiff 处理器（七组，全部 concurrency=1） |
 | `apps/web` | Vue3 管理端：产品/项目管理、检索/浏览/历史、评审、订阅、通知中心、问答、个人设置（PAT） |
 | `apps/mcp` | 独立进程：HTTP streamable MCP 服务，三只读工具，PAT 鉴权＋令牌桶限流 |
 | `packages/shared` | DTO/类型/常量/配置装载（`loadPlatformConfig`）；零运行时依赖，防循环依赖 |
@@ -135,7 +135,12 @@ svn 服务器 ─post-commit hook（可选加速）→ POST /hooks/svn/:projectI
            ai-review：llm-rag（默认）/ claude-headless（可选）；
                Findings 落 review_comments(source='ai')；
                ai_state 与 status 相互独立——AI 无状态变更权；
-               引擎失败 → ai_state='unavailable'，评审照常流转
+               引擎失败 → ai_state='unavailable'，评审照常流转；
+               摊平 diff 超单批阈值（KB_AI_DIFF_BUDGET）→ 分批评审逐批合并，
+               部分批次失败 → ai_state='partial'（成功批意见保留＋批次摘要）
+           （并行支路）历史页「查看 diff / 对比」：api 未命中 commit_diffs
+               即投 commit-diff 队列并回 202，worker 拉 svn diff 按需落库，
+               前端轮询至落库完成；拉取失败行带冷却窗（503 带因、窗口外自动重试）
 ```
 
 要点：hook 与轮询只经由游标收敛——「漏」由轮询兜底、「重」由游标去重，不存在事件双路径一致性
@@ -250,7 +255,7 @@ web /qa → POST /projects/:id/qa（SSE；body {sessionId, question}）
 
 ## 6. 队列与并发
 
-BullMQ 七条队列（`packages/shared/src/constants.ts`），**全部 concurrency=1**（串行化理由见各
+BullMQ 八条队列（`packages/shared/src/constants.ts`），**全部 concurrency=1**（串行化理由见各
 worker 服务的代码注释——同项目 svn 互抢带宽、codegraph 进程互抢索引库、批次内互抢唯一约束等）：
 
 | 队列 | 用途 | 生产者 → 消费者 |
@@ -262,6 +267,7 @@ worker 服务的代码注释——同项目 svn 互抢带宽、codegraph 进程�
 | `commit-review` | 自动建评审＋路由指派 | worker impact → worker review |
 | `review-timeout` | 超时提醒（delayed job；终态时移除） | worker review 建／api 终态取消 → worker review |
 | `ai-review` | AI 初审 | worker review（ai_review_enabled 项目建完评审即投）→ worker ai |
+| `commit-diff` | 历史 diff/对比按需落库（`commit_diffs`；未命中入队回 202、前端轮询；error 行冷却窗） | api（历史页请求）→ worker commitdiff |
 
 > review 的指派通知是 worker 进程内直调通知编排器，不经 `commit-notify` 队列。
 
