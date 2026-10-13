@@ -807,7 +807,7 @@ git commit -m "docs: user-guide-search-browse 补 diff 详情页/单文件历史
 - Consumes: Task 9/10 的操作/用户层互链。
 - Produces: 「手动加入评审」语义层全量（200/202 两态、同款 worker 流程、autoReview 无关、单文件不提供）。
 
-- [ ] **Step 1: review-workflow-guide §2.5 小节末尾（「坐标系纪律」引文块之后）、`---` 分隔线之前插入 §2.6**
+- [x] **Step 1: review-workflow-guide §2.5 小节末尾（「坐标系纪律」引文块之后）、`---` 分隔线之前插入 §2.6**
 
 ```markdown
 ### 2.6 手动加入评审（历史页「加入评审」按钮）
@@ -825,7 +825,7 @@ git commit -m "docs: user-guide-search-browse 补 diff 详情页/单文件历史
 - 操作步骤见 [`software-manual.md`](./software-manual.md) 6.4。
 ```
 
-- [ ] **Step 2: user-guide.md §3.4 列表末尾补一句（Design Doc §2 指定）**
+- [x] **Step 2: user-guide.md §3.4 列表末尾补一句（Design Doc §2 指定）**
 
 在 §3.4 最后一条「定稿后结果通知提交人……」之后追加：
 
@@ -833,14 +833,14 @@ git commit -m "docs: user-guide-search-browse 补 diff 详情页/单文件历史
 - 也可以在历史页对单笔提交手动「加入评审」——与自动评审同款流程（含 AI 初审），项目关闭自动评审也能用；见 [`review-workflow-guide.md`](./review-workflow-guide.md)。
 ```
 
-- [ ] **Step 3: grep 验证**
+- [x] **Step 3: grep 验证**
 
 ```bash
 grep -n "手动加入评审\|202 {queued:true}" docs/kb-platform/review-workflow-guide.md   # 期望 §2.6 命中
 grep -n "手动「加入评审」" docs/kb-platform/user-guide.md                              # 期望 1 处命中
 ```
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/kb-platform/review-workflow-guide.md docs/kb-platform/user-guide.md
