@@ -34,8 +34,9 @@
 
 ### 2.1 开关
 
-项目级开关 `autoReview`（`projects.auto_review`，默认 `false`），入口：
-`PATCH /admin/projects/:id { "autoReview": true }`。
+项目级开关 `autoReview`（`projects.auto_review`，默认 `false`），入口：项目详情
+「自动评审」卡片（触发开关＋评审/升级时限，admin 与项目管理员可用，管理端入口见 2.4）
+或 `PATCH /admin/projects/:id { "autoReview": true }`——卡片与 REST 等效，同一后端。
 
 关闭时整批跳过（写一条 `review/info{reason:'auto_review_disabled'}` 审计），
 **不建评审、不发通知、不排 AI**。
@@ -238,7 +239,7 @@ pending ──首表态──▶ reviewing ──聚合──▶ approved（全�
 | `remind`（提醒） | `review_timeout_hours` 后 | **仅尚未表态的被指派评审人**（差集：被指派 − 已表态） | `info` |
 | `escalate`（升级） | `review_timeout_hours + review_escalate_hours` 后 | **全部 admin** | `alert` |
 
-配置入口：`PATCH /admin/projects/:id { "reviewTimeoutHours": 24, "reviewEscalateHours": 24 }`。
+配置入口：项目详情「自动评审」卡片（评审/升级时限），或 `PATCH /admin/projects/:id { "reviewTimeoutHours": 24, "reviewEscalateHours": 24 }`（两者等效，同一后端）。
 
 - 未配项目级时限 → 回落全局默认 `KB_REVIEW_TIMEOUT_HOURS`（默认 **24 小时**）。
 - 未配 `reviewEscalateHours` → **升级点 = 提醒点再过同样的时长**（默认就是 24h ⇒ 48h）。
