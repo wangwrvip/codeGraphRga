@@ -8,8 +8,8 @@
 
 ## 当前任务
 
-- Task 12（plan）→ OpenSpec 4.1：CLAUDE.md 速览行整句替换（渠道 REST-only 无管理端 UI／评审人设置卡＋项目管理员放行）
-- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-12-brief.md，implementer=general-purpose/haiku/后台）
+- Task 13（plan）→ OpenSpec 4.2：AGENTS.md 速览行同步（与 Task 12 同句整句替换＋diff 逐字一致校验）
+- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-13-brief.md，implementer=general-purpose/haiku/后台）
 - 风险信号自报：待回报
 
 ## 已完成
@@ -25,3 +25,4 @@
 - Task 9 / OpenSpec 3.1：commit 5a247cc；勾选+task-checkoff 双 PASS；风险信号无；§6.4 操作层全量覆盖
 - Task 10 / OpenSpec 3.2：commit f678936；勾选+task-checkoff 双 PASS；风险信号无；用户视角覆盖＋§3.1 速览短语对齐
 - Task 11 / OpenSpec 3.3：commit 0becd9b；勾选+task-checkoff 双 PASS；风险信号无；手动加入评审语义层收口，功能覆盖组 3.1–3.3 全部闭环
+- Task 12 / OpenSpec 4.1：commit ee0d1e0；勾选+task-checkoff 双 PASS；风险信号（AGENTS.md 同句过期）＝Task 13 既定范围非缺口；速览行组开工

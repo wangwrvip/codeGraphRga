@@ -858,7 +858,7 @@ git commit -m "docs: review-workflow-guide §2.6 手动加入评审语义；user
 - Consumes: Design Doc §3 的精确新旧文案（逐字使用）。
 - 边界（Design Doc §5）：**整句替换**防「后两者」指代悬空；只改这一处事实短语，不动指令结构与 products/ 只读等约束句。
 
-- [ ] **Step 1: 整句替换**
+- [x] **Step 1: 整句替换**
 
 在 L79 的配置面条目内，将：
 
@@ -872,14 +872,14 @@ git commit -m "docs: review-workflow-guide §2.6 手动加入评审语义；user
 渠道配置走 `PUT /admin/projects/:id/channels/:kind`（含 `POST …/:kind/test`，**REST-only 无管理端 UI**）；评审人路由走 `PUT /admin/projects/:id/review-routes`（**整体替换**，项目详情「评审人设置」卡片可维护，GET/PUT 对 admin 与项目管理员开放）。
 ```
 
-- [ ] **Step 2: grep 验证**
+- [x] **Step 2: grep 验证**
 
 ```bash
 grep -n "暂无管理端 UI\|后两者" CLAUDE.md    # 期望零命中
 grep -n "评审人设置」卡片可维护" CLAUDE.md    # 期望 1 处命中
 ```
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add CLAUDE.md

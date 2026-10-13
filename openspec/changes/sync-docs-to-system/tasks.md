@@ -22,7 +22,7 @@
 
 ## 4. 仓库速览行修正
 
-- [ ] 4.1 `CLAUDE.md` 速览行：「后两者 `@Roles('admin')` 且暂无管理端 UI」→ review-routes 已有「评审人设置」卡片且 GET/PUT 已放行项目管理员；渠道配置仍 REST-only（`@Roles('admin')` 不变）
+- [x] 4.1 `CLAUDE.md` 速览行：「后两者 `@Roles('admin')` 且暂无管理端 UI」→ review-routes 已有「评审人设置」卡片且 GET/PUT 已放行项目管理员；渠道配置仍 REST-only（`@Roles('admin')` 不变）
 - [ ] 4.2 `AGENTS.md` 同一行同步
 
 ## 5. 验证与收尾
