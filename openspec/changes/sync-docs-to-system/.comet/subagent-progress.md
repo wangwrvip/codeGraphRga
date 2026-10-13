@@ -8,8 +8,8 @@
 
 ## 当前任务
 
-- Task 7（plan）→ OpenSpec 2.4：notify-channels-setup.md §二（web 页面列举更新、补「订阅页投递地址当前仅提供邮箱输入（企微/钉钉暂屏蔽）」口径）
-- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-7-brief.md，implementer=general-purpose/haiku/后台）
+- Task 8（plan）→ OpenSpec 2.5：review-workflow-guide.md §2.1/§5.1（开关入口补项目详情「自动评审」卡片）
+- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-8-brief.md，implementer=general-purpose/haiku/后台）
 - 风险信号自报：待回报
 
 ## 已完成
@@ -20,3 +20,4 @@
 - Task 4 / OpenSpec 2.1：commit 637c42e；勾选+task-checkoff 双 PASS；风险信号无；L72「没有管理端 UI」为渠道凭据语境合法保留
 - Task 5 / OpenSpec 2.2：commit ff528a3；勾选+task-checkoff 双 PASS；风险信号无；L216 渠道语境「仅 API」为真保留
 - Task 6 / OpenSpec 2.3：commit bd64719；勾选+task-checkoff 双 PASS；风险信号无；Ruling 1 文案逐字落地
+- Task 7 / OpenSpec 2.4：commit 7ffb6e0；勾选+task-checkoff 双 PASS；风险信号无；断行附注核实非缺口

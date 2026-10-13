@@ -486,7 +486,7 @@ git commit -m "docs: ai-engine-setup §一 AI 初审卡有 UI、渠道配置仍 
 - Consumes: Task 4/6 的「渠道仍 REST-only」口径（三文档互证）。
 - 注：§二 标题「目前是 REST，没有管理端页面」**保留**——对渠道配置而言该声明为真（Design Doc §5 语境判定）。
 
-- [ ] **Step 1: 更新 web 页面列举**
+- [x] **Step 1: 更新 web 页面列举**
 
 原文（L31–33）：
 
@@ -504,7 +504,7 @@ git commit -m "docs: ai-engine-setup §一 AI 初审卡有 UI、渠道配置仍 
 （或任意 HTTP 客户端）完成，**必须带管理员会话 cookie**（整类 `@Roles('admin')`）。
 ```
 
-- [ ] **Step 2: 补「投递地址仅邮箱」口径**
+- [x] **Step 2: 补「投递地址仅邮箱」口径**
 
 紧接上段之后新增一段：
 
@@ -514,14 +514,14 @@ git commit -m "docs: ai-engine-setup §一 AI 初审卡有 UI、渠道配置仍 
 第二层的用户地址，与本节的渠道凭据是两张表、两个接口。
 ```
 
-- [ ] **Step 3: grep 验证**
+- [x] **Step 3: grep 验证**
 
 ```bash
 grep -n "仅提供邮箱输入\|订阅设置」页" docs/kb-platform/notify-channels-setup.md   # 期望命中
 grep -n "web 端只有评审页" docs/kb-platform/notify-channels-setup.md               # 期望零命中
 ```
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/kb-platform/notify-channels-setup.md
