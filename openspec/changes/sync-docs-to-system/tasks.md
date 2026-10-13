@@ -2,7 +2,7 @@
 
 ## 1. architecture.md 事实基准对齐
 
-- [ ] 1.1 §2.1 与 §6 队列口径：七条→八条、六组→七组处理器，补 `commit-diff` 队列行（api 入队/worker 拉取、按需落库 commit_diffs）；§3.2 链路图补历史 diff 按需落库节点与 ai-review 分批（单批阈值 `KB_AI_DIFF_BUDGET`、`partial`）一句
+- [x] 1.1 §2.1 与 §6 队列口径：七条→八条、六组→七组处理器，补 `commit-diff` 队列行（api 入队/worker 拉取、按需落库 commit_diffs）；§3.2 链路图补历史 diff 按需落库节点与 ai-review 分批（单批阈值 `KB_AI_DIFF_BUDGET`、`partial`）一句
 - [ ] 1.2 §2.2 `packages/db` 行：17 表/4 个 migration → 22 表/11 个 migration
 - [ ] 1.3 §4 数据模型：标题 17→22；补 5 张缺失表行（`project_user_access`/`commit_diffs`/`review_files`/`review_verdicts`/`reviewer_subscription_links`，描述从实体头注释提炼）；`reviews` 行 ai_state 枚举补 `partial`、补 `ai_batch` jsonb；迁移列表 4 个文件更新为 11 个（0000–0010＋0012，无 0011）
 

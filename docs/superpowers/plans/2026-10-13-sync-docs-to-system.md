@@ -47,7 +47,7 @@ base-ref: c0f97ba12f1cacdd586a42b1be9e5aa2ada973f0
 **Interfaces:**
 - Produces: 「八条队列」「七组处理器」「commit-diff 队列」「按需落库」表述，Task 2/3/14 的 grep 断言依赖这些精确用词。
 
-- [ ] **Step 1: 修订 §2.1 拓扑图数字与处理器列表**
+- [x] **Step 1: 修订 §2.1 拓扑图数字与处理器列表**
 
 原图三处（L37、L39、L42）：
 
@@ -71,7 +71,7 @@ base-ref: c0f97ba12f1cacdd586a42b1be9e5aa2ada973f0
                               impact / notify / review / ai / commitdiff
 ```
 
-- [ ] **Step 2: 修订 §2.2 apps/worker 职责行（处理器清单同步——该行「watch/impact/notify/review/ai 处理器」隐含旧六组口径，属同一过期事实）**
+- [x] **Step 2: 修订 §2.2 apps/worker 职责行（处理器清单同步——该行「watch/impact/notify/review/ai 处理器」隐含旧六组口径，属同一过期事实）**
 
 原文（L67）：
 
@@ -85,7 +85,7 @@ base-ref: c0f97ba12f1cacdd586a42b1be9e5aa2ada973f0
 | `apps/worker` | BullMQ 消费者：svn-sync 同步管线 + watch/impact/notify/review/ai/commitdiff 处理器（七组，全部 concurrency=1） |
 ```
 
-- [ ] **Step 3: §3.2 链路图——ai-review 块补分批一句，图末补历史 diff 按需落库支路**
+- [x] **Step 3: §3.2 链路图——ai-review 块补分批一句，图末补历史 diff 按需落库支路**
 
 ai-review 块原文（L135–138）：
 
@@ -115,7 +115,7 @@ ai-review 块原文（L135–138）：
                前端轮询至落库完成；拉取失败行带冷却窗（503 带因、窗口外自动重试）
 ```
 
-- [ ] **Step 4: §6 队列口径**
+- [x] **Step 4: §6 队列口径**
 
 原文（L253–254）：
 
@@ -137,7 +137,7 @@ worker 服务的代码注释——同项目 svn 互抢带宽、codegraph 进程�
 | `commit-diff` | 历史 diff/对比按需落库（`commit_diffs`；未命中入队回 202、前端轮询；error 行冷却窗） | api（历史页请求）→ worker commitdiff |
 ```
 
-- [ ] **Step 5: grep 验证**
+- [x] **Step 5: grep 验证**
 
 ```bash
 grep -n "八条队列\|七组处理器\|ai / commitdiff\|commit-diff" docs/kb-platform/architecture.md
@@ -146,7 +146,7 @@ grep -n "七条队列\|六组处理器" docs/kb-platform/architecture.md
 # 期望：零命中（grep 退出码 1）
 ```
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add docs/kb-platform/architecture.md

@@ -1,0 +1,6 @@
+{
+  "schema": "comet.selection.v2",
+  "workflow": "classic",
+  "change": "sync-docs-to-system",
+  "branch": "feature/20260929/web-ui-refresh"
+}
