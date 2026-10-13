@@ -32,7 +32,7 @@ PATCH /admin/projects/:id { "aiReviewEnabled": true, "aiEngine": "llm-rag" }
 - `aiEngine` 只能取 `llm-rag` / `claude-headless`（DTO 白名单 + 报错点名该字段）。
   这不是洁癖：注册表对**未知名**一律 resolve 到默认引擎，会让「无路可退」的判定失效，
   从而在默认引擎本身不健康时**照样跑初审**且不写降级审计——所以在写入口 400 掉它。
-- 项目**没有 UI 配置入口**（同渠道配置与路由规则），只能用 REST。
+- 配置入口：项目详情「AI 初审」卡片（开关＋引擎选择，admin 与项目管理员可用），与上方 REST 等效（同一后端）；评审路由在项目详情「评审人设置」卡片维护；渠道配置仍 **REST-only**（见 [`notify-channels-setup.md`](./notify-channels-setup.md)）。
 - `aiReviewEnabled=false` → 建评审时 `ai_state` 直接落 `unavailable`，**不排 AI 任务**。
 - 引擎名在**跑初审时**才按当前项目配置解析——所以管理员改了引擎之后重投的初审按新配置走。
 
