@@ -9,7 +9,7 @@
 纯文档修订，**零代码、零测试、零 compose、零迁移**。三类修订：
 
 1. **过期声明修正**（与现状矛盾处就地改写）：
-   - `architecture.md`：§2.1 七条队列/六组处理器→八条/七组（补 commit-diff）；§2.2 packages/db 17 表/4 迁移→22 表/11 迁移；§4 标题 17→22、补 5 张缺失表（project_user_access / commit_diffs / review_files / review_verdicts / reviewer_subscription_links）、reviews 行 ai_state 补 `partial` 与 `ai_batch` jsonb、迁移列表 0003→0012；§6 七条→八条并补 commit-diff 行
+   - `architecture.md`：§2.1 七条队列/六组处理器→八条/七组（补 commit-diff）；§2.2 packages/db 17 表/4 迁移→22 表/12 迁移；§4 标题 17→22、补 5 张缺失表（project_user_access / commit_diffs / review_files / review_verdicts / reviewer_subscription_links）、reviews 行 ai_state 补 `partial` 与 `ai_batch` jsonb、迁移列表 0003→0012；§6 七条→八条并补 commit-diff 行
    - `user-guide.md`：§3.4/§3.5「admin REST」口径改为项目详情卡片；ai_state 枚举补 `partial`；:115「这些配置目前都没有管理端 UI」收敛为真实仍 REST-only 清单（渠道凭据/静默时段/watch 间隔/hook token）
    - `software-manual.md`：§6.7/§6.8 前置条件「仅 API」改卡片入口；§6.8 AI 状态列补「部分完成」
    - `ai-engine-setup.md`：§一「项目没有 UI 配置入口（同渠道配置与路由规则）」→ AI 初审卡有 UI、路由规则有评审人设置卡、渠道配置仍 REST-only
@@ -36,5 +36,5 @@
 - 文件面：`docs/kb-platform/` 7 篇（architecture / user-guide / software-manual / user-guide-search-browse / ai-engine-setup / notify-channels-setup / review-workflow-guide）+ `CLAUDE.md` + `AGENTS.md`，共 9 文件
 - 不触碰：`apps/`、`packages/`、`ops/`、任何测试与迁移
 - 审计确认**无需改**：deploy.md（8 个 compose 插值基础设施变量已由 runbook/.env.example 覆盖）、qa-guide、mcp-access-setup、pat-management、project-access-guide、logging.md、server-deploy-runbook.md、e2e-*.md（历史测试记录不重写）
-- 事实基准（2026-10-13 采集）：DB 22 张业务表、`packages/db/src/migrations/` 11 个迁移文件（0000–0010＋0012，无 0011）、8 条 BullMQ 队列常量、compose 41 个 `KB_*`、web 项目详情页五张管理卡
+- 事实基准（2026-10-13 采集）：DB 22 张业务表、`packages/db/src/migrations/` 12 个迁移文件（0000–0010＋0012，无 0011）、8 条 BullMQ 队列常量、compose 41 个 `KB_*`、web 项目详情页五张管理卡
 - 后续动作（不在本 change 文件面）：归档后 1012 deploy bundle 因 docs 变更需重打

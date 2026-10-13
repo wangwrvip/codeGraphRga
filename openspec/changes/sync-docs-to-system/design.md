@@ -2,12 +2,12 @@
 
 ## Context
 
-2026-10-13 完成只读审计：以四类事实基准（DB 22 张业务表、`packages/db/src/migrations/` 11 个文件、`packages/shared/src/constants.ts` 8 个队列常量、`ops/docker-compose.yml` 41 个 `KB_*`，外加 web `ProjectDetailView` 五张管理卡与 `HistoryView`/`CommitDiffView` 实际行为）对照 `docs/kb-platform/` 20 篇文档，定位出 6 篇含过期声明、3 个已交付功能零覆盖、CLAUDE.md/AGENTS.md 各 1 行双过期。本 change 把这 9 个文件同步到当前系统状态。
+2026-10-13 完成只读审计：以四类事实基准（DB 22 张业务表、`packages/db/src/migrations/` 12 个文件、`packages/shared/src/constants.ts` 8 个队列常量、`ops/docker-compose.yml` 41 个 `KB_*`，外加 web `ProjectDetailView` 五张管理卡与 `HistoryView`/`CommitDiffView` 实际行为）对照 `docs/kb-platform/` 20 篇文档，定位出 6 篇含过期声明、3 个已交付功能零覆盖、CLAUDE.md/AGENTS.md 各 1 行双过期。本 change 把这 9 个文件同步到当前系统状态。
 
 ## Goals / Non-Goals
 
 **Goals**
-- 过期声明就地修正：数字（22 表/11 迁移/8 队列）、枚举（ai_state 含 partial）、UI 入口口径（管理卡）、REST-only 清单收敛
+- 过期声明就地修正：数字（22 表/12 迁移/8 队列）、枚举（ai_state 含 partial）、UI 入口口径（管理卡）、REST-only 清单收敛
 - 缺失功能补覆盖：历史页「加入评审/查看评审」、「查看 diff」跳 diff 详情页、单文件历史模式
 - CLAUDE.md/AGENTS.md 速览行同步（review-routes 已有 UI 且放行项目管理员；渠道配置仍 REST-only）
 

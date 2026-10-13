@@ -26,7 +26,7 @@ base-ref: c0f97ba12f1cacdd586a42b1be9e5aa2ada973f0
 - **只改错、只补缺**：不顺带润色、不重组结构、不扩写。
 - **事实基准（2026-10-13，全部经代码核实）**：
   - DB **22 张业务表**（21 个 entity 文件 + `project_user_access`，后者仅迁移 `1760000000009-ProjectUserAccess.ts` 建表、无 entity 文件）
-  - 迁移 **11 个文件**：`packages/db/src/migrations/` 0000–0010＋0012（**无 0011**）：InitFoundation / ProjectsSlugComposite / CommitNotifyReview / AiQaMcp / SvnMtlsCred / ReviewFiles / CommitDiffs / CommitDiffPath / UserAdmin / ProjectUserAccess / ReviewConsensus(0010) / AiReviewBatch(0012)
+  - 迁移 **12 个文件**：`packages/db/src/migrations/` 0000–0010＋0012（**无 0011**）：InitFoundation / ProjectsSlugComposite / CommitNotifyReview / AiQaMcp / SvnMtlsCred / ReviewFiles / CommitDiffs / CommitDiffPath / UserAdmin / ProjectUserAccess / ReviewerConsensus(0010) / AiReviewBatch(0012)
   - **8 条队列**（`packages/shared/src/constants.ts`）：svn-sync、svn-watch、commit-impact、commit-notify、commit-review、ai-review、review-timeout、**commit-diff**
   - worker **7 组处理器**（`apps/worker/src/` 目录）：sync、watch、impact、notify、review、ai、**commitdiff**，全部 concurrency=1
   - `ai_state` 枚举（`AI_STATES`）：`pending / done / partial / unavailable`；web 列表列文案（`ReviewListView.vue:72`）：待初判/初判中/已初判/**部分完成**/不可用/失败
@@ -161,7 +161,7 @@ git commit -m "docs: architecture 队列口径 7→8、处理器 6→7 组并补
 - Modify: `docs/kb-platform/architecture.md` §2.2 表 `packages/db` 行（L71）
 
 **Interfaces:**
-- Produces: 「22 表」「11 个 migration」数字，Task 14 断言 1 依赖。
+- Produces: 「22 表」「12 个 migration」数字，Task 14 断言 1 依赖。
 
 - [x] **Step 1: 修订 packages/db 行**
 
@@ -174,13 +174,13 @@ git commit -m "docs: architecture 队列口径 7→8、处理器 6→7 组并补
 改为：
 
 ```markdown
-| `packages/db` | TypeORM 实体（22 表）与迁移（11 个 migration），api/worker/mcp 三方共用 |
+| `packages/db` | TypeORM 实体（22 表）与迁移（12 个 migration），api/worker/mcp 三方共用 |
 ```
 
 - [x] **Step 2: grep 验证**
 
 ```bash
-grep -n "22 表）与迁移（11 个 migration" docs/kb-platform/architecture.md   # 期望 1 处命中
+grep -n "22 表）与迁移（12 个 migration" docs/kb-platform/architecture.md   # 期望 1 处命中
 grep -n "17 表\|4 个 migration" docs/kb-platform/architecture.md            # 期望零命中
 ```
 
@@ -188,7 +188,7 @@ grep -n "17 表\|4 个 migration" docs/kb-platform/architecture.md            # 
 
 ```bash
 git add docs/kb-platform/architecture.md
-git commit -m "docs: architecture packages/db 行对齐 22 表/11 迁移"
+git commit -m "docs: architecture packages/db 行对齐 22 表/12 迁移"
 ```
 
 ---
@@ -250,7 +250,7 @@ git commit -m "docs: architecture packages/db 行对齐 22 表/11 迁移"
 | | `reviewer_subscription_links` | 评审人自动订阅「系统代建」映射（source=list/route）；owns_subscription 决定移出名单/路由时是否连订阅一起删 |
 ```
 
-- [ ] **Step 3: 迁移清单更新为 11 个**
+- [ ] **Step 3: 迁移清单更新为 12 个**
 
 原文（L210–212）：
 
@@ -263,7 +263,7 @@ git commit -m "docs: architecture packages/db 行对齐 22 表/11 迁移"
 改为（文件名逐个与 `packages/db/src/migrations/` 一致）：
 
 ```markdown
-迁移 11 个文件（0000–0010＋0012，**无 0011**）：`1760000000000-InitFoundation` →
+迁移 12 个文件（0000–0010＋0012，**无 0011**）：`1760000000000-InitFoundation` →
 `…0001-ProjectsSlugComposite` → `…0002-CommitNotifyReview` → `…0003-AiQaMcp` →
 `…0004-SvnMtlsCred` → `…0005-ReviewFiles` → `…0006-CommitDiffs` → `…0007-CommitDiffPath` →
 `…0008-UserAdmin` → `…0009-ProjectUserAccess` → `…0010-ReviewerConsensus` →
@@ -277,7 +277,7 @@ git commit -m "docs: architecture packages/db 行对齐 22 表/11 迁移"
 grep -n "project_user_access\|commit_diffs\|review_files\|review_verdicts\|reviewer_subscription_links" docs/kb-platform/architecture.md
 # 期望：5 表各至少 1 处（表行）＋commit_diffs 另见 §3.2/§6
 grep -n "ai_state（pending/done/partial/unavailable）\|ai_batch" docs/kb-platform/architecture.md   # 期望命中
-grep -n "迁移 11 个文件" docs/kb-platform/architecture.md                                            # 期望 1 处
+grep -n "迁移 12 个文件" docs/kb-platform/architecture.md                                            # 期望 1 处
 grep -n "迁移 4 个文件" docs/kb-platform/architecture.md                                             # 期望零命中
 ```
 
@@ -285,7 +285,7 @@ grep -n "迁移 4 个文件" docs/kb-platform/architecture.md                   
 
 ```bash
 git add docs/kb-platform/architecture.md
-git commit -m "docs: architecture §4 补 5 表行、ai_state 含 partial 与 ai_batch、迁移清单 11 个"
+git commit -m "docs: architecture §4 补 5 表行、ai_state 含 partial 与 ai_batch、迁移清单 12 个"
 ```
 
 ---
@@ -957,7 +957,7 @@ grep -l "单文件" docs/kb-platform/software-manual.md docs/kb-platform/user-gu
 # 期望：三文件全部列出（review-workflow-guide 为「单文件历史模式不提供」语境）
 grep -l "diff 详情" docs/kb-platform/software-manual.md docs/kb-platform/user-guide-search-browse.md
 # 期望：两文件列出（review-workflow-guide 不写 diff 详情，走既有评审 diff 章节）
-grep -n "22 表\|11 个\|八条队列" docs/kb-platform/architecture.md   # 数字与事实基准一致
+grep -n "22 表\|12 个\|八条队列" docs/kb-platform/architecture.md   # 数字与事实基准一致
 ```
 
 - [ ] **Step 3: 断言 3——零代码触碰面**

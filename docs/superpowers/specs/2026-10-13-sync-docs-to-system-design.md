@@ -6,7 +6,7 @@ canonical_spec: openspec
 
 # sync-docs-to-system 技术设计（Design Doc）
 
-对 open 阶段 design.md 五决策的可执行细化。事实基准采集于 2026-10-13：DB 22 张业务表、`packages/db/src/migrations/` 11 个迁移（0000–0010＋0012，无 0011）、`packages/shared/src/constants.ts` 8 个队列常量、compose 41 个 `KB_*`、`ProjectDetailView` 五张管理卡、`HistoryView`/`CommitDiffView`/`api.ts` 实际行为。
+对 open 阶段 design.md 五决策的可执行细化。事实基准采集于 2026-10-13：DB 22 张业务表、`packages/db/src/migrations/` 12 个迁移（0000–0010＋0012，无 0011）、`packages/shared/src/constants.ts` 8 个队列常量、compose 41 个 `KB_*`、`ProjectDetailView` 五张管理卡、`HistoryView`/`CommitDiffView`/`api.ts` 实际行为。
 
 ## 1. 修订措辞方案
 
