@@ -445,7 +445,7 @@ git commit -m "docs: software-manual §6.7/6.8 前置改项目详情卡片入口
 - Consumes: Task 4 的「仍 REST-only 仅渠道」口径（互证）。
 - Produces: 「没有 UI 配置入口」清零（Task 14 断言 1）。
 
-- [ ] **Step 1: 改写 UI 入口声明**
+- [x] **Step 1: 改写 UI 入口声明**
 
 原文（L35）：
 
@@ -461,14 +461,14 @@ git commit -m "docs: software-manual §6.7/6.8 前置改项目详情卡片入口
 
 （§一的 `PATCH /admin/projects/:id` 代码块与 §八自检清单第 2 条保留不动——REST 形态本身仍真，按 Design Doc §1.1 只删排他、不删 REST。）
 
-- [ ] **Step 2: grep 验证**
+- [x] **Step 2: grep 验证**
 
 ```bash
 grep -n "没有 UI 配置入口" docs/kb-platform/ai-engine-setup.md   # 期望零命中
 grep -n "「AI 初审」卡片" docs/kb-platform/ai-engine-setup.md     # 期望命中
 ```
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add docs/kb-platform/ai-engine-setup.md

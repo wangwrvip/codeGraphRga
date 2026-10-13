@@ -8,8 +8,8 @@
 
 ## 当前任务
 
-- Task 6（plan）→ OpenSpec 2.3：ai-engine-setup.md §一（AI 初审卡有 UI、评审路由有「评审人设置」卡、渠道配置仍 REST-only——Ruling 1 修正后文案）
-- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-6-brief.md，implementer=general-purpose/haiku/后台）
+- Task 7（plan）→ OpenSpec 2.4：notify-channels-setup.md §二（web 页面列举更新、补「订阅页投递地址当前仅提供邮箱输入（企微/钉钉暂屏蔽）」口径）
+- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-7-brief.md，implementer=general-purpose/haiku/后台）
 - 风险信号自报：待回报
 
 ## 已完成
@@ -19,3 +19,4 @@
 - Task 3 / OpenSpec 1.3：commits 8212dd0＋b705e87（Ruling 3 修复轮：迁移数 11→12 勘误）；勾选+task-checkoff 双 PASS；风险信号无；疑虑①裁定为审计期算术错误（ls 实证 12 个），疑虑②域块落位正确
 - Task 4 / OpenSpec 2.1：commit 637c42e；勾选+task-checkoff 双 PASS；风险信号无；L72「没有管理端 UI」为渠道凭据语境合法保留
 - Task 5 / OpenSpec 2.2：commit ff528a3；勾选+task-checkoff 双 PASS；风险信号无；L216 渠道语境「仅 API」为真保留
+- Task 6 / OpenSpec 2.3：commit bd64719；勾选+task-checkoff 双 PASS；风险信号无；Ruling 1 文案逐字落地
