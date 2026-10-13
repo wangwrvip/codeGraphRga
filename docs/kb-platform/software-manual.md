@@ -233,7 +233,7 @@ API_URL=http://127.0.0.1:<api端口> pnpm smoke
 
 ### 6.7 评审工作流
 
-**前置条件**：管理员已开启项目 `autoReview` 并配置评审路由或默认评审人（`autoReview` 仅 API；评审路由与默认名单也可在项目详情「评审人设置」卡片维护，见 [`review-workflow-guide.md`](./review-workflow-guide.md)）。
+**前置条件**：管理员已开启项目 `autoReview` 并配置评审路由或默认评审人——在项目详情页「自动评审」卡片（开关＋评审/升级时限）与「评审人设置」卡片（默认名单＋路由规则）维护即可，REST 形态为 `PATCH /admin/projects/:id` 与 `PUT /admin/projects/:id/review-routes`（卡片与 REST 等效，同一后端），见 [`review-workflow-guide.md`](./review-workflow-guide.md)。
 
 **操作步骤（评审人）**：
 
@@ -249,11 +249,11 @@ API_URL=http://127.0.0.1:<api端口> pnpm smoke
 
 ### 6.8 AI 评审查看
 
-**前置条件**：管理员已开启 AI 初审并配置引擎（仅 API，见 [`ai-engine-setup.md`](./ai-engine-setup.md)）。
+**前置条件**：管理员已开启 AI 初审并配置引擎（项目详情「AI 初审」卡片，或 `PATCH /admin/projects/:id`——两者等效，见 [`ai-engine-setup.md`](./ai-engine-setup.md)）。
 
 **操作步骤**：
 
-1. 在评审列表页看「AI 状态」列：待初判／初判中／已初判／不可用／失败。
+1. 在评审列表页看「AI 状态」列：待初判／初判中／已初判／部分完成／不可用／失败。
 2. 进入评审详情页，「意见」区中带「AI 生成（引擎名）」标注的评论即 AI 初审意见，与人工评论按时间混排。
 
 **预期结果**：`ai_state=done` 且无意见表示「AI 看过了、没问题」；`unavailable` 表示「没看成」（未配引擎、引擎故障或失败）——两者是不同含义。
