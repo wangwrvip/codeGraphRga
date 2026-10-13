@@ -128,6 +128,20 @@ REST 形态不变：`PUT` 仍是**整体替换**，`pattern` 同源校验、`rev
 > 所以请按**项目相对**写，例如 `app/video/**`、`libStore/**`——**不要**带上 `trunk/`、
 > 分支名或仓库根前缀。详见第 4.3 节。
 
+### 2.6 手动加入评审（历史页「加入评审」按钮）
+
+历史页（整工程模式）每行右侧有「加入评审」按钮——把该 revision 手动挂进评审，**不依赖
+`autoReview` 开关**（manual 批次跳过开关闸，关闭自动评审也能手动加入）；**单文件历史模式
+（`?path=`）不提供**该按钮。
+
+- **响应两态**（`POST /projects/:id/commits/:rev/review`）：该 revision 已有评审 →
+  `200 {reviewId, existed:true}`（短路不入队）；未有评审 → `202 {queued:true}`，
+  api 投 manual 批次给 `commit-review` 队列，前端轮询等 `reviewId` 出现。
+- **与自动评审完全同款**：建评审的整套副作用都在 worker（路由指派、变更文件落库、
+  超时提醒/升级、AI 初审入队——若项目开启），`(project,revision)` 唯一约束同样兜底
+  （重复点击、与自动建评审撞车都只建一条）。
+- 操作步骤见 [`software-manual.md`](./software-manual.md) 6.4。
+
 ---
 
 ## 三、状态机与权限
