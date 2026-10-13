@@ -377,7 +377,7 @@ git commit -m "docs: user-guide 管理卡口径、ai_state 补 partial、REST-on
 **Interfaces:**
 - Consumes: 五张管理卡名称；`ReviewListView.vue:72` 的列文案顺序。
 
-- [ ] **Step 1: §6.7 前置条件改卡片入口**
+- [x] **Step 1: §6.7 前置条件改卡片入口**
 
 原文（L236）：
 
@@ -391,7 +391,7 @@ git commit -m "docs: user-guide 管理卡口径、ai_state 补 partial、REST-on
 **前置条件**：管理员已开启项目 `autoReview` 并配置评审路由或默认评审人——在项目详情页「自动评审」卡片（开关＋评审/升级时限）与「评审人设置」卡片（默认名单＋路由规则）维护即可，REST 形态为 `PATCH /admin/projects/:id` 与 `PUT /admin/projects/:id/review-routes`（卡片与 REST 等效，同一后端），见 [`review-workflow-guide.md`](./review-workflow-guide.md)。
 ```
 
-- [ ] **Step 2: §6.8 前置条件改卡片入口**
+- [x] **Step 2: §6.8 前置条件改卡片入口**
 
 原文（L252）：
 
@@ -405,7 +405,7 @@ git commit -m "docs: user-guide 管理卡口径、ai_state 补 partial、REST-on
 **前置条件**：管理员已开启 AI 初审并配置引擎（项目详情「AI 初审」卡片，或 `PATCH /admin/projects/:id`——两者等效，见 [`ai-engine-setup.md`](./ai-engine-setup.md)）。
 ```
 
-- [ ] **Step 3: §6.8 AI 状态列补「部分完成」**
+- [x] **Step 3: §6.8 AI 状态列补「部分完成」**
 
 原文（L256）：
 
@@ -419,7 +419,7 @@ git commit -m "docs: user-guide 管理卡口径、ai_state 补 partial、REST-on
 1. 在评审列表页看「AI 状态」列：待初判／初判中／已初判／部分完成／不可用／失败。
 ```
 
-- [ ] **Step 4: grep 验证**
+- [x] **Step 4: grep 验证**
 
 ```bash
 grep -n "部分完成" docs/kb-platform/software-manual.md                       # 期望 §6.8 命中
@@ -427,7 +427,7 @@ grep -n "autoReview\` 仅 API\|并配置引擎（仅 API" docs/kb-platform/softw
 grep -n "「自动评审」卡片\|「AI 初审」卡片" docs/kb-platform/software-manual.md # 期望 §6.7/§6.8 各命中
 ```
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/kb-platform/software-manual.md

@@ -9,7 +9,7 @@
 ## 2. 用户文档 REST-only 过期口径修正
 
 - [x] 2.1 `user-guide.md`：§3.4 autoReview 与 §3.5 AI 开关/引擎的「admin REST」口径改为项目详情卡片入口；§3.5 ai_state 枚举补 `partial`；:115「这些配置目前都没有管理端 UI」收敛为真实仍 REST-only 清单（渠道凭据/静默时段/watch 间隔/hook token）
-- [ ] 2.2 `software-manual.md`：§6.7 前置「autoReview 仅 API」与 §6.8 前置「仅 API」改为项目详情卡片入口；§6.8 AI 状态列补「部分完成」
+- [x] 2.2 `software-manual.md`：§6.7 前置「autoReview 仅 API」与 §6.8 前置「仅 API」改为项目详情卡片入口；§6.8 AI 状态列补「部分完成」
 - [ ] 2.3 `ai-engine-setup.md` §一：「项目没有 UI 配置入口（同渠道配置与路由规则）」改为 AI 初审卡有 UI、评审路由有「评审人设置」卡、渠道配置仍 REST-only
 - [ ] 2.4 `notify-channels-setup.md` §二：web 页面列举更新，补「订阅页投递地址当前仅提供邮箱输入（企微/钉钉暂屏蔽）」口径
 - [ ] 2.5 `review-workflow-guide.md` §2.1：开关入口补项目详情「自动评审」卡片（开关＋评审/升级时限）
