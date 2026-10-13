@@ -1,17 +1,19 @@
 # sync-docs-to-system subagent 派发检查点
 
 - review_mode: **off**（0 每任务 reviewer、0 final review、0 修复轮；跳过原因：纯文档零代码零测试面，用户在 build 联合决策点拍板）
-- tdd_mode: direct（零代码，无 RED/GREEN 证据要求；验证=brief 内 grep 断言）
+- tdd_mode: direct（零代码；验证=brief 内 grep 断言）
 - isolation: branch feature/20260913/sync-docs-to-system（bound）
 - 进度：plan Task 1–14；OpenSpec tasks 1.1–5.2
 - ledger: .superpowers/sdd/2026-10-13-sync-docs-to-system/progress.md
 
 ## 当前任务
 
-- Task 2（plan）→ OpenSpec 1.2：architecture.md §2.2 packages/db 行 17表/4迁移→22表/11迁移
-- 阶段：implementing（BASE=6470eaf，brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-2-brief.md，implementer=general-purpose/haiku/后台）
+- Task 4（plan）→ OpenSpec 2.1：user-guide.md §3.4/§3.5/§3.7（autoReview/AI 开关改卡片入口、ai_state 补 partial、:115 REST-only 清单收敛四项）
+- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-4-brief.md，implementer=general-purpose/haiku/后台）
 - 风险信号自报：待回报
 
 ## 已完成
 
-- Task 1 / OpenSpec 1.1：commit 6470eaf；勾选+task-checkoff 双 PASS；风险信号无；controller 直核通过（§2.2 commitdiff 行在位、旧口径零命中）
+- Task 1 / OpenSpec 1.1：commit 6470eaf；勾选+task-checkoff 双 PASS；风险信号无
+- Task 2 / OpenSpec 1.2：commit eeb5d92；勾选+task-checkoff 双 PASS；风险信号无；DONE_WITH_CONCERNS 疑虑已裁定为拆分顺序（§4 标题归 Task 3），非缺口
+- Task 3 / OpenSpec 1.3：commits 8212dd0＋b705e87（Ruling 3 修复轮：迁移数 11→12 勘误）；勾选+task-checkoff 双 PASS；风险信号无；疑虑①裁定为审计期算术错误（ls 实证 12 个），疑虑②域块落位正确

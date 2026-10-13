@@ -202,7 +202,7 @@ git commit -m "docs: architecture packages/db 行对齐 22 表/12 迁移"
 - Consumes: Task 1/2 已改的数字口径。
 - Produces: 5 张新表行与 `partial` 枚举，Task 14 断言 1/2 依赖。
 
-- [ ] **Step 1: 标题 17→22（project_user_access 仅存在于迁移，括注同步修正）**
+- [x] **Step 1: 标题 17→22（project_user_access 仅存在于迁移，括注同步修正）**
 
 原文（L188）：
 
@@ -216,7 +216,7 @@ git commit -m "docs: architecture packages/db 行对齐 22 表/12 迁移"
 ## 4. 数据模型（22 表，表名以 packages/db 实体与迁移为准）
 ```
 
-- [ ] **Step 2: 表内新增 5 行＋修订 reviews 行**
+- [x] **Step 2: 表内新增 5 行＋修订 reviews 行**
 
 (a) `products` 行（L195）之后、`sync_events` 行（L197）之前，插入（产品与项目域）：
 
@@ -250,7 +250,7 @@ git commit -m "docs: architecture packages/db 行对齐 22 表/12 迁移"
 | | `reviewer_subscription_links` | 评审人自动订阅「系统代建」映射（source=list/route）；owns_subscription 决定移出名单/路由时是否连订阅一起删 |
 ```
 
-- [ ] **Step 3: 迁移清单更新为 12 个**
+- [x] **Step 3: 迁移清单更新为 12 个**
 
 原文（L210–212）：
 
@@ -271,7 +271,7 @@ git commit -m "docs: architecture packages/db 行对齐 22 表/12 迁移"
 `KB_DB_SYNCHRONIZE` 仅 dev 首启逃生门（生产强制 false）。
 ```
 
-- [ ] **Step 4: grep 验证**
+- [x] **Step 4: grep 验证**
 
 ```bash
 grep -n "project_user_access\|commit_diffs\|review_files\|review_verdicts\|reviewer_subscription_links" docs/kb-platform/architecture.md
@@ -281,7 +281,7 @@ grep -n "迁移 12 个文件" docs/kb-platform/architecture.md                  
 grep -n "迁移 4 个文件" docs/kb-platform/architecture.md                                             # 期望零命中
 ```
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/kb-platform/architecture.md
