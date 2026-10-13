@@ -8,8 +8,8 @@
 
 ## 当前任务
 
-- Task 9（plan）→ OpenSpec 3.1：software-manual.md §6.4（「查看 diff」跳 diff 详情页、加入评审/查看评审两态按钮、单文件历史入口）
-- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-9-brief.md，implementer=general-purpose/sonnet/后台）
+- Task 10（plan）→ OpenSpec 3.2：user-guide-search-browse.md §二/§三 用户视角覆盖＋user-guide.md §3.1 速览短语（含「历史页」入口提及）
+- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-10-brief.md，implementer=general-purpose/sonnet/后台）
 - 风险信号自报：待回报
 
 ## 已完成
@@ -22,3 +22,4 @@
 - Task 6 / OpenSpec 2.3：commit bd64719；勾选+task-checkoff 双 PASS；风险信号无；Ruling 1 文案逐字落地
 - Task 7 / OpenSpec 2.4：commit 7ffb6e0；勾选+task-checkoff 双 PASS；风险信号无；断行附注核实非缺口
 - Task 8 / OpenSpec 2.5：commit cb98ea0；勾选+task-checkoff 双 PASS；风险信号无；REST-only 口径组 2.1–2.5 全部闭环
+- Task 9 / OpenSpec 3.1：commit 5a247cc；勾选+task-checkoff 双 PASS；风险信号无；§6.4 操作层全量覆盖

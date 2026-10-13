@@ -593,7 +593,7 @@ git commit -m "docs: review-workflow-guide §2.1/§5.1 开关与时限入口补�
 - Consumes: Global Constraints 事实基准（diff 详情页 202 轮询/error 冷却窗、加入评审两态、单文件 `?path=`）。
 - Produces: 「diff 详情页」「加入评审」「单文件历史」操作层全量描述；Task 10/11 写用户层/语义层时一句＋互链，不复制。
 
-- [ ] **Step 1: 操作步骤 3–4 改写，新增 5–6**
+- [x] **Step 1: 操作步骤 3–4 改写，新增 5–6**
 
 原文（L188–194）：
 
@@ -619,7 +619,7 @@ git commit -m "docs: review-workflow-guide §2.1/§5.1 开关与时限入口补�
 6. **加入评审**：整工程历史模式下，行右侧的评审按钮两态——该 revision 尚无评审时为「加入评审」（点击把这笔提交挂进评审流程，稍候评审建好后按钮变为「查看评审」）；已有评审时为「查看评审」链接，直达评审详情页。项目是否开启自动评审不影响手动加入；单文件历史模式不提供该按钮。
 ```
 
-- [ ] **Step 2: 预期结果与注意事项同步**
+- [x] **Step 2: 预期结果与注意事项同步**
 
 原文（L195）：
 
@@ -645,14 +645,14 @@ git commit -m "docs: review-workflow-guide §2.1/§5.1 开关与时限入口补�
 **注意事项**：列表顶部的「数据截止于 …」表示缓存新鲜度；出现「正在回源同步」提示条时页面每 5 秒自动刷新直至追上。SVN 不可达时**列表照常**，diff 详情页显示拉取失败原因与「重试」入口（失败行带冷却窗，窗口外自动重试）。评审语义见 [`review-workflow-guide.md`](./review-workflow-guide.md)；详见 [`user-guide-search-browse.md`](./user-guide-search-browse.md)。
 ```
 
-- [ ] **Step 3: grep 验证**
+- [x] **Step 3: grep 验证**
 
 ```bash
 grep -n "diff 详情页\|加入评审\|单文件历史" docs/kb-platform/software-manual.md   # 期望 §6.4 命中
 grep -n "收起 diff\|默认展开第一个\|LRU" docs/kb-platform/software-manual.md      # 期望零命中（旧行内展开描述清除）
 ```
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/kb-platform/software-manual.md
