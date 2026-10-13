@@ -8,9 +8,9 @@
 
 ## 当前任务
 
-- Task 14（plan）→ OpenSpec 5.1 + 5.2：全量断言验证（只读；四类断言=过期标记清零/新覆盖可检索/零代码触碰面/交叉引用一致；verify 阶段复跑）
-- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-14-brief.md，implementer=general-purpose/sonnet/后台）
-- 风险信号自报：待回报
+- 无（plan Task 1–14 全部完成，OpenSpec tasks.md 13 项全勾；待 build 退出：显式验证 record-check → guard build --apply → state next）
+- 阶段：build 收尾（review_mode=off 跳过审查原因已记录于本文件头部与 ledger）
+- 风险信号自报：无未决项
 
 ## 已完成
 
@@ -27,3 +27,4 @@
 - Task 11 / OpenSpec 3.3：commit 0becd9b；勾选+task-checkoff 双 PASS；风险信号无；手动加入评审语义层收口，功能覆盖组 3.1–3.3 全部闭环
 - Task 12 / OpenSpec 4.1：commit ee0d1e0；勾选+task-checkoff 双 PASS；风险信号（AGENTS.md 同句过期）＝Task 13 既定范围非缺口；速览行组开工
 - Task 13 / OpenSpec 4.2：commit 8951a49；勾选+task-checkoff 双 PASS；风险信号无；双文件 diff 逐字一致，速览行组 4.1/4.2 闭环
+- Task 14 / OpenSpec 5.1+5.2：只读无 commit；四类断言全 PASS（controller 直核复跑通过）；task-checkoff ×3 PASS；验证与收尾组闭环，全部任务完成

@@ -936,7 +936,7 @@ git commit -m "docs: AGENTS.md 速览行与 CLAUDE.md 同步"
 **Interfaces:**
 - Consumes: Task 1–13 全部产出。
 
-- [ ] **Step 1: 断言 1——过期标记清零（排除 e2e-*.md，历史记录不追改）**
+- [x] **Step 1: 断言 1——过期标记清零（排除 e2e-*.md，历史记录不追改）**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga
@@ -948,7 +948,7 @@ grep -rn "ai_state" docs/kb-platform/architecture.md docs/kb-platform/user-guide
 # 期望：枚举列举处均含 partial
 ```
 
-- [ ] **Step 2: 断言 2——新覆盖可检索（三个落点文档）**
+- [x] **Step 2: 断言 2——新覆盖可检索（三个落点文档）**
 
 ```bash
 grep -l "加入评审" docs/kb-platform/software-manual.md docs/kb-platform/user-guide-search-browse.md docs/kb-platform/review-workflow-guide.md
@@ -960,7 +960,7 @@ grep -l "diff 详情" docs/kb-platform/software-manual.md docs/kb-platform/user-
 grep -n "22 表\|12 个\|八条队列" docs/kb-platform/architecture.md   # 数字与事实基准一致
 ```
 
-- [ ] **Step 3: 断言 3——零代码触碰面**
+- [x] **Step 3: 断言 3——零代码触碰面**
 
 ```bash
 git diff --stat c0f97ba12f1cacdd586a42b1be9e5aa2ada973f0...HEAD -- apps packages ops
@@ -972,7 +972,7 @@ git diff --stat c0f97ba12f1cacdd586a42b1be9e5aa2ada973f0...HEAD
 # docs/superpowers/{specs,plans}/ + 验证报告产物。任何 apps/packages/ops/测试文件出现即失败。
 ```
 
-- [ ] **Step 4: 断言 4——交叉引用一致**
+- [x] **Step 4: 断言 4——交叉引用一致**
 
 ```bash
 # UI 口径互证：三文档对「渠道 REST-only」的表述应同时成立且不矛盾
@@ -987,7 +987,7 @@ done
 # 期望：无 BROKEN LINK 输出
 ```
 
-- [ ] **Step 5: 汇总**
+- [x] **Step 5: 汇总**
 
 四类断言全部通过后，按 Classic Verify 阶段要求记录证据；任一失败则回到对应 Task 修正后重跑（不得放宽断言）。归档后 1012 deploy bundle 需重打（其内含 docs/kb-platform，属后续交付动作，不在本 change 文件面）。
 
