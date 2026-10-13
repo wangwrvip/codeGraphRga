@@ -671,7 +671,7 @@ git commit -m "docs: software-manual §6.4 改 diff 详情页并补加入评审/
 - Consumes: Task 9 已确立的操作层术语（「diff 详情页」）。
 - Produces: 用户层描述；「加入评审」一句＋链到 review-workflow-guide（不展开语义）。
 
-- [ ] **Step 0: user-guide.md §3.1 速览行短语修正**
+- [x] **Step 0: user-guide.md §3.1 速览行短语修正**
 
 原文（L52）：
 
@@ -685,7 +685,7 @@ git commit -m "docs: software-manual §6.4 改 diff 详情页并补加入评审/
 - 历史页按 revision 倒序展示提交，可按作者/时间段/关键字过滤、点「查看 diff」进 diff 详情页、做两版本对比；数据来自缓存表，页面标注「数据截止」并会在滞后时自动回源同步。
 ```
 
-- [ ] **Step 1: §二「打开文件」之后插入单文件历史小节**
+- [x] **Step 1: §二「打开文件」之后插入单文件历史小节**
 
 在 `### 打开文件` 小节（L57–60）之后、`### 行定位与链接分享` 之前插入：
 
@@ -697,7 +697,7 @@ git commit -m "docs: software-manual §6.4 改 diff 详情页并补加入评审/
 回到全项目历史。
 ```
 
-- [ ] **Step 2: §三 列表与过滤补单文件模式行**
+- [x] **Step 2: §三 列表与过滤补单文件模式行**
 
 在「**分页**：每页 50 条（服务端上限 100）」之后追加一行：
 
@@ -705,7 +705,7 @@ git commit -m "docs: software-manual §6.4 改 diff 详情页并补加入评审/
 - **单文件模式**：从浏览页「History」按钮进入时地址带 `?path=<项目相对路径>`，只列该文件的提交；列表顶部路径标签可清除，回到全项目历史
 ```
 
-- [ ] **Step 3: 替换「查看单次提交的 diff」为详情页行为（删 LRU 缓存句）**
+- [x] **Step 3: 替换「查看单次提交的 diff」为详情页行为（删 LRU 缓存句）**
 
 原文（L109–116）：
 
@@ -733,7 +733,7 @@ git commit -m "docs: software-manual §6.4 改 diff 详情页并补加入评审/
 - 单文件超过 2000 行时截断，并提供「展开」继续查看完整内容
 ```
 
-- [ ] **Step 4: 两版本对比改详情页入口**
+- [x] **Step 4: 两版本对比改详情页入口**
 
 原文（L119）：
 
@@ -749,7 +749,7 @@ git commit -m "docs: software-manual §6.4 改 diff 详情页并补加入评审/
 **累积 diff**。起始必须小于结束，否则报 400。
 ```
 
-- [ ] **Step 5: 新增「加入评审 / 查看评审」小节**
+- [x] **Step 5: 新增「加入评审 / 查看评审」小节**
 
 在「### 两版本对比」小节之后插入：
 
@@ -767,7 +767,7 @@ git commit -m "docs: software-manual §6.4 改 diff 详情页并补加入评审/
 语义与边界详见 [`review-workflow-guide.md`](./review-workflow-guide.md)。
 ```
 
-- [ ] **Step 6: SVN 不可达小节更新 diff 行为**
+- [x] **Step 6: SVN 不可达小节更新 diff 行为**
 
 原文（L127）：
 
@@ -781,14 +781,14 @@ git commit -m "docs: software-manual §6.4 改 diff 详情页并补加入评审/
 - **查看 diff / 两版本对比**：diff 详情页显示拉取失败原因与「重试」按钮（worker 代拉失败回 503，失败行带冷却窗、窗口外自动重试），不会白屏或报栈
 ```
 
-- [ ] **Step 7: grep 验证**
+- [x] **Step 7: grep 验证**
 
 ```bash
 grep -n "diff 详情页\|加入评审\|单文件\|History 按钮" docs/kb-platform/user-guide-search-browse.md  # 期望各命中
 grep -n "LRU\|默认只展开第一个" docs/kb-platform/user-guide-search-browse.md                        # 期望零命中
 ```
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add docs/kb-platform/user-guide-search-browse.md docs/kb-platform/user-guide.md
