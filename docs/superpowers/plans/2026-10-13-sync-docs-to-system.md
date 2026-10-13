@@ -163,7 +163,7 @@ git commit -m "docs: architecture 队列口径 7→8、处理器 6→7 组并补
 **Interfaces:**
 - Produces: 「22 表」「11 个 migration」数字，Task 14 断言 1 依赖。
 
-- [ ] **Step 1: 修订 packages/db 行**
+- [x] **Step 1: 修订 packages/db 行**
 
 原文（L71）：
 
@@ -177,14 +177,14 @@ git commit -m "docs: architecture 队列口径 7→8、处理器 6→7 组并补
 | `packages/db` | TypeORM 实体（22 表）与迁移（11 个 migration），api/worker/mcp 三方共用 |
 ```
 
-- [ ] **Step 2: grep 验证**
+- [x] **Step 2: grep 验证**
 
 ```bash
 grep -n "22 表）与迁移（11 个 migration" docs/kb-platform/architecture.md   # 期望 1 处命中
 grep -n "17 表\|4 个 migration" docs/kb-platform/architecture.md            # 期望零命中
 ```
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add docs/kb-platform/architecture.md
