@@ -8,8 +8,8 @@
 
 ## 当前任务
 
-- Task 8（plan）→ OpenSpec 2.5：review-workflow-guide.md §2.1/§5.1（开关入口补项目详情「自动评审」卡片）
-- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-8-brief.md，implementer=general-purpose/haiku/后台）
+- Task 9（plan）→ OpenSpec 3.1：software-manual.md §6.4（「查看 diff」跳 diff 详情页、加入评审/查看评审两态按钮、单文件历史入口）
+- 阶段：待派发（brief=.superpowers/sdd/2026-10-13-sync-docs-to-system/task-9-brief.md，implementer=general-purpose/sonnet/后台）
 - 风险信号自报：待回报
 
 ## 已完成
@@ -21,3 +21,4 @@
 - Task 5 / OpenSpec 2.2：commit ff528a3；勾选+task-checkoff 双 PASS；风险信号无；L216 渠道语境「仅 API」为真保留
 - Task 6 / OpenSpec 2.3：commit bd64719；勾选+task-checkoff 双 PASS；风险信号无；Ruling 1 文案逐字落地
 - Task 7 / OpenSpec 2.4：commit 7ffb6e0；勾选+task-checkoff 双 PASS；风险信号无；断行附注核实非缺口
+- Task 8 / OpenSpec 2.5：commit cb98ea0；勾选+task-checkoff 双 PASS；风险信号无；REST-only 口径组 2.1–2.5 全部闭环

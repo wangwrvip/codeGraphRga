@@ -538,7 +538,7 @@ git commit -m "docs: notify-channels-setup §二 页面列举更新并补订阅�
 **Interfaces:**
 - Consumes: 五张管理卡名称（「自动评审」卡含开关＋评审/升级时限）。
 
-- [ ] **Step 1: §2.1 开关入口补卡片**
+- [x] **Step 1: §2.1 开关入口补卡片**
 
 原文（L37–39）：
 
@@ -555,7 +555,7 @@ git commit -m "docs: notify-channels-setup §二 页面列举更新并补订阅�
 或 `PATCH /admin/projects/:id { "autoReview": true }`——卡片与 REST 等效，同一后端。
 ```
 
-- [ ] **Step 2: §5.1 时限配置入口补卡片**
+- [x] **Step 2: §5.1 时限配置入口补卡片**
 
 原文（L241）：
 
@@ -569,13 +569,13 @@ git commit -m "docs: notify-channels-setup §二 页面列举更新并补订阅�
 配置入口：项目详情「自动评审」卡片（评审/升级时限），或 `PATCH /admin/projects/:id { "reviewTimeoutHours": 24, "reviewEscalateHours": 24 }`（两者等效，同一后端）。
 ```
 
-- [ ] **Step 3: grep 验证**
+- [x] **Step 3: grep 验证**
 
 ```bash
 grep -n "「自动评审」卡片" docs/kb-platform/review-workflow-guide.md   # 期望 §2.1 与 §5.1 各 1 处
 ```
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/kb-platform/review-workflow-guide.md

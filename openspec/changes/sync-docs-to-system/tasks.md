@@ -12,7 +12,7 @@
 - [x] 2.2 `software-manual.md`：§6.7 前置「autoReview 仅 API」与 §6.8 前置「仅 API」改为项目详情卡片入口；§6.8 AI 状态列补「部分完成」
 - [x] 2.3 `ai-engine-setup.md` §一：「项目没有 UI 配置入口（同渠道配置与路由规则）」改为 AI 初审卡有 UI、评审路由有「评审人设置」卡、渠道配置仍 REST-only
 - [x] 2.4 `notify-channels-setup.md` §二：web 页面列举更新，补「订阅页投递地址当前仅提供邮箱输入（企微/钉钉暂屏蔽）」口径
-- [ ] 2.5 `review-workflow-guide.md` §2.1：开关入口补项目详情「自动评审」卡片（开关＋评审/升级时限）
+- [x] 2.5 `review-workflow-guide.md` §2.1：开关入口补项目详情「自动评审」卡片（开关＋评审/升级时限）
 
 ## 3. 缺失功能覆盖（已交付零文档）
 
