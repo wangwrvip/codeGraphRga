@@ -299,7 +299,7 @@ git commit -m "docs: architecture §4 补 5 表行、ai_state 含 partial 与 ai
 - Consumes: 五张管理卡名称（Global Constraints 术语表）。
 - Produces: 「仍 REST-only 四项」口径，Task 6/7/14 互证依赖。
 
-- [ ] **Step 1: §3.4 autoReview 入口改卡片**
+- [x] **Step 1: §3.4 autoReview 入口改卡片**
 
 原文（L80）：
 
@@ -313,7 +313,7 @@ git commit -m "docs: architecture §4 补 5 表行、ai_state 含 partial 与 ai
 - 项目开启 `autoReview`（项目详情「自动评审」卡片，或 `PATCH /admin/projects/:id`——卡片与 REST 等效，同一后端）后，每笔新提交**自动建评审**——一次提交最多一笔（数据库唯一约束保证），并按路由规则指派评审人；路由不命中时回落项目默认评审人。
 ```
 
-- [ ] **Step 2: §3.5 AI 开关/引擎入口改卡片，ai_state 补 partial**
+- [x] **Step 2: §3.5 AI 开关/引擎入口改卡片，ai_state 补 partial**
 
 L90 原文：
 
@@ -339,7 +339,7 @@ L92 原文：
 - 评审行的 `ai_state` 要会读：`done`＝跑完了（意见为空＝看过且没问题）；`partial`＝**部分完成**（分批评审有批次失败，成功批次意见已照常挂出）；`unavailable`＝**没看成**（未配置/引擎故障/失败）；`pending`＝尚未开始。
 ```
 
-- [ ] **Step 3: §3.7 REST-only 清单收敛为四项仍真者**
+- [x] **Step 3: §3.7 REST-only 清单收敛为四项仍真者**
 
 原文（L115）：
 
@@ -353,14 +353,14 @@ L92 原文：
 - 项目级配置入口两分：**已有管理端 UI**（项目详情 `/projects/:id` 管理卡，与 REST 等效、同一后端）——自动评审开关与评审/升级时限（「自动评审」卡）、默认评审人与评审路由（「评审人设置」卡）、AI 初审开关与引擎（「AI 初审」卡）、可访问用户（「可访问用户」卡）；**仍 REST-only**——渠道凭据（`PUT /admin/projects/:id/channels/:kind`）、静默时段、watch 间隔、hook token（后三类走 `PATCH /admin/projects/:id`），需带管理员会话用 HTTP 客户端操作。
 ```
 
-- [ ] **Step 4: grep 验证**
+- [x] **Step 4: grep 验证**
 
 ```bash
 grep -n "「自动评审」卡片\|「AI 初审」卡片\|仍 REST-only\|partial" docs/kb-platform/user-guide.md   # 期望各命中
 grep -n "这些配置目前都没有管理端 UI\|（admin REST）" docs/kb-platform/user-guide.md                # 期望零命中
 ```
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/kb-platform/user-guide.md
