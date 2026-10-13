@@ -68,7 +68,7 @@ AI 初审、检索先行的 RAG 问答，并经 MCP 协议向外部 AI 工具（
 | `apps/web` | Vue3 管理端：产品/项目管理、检索/浏览/历史、评审、订阅、通知中心、问答、个人设置（PAT） |
 | `apps/mcp` | 独立进程：HTTP streamable MCP 服务，三只读工具，PAT 鉴权＋令牌桶限流 |
 | `packages/shared` | DTO/类型/常量/配置装载（`loadPlatformConfig`）；零运行时依赖，防循环依赖 |
-| `packages/db` | TypeORM 实体（17 表）与迁移（4 个 migration），api/worker/mcp 三方共用 |
+| `packages/db` | TypeORM 实体（22 表）与迁移（11 个 migration），api/worker/mcp 三方共用 |
 | `packages/svn-client` | svn 命令封装：info/list/checkout/update/log/diff（自签证书参数统一收口） |
 | `packages/codegraph-client` | codegraph CLI 封装：init/indexAll/status（写面）＋ query/callers/callees/impact（只读面） |
 | `packages/kb-core` | api/mcp 共享 service 层（无 Nest 依赖）：检索合并去重/信号量、history-core、PAT、审计、凭据解密、预算工具 |
