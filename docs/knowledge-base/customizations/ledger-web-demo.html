@@ -1,0 +1,585 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>定制台账</title>
+<style>
+/* 令牌逐字取自 apps/web/src/styles/tokens.css（平台无暗色模式，本页同样只做亮色并显式涂底） */
+:root{
+  --kb-primary:#4F46E5;--kb-primary-light-3:#847FED;--kb-primary-light-5:#A7A2F2;
+  --kb-primary-light-7:#CAC7F7;--kb-primary-light-8:#DBD9FA;--kb-primary-light-9:#EDEBFC;
+  --kb-primary-dark-2:#3F38B7;
+  --kb-bg-app:#F6F7FB;--kb-bg-card:#FFFFFF;--kb-bg-sidebar:#FFFFFF;--kb-bg-muted:#F9FAFB;--kb-bg-subtle:#F5F7FA;
+  --kb-border:#E5E7EB;--kb-text-primary:#111827;--kb-text-secondary:#4B5563;--kb-text-tertiary:#909399;
+  --kb-link:#0969DA;--kb-success-text:#1A7F37;--kb-danger-text:#CF222E;
+  --kb-add-bg:#E6FFEC;--kb-del-bg:#FFEBE9;--kb-hl-bg:#FFF8C5;--kb-hl-text:#9A6700;
+  --kb-radius-sm:6px;--kb-radius-md:8px;--kb-radius-lg:12px;--kb-radius-full:999px;
+  --kb-space-1:4px;--kb-space-2:8px;--kb-space-3:12px;--kb-space-4:16px;
+  --kb-space-5:20px;--kb-space-6:24px;--kb-space-7:32px;--kb-space-8:40px;
+  --kb-shadow-sm:0 1px 2px rgba(16,24,40,.05);--kb-shadow-md:0 4px 12px rgba(16,24,40,.06);
+  --kb-shadow-lg:0 8px 24px rgba(16,24,40,.10);
+  --kb-font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+  --kb-font-mono:Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--kb-bg-app);color:var(--kb-text-primary);
+  font-family:var(--kb-font-family);font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;font-weight:600;text-wrap:balance}
+h1{font-size:20px}h2{font-size:16px}h3{font-size:14px}
+p{margin:0}
+ul,ol,dl,dd{margin:0;padding:0}
+li{list-style:none}
+code,.mono{font-family:var(--kb-font-mono);font-variant-numeric:tabular-nums}
+a{color:var(--kb-link)}
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+/* 侧栏 */
+.aside{background:var(--kb-bg-sidebar);border-right:1px solid var(--kb-border);
+  display:flex;flex-direction:column;gap:var(--kb-space-5);
+  padding:var(--kb-space-5) var(--kb-space-4)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;padding-inline:var(--kb-space-2)}
+.brand__mark{color:var(--kb-primary)}
+.menu{display:flex;flex-direction:column;gap:var(--kb-space-4)}
+.menu__group{display:flex;flex-direction:column;gap:2px}
+.menu__title{font-size:12px;color:var(--kb-text-tertiary);padding-inline:var(--kb-space-2);
+  letter-spacing:.04em;text-transform:uppercase}
+.menu__item{display:flex;align-items:center;gap:8px;padding:7px var(--kb-space-3);
+  border-radius:var(--kb-radius-md);color:var(--kb-text-secondary);text-decoration:none;font-size:14px}
+.menu__item:hover{background:var(--kb-primary-light-9)}
+.menu__item[aria-current="page"]{background:var(--kb-primary-light-9);color:var(--kb-primary);font-weight:600}
+.menu__badge{margin-left:auto;background:var(--kb-primary-light-8);color:var(--kb-primary-dark-2);
+  border-radius:var(--kb-radius-full);font-size:11px;padding:0 7px;font-variant-numeric:tabular-nums}
+.aside__foot{margin-top:auto;display:flex;flex-direction:column;gap:6px;
+  padding:var(--kb-space-3) var(--kb-space-2) 0;border-top:1px solid var(--kb-border);font-size:13px}
+.aside__user{color:var(--kb-text-secondary);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+/* 主区 */
+.main{display:flex;flex-direction:column;gap:var(--kb-space-6);
+  padding-block:var(--kb-space-6);padding-inline:var(--kb-space-7);min-width:0}
+.page__top{display:flex;gap:var(--kb-space-4);align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.page__sub{color:var(--kb-text-secondary);font-size:13px;margin-top:2px}
+.notice{display:flex;gap:var(--kb-space-3);align-items:flex-start;margin-top:var(--kb-space-4);
+  background:var(--kb-hl-bg);border:1px solid #EFD97F;border-radius:var(--kb-radius-md);
+  padding:var(--kb-space-3) var(--kb-space-4);font-size:13px;color:var(--kb-hl-text)}
+.notice strong{color:var(--kb-text-primary)}
+.panel{background:var(--kb-bg-card);border:1px solid var(--kb-border);border-radius:var(--kb-radius-lg);
+  box-shadow:var(--kb-shadow-sm);padding:var(--kb-space-5);min-width:0}
+.panel__head{display:flex;align-items:baseline;gap:var(--kb-space-3);flex-wrap:wrap;margin-bottom:var(--kb-space-4)}
+.panel__note{font-size:13px;color:var(--kb-text-secondary)}
+/* 汇总磁贴 */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--kb-space-3)}
+.tile{background:var(--kb-bg-card);border:1px solid var(--kb-border);border-radius:var(--kb-radius-lg);
+  box-shadow:var(--kb-shadow-sm);padding:var(--kb-space-4) var(--kb-space-5);
+  display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile__label{font-size:13px;color:var(--kb-text-secondary)}
+.tile__value{font-size:28px;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
+.tile__hint{font-size:12px;color:var(--kb-text-tertiary)}
+.tile--accent .tile__value{color:var(--kb-primary)}
+.tile--gap .tile__value{color:var(--kb-danger-text)}
+.tile--ok .tile__value{color:var(--kb-success-text)}
+/* 覆盖条 */
+.stack{display:flex;height:30px;border:1px solid var(--kb-border);border-radius:var(--kb-radius-sm);overflow:hidden}
+.stack__seg{display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;
+  font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;white-space:nowrap}
+.stack__seg--both{background:var(--kb-success-text)}
+.stack__seg--code{background:var(--kb-danger-text)}
+.stack__seg--doc{background:var(--kb-hl-text)}
+.legend{display:flex;flex-wrap:wrap;gap:var(--kb-space-2) var(--kb-space-5);margin-top:var(--kb-space-3);font-size:13px}
+.legend__item{display:flex;align-items:center;gap:7px;color:var(--kb-text-secondary)}
+.legend__swatch{width:10px;height:10px;border-radius:3px;flex:none}
+.legend b{color:var(--kb-text-primary);font-variant-numeric:tabular-nums}
+.rule{margin-top:var(--kb-space-3);font-size:12px;color:var(--kb-text-tertiary);line-height:1.7}
+/* 工具栏 */
+.toolbar{display:flex;gap:var(--kb-space-3);align-items:center;flex-wrap:wrap;margin-bottom:var(--kb-space-4)}
+.search{position:relative;flex:1 1 260px;min-width:0;max-width:420px}
+.search input{width:100%;font:inherit;color:inherit;background:var(--kb-bg-card);
+  border:1px solid var(--kb-border);border-radius:var(--kb-radius-md);
+  padding:7px var(--kb-space-3) 7px 30px}
+.search input:focus{outline:none;border-color:var(--kb-primary);box-shadow:0 0 0 2px var(--kb-primary-light-8)}
+.search__icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--kb-text-tertiary);font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:var(--kb-radius-full);
+  font-size:12px;line-height:1.7;border:1px solid transparent;white-space:nowrap;background:none;
+  font-family:inherit;color:inherit;cursor:pointer}
+.chip__n{font-variant-numeric:tabular-nums;opacity:.8}
+.dot{width:7px;height:7px;border-radius:50%;flex:none;background:currentColor}
+.dot--ring{background:none;border:2px solid currentColor;width:8px;height:8px}
+.chip--ok{background:var(--kb-add-bg);color:var(--kb-success-text);border-color:#B7E4C2}
+.chip--warn{background:var(--kb-hl-bg);color:var(--kb-hl-text);border-color:#EFD97F}
+.chip--bad{background:var(--kb-del-bg);color:var(--kb-danger-text);border-color:#F5C2C0}
+.chip--gap{background:var(--kb-bg-subtle);color:var(--kb-text-secondary);border-color:var(--kb-border)}
+.chip--muted{background:var(--kb-bg-subtle);color:var(--kb-text-secondary);border-color:var(--kb-border)}
+.chip--plain{cursor:default}
+.chip--on{outline:2px solid var(--kb-primary);outline-offset:1px}
+.seg{display:flex;border:1px solid var(--kb-border);border-radius:var(--kb-radius-md);overflow:hidden;margin-left:auto}
+.seg button{font:inherit;font-size:13px;padding:6px var(--kb-space-4);border:0;background:var(--kb-bg-card);
+  color:var(--kb-text-secondary);cursor:pointer}
+.seg button+button{border-left:1px solid var(--kb-border)}
+.seg button[aria-pressed="true"]{background:var(--kb-primary-light-9);color:var(--kb-primary);font-weight:600}
+/* 表格 + 详情 */
+.split{display:grid;grid-template-columns:minmax(0,1fr) 384px;gap:var(--kb-space-5);align-items:start}
+.tablewrap{overflow-x:auto;border:1px solid var(--kb-border);border-radius:var(--kb-radius-md)}
+table{border-collapse:collapse;width:100%;min-width:660px;font-size:13px}
+thead th{background:var(--kb-bg-muted);color:var(--kb-text-secondary);font-weight:600;text-align:left;
+  padding:9px var(--kb-space-3);border-bottom:1px solid var(--kb-border);white-space:nowrap;position:sticky;top:0}
+tbody td{padding:9px var(--kb-space-3);border-bottom:1px solid var(--kb-border);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:var(--kb-bg-app)}
+tbody tr[aria-selected="true"] td{background:var(--kb-primary-light-9)}
+tbody tr:focus-visible{outline:2px solid var(--kb-primary);outline-offset:-2px}
+.cell-id{font-family:var(--kb-font-mono);font-size:12.5px;white-space:nowrap}
+.cell-num{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--kb-text-secondary)}
+.cell-dim{color:var(--kb-text-tertiary)}
+.mono-sm{font-family:var(--kb-font-mono);font-size:11px;color:var(--kb-text-tertiary);letter-spacing:.02em}
+.empty{padding:var(--kb-space-7);text-align:center;color:var(--kb-text-tertiary);font-size:13px}
+/* 详情 */
+.detail{background:var(--kb-bg-card);border:1px solid var(--kb-border);border-radius:var(--kb-radius-lg);
+  box-shadow:var(--kb-shadow-sm);padding:var(--kb-space-5);display:flex;flex-direction:column;gap:var(--kb-space-5);
+  position:sticky;top:var(--kb-space-6);max-height:calc(100vh - 48px);overflow:auto}
+.detail__id{font-family:var(--kb-font-mono);font-size:15px;font-weight:600;word-break:break-all}
+.detail__chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:var(--kb-space-3)}
+.line{border-top:1px solid var(--kb-border);padding-top:var(--kb-space-4)}
+.line__head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:var(--kb-space-2)}
+.line__n{font-size:13px;color:var(--kb-text-secondary);font-variant-numeric:tabular-nums}
+.files{margin-top:var(--kb-space-2);display:flex;flex-direction:column;gap:4px}
+.files li{font-family:var(--kb-font-mono);font-size:11.5px;color:var(--kb-text-secondary);
+  word-break:break-all;display:flex;gap:8px;align-items:baseline}
+.files .lines{color:var(--kb-text-tertiary);font-variant-numeric:tabular-nums;flex:none}
+.legend-sm{margin-top:var(--kb-space-2);font-size:11.5px;color:var(--kb-text-tertiary);line-height:1.7}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px var(--kb-space-4);margin-top:var(--kb-space-2);font-size:13px}
+.kv dt{color:var(--kb-text-secondary)}
+.kv dd{color:var(--kb-text-tertiary)}
+.release{background:var(--kb-bg-subtle);border:1px dashed var(--kb-border);border-radius:var(--kb-radius-md);
+  padding:var(--kb-space-4)}
+.hint{font-size:12px;color:var(--kb-text-tertiary);margin-top:var(--kb-space-2);line-height:1.7}
+/* 型号视图 */
+.models{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--kb-space-3)}
+.mcard{border:1px solid var(--kb-border);border-radius:var(--kb-radius-md);padding:var(--kb-space-4);
+  display:flex;flex-direction:column;gap:var(--kb-space-2);min-width:0}
+.mcard__top{display:flex;align-items:baseline;justify-content:space-between;gap:var(--kb-space-3)}
+.mcard__name{font-family:var(--kb-font-mono);font-size:15px;font-weight:600}
+.mcard__n{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--kb-primary)}
+.alias{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.alias span{font-family:var(--kb-font-mono);font-size:11px;color:var(--kb-text-secondary);
+  background:var(--kb-bg-subtle);border:1px solid var(--kb-border);border-radius:var(--kb-radius-sm);padding:0 5px}
+.idlist{display:flex;flex-wrap:wrap;gap:4px;margin-top:var(--kb-space-2);max-height:120px;overflow:auto}
+.idlist button{font-family:var(--kb-font-mono);font-size:11px;background:var(--kb-bg-card);
+  border:1px solid var(--kb-border);border-radius:var(--kb-radius-sm);padding:1px 5px;color:var(--kb-text-secondary);cursor:pointer}
+.idlist button:hover{border-color:var(--kb-primary);color:var(--kb-primary)}
+.foot{display:flex;flex-direction:column;gap:var(--kb-space-3);font-size:13px;color:var(--kb-text-secondary);
+  border-top:1px solid var(--kb-border);padding-top:var(--kb-space-5)}
+.foot h2{font-size:14px;color:var(--kb-text-primary)}
+.foot ul{margin-top:var(--kb-space-2);display:flex;flex-direction:column;gap:4px}
+.foot li{padding-left:var(--kb-space-4);position:relative}
+.foot li::before{content:"";position:absolute;left:4px;top:.6em;width:5px;height:5px;border-radius:50%;
+  background:var(--kb-border)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:var(--kb-space-5)}
+[hidden]{display:none!important}
+@media (max-width:1180px){
+  .split{grid-template-columns:minmax(0,1fr)}
+  .detail{position:static;max-height:none}
+}
+@media (max-width:900px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .aside{border-right:0;border-bottom:1px solid var(--kb-border)}
+  .menu{flex-direction:row;flex-wrap:wrap;gap:var(--kb-space-2)}
+  .menu__group{flex-direction:row;flex-wrap:wrap;gap:2px;align-items:center}
+  .menu__title{width:100%}
+  .aside__foot{margin-top:var(--kb-space-2)}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .main{padding-inline:var(--kb-space-4)}
+}
+@media (max-width:480px){
+  .tiles{grid-template-columns:minmax(0,1fr)}
+  .seg{margin-left:0;width:100%}
+  .seg button{flex:1}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+</style>
+
+<div class="shell">
+  <aside class="aside">
+    <div class="brand"><span class="brand__mark">◆</span><span>产品代码知识库</span></div>
+    <nav class="menu" aria-label="主导航"></nav>
+    <div class="aside__foot">
+      <span class="aside__user">admin <span class="chip chip--muted chip--plain">管理员</span></span>
+      <span class="aside__user" style="color:var(--kb-text-tertiary)">本页为界面演示</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header>
+      <div class="page__top">
+        <div>
+          <h1>定制台账</h1>
+          <p class="page__sub" id="subtitle"></p>
+        </div>
+        <div class="chips">
+          <span class="chip chip--muted chip--plain">只读快照</span>
+          <span class="chip chip--muted chip--plain" id="gen-at"></span>
+        </div>
+      </div>
+      <div class="notice">
+        <span aria-hidden="true">◆</span>
+        <span><strong>发布记录为示例数据，其余为实测。</strong>
+        定制号、型号、日期、文档清单、代码命中均由工作副本与定制文档树就地扫描得出；
+        「研发确认人 / 测试发布人 / 固件版本」以发布系统为权威来源，接入前一律显示「待接入」，不用文档里填的人员顶替。</span>
+      </div>
+    </header>
+
+    <section class="tiles" id="tiles" aria-label="汇总"></section>
+
+    <section class="panel" aria-labelledby="cov-h">
+      <div class="panel__head">
+        <h2 id="cov-h">关联覆盖</h2>
+        <span class="panel__note" id="cov-note"></span>
+      </div>
+      <div class="stack" id="stack" role="img" aria-label="关联覆盖分布"></div>
+      <div class="legend" id="legend"></div>
+      <p class="rule" id="rule"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="led-h">
+      <div class="panel__head">
+        <h2 id="led-h">台账</h2>
+        <span class="panel__note">点任意一行查看该号的三条关联线</span>
+      </div>
+      <div class="toolbar">
+        <div class="search">
+          <span class="search__icon" aria-hidden="true">⌕</span>
+          <label for="q" class="visually-hidden" style="position:absolute;left:-9999px">按定制号、型号或文件名搜索</label>
+          <input id="q" type="search" placeholder="按定制号、型号或文件名筛选" autocomplete="off">
+        </div>
+        <div class="chips" id="statuses" role="group" aria-label="按关联状态筛选"></div>
+        <div class="seg" id="views" role="group" aria-label="视图切换"></div>
+      </div>
+      <div class="split" id="tableview">
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">定制号</th><th scope="col">型号</th><th scope="col">定制日期</th>
+                <th scope="col">定制文档</th><th scope="col">代码关联</th><th scope="col">关联状态</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p class="empty" id="empty" hidden>没有匹配的定制号</p>
+        </div>
+        <aside class="detail" id="detail" aria-live="polite"></aside>
+      </div>
+      <div id="modelview" hidden></div>
+    </section>
+
+    <footer class="foot">
+      <div class="two">
+        <div>
+          <h2>数据来源与口径</h2>
+          <ul id="provenance"></ul>
+        </div>
+        <div>
+          <h2>待团队决定</h2>
+          <ul>
+            <li>发布系统用什么键关联到定制号 —— 这一项定了，R2 才能自动化。</li>
+            <li>一个定制号挂多个型号时，发布记录怎么归属。</li>
+            <li>定制的「结束」口径：发布即关闭，还是验收后关闭。</li>
+            <li>史前定制（以公司/项目名命名的目录）是否纳入台账。</li>
+          </ul>
+        </div>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script id="ledger-data" type="application/json">{"generated_at":"2026-10-14","svn_revision":4167,"project":"surveillance/fgv100","branch":"trunk/NVR_APP/branches/projectMixmultiple","docs_root":"trunk/文档/定制文档","summary":{"total":67,"code_ids":33,"doc_ids":57,"both":23,"code_only":10,"doc_only":34,"doc_own_dir":53,"doc_mentioned":4,"code_content":23,"code_versiondir_only":10,"with_model":44,"with_date":49,"dated_by_id":25,"dated_by_bin":24,"no_date":18,"switch_only":10,"date_span":["2020-02-14","2023-12-21"],"bin_span":["2021-03-19","2025-03-21"]},"lists":{"both":["FF3720200615FJ02","FF39202112200JTZ","FF3920220815TNWV","FF4220210908CRBA","FF4720200214PYMW","FF5220201226K201","FF6251400018945C","FF625350001591D113","FF62535000268D42","FF625350002868BB","FF62535000525319","FF625350007001DO","FF625350007686EB","FF625360001210C5","FF62536000709A68","FF62542000156E90","FF62544000181D15","FF625440003356D7","FF62545000160295","FF62550000567BB2","FF625530025773AC","FF62565000146392","FF8720220310W8BG"],"code_only":["FF04202109065YRU","FF20251104000019","FF3720200421ESEJ","FF4920210701N8EG","FF62532000194086","FF62532000562275","FF62541000104AEF","FF6255200013926E","FF6420231221IPN3","FF86200000091C18"],"doc_only":["FF0220200316NWH8","FF1020230829KS9F","FF1420230510BE0M","FF2520230403U3Y0","FF2620220215S1FZ","FF4720200214K7J2","FF5220230317VJ5J","FF5920230614VJX8","FF62511000881BE6","FF62513000283B53","FF625320001290A8","FF6253200019998D","FF62535000286490","FF6253500075433E","FF625360007644FD","FF62537000580C45","FF62542000116AAB","FF62543000182A55","FF6254300019188B","FF62543001224CDA","FF6254400010201E","FF62544000174F99","FF625440003032CF","FF62544000415B63","FF6254600085838F","FF625520001128F2","FF6320211210KZGJ","FF8120220406SMH9","FF82100000017B26","FF8820200316WDIA","FF9020220113T007","FF922023032905KE","FF9320230828FQDM","FF94202203265E8XB"]},"models":[{"model":"F9164-V200","n":32,"ids":["FF0220200316NWH8","FF1420230510BE0M","FF2620220215S1FZ","FF3720200615FJ02","FF39202112200JTZ","FF3920220815TNWV","FF4220210908CRBA","FF5220201226K201","FF625320001290A8","FF62535000268D42","FF62535000286490","FF62535000525319","FF625350007001DO","FF6253500075433E","FF625350007686EB","FF62536000709A68","FF625360007644FD","FF62542000116AAB","FF62542000156E90","FF62544000181D15","FF625440003032CF","FF625440003356D7","FF62544000415B63","FF62545000160295","FF6254600085838F","FF62550000567BB2","FF625520001128F2","FF625530025773AC","FF62565000146392","FF8120220406SMH9","FF8720220310W8BG","FF8820200316WDIA"],"raw":["F9164-V200","F9164-V200V2","F9164-V200v2","F9164-v200","F9164_V200","MCU-F9164-V200v2--230220","MCU-F9164-V200v2--230320","MCU-F9164-V200v2--230704","MCU_F9164-V200--22042819","NVR_flash_F9164-V200--21","NVR_flash_F9164-V200--SL","NVR_flash_F9164-V200--SZ","NVR_flash_F9164-V200--v0","NVR_flash_F9164-V200--v2","NVR_flash_F9164-V200V2--","NVR_flash_F9164-V200V2_-","NVR_flash_F9164-v200--22","NVR_flash_F9164-v200--23","NVR_flash_F9164-v200--24","NVR_flash_F9164_V200_-22"]},{"model":"FNVR110","n":4,"ids":["FF2520230403U3Y0","FF5220230317VJ5J","FF62513000283B53","FF6254300019188B"],"raw":["FNVR110"]},{"model":"F9220","n":2,"ids":["FF4720200214PYMW","FF922023032905KE"],"raw":["F9220"]},{"model":"F9020","n":1,"ids":["FF9020220113T007"],"raw":["F9020"]},{"model":"F9164","n":1,"ids":["FF62543000182A55"],"raw":["F9164"]},{"model":"F9164-V300","n":1,"ids":["FF62544000174F99"],"raw":["F9164-V300"]},{"model":"F9320","n":1,"ids":["FF9320230828FQDM"],"raw":["F9320"]},{"model":"F9420","n":1,"ids":["FF94202203265E8XB"],"raw":["F9420"]},{"model":"FNVR100","n":1,"ids":["FF62543001224CDA"],"raw":["FNVR100"]}],"typos":[{"seen":"FF625350007001D0","expect":"FF625350007001DO","where":"FF625350007001DO定制/F9164-V200-FF625350007001DO定制/F9164-V200-FF625350007001D0定制-研发自测记录单-20221220.xls"}],"ids":{"FF0220200316NWH8":{"date_type":true,"embedded_date":"2020-03-16","series":"02","doc":{"strength":"own_dir","n":76,"samples":["FF0220200316NWH8-20220715/FF0220200316NWH8-嵌入式软件自测报告-20220715.xls","FF0220200316NWH8-20220715/FF0220200316NWH8-研发自测记录单-20220715.xls","FF0220200316NWH8-20220715/MCU_NHRI_v2.2.14-20220713.bin","FF0220200316NWH8-20220715/NVR_flash_NJLY_v2.3.15-22071510.bin","FF0220200316NWH8-20220715/需求图片_20220705165622.jpg","FF0220200316NWH8-20220715.zip"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[],"date":"2020-03-16","date_source":"id_embedded"},"FF04202109065YRU":{"date_type":true,"embedded_date":"2021-09-06","series":"04","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3","E4"],"n":4,"files":[{"p":"NVR_UI/nvr100-200/qt_init/algo_task/algoTask.c","l":[2279,2307,2396,2449,2466],"prj":false,"ifdef":true},{"p":"hi_dvr_bs_svn/src/dvr/algo_lora_link.c","l":[1],"prj":false,"ifdef":true},{"p":"hi_dvr_bs_svn/src/main.c","l":[1624,1811],"prj":false,"ifdef":true},{"p":"protocol_version_config","l":[10],"prj":false,"ifdef":false}],"version_dir":false,"switches":["103"]},"model":null,"model_raw":[],"bins":[],"date":"2021-09-06","date_source":"id_embedded"},"FF1020230829KS9F":{"date_type":true,"embedded_date":"2023-08-29","series":"10","doc":{"strength":"own_dir","n":4,"samples":["10.25/FF1020230829KS9F定制-嵌入式软件自测报告-20231025.xlsx","10.25/FGV130-APP-firmware-0.0.45_FF1020230829KS9F.tar.gz","10.25/台湾FF1020230829KS9F定制需求FGV30 20231023.docx","10.25/定制号-研发自测记录单(NVR).xls"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":"2023-08-29","date_source":"id_embedded"},"FF1420230510BE0M":{"date_type":true,"embedded_date":"2023-05-10","series":"14","doc":{"strength":"own_dir","n":17,"samples":["FF1420230510BE0M定制-重庆大坝/FF1420230510BE0M定制/2-渝水办管〔2021〕35号  关于印发《重庆市小型水库雨水情测报和大坝安全监》(1)(2).pdf","FF1420230510BE0M定制-重庆大坝/FF1420230510BE0M定制/FF1420230510BE0M--小定制项目执行表20231010 - V200-V2.doc","FF1420230510BE0M定制-重庆大坝/FF1420230510BE0M定制/FF1420230510BE0M-研发自测记录单-20231028.xlsx","FF1420230510BE0M定制-重庆大坝/FF1420230510BE0M定制/FF1420230510BE0M定制-嵌入式软件自测报告-20231028.xlsx","FF1420230510BE0M定制-重庆大坝/FF1420230510BE0M定制/MCU-FNVR110-STD-v3.0.17-230915.bin","FF1420230510BE0M定制-重庆大坝/FF1420230510BE0M定制/NVR_flash_F9164-V200V2-FF1420230510BE0M-20231127.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF1420230510BE0M-20231127.bin","model":"F9164-V200","date":"2023-05-10","date_raw":"20230510"},{"file":"NVR_flash_F9164-V200V2-FF1420230510BE0M-20231205.bin","model":"F9164-V200","date":"2023-05-10","date_raw":"20230510"}],"date":"2023-05-10","date_source":"id_embedded"},"FF20251104000019":{"date_type":false,"embedded_date":null,"series":"20","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3","E4"],"n":1,"files":[{"p":"protocol_version_config","l":[10],"prj":false,"ifdef":false}],"version_dir":false,"switches":["104"]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF2520230403U3Y0":{"date_type":true,"embedded_date":"2023-04-03","series":"25","doc":{"strength":"own_dir","n":12,"samples":["FF2520230403U3Y0-合并-新nvram存储方式-2024.9.18/FF2520230403U3Y0-研发自测记录单-20240914.xls","FF2520230403U3Y0-合并-新nvram存储方式-2024.9.18/FF2520230403U3Y0定制-嵌入式软件自测报告-20240914.xlsx","FF2520230403U3Y0-合并-新nvram存储方式-2024.9.18/MCU-FNVR110-IPCDATA-v1.0.1-20240701.bin","FF2520230403U3Y0-合并-新nvram存储方式-2024.9.18/NVR_flash_FF2520230403U3Y0-v2.1.1-240920.bin","FF2520230403U3Y0-合并-新nvram存储方式-2024.9.18/V200v2操作使用说明V2.1-2024.9.12.doc","FF2520230403U3Y0小定制-对接天地伟业摄像头-2023.8.14/FF2520230403U3Y0-研发自测记录单-20230816.xls"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"FNVR110","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_FF2520230403U3Y0-v2.1.1-240920.bin","model":null,"date":"2023-04-03","date_raw":"20230403"},{"file":"NVR_flash_F9164-V200V2-FF2520230403U3Y0-20230816.bin","model":"F9164-V200","date":"2023-04-03","date_raw":"20230403"}],"date":"2023-04-03","date_source":"id_embedded"},"FF2620220215S1FZ":{"date_type":true,"embedded_date":"2022-02-15","series":"26","doc":{"strength":"own_dir","n":18,"samples":["FF2620220215S1FZ定制-单协议水文、水资添加流量累加-2023.6.17/水文版本/FF2620220215S1FZ-小定制项目执行表20230518 - 单协议水文定制.doc","FF2620220215S1FZ定制-单协议水文、水资添加流量累加-2023.6.17/水文版本/FF2620220215S1FZ-研发自测记录单-20230617.xls","FF2620220215S1FZ定制-单协议水文、水资添加流量累加-2023.6.17/水文版本/FF2620220215S1FZ定制-嵌入式软件自测报告-20230617.xlsx","FF2620220215S1FZ定制-单协议水文、水资添加流量累加-2023.6.17/水文版本/MCU-FNVR100-STD-v1.9.6-20230627.bin","FF2620220215S1FZ定制-单协议水文、水资添加流量累加-2023.6.17/水文版本/NVR_flash_FF2620220215S1FZ-23062811.bin","FF2620220215S1FZ定制-单协议水文、水资添加流量累加-2023.6.17/水文版本/单协议水利移植水资流量说明文档-2023.6.19.doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR100","FNVR110"],"bins":[{"file":"NVR_flash_FF2620220215S1FZ-23062811.bin","model":null,"date":"2022-02-15","date_raw":"20220215"},{"file":"NVR_flash_SZ-FF2620220215S1FZ-24092016.bin","model":null,"date":"2022-02-15","date_raw":"20220215"},{"file":"NVR_flash_SZ-FF2620220215S1FZ-23062716.bin","model":null,"date":"2022-02-15","date_raw":"20220215"},{"file":"NVR_flash_F9164-V200V2_FF2620220215S1FZ-20240423.bin","model":"F9164-V200","date":"2022-02-15","date_raw":"20220215"},{"file":"NVR_flash_F9164-V200V2-FF2620220215S1FZ-20230818.bin","model":"F9164-V200","date":"2022-02-15","date_raw":"20220215"}],"date":"2022-02-15","date_source":"id_embedded"},"FF3720200421ESEJ":{"date_type":true,"embedded_date":"2020-04-21","series":"37","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3"],"n":1,"files":[{"p":"moduleDialte/dialte/lte_longsung.c","l":[466,581,618],"prj":false,"ifdef":false}],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":"2020-04-21","date_source":"id_embedded"},"FF3720200615FJ02":{"date_type":true,"embedded_date":"2020-06-15","series":"37","doc":{"strength":"own_dir","n":10,"samples":["003 门楣全彩(C卡)协议类资料.zip","2023.10.30-修改39水位为3b库上水位/NVR_flash_F9164-V200V2-FF3720200615FJ02-20231030.bin","FF3720200615FJ02-研发自测记录单-20230915.xls","FF3720200615FJ02定制-嵌入式软件自测报告-20230915.xlsx","FF3720200615FJ02小定制项目执行表-2023.08.24 - 副本(1).doc","FF3720200615FJ02小定制项目执行表-2023.08.25.doc"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF3720200615FJ02-20231030.bin","model":"F9164-V200","date":"2020-06-15","date_raw":"20200615"},{"file":"NVR_flash_F9164-V200V2-FF3720200615FJ02-20230920.bin","model":"F9164-V200","date":"2020-06-15","date_raw":"20200615"}],"date":"2020-06-15","date_source":"id_embedded"},"FF39202112200JTZ":{"date_type":true,"embedded_date":"2021-12-20","series":"39","doc":{"strength":"own_dir","n":7,"samples":["FF-PMO-QR-003 小定制项目执行表 1.0-FF39202112200JTZ.doc","FF39202112200JTZ-研发自测记录单.xls","MCU-F9164_V200-v5.0.3-20210928.bin","NVR_flash_FF39202112200JTZ-22032611.bin","接收软件说明文档20211102版本1.0(2)(1).pdf","智能遥测终端（RTU）标准数据通信协议.docx"]},"code":{"forms":["E1","E2/E3","E4"],"n":6,"files":[{"p":"goaheadcgi/protocol/common/protocol_common.h","l":[21],"prj":false,"ifdef":false},{"p":"goaheadcgi/protocol/version/FF39202112200JTZ/hebei_config.c","l":[55],"prj":false,"ifdef":false},{"p":"goaheadcgi/web/protocol/titlebar.asp","l":[194,217,421,495],"prj":false,"ifdef":false},{"p":"goaheadcgi/web/protocol/version/FF39202112200JTZ/hebei_config.asp","l":[25],"prj":false,"ifdef":false},{"p":"protocol/common/include/protocol_pro.h","l":[29],"prj":false,"ifdef":false},{"p":"protocol_version_config","l":[12,66],"prj":false,"ifdef":false}],"version_dir":true,"switches":["202"]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"NVR_flash_FF39202112200JTZ-22032611.bin","model":null,"date":"2021-12-20","date_raw":"20211220"}],"date":"2021-12-20","date_source":"id_embedded"},"FF3920220815TNWV":{"date_type":true,"embedded_date":"2022-08-15","series":"39","doc":{"strength":"own_dir","n":15,"samples":["FF3920220815TNWV定制/FF3920220815TNWV定制-研发自测记录单-20221125.xls","FF3920220815TNWV定制/库容转换说明.doc","FF3920220815TNWV定制-嵌入式软件自测报告-20221130.xlsx","FF3920220815TNWV定制-研发自测记录单-20221130.xls","FF3920220815TNWV定制修改-2023.11.7/NVR_flash_F9164-V200V2-FF3920220815TNWV-20231107.bin","FF3920220815TNWV定制修改-2023.11.7/说明.txt"]},"code":{"forms":["E1","E2/E3"],"n":1,"files":[{"p":"protocol/common/include/protocol_pro.h","l":[32],"prj":false,"ifdef":false}],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF3920220815TNWV-20231107.bin","model":"F9164-V200","date":"2022-08-15","date_raw":"20220815"},{"file":"NVR_flash_F9164-V200V2-FF3920220815TNWV-20240722.bin","model":"F9164-V200","date":"2022-08-15","date_raw":"20220815"},{"file":"NVR_flash_F9164-V200V2-FF3920220815TNWV-221130.bin","model":"F9164-V200","date":"2022-08-15","date_raw":"20220815"}],"date":"2022-08-15","date_source":"id_embedded"},"FF4220210908CRBA":{"date_type":true,"embedded_date":"2021-09-08","series":"42","doc":{"strength":"own_dir","n":36,"samples":["FF4220210908CRBA/FF4220210908CRBA 嵌入式软件自测报告V1.0.xls","FF4220210908CRBA/FF4220210908CRBA-研发自测记录单.xls","FF4220210908CRBA/FF4220210908CRBA大定制项目需求表（F9164-V200 V2）20230217.doc","FF4220210908CRBA/FF4220210908CRBA小定制项目执行表20230206V200(1).doc","FF4220210908CRBA/MCU-FNVR110-STD-v3.0.13-221129.bin","FF4220210908CRBA/MQTT.pcapng"]},"code":{"forms":["E1","E2/E3"],"n":3,"files":[{"p":"protocol/common/include/protocol_pro.h","l":[33],"prj":false,"ifdef":false},{"p":"protocol/version/FF4220210908CRBA/onenet_mqtt.c","l":[115,132],"prj":false,"ifdef":false},{"p":"protocol/version/mosquitto/mosquitto_common.c","l":[142],"prj":false,"ifdef":false}],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_FF4220210908CRBA_V1.1-20230313.bin","model":null,"date":"2021-09-08","date_raw":"20210908"},{"file":"NVR_flash_FF4220210908CRBA_V1.13-20230331.bin","model":null,"date":"2021-09-08","date_raw":"20210908"},{"file":"NVR_flash_FF4220210908CRBA_V1.15-20230412.bin","model":null,"date":"2021-09-08","date_raw":"20210908"},{"file":"NVR_flash_FF4220210908CRBA_V1.15-20230412.bin","model":null,"date":"2021-09-08","date_raw":"20210908"},{"file":"NVR_flash_FF4220210908CRBA_V1.12-20230327.bin","model":null,"date":"2021-09-08","date_raw":"20210908"}],"date":"2021-09-08","date_source":"id_embedded"},"FF4720200214K7J2":{"date_type":true,"embedded_date":"2020-02-14","series":"47","doc":{"strength":"own_dir","n":7,"samples":["WLCP14K7J2-500201-00一个月内项目的计划表.xls","WLCP14K7J2-500201-00产品需求规格说明书_V1.0.docx","WLCP14K7J2-500201-00项目变更申请单-V1.1.xls","WLCP14K7J2-500201-00项目变更记录表-V1.1.xls","WLCP14K7J2-500201-00项目已定义过程_V2.7.xls","平台信息.txt"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":"2020-02-14","date_source":"id_embedded"},"FF4720200214PYMW":{"date_type":true,"embedded_date":"2020-02-14","series":"47","doc":{"strength":"mentioned","n":1,"samples":["FF922023032905KE定制-内蒙定时报、链路报2023.7.18/FF4720200214PYMW小定制项目执行表202300626 (5).doc"]},"code":{"forms":["E2/E3"],"n":1,"files":[{"p":"protocol/version/FF62535000268D42/henan_protocol.c","l":[337],"prj":false,"ifdef":true}],"version_dir":false,"switches":[]},"model":"F9220","model_raw":["F9220"],"bins":[],"date":"2020-02-14","date_source":"id_embedded"},"FF4920210701N8EG":{"date_type":true,"embedded_date":"2021-07-01","series":"49","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3"],"n":1,"files":[{"p":"moduleDialte/dialte/lte_longsung.c","l":[257,547,642],"prj":false,"ifdef":false}],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":"2021-07-01","date_source":"id_embedded"},"FF5220201226K201":{"date_type":true,"embedded_date":"2020-12-26","series":"52","doc":{"strength":"own_dir","n":15,"samples":["FF5220201226K201定制-lcd累计流量-2023.3.6/DWIN_SET/0_DWIN_ASC.HZK","FF5220201226K201定制-lcd累计流量-2023.3.6/DWIN_SET/13TouchFile.bin","FF5220201226K201定制-lcd累计流量-2023.3.6/DWIN_SET/14ShowFile.bin","FF5220201226K201定制-lcd累计流量-2023.3.6/DWIN_SET/22_Config.bin","FF5220201226K201定制-lcd累计流量-2023.3.6/DWIN_SET/23_GB2312_DWIN80 (16x16).bin","FF5220201226K201定制-lcd累计流量-2023.3.6/DWIN_SET/29_背景图片.icl"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF5220201226K201-20230309.bin","model":"F9164-V200","date":"2020-12-26","date_raw":"20201226"}],"date":"2020-12-26","date_source":"id_embedded"},"FF5220230317VJ5J":{"date_type":true,"embedded_date":"2023-03-17","series":"52","doc":{"strength":"own_dir","n":7,"samples":["FF5220230317VJ5J定制-嵌入式软件自测报告-20230620.xlsx","FF5220230317VJ5J定制-研发自测记录单-20230620.xlsx","FF5220230317VJ5J小定制项目执行表20230606.doc","FF5220230317VJ5J技术指导文档.pdf","MCU-FNVR110-STD-v3.0.19-230608.bin","NVR_flash_V2-5220230317VJ5J-230620.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"FNVR110","model_raw":["FNVR110"],"bins":[],"date":"2023-03-17","date_source":"id_embedded"},"FF5920230614VJX8":{"date_type":true,"embedded_date":"2023-06-14","series":"59","doc":{"strength":"mentioned","n":1,"samples":["FF1420230510BE0M定制-重庆大坝/FF1420230510BE0M定制/水利RTU服务中心平台(水文)V6.1.8-FF5920230614VJX8-1.0-重庆小水库协议.zip"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":"2023-06-14","date_source":"id_embedded"},"FF62511000881BE6":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":6,"samples":["~$省小型水库雨水情测报和大坝安全监测数据接入规则20210927.docx","大坝安全检测协议-研发自测记录单.xls","大定制项目立项审批表V2.0.xlsx","定制工时统计表.xlsx","湖南省小型水库雨水情测报和大坝安全监测数据接入规则20210927.docx","遥测终端功能和参数需求_V001.docx"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF62513000283B53":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":5,"samples":["FF62513000283B53-水资上报报文转换-2023.6.30/FF62513000283B53-研发自测记录单-20230629.xls","FF62513000283B53-水资上报报文转换-2023.6.30/FF62513000283B53定制-嵌入式软件自测报告-20230629.xlsx","FF62513000283B53-水资上报报文转换-2023.6.30/FF62513000283B53小定制项目执行表20230626.doc","FF62513000283B53-水资上报报文转换-2023.6.30/MCU-FNVR110-STD-v3.0.11-230330.bin","FF62513000283B53-水资上报报文转换-2023.6.30/NVR_flash_FF62513000283B53-20230630.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"FNVR110","model_raw":["FNVR110"],"bins":[{"file":"NVR_flash_FF62513000283B53-20230630.bin","model":null,"date":"2023-06-30","date_raw":"20230630"}],"date":"2023-06-30","date_source":"bin"},"FF6251400018945C":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":1,"samples":["FF6251400018945C小定制项目执行表210629.doc"]},"code":{"forms":["E1","E2/E3","E4"],"n":7,"files":[{"p":"goaheadcgi/protocol/common/protocol_common.h","l":[20],"prj":false,"ifdef":false},{"p":"goaheadcgi/protocol/version/FF6251400018945C/yxk_formula.c","l":[45],"prj":false,"ifdef":false},{"p":"goaheadcgi/web/protocol/titlebar.asp","l":[191,214,413,483],"prj":false,"ifdef":false},{"p":"goaheadcgi/web/protocol/version/FF6251400018945C/yxk_formula.asp","l":[24],"prj":false,"ifdef":false},{"p":"goaheadcgi/web/title.asp","l":[32],"prj":false,"ifdef":false},{"p":"protocol/common/include/protocol_pro.h","l":[28],"prj":false,"ifdef":false},{"p":"protocol_version_config","l":[12,61],"prj":false,"ifdef":false}],"version_dir":true,"switches":["201"]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF625320001290A8":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":28,"samples":["202204281947/FF625320001290A8/FF625320001290A8-研发自测记录单.xls","202204281947/FF625320001290A8/FF625320001290A8小定制项目执行表20220425.doc","202204281947/FF625320001290A8/MCU_F9164-V200-FF625320001290A8-22042819.bin","202204281947/FF625320001290A8/NVR_flash_F9164_V200_FF625320001290A8-22042819.bin","202204281947/FF625320001290A8/修改说明.txt","FF625320001290A8小定制项目/DMG48270C043_03WTR_数据手册_DataSheet_.pdf"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V100","F9164-V200"],"bins":[],"date":null,"date_source":null},"FF62532000194086":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3"],"n":9,"files":[{"p":"goahead-4.1.3/web/lang/en/main.xml","l":[1451],"prj":false,"ifdef":false},{"p":"goahead-4.1.3/web/lang/en/sl_FF62532000194086.xml","l":[12],"prj":false,"ifdef":false},{"p":"goahead-4.1.3/web/lang/zhcn/main.xml","l":[1525],"prj":false,"ifdef":false},{"p":"goahead-4.1.3/web/lang/zhcn/sl_FF62532000194086.xml","l":[12],"prj":false,"ifdef":false},{"p":"goaheadcgi/web/lang/en/main.xml","l":[1286],"prj":false,"ifdef":false},{"p":"nginx/web/html/lang/en/main.xml","l":[1669],"prj":false,"ifdef":false},{"p":"nginx/web/html/lang/en/sl_FF62532000194086.xml","l":[12],"prj":false,"ifdef":false},{"p":"nginx/web/html/lang/zhcn/main.xml","l":[1677],"prj":false,"ifdef":false},{"p":"nginx/web/html/lang/zhcn/sl_FF62532000194086.xml","l":[12],"prj":false,"ifdef":false}],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF6253200019998D":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"mentioned","n":7,"samples":["2022年11月定制（FF6253200019998D）/FF6253200019998D-嵌入式软件自测报告-20221107.xls","2022年11月定制（FF6253200019998D）/MCU_NHRI_v2.3.1-22110120.bin","2022年11月定制（FF6253200019998D）/NVR_flash_NHRI_v2.4.0-22110517.bin","2022年11月定制（FF6253200019998D）/工具/NetAssist.exe","2022年11月定制（FF6253200019998D）/工具/amcktszs2.0.0.0.1442402120.exe","2022年11月定制（FF6253200019998D）/研发自测记录单-20221107.xls"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF62532000562275":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3","E4"],"n":1,"files":[{"p":"protocol_version_config","l":[8,36],"prj":false,"ifdef":false}],"version_dir":false,"switches":["001"]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF625350001591D113":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":1,"samples":["FF625350001591D113小定制项目执行表20210928.doc"]},"code":{"forms":["E2/E3"],"n":2,"files":[{"p":"hi_dvr_bs_svn/src/peripheral/RS232Send.c","l":[1],"prj":true,"ifdef":true},{"p":"hi_dvr_bs_svn/src/peripheral/RS232Send.h","l":[1],"prj":true,"ifdef":true}],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF62535000268D42":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":17,"samples":["FF62535000268D42定制-2022.9.6/FF62535000268D42-研发自测记录单-20220825.xls","FF62535000268D42定制-2022.9.6/FF62535000268D42客户定制申请表-2020.12.01.doc","FF62535000268D42定制-2022.9.6/FF62535000268D42客户定制申请表.doc","FF62535000268D42定制-2022.9.6/FF62535000268D42客户定制申请表2020-10-14.doc","FF62535000268D42定制-2022.9.6/FF62535000268D42小定制项目执行表2022.08.17.doc","FF62535000268D42定制-2022.9.6/MCU_F9164-V200V2-1.0.0-20220823.bin"]},"code":{"forms":["E1","E2/E3","E4"],"n":2,"files":[{"p":"protocol/version/FF62535000268D42/henan_protocol.c","l":[337],"prj":false,"ifdef":false},{"p":"protocol_version_config","l":[12,75],"prj":false,"ifdef":false}],"version_dir":true,"switches":["204"]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"NVR_flash_HJ-FF62535000268D42-20220905.bin","model":null,"date":"2022-09-05","date_raw":"20220905"}],"date":"2022-09-05","date_source":"bin"},"FF62535000286490":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":2,"samples":["FF62535000286490-修改湖南水文小时报问题和取消水资自报报警状态-2023.7.25/NVR_flash_F9164-V200V2-FF62535000286490-20230729.bin","FF62535000286490-修改湖南水文小时报问题和取消水资自报报警状态-2023.7.25/修改内容.txt"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF62535000286490-20230729.bin","model":"F9164-V200","date":"2023-07-29","date_raw":"20230729"}],"date":"2023-07-29","date_source":"bin"},"FF625350002868BB":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":8,"samples":["FF625350002868BB定制/FF625350002868BB-定制周报-v1.0.xls","FF625350002868BB定制/FF625350002868BB-研发自测记录单(研发填写).xls","FF625350002868BB定制/FF625350002868BB大定制项目立项审批表0303(1).xlsx","FF625350002868BB定制/FF625350002868BB定制计划表-V1.0.xls","FF625350002868BB定制/MCU_V5.0.5-20211027.bin","FF625350002868BB定制/NVR_flash_FF625350002868BB-22032913.bin"]},"code":{"forms":["E2/E3","E4"],"n":6,"files":[{"p":"goaheadcgi/protocol/common/protocol_version.h","l":[6],"prj":false,"ifdef":true},{"p":"goaheadcgi/protocol/hj/hj_device.h","l":[4],"prj":false,"ifdef":true},{"p":"goaheadcgi/web/login.asp","l":[57],"prj":false,"ifdef":false},{"p":"hi_dvr_bs_svn/include/SysConfig.h","l":[300,401],"prj":false,"ifdef":true},{"p":"protocol/common/include/protocol_version.h","l":[12],"prj":false,"ifdef":true},{"p":"protocol_version_config","l":[14,18,20],"prj":false,"ifdef":false}],"version_dir":false,"switches":["302","501","601"]},"model":null,"model_raw":[],"bins":[{"file":"NVR_flash_FF625350002868BB-22032913.bin","model":null,"date":"2022-03-29","date_raw":"22032913"}],"date":"2022-03-29","date_source":"bin"},"FF62535000525319":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":5,"samples":["FF62535000525319定制-嵌入式软件自测报告-20221206.xlsx","FF62535000525319定制-研发自测记录单-20221206.xls","FF62535000525319小定制项目执行表221128(1).doc","MCU-FNVR110-STD-v3.0.5-20220721.bin","NVR_flash_F9164-V200V2-FF62535000525319-20221213.bin"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF62535000525319-20221213.bin","model":"F9164-V200","date":"2022-12-13","date_raw":"20221213"}],"date":"2022-12-13","date_source":"bin"},"FF625350007001DO":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":20,"samples":["F9164-V200-FF625350007001DO定制/DWIN_SET.zip","F9164-V200-FF625350007001DO定制/F9164-V200-FF625350007001D-嵌入式软件自测报告-20221220.xlsx","F9164-V200-FF625350007001DO定制/F9164-V200-FF625350007001D0定制-研发自测记录单-20221220.xls","F9164-V200-FF625350007001DO定制/MCU-F9164_V200-v5.2.0-22042415 (2).bin","F9164-V200-FF625350007001DO定制/NVR_flash_F9164-v200-FF625350007001DO-23020911.bin","F9164-V200V2-FF625350007001DO-移植FF6253500075433E-2024.3.15/FF625350007001DO-研发自测记录单-20240315.xls"]},"code":{"forms":["E1","E2/E3"],"n":2,"files":[{"p":"protocol/version/FF625350007001DO/DGUS_uartLcd_FF625350007001DO.c","l":[4,219,251],"prj":false,"ifdef":false},{"p":"protocol/version/FF625350007001DO/DGUS_uartLcd_FF625350007001DO.h","l":[1,2],"prj":false,"ifdef":false}],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-v200-FF625350007001DO-23020911.bin","model":"F9164-V200","date":"2023-02-09","date_raw":"23020911"},{"file":"NVR_flash_F9164-V200V2-FF625350007001DO-20240327.bin","model":"F9164-V200","date":"2024-03-27","date_raw":"20240327"},{"file":"NVR_flash_F9164-V200V2-FF625350007001DO-20230209.bin","model":"F9164-V200","date":"2023-02-09","date_raw":"20230209"}],"date":"2024-03-27","date_source":"bin"},"FF6253500075433E":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":16,"samples":["F9164-V200V2-FF625350007001DO-移植FF6253500075433E-2024.3.15/FF625350007001DO-研发自测记录单-20240315.xls","F9164-V200V2-FF625350007001DO-移植FF6253500075433E-2024.3.15/FF625350007001DO定制-嵌入式软件自测报告-20240315.xlsx","F9164-V200V2-FF625350007001DO-移植FF6253500075433E-2024.3.15/FF6253500075433E小定制项目执行表240306（led版本增加量水堰公式）.doc","F9164-V200V2-FF625350007001DO-移植FF6253500075433E-2024.3.15/MCU-FNVR110-STD-v3.0.21-240205.bin","F9164-V200V2-FF625350007001DO-移植FF6253500075433E-2024.3.15/NVR_flash_F9164-V200V2-FF625350007001DO-20240327.bin","F9164-V200V2-FF625350007001DO-移植FF6253500075433E-2024.3.15/说明文档-2024.3.15.docx"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_FF6253500075433E-20220919.bin","model":null,"date":"2022-09-19","date_raw":"20220919"}],"date":"2022-09-19","date_source":"bin"},"FF625350007686EB":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":6,"samples":["FF625350007686EB定制-嵌入式软件自测报告-20221026.xlsx","FF625350007686EB定制-研发自测记录单-20221026.xlsx","FF625350007686EB小定制项目执行表221020.doc","MCU-FNVR110-STD-v3.0.5-20220721.bin","NVR_flash_F9164-V200V2-FF625350007686EB-20221026.bin","~$FF625350007686EB定制-研发自测记录单-20221025.xls"]},"code":{"forms":["E1","E2/E3","E4"],"n":3,"files":[{"p":"goaheadcgi/web/login.asp","l":[54,55],"prj":false,"ifdef":false},{"p":"goaheadcgi/web/title.asp","l":[35],"prj":false,"ifdef":false},{"p":"protocol_version_config","l":[14,86],"prj":false,"ifdef":false}],"version_dir":true,"switches":["301"]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF625350007686EB-20221026.bin","model":"F9164-V200","date":"2022-10-26","date_raw":"20221026"}],"date":"2022-10-26","date_source":"bin"},"FF625360001210C5":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":3,"samples":["FF625360001210C5小定制项目执行表220322.doc","NVR_flash_FF625360001210C5-22032515.bin","NVR_flash_FF625360001210C5-22032517.bin"]},"code":{"forms":["E2/E3","E4"],"n":1,"files":[{"p":"protocol_version_config","l":[12,71],"prj":false,"ifdef":false}],"version_dir":false,"switches":["203"]},"model":null,"model_raw":[],"bins":[{"file":"NVR_flash_FF625360001210C5-22032515.bin","model":null,"date":"2022-03-25","date_raw":"22032515"},{"file":"NVR_flash_FF625360001210C5-22032517.bin","model":null,"date":"2022-03-25","date_raw":"22032517"}],"date":"2022-03-25","date_source":"bin"},"FF62536000709A68":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":40,"samples":["FF62536000709A68定制-mqtt导出v200版本-2023.11.2/FF62536000709A68-研发自测记录单-20231102.xlsx","FF62536000709A68定制-mqtt导出v200版本-2023.11.2/FF62536000709A68定制-嵌入式软件自测报告-20231102.xlsx","FF62536000709A68定制-mqtt导出v200版本-2023.11.2/FF62536000709A68小定制项目执行表231023（定制移植）.doc","FF62536000709A68定制-mqtt导出v200版本-2023.11.2/MCU-FNVR100-STD-v5.2.3-230625.bin","FF62536000709A68定制-mqtt导出v200版本-2023.11.2/NVR_flash_FF62536000709A68-23111511.bin","FF62536000709A68定制-mqtt导出v200版本-2023.11.2/mqtt数据导出说明文档2023.10.20.doc"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR100","FNVR110"],"bins":[{"file":"NVR_flash_FF62536000709A68-23111511.bin","model":null,"date":"2023-11-15","date_raw":"23111511"},{"file":"NVR_flash_F9164-V200V2_FF62536000709A68-20230428.bin","model":"F9164-V200","date":"2023-04-28","date_raw":"20230428"},{"file":"NVR_flash_F9164-V200V2-FF62536000709A68-20231020.bin","model":"F9164-V200","date":"2023-10-20","date_raw":"20231020"},{"file":"NVR_flash_V200V2-FF62536000709A68-240726.bin","model":null,"date":"2024-07-26","date_raw":"240726"},{"file":"NVR_flash_F9164-V200-FF62536000709A68-SZ-v1.2-21092209.bin","model":"F9164-V200","date":"2021-09-22","date_raw":"21092209"},{"file":"NVR_flash_F9164-v200-FF62536000709A68-24071614.bin","model":"F9164-V200","date":"2024-07-16","date_raw":"24071614"}],"date":"2024-07-26","date_source":"bin"},"FF625360007644FD":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":10,"samples":["FF625360007644FD-研发自测记录单(NVR).xls","FF625360007644FD小定制项目执行表.doc","FF625360007644FD小定制项目执行表2022-4-12.doc","NVR_flash_F9164-V200-FF625360007644FD-v2.0-21082417.bin","nvr抓包工具/nvr抓包/rtsp.pcap","nvr抓包工具/nvr抓包/tcpdump"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"NVR_flash_F9164-V200-FF625360007644FD-v2.0-21082417.bin","model":"F9164-V200","date":"2021-08-24","date_raw":"21082417"}],"date":"2021-08-24","date_source":"bin"},"FF62537000580C45":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":182,"samples":["2022.3.18-FF62537000580C45定制/FF62537000580C45-输电线路综合在线监测装置项目需求规格说明书20220316.doc","2022.3.18-FF62537000580C45定制/FF62537000580C45大定制项目立项审批表.xlsx","2022.3.18-FF62537000580C45定制/FF62537000580C45大定制项目立项审批表.zip","2022.3.18-FF62537000580C45定制/FF62537000580C45项目变更/Nvram参数.docx","2022.3.18-FF62537000580C45定制/FF62537000580C45项目变更/rootfs_app.tar","2022.3.18-FF62537000580C45定制/FF62537000580C45项目变更/rootfs_app_dl_2022_5_16.tar.gz"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF62541000104AEF":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF62542000116AAB":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":9,"samples":["FF62542000116AAB-SL.rar","FF62542000116AAB小定制项目执行表20210727.doc","FF62542000116AAB流量下发确认83H.xlsx","NVR_flash_F9164-V200-FF62542000116AAB-21052517.bin","NVR_flash_F9164-V200-FF62542000116AAB-SL-21080314.bin","ff62542000116aab-20210727研发自测记录单(研发填写).xls"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"NVR_flash_F9164-V200-FF62542000116AAB-21052517.bin","model":"F9164-V200","date":"2021-05-25","date_raw":"21052517"},{"file":"NVR_flash_F9164-V200-FF62542000116AAB-SL-21080314.bin","model":"F9164-V200","date":"2021-08-03","date_raw":"21080314"}],"date":"2021-08-03","date_source":"bin"},"FF62542000156E90":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"mentioned","n":2,"samples":["FF62542000156E90-FF8820200316WDIA--增加自定义命令采集间隔-2023.12.26/NVR_flash_F9164-V200V2-FF8820200316WDIA-20231227.bin","FF62542000156E90-FF8820200316WDIA--增加自定义命令采集间隔-2023.12.26/刷子自定义指令说明.doc"]},"code":{"forms":["E1","E2/E3"],"n":1,"files":[{"p":"protocol/common/include/protocol_pro.h","l":[30],"prj":false,"ifdef":false}],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[],"date":null,"date_source":null},"FF62543000182A55":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":85,"samples":["DA100-000182A55-扩展60通道-2024.6.24/DA100-000182A55-研发自测记录单-20240617.xls","DA100-000182A55-扩展60通道-2024.6.24/DA100-000182A55定制-嵌入式软件自测报告-20240617.xlsx","DA100-000182A55-扩展60通道-2024.6.24/FF62543000182A55--小定制项目执行表20240606-增加通道数.doc","DA100-000182A55-扩展60通道-2024.6.24/MCU-F9164-DA100-v3.0.1-24040617.bin","DA100-000182A55-扩展60通道-2024.6.24/NVR_flash_F9164-DA100-A55-20240624.bin","DA100-000182A55-扩展60通道-2024.6.24/gnss功能用户使用说明-2024.4.1.docx"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164","model_raw":["F9164","F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_FF62543000182A55-LED-20240511.bin","model":null,"date":"2024-05-11","date_raw":"20240511"},{"file":"NVR_flash_FF62543000182A55_LED-20231114.bin","model":null,"date":"2023-11-14","date_raw":"20231114"},{"file":"NVR_flash_FF62543000182A55-LED-20231205.bin","model":null,"date":"2023-12-05","date_raw":"20231205"},{"file":"NVR_flash_F9164-V200V2-FF62543000182A55-N-20230427.bin","model":"F9164-V200","date":"2023-04-27","date_raw":"20230427"},{"file":"NVR_flash_F9164-V200V2-FF62543000182A55-N-20230508.bin","model":"F9164-V200","date":"2023-05-08","date_raw":"20230508"},{"file":"NVR_flash_FF62543000182A55-20231124.bin","model":null,"date":"2023-11-24","date_raw":"20231124"},{"file":"NVR_flash_FF62543000182A55-20231130(1).bin","model":null,"date":"2023-11-30","date_raw":"20231130"},{"file":"NVR_flash_V2-FF62543000182A55-231106.bin","model":null,"date":"2023-11-06","date_raw":"231106"}],"date":"2024-05-11","date_source":"bin"},"FF6254300019188B":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":6,"samples":["20231030/FF6254300019188B定制-嵌入式软件自测报告-20231030.xlsx","20231030/MCU-FNVR110-hndam-v3.0.15-231026.bin","20231030/NVR_flash_V2-FF62543000182A55-231106.bin","20231030/华为摄像头支持.pdf","20231030/定制号-研发自测记录单(NVR).xls","F9164-V200V2-FF6254300019188B-20231106.zip"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"FNVR110","model_raw":["F9164-V200","FNVR110"],"bins":[],"date":null,"date_source":null},"FF62543001224CDA":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":6,"samples":["FF62543001224CDA定制-机组限制-20250317/FF62543001224CDA-嵌入式软件自测报告-20250317.xlsx","FF62543001224CDA定制-机组限制-20250317/FF62543001224CDA-研发自测记录单-20250317.xls","FF62543001224CDA定制-机组限制-20250317/FF62543001224CDA小定制项目执行表250311（机组流量） (1).doc","FF62543001224CDA定制-机组限制-20250317/MCU-FNVR100-STD-v1.9.6-20230627.bin","FF62543001224CDA定制-机组限制-20250317/NVR_flash_SZ-FF62543001224CDA-25032118.bin","FF62543001224CDA小定制项目执行表210823.doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"FNVR100","model_raw":["FNVR100"],"bins":[{"file":"NVR_flash_SZ-FF62543001224CDA-25032118.bin","model":null,"date":"2025-03-21","date_raw":"25032118"}],"date":"2025-03-21","date_source":"bin"},"FF6254400010201E":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":1,"samples":["FF6254400010201E小定制项目执行表210906.doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF62544000174F99":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":8,"samples":["FF62544000174F99-嵌入式软件自测报告-20220913.xls","FF62544000174F99-研发自测记录单-20220913.xls","FF62544000174F99小定制项目执行表-2022-08-03.doc","MCU-F9164-V300-hndam-v0.2.0-220908.bin","NVR_flash_F9164-V200V2-hndam-V1.5-20220913.bin","logfile.txt"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V300","model_raw":["F9164-V200","F9164-V300"],"bins":[],"date":null,"date_source":null},"FF62544000181D15":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":29,"samples":["FF62544000181D15定制-三角堰-2022.11.23/FF62544000181D15定制-嵌入式软件自测报告-20221123.xlsx","FF62544000181D15定制-三角堰-2022.11.23/FF62544000181D15定制-研发自测记录单-20221123.xls","FF62544000181D15定制-三角堰-2022.11.23/FF62544000181D15小定制项目执行表-2022-11-07 (1).doc","FF62544000181D15定制-三角堰-2022.11.23/MCU-FNVR110-STD-v3.0.5-20220721.bin","FF62544000181D15定制-三角堰-2022.11.23/NVR_flash_F9164-V200V2-FF62544000181D15-20221123.bin","FF62544000181D15定制-内蒙水库-2022.11.30/FF62544000181D15定制-嵌入式软件自测报告-20221130.xlsx"]},"code":{"forms":["E1","E2/E3"],"n":2,"files":[{"p":"protocol/version/FF62544000181D15/triangularweir_common.c","l":[13],"prj":false,"ifdef":false},{"p":"protocol/version/FF62544000181D15/triangularweir_common.h","l":[10],"prj":false,"ifdef":false}],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF62544000181D15-20221123.bin","model":"F9164-V200","date":"2022-11-23","date_raw":"20221123"},{"file":"NVR_flash_F9164-V200V2-FF62544000181D15-20221207.bin","model":"F9164-V200","date":"2022-12-07","date_raw":"20221207"},{"file":"NVR_flash_F9164-V200V2-FF62544000181D15-20230214.bin","model":"F9164-V200","date":"2023-02-14","date_raw":"20230214"},{"file":"NVR_flash_FF62544000181D15-20230605.bin","model":null,"date":"2023-06-05","date_raw":"20230605"},{"file":"NVR_flash_FF62544000181D15-20230630.bin","model":null,"date":"2023-06-30","date_raw":"20230630"},{"file":"NVR_flash_F9164-V200V2_FF62544000181D15-20230427.bin","model":"F9164-V200","date":"2023-04-27","date_raw":"20230427"}],"date":"2023-06-30","date_source":"bin"},"FF625440003032CF":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":5,"samples":["FF625440003032CF定制-修改定时报4个因子-20230706/FF625440003032CF定制-小定制项目执行表20230630.doc","FF625440003032CF定制-修改定时报4个因子-20230706/FF625440003032CF定制-嵌入式软件自测报告-20230706.xlsx","FF625440003032CF定制-修改定时报4个因子-20230706/FF625440003032CF定制-研发自测记录单-20230706.xls","FF625440003032CF定制-修改定时报4个因子-20230706/MCU-FNVR110-STD-v3.0.11-230330.bin","FF625440003032CF定制-修改定时报4个因子-20230706/NVR_flash_F9164-V200V2-FF625440003032CF-20230710.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF625440003032CF-20230710.bin","model":"F9164-V200","date":"2023-07-10","date_raw":"20230710"}],"date":"2023-07-10","date_source":"bin"},"FF625440003356D7":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":7,"samples":["FF625440003356D7 技术指导说明文档.doc","FF625440003356D7-研发自测记录单-20230415.xlsx","FF625440003356D7大定制项目需求新增或变更表（F9164-V200 V2）20230412.doc","FF625440003356D7大定制项目需求表（F9164-V200 V2）20230225.doc","NVR_flash_F9164-V200V2-FF625440003356D7-230415.bin","嵌入式软件自测报告V1.0.xls"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF625440003356D7-230415.bin","model":"F9164-V200","date":"2023-04-15","date_raw":"230415"}],"date":"2023-04-15","date_source":"bin"},"FF62544000415B63":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":13,"samples":["2020071688_1_2_20220218161420_20220218161509.mp4","2022.4-FF62544000415B63小定制项目/DWIN_SET.zip","2022.4-FF62544000415B63小定制项目/F9164-v200.zip","2022.4-FF62544000415B63小定制项目/FF62544000415B63小定制-研发自测记录单(研发填写).xls","2022.4-FF62544000415B63小定制项目/FF62544000415B63小定制项目执行表-22.04.07.doc","2022.4-FF62544000415B63小定制项目/NVR_flash_F9164-v200-FF62544000415B63-22041317.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"NVR_flash_F9164-v200-FF62544000415B63-22041317.bin","model":"F9164-V200","date":"2022-04-13","date_raw":"22041317"},{"file":"NVR_flash_FF62544000415B63-22021816.bin","model":null,"date":"2022-02-18","date_raw":"22021816"}],"date":"2022-04-13","date_source":"bin"},"FF62545000160295":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":17,"samples":["2023.2.21修改报文上报格式并添加定时报和均匀时段报开关/NVR_flash_F9164-V200V2_FF62545000160295-20230221.bin","2023.2.21修改报文上报格式并添加定时报和均匀时段报开关/渗压FF62545000160295定制修改说明.doc","485接RTU协议(1).doc","FF62545000160295定制-命令改为0102、添加渗流1-2-2023.3.10/MCU-F9164-V200v2-FF62545000160295-230320.bin","FF62545000160295定制-命令改为0102、添加渗流1-2-2023.3.10/NVR_flash_F9164-V200V2_FF62545000160295-20230322(1).bin","FF62545000160295定制-嵌入式软件自测报告-20221107.xlsx"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2_FF62545000160295-20230221.bin","model":"F9164-V200","date":"2023-02-21","date_raw":"20230221"},{"file":"MCU-F9164-V200v2-FF62545000160295-230320.bin","model":"F9164-V200","date":"2023-03-20","date_raw":"230320"},{"file":"NVR_flash_F9164-V200V2_FF62545000160295-20230322(1).bin","model":"F9164-V200","date":"2023-03-22","date_raw":"20230322"},{"file":"NVR_flash_F9164-V200V2_FF62545000160295-20230414.bin","model":"F9164-V200","date":"2023-04-14","date_raw":"20230414"},{"file":"MCU-F9164-V200v2-FF62545000160295-230704.bin","model":"F9164-V200","date":"2023-07-04","date_raw":"230704"},{"file":"NVR_flash_F9164-V200V2-FF62545000160295-20230704.bin","model":"F9164-V200","date":"2023-07-04","date_raw":"20230704"},{"file":"NVR_flash_F9164-V200V2-FF62545000160295-20221114.bin","model":"F9164-V200","date":"2022-11-14","date_raw":"20221114"}],"date":"2023-07-04","date_source":"bin"},"FF6254600085838F":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":4,"samples":["FF6254600085838F-研发自测记录单(研发填写).xls","FF6254600085838F小定制项目执行表20210714.doc","NVR_flash_F9164-V200-FF6254600085838F-21072312.bin","FF6254600085838F小定制项目执行表20210604(3).doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"NVR_flash_F9164-V200-FF6254600085838F-21072312.bin","model":"F9164-V200","date":"2021-07-23","date_raw":"21072312"}],"date":"2021-07-23","date_source":"bin"},"FF62550000567BB2":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":16,"samples":["三次定制/FF62550000567BB2-研发自测记录单(研发填写).xlsx","三次定制/FF62550000567BB2大客户定制产品需求规格说明书_V1.0(产品部).docx","三次定制/FF62550000567BB2定制-嵌入式软件自测报告-20221202.xlsx","三次定制/MCU-FNVR110-STD-v3.0.12-221122.bin","三次定制/NVR_flash_F9164-V200V2-FF62550000567BB2-221202.bin","三次定制/dvr_modbus.doc"]},"code":{"forms":["E2/E3"],"n":7,"files":[{"p":"goahead-4.1.3/web/html/configuration.html","l":[590,592],"prj":false,"ifdef":false},{"p":"nginx/web/html/html/page/alarmsetting_FF62550000567BB2.html","l":[30,31],"prj":false,"ifdef":false},{"p":"nginx/web/html/js/mobile/configuration.js","l":[128],"prj":false,"ifdef":false},{"p":"nginx/web/html/js/mobile/page/alarmsetting_FF62550000567BB2.js","l":[1],"prj":false,"ifdef":false},{"p":"nginx/web/html/js/pc/configuration.js","l":[616,620],"prj":false,"ifdef":false},{"p":"nginx/web/html/js/pc/page/alarmsetting_FF62550000567BB2.js","l":[1,9],"prj":false,"ifdef":false},{"p":"nginx/web/html/m/html/page/alarmsetting_FF62550000567BB2.html","l":[19],"prj":false,"ifdef":false}],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF62550000567BB2-221202.bin","model":"F9164-V200","date":"2022-12-02","date_raw":"221202"},{"file":"NVR_flash_F-NVR100-FF62550000567BB2-v2.0-21070609.bin","model":null,"date":"2021-07-06","date_raw":"21070609"},{"file":"NVR_flash_F-NVR100-FF62550000567BB2-v1.2-21032513.bin","model":null,"date":"2021-03-25","date_raw":"21032513"}],"date":"2022-12-02","date_source":"bin"},"FF625520001128F2":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":4,"samples":["FF625520001128F2-研发自测记录单(NVR).xls","FF625520001128F2小定制项目执行表20210825.doc","MCU-FNVR100-STD-v1.8.8-20210828.bin","NVR_flash_F9164-V200-FF625520001128F2-21082817.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR100"],"bins":[],"date":null,"date_source":null},"FF6255200013926E":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3"],"n":3,"files":[{"p":"goahead-4.1.3/cgi/src/information/versioncgi.c","l":[17],"prj":false,"ifdef":false},{"p":"goaheadcgi/cgi/src/information/versioncgi.c","l":[17],"prj":false,"ifdef":false},{"p":"nginx/cgi/src/information/versioncgi.c","l":[17],"prj":false,"ifdef":false}],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF625530025773AC":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":33,"samples":["2022.9.27-FF625530025773AC定制/FF625530025773AC--小定制项目执行表20220916.doc","2022.9.27-FF625530025773AC定制/FF625530025773AC定制-嵌入式软件自测报告-20220926.xlsx","2022.9.27-FF625530025773AC定制/FF625530025773AC定制-研发自测记录单-20220926.xls","2022.9.27-FF625530025773AC定制/MCU-FNVR110-STD-v3.0.5-20220721.bin","2022.9.27-FF625530025773AC定制/NVR_flash_F9164-V200V2-FF625530025773AC-20220927.bin","FF625530025773AC--小定制项目执行表20220216(1) (4).doc"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF625530025773AC-20220927.bin","model":"F9164-V200","date":"2022-09-27","date_raw":"20220927"},{"file":"NVR_flash_F9164-V200V2-FF625530025773AC-20231215.bin","model":"F9164-V200","date":"2023-12-15","date_raw":"20231215"},{"file":"NVR_flash_V2-FF625530025773AC-231013.bin","model":null,"date":"2023-10-13","date_raw":"231013"},{"file":"NVR_flash_F9164-V200V2-FF625530025773AC-20230802.bin","model":"F9164-V200","date":"2023-08-02","date_raw":"20230802"},{"file":"NVR_flash_F9164-V200V2-FF625530025773AC-20221213.bin","model":"F9164-V200","date":"2022-12-13","date_raw":"20221213"},{"file":"NVR_flash_F9164-v200-FF625530025773AC-22033111.bin","model":"F9164-V200","date":"2022-03-31","date_raw":"22033111"}],"date":"2023-12-15","date_source":"bin"},"FF62565000146392":{"date_type":false,"embedded_date":null,"series":"62","doc":{"strength":"own_dir","n":9,"samples":["FF62565000146392-小定制项目执行表21.doc","FF62565000146392-研发自测记录单(研发填写).xls","FF62565000146392定制-继电器状态存储-2023.2.13/FF62565000146392定制-嵌入式软件自测报告-20230217.xlsx","FF62565000146392定制-继电器状态存储-2023.2.13/FF62565000146392定制-研发自测记录单-20230217.xls","FF62565000146392定制-继电器状态存储-2023.2.13/FF62565000146392小定制项目执行表-2023.02.08.doc","FF62565000146392定制-继电器状态存储-2023.2.13/MCU-FNVR110-STD-v3.0.12-221122.bin"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2_FF62565000146392-20230309.bin","model":"F9164-V200","date":"2023-03-09","date_raw":"20230309"},{"file":"NVR_flash_F9164-V200-FF62565000146392-v0.3-21050817.bin","model":"F9164-V200","date":"2021-05-08","date_raw":"21050817"}],"date":"2023-03-09","date_source":"bin"},"FF6320211210KZGJ":{"date_type":true,"embedded_date":"2021-12-10","series":"63","doc":{"strength":"own_dir","n":1,"samples":["FF6320211210KZGJ F-NVR100定制20211225.doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":"2021-12-10","date_source":"id_embedded"},"FF6420231221IPN3":{"date_type":true,"embedded_date":"2023-12-21","series":"64","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3","E4"],"n":13,"files":[{"p":"NVR_UI/nvr100-200/qt_init/algo_task/algoTask.c","l":[226,1138,5031,5125,5312,5334,5518,5534,5551,5579,5592],"prj":false,"ifdef":true},{"p":"NVR_UI/nvr100-200/qt_init/common/qt_msg.c","l":[628],"prj":false,"ifdef":true},{"p":"NVR_UI/nvr100-200/qt_init/hifb_init.c","l":[1715,2756],"prj":false,"ifdef":true},{"p":"handle_alarm/handle_alarm.c","l":[572,679],"prj":false,"ifdef":true},{"p":"nginx/cgi/src/config/algocfgcgi.c","l":[53,472,623,1177,1281,1695],"prj":false,"ifdef":true},{"p":"nginx/web/html/common_js/algofence.js","l":[158,690],"prj":false,"ifdef":false},{"p":"nginx/web/html/common_js/algosetting.js","l":[15],"prj":false,"ifdef":false},{"p":"nginx/web/html/common_js/algosetting_sub.js","l":[198,226,322,538],"prj":false,"ifdef":false},{"p":"nginx/web/html/html/page/algoalarm.html","l":[490],"prj":false,"ifdef":false},{"p":"nginx/web/html/html/page/algosetting_sub.html","l":[1007,1008,1040,1170],"prj":false,"ifdef":false},{"p":"nginx/web/html/js/mobile/page/algoalarm.js","l":[69],"prj":false,"ifdef":false},{"p":"nginx/web/html/js/mobile/page/algosetting_sub.js","l":[67,193,259,417,560],"prj":false,"ifdef":false},{"p":"protocol_version_config","l":[133],"prj":false,"ifdef":false}],"version_dir":false,"switches":["101"]},"model":null,"model_raw":[],"bins":[],"date":"2023-12-21","date_source":"id_embedded"},"FF8120220406SMH9":{"date_type":true,"embedded_date":"2022-04-06","series":"81","doc":{"strength":"own_dir","n":8,"samples":["2023.2.20修改标识符为0202/MCU-F9164-V200v2-FF8120220406SMH9-230220.bin","2023.2.20修改标识符为0202/NVR_flash_F9164-V200V2_FF8120220406SMH9-20230220.bin","FF8120220406SMH9-嵌入式软件自测报告-20220824.xlsx","FF8120220406SMH9-研发自测记录单-20220824.xls","FF8120220406SMH9小定制项目执行表20220815 (1).doc","FF8120220406SMH9小定制项目执行表20220815.doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200"],"bins":[{"file":"MCU-F9164-V200v2-FF8120220406SMH9-230220.bin","model":"F9164-V200","date":"2022-04-06","date_raw":"20220406"},{"file":"NVR_flash_F9164-V200V2_FF8120220406SMH9-20230220.bin","model":"F9164-V200","date":"2022-04-06","date_raw":"20220406"},{"file":"MCU-FNVRV200V2-FF8120220406SMH9-20220901.bin","model":null,"date":"2022-04-06","date_raw":"20220406"},{"file":"NVR_flash_FF8120220406SMH9-20220906.bin","model":null,"date":"2022-04-06","date_raw":"20220406"}],"date":"2022-04-06","date_source":"id_embedded"},"FF82100000017B26":{"date_type":false,"embedded_date":null,"series":"82","doc":{"strength":"own_dir","n":3,"samples":["FF82100000017B26-研发自测记录单(研发填写).xls","NVR_flash_F-NVR200-FF82100000017B26-v1.0-20210319.bin","马来西亚FF82100000017B26-小定制项目执行表-20200315 .doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[{"file":"NVR_flash_F-NVR200-FF82100000017B26-v1.0-20210319.bin","model":null,"date":"2021-03-19","date_raw":"20210319"}],"date":"2021-03-19","date_source":"bin"},"FF86200000091C18":{"date_type":true,"embedded_date":null,"series":"86","doc":{"strength":"none","n":0,"samples":[]},"code":{"forms":["E2/E3"],"n":1,"files":[{"p":"goaheadcgi/information/usb_export.h","l":[1,2],"prj":false,"ifdef":false}],"version_dir":false,"switches":[]},"model":null,"model_raw":[],"bins":[],"date":null,"date_source":null},"FF8720220310W8BG":{"date_type":true,"embedded_date":"2022-03-10","series":"87","doc":{"strength":"own_dir","n":6,"samples":["2023.1.31-水资双流量上报/FF8720220310W8BG定制-嵌入式软件自测报告-20230201.xlsx","2023.1.31-水资双流量上报/FF8720220310W8BG定制-研发自测记录单-20230201.xls","2023.1.31-水资双流量上报/FF8720220310W8BG小定制项目执行表20230110.doc","2023.1.31-水资双流量上报/MCU-FNVR110-STD-v3.0.12-221122.bin","2023.1.31-水资双流量上报/NVR_flash_F9164-V200V2-FF8720220310W8BG-20230206.bin","2023.1.31-水资双流量上报/说明文档.doc"]},"code":{"forms":["E1"],"n":0,"files":[],"version_dir":true,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF8720220310W8BG-20230206.bin","model":"F9164-V200","date":"2022-03-10","date_raw":"20220310"}],"date":"2022-03-10","date_source":"id_embedded"},"FF8820200316WDIA":{"date_type":true,"embedded_date":"2020-03-16","series":"88","doc":{"strength":"own_dir","n":9,"samples":["FF62542000156E90-FF8820200316WDIA--增加自定义命令采集间隔-2023.12.26/NVR_flash_F9164-V200V2-FF8820200316WDIA-20231227.bin","FF62542000156E90-FF8820200316WDIA--增加自定义命令采集间隔-2023.12.26/刷子自定义指令说明.doc","FF8820200316WDIA定制-平台对接控制水泵采样循环间隔和合并水质判断/NVR_flash_F9164-V200V2_FF8820200316WDIA-20230321.bin","FF8820200316WDIA定制-添加自定义上报-2023.2.22/FF8820200316WDIA定制-嵌入式软件自测报告-20230223.xlsx","FF8820200316WDIA定制-添加自定义上报-2023.2.22/FF8820200316WDIA定制-研发自测记录单-20230223.xls","FF8820200316WDIA定制-添加自定义上报-2023.2.22/FF8820200316WDIA小定制项目执行表20230209.doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9164-V200","model_raw":["F9164-V200","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF8820200316WDIA-20231227.bin","model":"F9164-V200","date":"2020-03-16","date_raw":"20200316"},{"file":"NVR_flash_F9164-V200V2_FF8820200316WDIA-20230321.bin","model":"F9164-V200","date":"2020-03-16","date_raw":"20200316"},{"file":"NVR_flash_F9164-V200V2_FF8820200316WDIA-20230223.bin","model":"F9164-V200","date":"2020-03-16","date_raw":"20200316"}],"date":"2020-03-16","date_source":"id_embedded"},"FF9020220113T007":{"date_type":true,"embedded_date":"2022-01-13","series":"90","doc":{"strength":"own_dir","n":3,"samples":["FF-PMO-QR-003 小定制项目执行表 1.0-FF9020220113T007.doc","定制工时统计表.xlsx","水资源协议变更及数据通信流程(1)(1).doc"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9020","model_raw":["F9020"],"bins":[],"date":"2022-01-13","date_source":"id_embedded"},"FF922023032905KE":{"date_type":true,"embedded_date":"2023-03-29","series":"92","doc":{"strength":"own_dir","n":27,"samples":["FF922023032905KE定制-v200v2-内蒙定时报、链路报2023.8.7/FF922023032905KE-研发自测记录单-20230807.xls","FF922023032905KE定制-v200v2-内蒙定时报、链路报2023.8.7/FF922023032905KE定制-嵌入式软件自测报告-20230807.xlsx","FF922023032905KE定制-v200v2-内蒙定时报、链路报2023.8.7/FF922023032905KE小定制项目执行表20230802.doc","FF922023032905KE定制-v200v2-内蒙定时报、链路报2023.8.7/GB2260中华人民共和国行政区划代码.pdf","FF922023032905KE定制-v200v2-内蒙定时报、链路报2023.8.7/MCU-FNVR110-STD-v3.0.11-230330.bin","FF922023032905KE定制-v200v2-内蒙定时报、链路报2023.8.7/NVR_flash_F9164-V200V2-FF922023032905KE-20230807.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9220","model_raw":["F9164-V200","F9220","FNVR100","FNVR110"],"bins":[{"file":"NVR_flash_F9164-V200V2-FF922023032905KE-20230807.bin","model":"F9164-V200","date":"2023-03-29","date_raw":"20230329"},{"file":"NVR_flash_SL-FF922023032905KE-23072517.bin","model":null,"date":"2023-03-29","date_raw":"20230329"}],"date":"2023-03-29","date_source":"id_embedded"},"FF9320230828FQDM":{"date_type":true,"embedded_date":"2023-08-28","series":"93","doc":{"strength":"own_dir","n":8,"samples":["FFFF9320230828FQDM -20231220.zip","FFFF9320230828FQDM 大定制项目需求表（F9164-V200 V2）20230215.doc","FFFF9320230828FQDM技术指导文档-2023.12.19.docx","FFFF9320230828FQDM版本-嵌入式软件自测报告-20231220.xlsx","FFFF9320230828FQDM版本-研发自测记录单-20231218.xlsx","MCU-FNVR110-STD-v3.0.17-230915.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9320","model_raw":["F9164-V200","F9320","FNVR110"],"bins":[],"date":"2023-08-28","date_source":"id_embedded"},"FF94202203265E8XB":{"date_type":false,"embedded_date":null,"series":"94","doc":{"strength":"own_dir","n":5,"samples":["FF94202203265E8XB定制-嵌入式软件自测报告-20230609.xlsx","FF94202203265E8XB定制-研发自测记录单-20230609.xlsx","FF94202203265E8XB技术指导书.pdf","MCU-FNVR110-STD-v3.0.19-230608.bin","NVR_flash_94202203265E8XB-1-230609.bin"]},"code":{"forms":[],"n":0,"files":[],"version_dir":false,"switches":[]},"model":"F9420","model_raw":["F9420","FNVR110"],"bins":[],"date":null,"date_source":null}}}</script>
+<script>
+(function(){
+  "use strict";
+  var DATA = JSON.parse(document.getElementById("ledger-data").textContent);
+  var IDS = DATA.ids, S = DATA.summary, N = S.total;
+  var ALL = Object.keys(IDS).sort();
+  var ST = {
+    both:{label:"双向可达",cls:"ok",dot:""},
+    weak:{label:"弱链",cls:"warn",dot:""},
+    "doc-missing":{label:"文档缺失",cls:"bad",dot:""},
+    "code-missing":{label:"代码缺失",cls:"gap",dot:"ring"}
+  };
+  function statusOf(v){
+    var hasCode = v.code.forms.length > 0, hasDoc = v.doc.strength !== "none";
+    if(hasCode && hasDoc) return (v.doc.strength === "mentioned" || v.code.n === 0) ? "weak" : "both";
+    return hasCode ? "doc-missing" : "code-missing";
+  }
+  var STATUS = {};
+  ALL.forEach(function(id){ STATUS[id] = statusOf(IDS[id]); });
+  var counts = {all:N,both:0,weak:0,"doc-missing":0,"code-missing":0};
+  ALL.forEach(function(id){ counts[STATUS[id]]++; });
+
+  var ST_ORDER = ["all","both","weak","doc-missing","code-missing"];
+  var STATE = {q:"", status:"all", view:"table", sel:"FF625350002868BB"};
+  if(!IDS[STATE.sel]) STATE.sel = ALL[0];
+
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+  function el(id){ return document.getElementById(id); }
+  function chip(kind, text, n){
+    return '<span class="chip chip--'+kind+' chip--plain">'+
+      '<i class="dot'+(ST[kind]&&ST[kind].dot?" dot--"+ST[kind].dot:"")+'"></i>'+esc(text)+
+      (n==null?"":' <span class="chip__n">'+n+'</span>')+'</span>';
+  }
+  function statusChip(st){
+    var meta = ST[st];
+    var kind = meta.cls, dotCls = meta.dot ? " dot--"+meta.dot : "";
+    return '<span class="chip chip--'+kind+' chip--plain"><i class="dot'+dotCls+'"></i>'+meta.label+'</span>';
+  }
+
+  /* 侧栏 */
+  var NAV = [
+    ["总览",[["项目",null,0]]],
+    ["知识库",[["检索",null,0],["问答",null,0],["定制台账","page",S.both]]],
+    ["协作",[["评审",null,0],["通知",null,0]]],
+    ["设置",[["订阅设置",null,0],["个人设置",null,0]]],
+    ["管理",[["产品管理",null,0],["用户管理",null,0]]]
+  ];
+  el("subtitle").textContent = DATA.project + " · " + DATA.branch + " · 工作副本 r" + DATA.svn_revision;
+  el("gen-at").textContent = "扫描于 " + DATA.generated_at;
+  document.querySelector(".menu").innerHTML = NAV.map(function(g){
+    return '<div class="menu__group"><span class="menu__title">'+g[0]+'</span>'+
+      g[1].map(function(it){
+        return '<a class="menu__item" href="#"'+(it[1]==="page"?' aria-current="page"':'')+'>'+
+          esc(it[0])+(it[2]?'<span class="menu__badge">'+it[2]+'</span>':'')+'</a>';
+      }).join("")+'</div>';
+  }).join("");
+
+  /* 汇总磁贴 */
+  var weakN = counts.weak;
+  el("tiles").innerHTML = [
+    ["定制号", N, "代码侧 "+S.code_ids+" ∪ 文档侧 "+S.doc_ids, "accent"],
+    ["两侧都有号", S.both, weakN+" 个只连到弱证据", "ok"],
+    ["文档缺失", S.code_only, "有代码关联，找不到定制文档", "gap"],
+    ["代码缺失", S.doc_only, "有定制文档，找不到代码关联", "gap"]
+  ].map(function(t){
+    return '<div class="tile tile--'+t[3]+'"><span class="tile__label">'+t[0]+'</span>'+
+      '<span class="tile__value">'+t[1]+'</span><span class="tile__hint">'+esc(t[2])+'</span></div>';
+  }).join("");
+
+  /* 覆盖条 */
+  var segs = [["both",S.both,"stack__seg--both"],["code",S.code_only,"stack__seg--code"],
+              ["doc",S.doc_only,"stack__seg--doc"]];
+  el("stack").innerHTML = segs.map(function(s){
+    var pct = s[1]/N*100;
+    return '<div class="stack__seg '+s[2]+'" style="width:'+pct.toFixed(3)+'%">'+
+      (pct>9? s[1] : '')+'</div>';
+  }).join("");
+  el("legend").innerHTML =
+    '<span class="legend__item"><i class="legend__swatch" style="background:var(--kb-success-text)"></i>'+
+      '两侧都有号 <b>'+S.both+'</b></span>'+
+    '<span class="legend__item"><i class="legend__swatch" style="background:var(--kb-danger-text)"></i>'+
+      '仅代码有（文档缺失）<b>'+S.code_only+'</b></span>'+
+    '<span class="legend__item"><i class="legend__swatch" style="background:var(--kb-hl-text)"></i>'+
+      '仅文档有（代码缺失）<b>'+S.doc_only+'</b></span>';
+  el("cov-note").textContent = "合计 " + N + " 个定制号";
+  el("rule").textContent = "号集合口径：代码侧（协议版本目录 ∪ 文件内容命中 ∪ 构建开关注册表）并上文档侧（定制文档树中任一目录名或文件名里出现），"+
+    "剔除与已知号仅差一字符的拼写变体。文档侧 " + S.doc_ids + " 个号中，"+S.doc_own_dir+" 个有独立目录，"+S.doc_mentioned+" 个只在别的号的文件名里被提到；"+
+    "代码侧 " + S.code_ids + " 个号中，"+S.code_content+" 个有内容命中，"+S.code_versiondir_only+" 个只有协议版本目录。";
+
+  /* 筛选器 */
+  el("statuses").innerHTML = ST_ORDER.map(function(k){
+    var label = k === "all" ? "全部" : ST[k].label;
+    var n = k === "all" ? N : counts[k];
+    return '<button class="chip chip--'+(k==="all"?"muted":ST[k].cls)+'" data-st="'+k+'"'+
+      (k==="all"?'':' aria-pressed="false"')+'>'+
+      (k==="all"?"":'<i class="dot'+(ST[k].dot?" dot--"+ST[k].dot:"")+'"></i>')+
+      esc(label)+' <span class="chip__n">'+n+'</span></button>';
+  }).join("");
+  el("views").innerHTML = '<button data-v="table" aria-pressed="true">台账</button>'+
+                          '<button data-v="model" aria-pressed="false">按型号</button>';
+
+  /* 命中判定 */
+  function matches(id){
+    var v = IDS[id];
+    if(STATE.status !== "all" && STATUS[id] !== STATE.status) return false;
+    var q = STATE.q.trim().toLowerCase();
+    if(!q) return true;
+    var hay = [id, v.model||"", (v.model_raw||[]).join(" "),
+      (v.doc.samples||[]).join(" "),
+      v.code.files.map(function(f){return f.p;}).join(" "),
+      (v.code.switches||[]).join(" ")].join(" ").toLowerCase();
+    return hay.indexOf(q) >= 0;
+  }
+  function rowHTML(id){
+    var v = IDS[id], st = STATUS[id];
+    var doc = v.doc.strength === "none" ? '<span class="cell-dim">—</span>'
+      : (v.doc.strength === "mentioned"
+        ? '<span class="cell-num">仅被提及</span>'
+        : '<span class="cell-num">'+v.doc.n+' 个文件</span>');
+    var code = v.code.forms.length === 0 ? '<span class="cell-dim">—</span>'
+      : '<span class="cell-num">'+(v.code.n ? v.code.n+" 个文件" : "仅版本目录")+'</span><br>'+
+        '<span class="mono-sm">'+v.code.forms.join(" · ")+'</span>';
+    return '<tr data-id="'+id+'" tabindex="0" aria-selected="'+(id===STATE.sel)+'">'+
+      '<td class="cell-id">'+id+'</td>'+
+      '<td>'+(v.model? '<span class="chip chip--muted chip--plain">'+esc(v.model)+'</span>'
+                       : '<span class="cell-dim">待抽取</span>')+'</td>'+
+      '<td class="cell-num">'+(v.date? v.date : '<span class="cell-dim">—</span>')+'</td>'+
+      '<td>'+doc+'</td><td>'+code+'</td>'+
+      '<td>'+statusChip(st)+'</td></tr>';
+  }
+  function renderTable(){
+    var list = ALL.filter(matches);
+    el("rows").innerHTML = list.map(rowHTML).join("");
+    el("empty").hidden = list.length > 0;
+    if(list.length && list.indexOf(STATE.sel) < 0) STATE.sel = list[0];
+    el("rows").querySelectorAll("tr").forEach(function(tr){
+      tr.addEventListener("click", function(){ select(tr.getAttribute("data-id")); tr.focus(); });
+      tr.addEventListener("keydown", function(e){
+        if(e.key === "Enter" || e.key === " "){ e.preventDefault(); select(tr.getAttribute("data-id")); }
+      });
+    });
+    // 恢复选中态（过滤后可能不在列表里）
+    var cur = el("rows").querySelector('tr[data-id="'+STATE.sel+'"]');
+    if(cur) cur.setAttribute("aria-selected","true");
+    renderDetail();
+  }
+  function select(id){
+    STATE.sel = id;
+    el("rows").querySelectorAll("tr").forEach(function(tr){
+      tr.setAttribute("aria-selected", String(tr.getAttribute("data-id") === id));
+    });
+    renderDetail();
+  }
+
+  var EVID = {E1:"E1 协议版本目录",E2:"E2 条件编译",E3:"E3 符号名",E4:"E4 构建开关"};
+  function renderDetail(){
+    var id = STATE.sel, v = IDS[id];
+    if(!v){ el("detail").innerHTML = ""; return; }
+    var h = [];
+    h.push('<div><div class="detail__id">'+id+'</div><div class="detail__chips">'+
+      statusChip(STATUS[id])+
+      (v.model? '<span class="chip chip--muted chip--plain">'+esc(v.model)+'</span>':'<span class="chip chip--muted chip--plain">型号待抽取</span>')+
+      (v.date? '<span class="chip chip--muted chip--plain">'+v.date+'</span>':'<span class="chip chip--muted chip--plain">日期待补录</span>')+
+      (v.date_source==="id_embedded"? '<span class="chip chip--muted chip--plain">日期取自号内嵌</span>'
+        : v.date_source==="bin"? '<span class="chip chip--muted chip--plain">日期取自 .bin 文件名</span>':'')+
+      '</div></div>');
+
+    /* 一、文档 */
+    var dLabel = v.doc.strength === "none" ? "缺失"
+      : v.doc.strength === "mentioned" ? "仅被提及" : "独立目录";
+    var dKind = v.doc.strength === "none" ? "bad" : v.doc.strength === "mentioned" ? "warn" : "ok";
+    h.push('<div class="line"><div class="line__head"><h3>定制文档</h3>'+
+      '<span class="chip chip--'+dKind+' chip--plain">'+dLabel+'</span></div>');
+    if(v.doc.strength === "none"){
+      h.push('<p class="hint">定制文档树里没有任何条目属于这个号 —— 需要人工确认是漏归档，还是这个号本就没有立项文档。</p>');
+    } else {
+      h.push('<div class="line__n">'+v.doc.n+' 个文件</div><ul class="files">'+
+        v.doc.samples.map(function(s){ return '<li>'+esc(s)+'</li>'; }).join("")+'</ul>');
+      h.push('<p class="hint">路径规则：<code>^/trunk/文档/定制文档/&lt;号&gt;*/</code></p>');
+    }
+    h.push('</div>');
+
+    /* 二、代码 */
+    var cLabel = v.code.forms.length === 0 ? "缺失"
+      : v.code.n === 0 ? "仅版本目录" : v.code.n + " 个文件";
+    var cKind = v.code.forms.length === 0 ? "bad" : v.code.n === 0 ? "warn" : "ok";
+    h.push('<div class="line"><div class="line__head"><h3>代码关联</h3>'+
+      '<span class="chip chip--'+cKind+' chip--plain">'+esc(cLabel)+'</span></div>');
+    if(v.code.forms.length === 0){
+      h.push('<p class="hint">工作副本里找不到这个号的任何证据 —— 要么是改在别的分支，要么号写错，要么提交时没带号。</p>');
+    } else {
+      h.push('<div class="line__n">证据形态 '+v.code.forms.map(function(f){return EVID[f];}).join("、")+'</div>');
+      if(v.code.version_dir) h.push('<p class="hint">协议版本目录：<code>protocol/version/'+id+'/</code></p>');
+      if(v.code.files.length){
+        h.push('<ul class="files">'+v.code.files.map(function(f){
+          return '<li><span>'+esc(f.p)+'</span>'+
+            (f.l.length? '<span class="lines">:'+f.l.slice(0,6).join(", ")+(f.l.length>6?" …":"")+'</span>':'')+'</li>';
+        }).join("")+'</ul>');
+      }
+      if(v.code.switches.length)
+        h.push('<p class="hint">构建开关：<code>'+v.code.switches.join(" / ")+'</code></p>');
+      h.push('<p class="legend-sm">E1 协议版本目录 · E2 条件编译 <code>#ifdef</code> · E3 符号名 · E4 构建开关注册表</p>');
+    }
+    h.push('</div>');
+
+    /* 三、发布 */
+    h.push('<div class="line release"><div class="line__head"><h3>发布记录</h3>'+
+      '<span class="chip chip--warn chip--plain">示例数据 · 发布系统待接入</span></div>'+
+      '<dl class="kv"><dt>研发确认人</dt><dd>待接入</dd><dt>测试发布人</dt><dd>待接入</dd>'+
+      '<dt>固件版本</dt><dd>'+ (v.bins.length? '<code>'+esc(v.bins[0].file)+'</code>' : '待接入') +'</dd>'+
+      '<dt>发布日期</dt><dd>待接入</dd></dl>'+
+      '<p class="hint">这四项以发布系统为权威来源。文档里填的商务、技术、测试人员只作旁证，不进权威字段。</p></div>');
+    el("detail").innerHTML = h.join("");
+  }
+
+  /* 型号视图 */
+  function renderModels(){
+    var q = STATE.q.trim().toLowerCase();
+    var models = DATA.models.filter(function(m){
+      if(!q) return true;
+      return (m.model + " " + m.raw.join(" ") + " " + m.ids.join(" ")).toLowerCase().indexOf(q) >= 0;
+    });
+    var nomodel = ALL.filter(function(id){
+      return !IDS[id].model && (!q || id.toLowerCase().indexOf(q) >= 0);
+    });
+    var h = ['<div class="panel__head"><h2>按型号汇总</h2><span class="panel__note">'+
+      "第二级分级。型号来自文档目录名与固件文件名，同一块板的不同写法已归一，原始写法保留在别名里。</span></div>"];
+    h.push('<div class="models">'+models.map(function(m){
+      return '<div class="mcard"><div class="mcard__top"><span class="mcard__name">'+esc(m.model)+
+        '</span><span class="mcard__n">'+m.n+'</span></div>'+
+        '<div class="alias">'+m.raw.map(function(r){return '<span>'+esc(r)+'</span>';}).join("")+'</div>'+
+        '<div class="idlist">'+m.ids.map(function(id){
+          return '<button data-id="'+id+'">'+id+'</button>';}).join("")+'</div></div>';
+    }).join("")+'</div>');
+    h.push('<p class="rule">'+S.with_model+" / "+N+" 个号能判出型号；其余 "+(N-S.with_model)+
+      " 个号的型号要从文档模板字段里抽取（模板字段抽取属阶段一实现范围）。</p>");
+    if(nomodel.length){
+      h.push('<div class="panel__head" style="margin-top:var(--kb-space-5)"><h3>型号待判定</h3>'+
+        '<span class="panel__note">'+nomodel.length+' 个号</span></div><div class="idlist" style="max-height:none">'+
+        nomodel.map(function(id){return '<button data-id="'+id+'">'+id+'</button>';}).join("")+'</div>');
+    }
+    el("modelview").innerHTML = h.join("");
+    el("modelview").querySelectorAll("button[data-id]").forEach(function(b){
+      b.addEventListener("click", function(){
+        setView("table"); select(b.getAttribute("data-id"));
+        el("rows").querySelector('tr[data-id="'+b.getAttribute("data-id")+'"]');
+      });
+    });
+  }
+  function setView(v){
+    STATE.view = v;
+    el("tableview").hidden = v !== "table";
+    el("modelview").hidden = v !== "model";
+    el("views").querySelectorAll("button").forEach(function(b){
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-v") === v));
+    });
+    if(v === "model") renderModels();
+  }
+
+  /* 页脚：来源 */
+  el("provenance").innerHTML = [
+    "工作副本 <code>"+DATA.project+"</code> @ r"+DATA.svn_revision+"（"+DATA.branch+"）",
+    "定制文档树 <code>^/"+DATA.docs_root+"/</code>（svn 直连，不在工作副本内）",
+    "日期：<b>"+S.dated_by_id+"</b> 个由号内嵌解出，<b>"+S.dated_by_bin+"</b> 个由 <code>.bin</code> 文件名补，仍缺 <b>"+S.no_date+"</b> 个待人工补录",
+    "拼写变体剔除 <b>"+DATA.typos.length+"</b> 处"+(DATA.typos.length?
+      "（<code>"+esc(DATA.typos[0].seen)+"</code> 疑为 <code>"+esc(DATA.typos[0].expect)+"</code> 的笔误）":"")
+  ].map(function(t){ return "<li>"+t+"</li>"; }).join("");
+
+  /* 事件 */
+  el("q").addEventListener("input", function(e){
+    STATE.q = e.target.value; renderTable();
+    if(STATE.view === "model") renderModels();
+  });
+  el("statuses").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-st]"); if(!b) return;
+    STATE.status = b.getAttribute("data-st");
+    el("statuses").querySelectorAll("button").forEach(function(x){
+      var on = x === b; x.classList.toggle("chip--on", on);
+      if(x.hasAttribute("aria-pressed")) x.setAttribute("aria-pressed", String(on));
+    });
+    renderTable();
+  });
+  el("views").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-v]"); if(b) setView(b.getAttribute("data-v"));
+  });
+
+  el("statuses").querySelector('button[data-st="all"]').classList.add("chip--on");
+  renderTable();
+})();
+</script>

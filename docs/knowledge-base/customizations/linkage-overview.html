@@ -500,7 +500,7 @@
       </li>
       <li>
         <span class="k">依据</span>
-        <span class="v">工作副本 r4167 · 82 个文档目录 · 1336 个条目</span>
+        <span class="v">工作副本 r4167 · 82 个顶层条目 · 1336 个条目</span>
       </li>
       <li>
         <span class="k">状态</span>
@@ -524,7 +524,7 @@
       <p class="lede">整个体系挂在定制号上。号的结构决定了一件事：第三级「定制日期」是自动解出来的，还是得人工补录。实测两种代际并存。</p>
       <div class="split">
         <div class="idcard hit">
-          <span class="tag">日期型 · 23 个</span>
+          <span class="tag">日期型 · 25 个</span>
           <div class="idstr">FF0220200316NWH8</div>
           <div class="idparts">
             <span class="part">FF<span class="cap">前缀</span></span>
@@ -535,7 +535,7 @@
           <p class="verdict">日期 <span class="yes">可直接解出</span> —— 2020-03-16</p>
         </div>
         <div class="idcard miss">
-          <span class="tag">序列号型 · 36 个</span>
+          <span class="tag">序列号型 · 42 个</span>
           <div class="idstr">FF625350002868BB</div>
           <div class="idparts">
             <span class="part">FF<span class="cap">前缀</span></span>
@@ -546,14 +546,14 @@
         </div>
       </div>
       <div class="chart">
-        <div class="chart-title">59 个定制号里，号自身能给出日期的比例</div>
-        <div class="bar" role="img" aria-label="59 个定制号中，23 个号内嵌日期，36 个不含日期">
-          <div class="seg seg-hit" style="flex: 0 0 39%"></div>
-          <div class="seg seg-miss" style="flex: 0 0 61%"></div>
+        <div class="chart-title">67 个定制号里，号自身能给出日期的比例</div>
+        <div class="bar" role="img" aria-label="67 个定制号中，25 个号内嵌日期，42 个不含日期">
+          <div class="seg seg-hit" style="flex: 0 0 37.3%"></div>
+          <div class="seg seg-miss" style="flex: 0 0 62.7%"></div>
         </div>
         <ul class="legend">
-          <li><span class="swatch swatch-hit"></span>号内嵌日期 <span class="num">23</span></li>
-          <li><span class="swatch swatch-miss"></span>不含日期 <span class="num">36</span></li>
+          <li><span class="swatch swatch-hit"></span>号内嵌日期 <span class="num">25</span></li>
+          <li><span class="swatch swatch-miss"></span>不含日期 <span class="num">42</span></li>
         </ul>
       </div>
       <p class="caption">长度还不固定。最长的一个号是 <code>FF625350001591D113</code>，18 位，所以识别号的正则必须写成 <code>FF[0-9][0-9A-Z]{12,}</code>；按定长写会把它截成两个假号。</p>
@@ -567,7 +567,7 @@
         <ul class="rules">
           <li>第一级 <strong>定制号</strong> —— 主键，全局唯一。</li>
           <li>第二级 <strong>设备型号</strong> —— 一个号可能对应多个型号，所以是属性不是主键。</li>
-          <li>第三级 <strong>定制日期</strong> —— 号内嵌（23 个）、固件文件名、或人工补录。</li>
+          <li>第三级 <strong>定制日期</strong> —— 号内嵌（25 个）、固件文件名、或人工补录。</li>
         </ul>
       </div>
       <div class="block">
@@ -595,49 +595,65 @@
 
     <section id="gap">
       <h2>现状覆盖</h2>
-      <p class="lede">文档侧和代码侧各能认出 51 个和 17 个号，但两边对得上的只有 9 个。</p>
+      <p class="lede">文档侧和代码侧各能认出 57 个和 33 个号，但两边对得上的只有 23 个。</p>
       <div class="chart">
-        <div class="chart-title">59 个定制号的双向可达情况</div>
-        <div class="bar" role="img" aria-label="59 个定制号中，双向可达 9 个，仅代码有 8 个，仅文档有 42 个">
-          <div class="seg seg-hit" style="flex: 0 0 15.3%"></div>
-          <div class="seg seg-code" style="flex: 0 0 13.6%"></div>
-          <div class="seg seg-miss" style="flex: 0 0 71.1%"></div>
+        <div class="chart-title">67 个定制号的双向可达情况</div>
+        <div class="bar" role="img" aria-label="67 个定制号中，双向可达 23 个，仅代码有 10 个，仅文档有 34 个">
+          <div class="seg seg-hit" style="flex: 0 0 34.3%"></div>
+          <div class="seg seg-code" style="flex: 0 0 14.9%"></div>
+          <div class="seg seg-miss" style="flex: 0 0 50.7%"></div>
         </div>
         <ul class="legend">
-          <li><span class="swatch swatch-hit"></span>文档与代码双向可达 <span class="num">9</span></li>
-          <li><span class="swatch swatch-code"></span>只有代码 <span class="num">8</span></li>
-          <li><span class="swatch swatch-miss"></span>只有文档 <span class="num">42</span></li>
+          <li><span class="swatch swatch-hit"></span>文档与代码双向可达 <span class="num">23</span></li>
+          <li><span class="swatch swatch-code"></span>只有代码 <span class="num">10</span></li>
+          <li><span class="swatch swatch-miss"></span>只有文档 <span class="num">34</span></li>
         </ul>
       </div>
       <div class="block" style="margin-top:26px">
-        <div class="block-label">双向可达的 9 个</div>
+        <div class="block-label">双向可达的 23 个</div>
         <ul class="chips gap">
+          <li><code>FF3720200615FJ02</code></li>
           <li><code>FF39202112200JTZ</code></li>
           <li><code>FF3920220815TNWV</code></li>
           <li><code>FF4220210908CRBA</code></li>
+          <li><code>FF4720200214PYMW</code></li>
+          <li><code>FF5220201226K201</code></li>
           <li><code>FF6251400018945C</code></li>
           <li><code>FF625350001591D113</code></li>
+          <li><code>FF62535000268D42</code></li>
           <li><code>FF625350002868BB</code></li>
+          <li><code>FF62535000525319</code></li>
           <li><code>FF625350007001DO</code></li>
+          <li><code>FF625350007686EB</code></li>
+          <li><code>FF625360001210C5</code></li>
+          <li><code>FF62536000709A68</code></li>
+          <li><code>FF62542000156E90</code></li>
           <li><code>FF62544000181D15</code></li>
+          <li><code>FF625440003356D7</code></li>
+          <li><code>FF62545000160295</code></li>
           <li><code>FF62550000567BB2</code></li>
+          <li><code>FF625530025773AC</code></li>
+          <li><code>FF62565000146392</code></li>
+          <li><code>FF8720220310W8BG</code></li>
         </ul>
       </div>
       <div class="block">
-        <div class="block-label">只有代码、文档缺失的 8 个</div>
+        <div class="block-label">只有代码、文档缺失的 10 个</div>
         <ul class="chips gap">
           <li><code>FF04202109065YRU</code></li>
+          <li><code>FF20251104000019</code></li>
           <li><code>FF3720200421ESEJ</code></li>
-          <li><code>FF4720200214PYMW</code></li>
           <li><code>FF4920210701N8EG</code></li>
-          <li><code>FF62542000156E90</code></li>
+          <li><code>FF62532000194086</code></li>
+          <li><code>FF62532000562275</code></li>
+          <li><code>FF62541000104AEF</code></li>
           <li><code>FF6255200013926E</code></li>
           <li><code>FF6420231221IPN3</code></li>
           <li><code>FF86200000091C18</code></li>
         </ul>
       </div>
       <div class="note plain" style="margin-top:26px">
-        <strong>自动化只能直达 9 个（约 15%）。</strong>其余靠三件事补上：发布系统对接、提交信息里写定制号的约定、人工补录。约定生效后新产生的定制不再新增断链。
+        <strong>自动化只能直达 23 个（约 34%）。</strong>其余靠三件事补上：发布系统对接、提交信息里写定制号的约定、人工补录。约定生效后新产生的定制不再新增断链。
       </div>
     </section>
 
@@ -655,7 +671,7 @@
               <li>号发出即登记台账，不等文档交付</li>
               <li>领号时登记型号，写法取型号别名表</li>
             </ul>
-            <p class="why">第三级日期从此不用人工补录 —— 实测只有 23/59 个号能自己解出日期。</p>
+            <p class="why">第三级日期从此不用人工补录 —— 实测只有 25/67 个号能自己解出日期。</p>
             <p class="anti"><span class="lbl">反例</span><code>FF6320211210KZGJ</code>（无日期，只能人工补）</p>
           </div>
         </li>
@@ -670,7 +686,7 @@
               <li>文件名以号开头：<code>&lt;号&gt;-&lt;类型&gt;-&lt;序号&gt;.&lt;ext&gt;</code>，类型用既有模板词表</li>
               <li>史前目录不改名，登记进 legacy 段</li>
             </ul>
-            <p class="why">实测 27/82 个目录用公司名命名，是断链主因。目录名就是键，这条最便宜也最有效。</p>
+            <p class="why">实测 24/82 个顶层条目用公司名命名，是断链主因。目录名就是键，这条最便宜也最有效。</p>
             <p class="anti"><span class="lbl">反例</span><code>上海深兰定制/</code> · <code>新建文件夹/1.xlsx</code></p>
           </div>
         </li>
@@ -729,7 +745,7 @@
               <li>固件文件名统一 <code>...-&lt;号&gt;-&lt;YYYYMMDD&gt;.bin</code></li>
               <li>研发确认人与测试发布人以发布系统为准</li>
             </ul>
-            <p class="why">实测 213 个 <code>.bin</code> 里，95 个文件名已带号、107 个已带日期 —— 团队本来就是这个习惯，固化即可。</p>
+            <p class="why">实测 213 个 <code>.bin</code> 里，95 个文件名已带号、96 个带 8 位日期（另 56 个只写 6 位，合计 148 个，与带号的有重叠）—— 团队本来就是这个习惯，固化即可。</p>
             <div class="note" style="margin-top:12px">
               <strong>退路不等价。</strong>发布系统短期加不了字段时，先靠固件文件名过渡。但文件名给不出「谁确认、谁发布」，那部分只能人工维护。
             </div>
@@ -810,16 +826,16 @@
             <tr><th>项</th><th>数值</th><th>说明</th></tr>
           </thead>
           <tbody>
-            <tr><td>文档顶层目录</td><td class="n">82</td><td class="sub">共 1336 个条目</td></tr>
-            <tr><td>号命名的目录</td><td class="n hi">55</td><td class="sub">去重后 51 个唯一号</td></tr>
-            <tr><td>公司名命名的目录</td><td class="n lo">27</td><td class="sub">多为 FF 号体系之前，单列 legacy</td></tr>
-            <tr><td>唯一定制号</td><td class="n">59</td><td class="sub">文档侧 51 + 代码侧 17 − 交集 9</td></tr>
-            <tr><td>两侧都能认出</td><td class="n hi">9</td><td class="sub">可机器直达</td></tr>
-            <tr><td>仅代码侧</td><td class="n lo">8</td><td class="sub">文档缺失</td></tr>
-            <tr><td>仅文档侧</td><td class="n lo">42</td><td class="sub">代码里无痕迹</td></tr>
-            <tr><td>号内嵌日期</td><td class="n">23</td><td class="sub">另 36 个为序列号型</td></tr>
-            <tr><td>固件文件 .bin</td><td class="n">213</td><td class="sub">95 个文件名带号，107 个带日期（两类有重叠）</td></tr>
-            <tr><td>代码侧协议版本目录</td><td class="n">22</td><td class="sub">18 个号 + 4 个功能目录</td></tr>
+            <tr><td>文档顶层条目</td><td class="n">82</td><td class="sub">79 个目录 + 3 个归档文件，共 1336 个条目</td></tr>
+            <tr><td>号命名的目录</td><td class="n hi">55</td><td class="sub">其中 53 个号有独立目录</td></tr>
+            <tr><td>公司名命名的目录</td><td class="n lo">24</td><td class="sub">多为 FF 号体系之前，单列 legacy</td></tr>
+            <tr><td>唯一定制号</td><td class="n">67</td><td class="sub">文档侧 57 + 代码侧 33 − 交集 23</td></tr>
+            <tr><td>两侧都能认出</td><td class="n hi">23</td><td class="sub">可机器直达</td></tr>
+            <tr><td>仅代码侧</td><td class="n lo">10</td><td class="sub">文档缺失</td></tr>
+            <tr><td>仅文档侧</td><td class="n lo">34</td><td class="sub">代码里无痕迹</td></tr>
+            <tr><td>号内嵌日期</td><td class="n">25</td><td class="sub">另 42 个为序列号型</td></tr>
+            <tr><td>固件文件 .bin</td><td class="n">213</td><td class="sub">95 个文件名带号；96 个带 8 位日期、56 个带 6 位（合计 148 个，与带号的有重叠）</td></tr>
+            <tr><td>代码侧协议版本目录</td><td class="n">23</td><td class="sub">19 个号 + 4 个功能目录</td></tr>
             <tr><td>无结构化模板的条目</td><td class="n lo">8</td><td class="sub">5 个目录 + 3 个压缩包</td></tr>
             <tr><td>修订历史</td><td class="n">87 / 81</td><td class="sub">文档侧 / 代码分支，按子树分别导出</td></tr>
           </tbody>
@@ -830,6 +846,7 @@
 
   <footer>
     <p>完整提案见仓库 <code>docs/superpowers/specs/</code> 下两份文档：定制台账与代码关联方案、定制关联约定。</p>
+    <p>界面形态预览见同目录 <a href="ledger-web-demo.html">定制台账页面演示</a>（数据为 2026-10-14 实测；发布记录一节为示例）。</p>
     <p>本页不含内网地址与人员姓名，可直接转发。</p>
   </footer>
 </div>
