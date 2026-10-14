@@ -513,6 +513,7 @@
       <a href="#gap">现状覆盖</a>
       <a href="#rules">七个时机</a>
       <a href="#order">落地顺序</a>
+      <a href="#projects">导入其他项目</a>
       <a href="#ask">待团队决定</a>
       <a href="#facts">实测底数</a>
     </nav>
@@ -793,9 +794,97 @@
       </ol>
     </section>
 
+    <section id="projects">
+      <h2>导入其他项目</h2>
+      <p class="lede">约定不绑 fgv100。换项目时采集流程照旧，只有三样东西跟着项目走 —— 文档根、号正则、代码载体，都写在项目登记表里。</p>
+      <ol class="moments">
+        <li class="moment">
+          <span class="moment-no">C8.1</span>
+          <div>
+            <h3>文档树和代码同库</h3>
+            <p class="who">项目导入时定，之后不改</p>
+            <ul class="rules">
+              <li>文档树必须落在该项目仓库地址指向的那个库内</li>
+              <li>跨库的文档今天读不到 —— 平台每个项目只登记一个仓库地址与一套凭据</li>
+            </ul>
+            <p class="why">要另立一个库，先给平台加第二个仓库地址与凭据。这份成本落在平台侧，不在定制方。</p>
+            <p class="anti"><span class="lbl">反例</span>文档放共享盘或另一套 SVN 库</p>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">C8.2</span>
+          <div>
+            <h3>文档根按项目登记</h3>
+            <p class="who">项目导入时定</p>
+            <ul class="rules">
+              <li>路径写进登记表，不写死 <code>trunk/文档/定制文档</code></li>
+              <li>那一串是 fgv100 的落点，不是通用约定</li>
+            </ul>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">C8.3</span>
+          <div>
+            <h3>首选放进工作副本树内</h3>
+            <p class="who">同上</p>
+            <ul class="rules">
+              <li>新项目推荐 <code>&lt;项目根&gt;/文档/定制文档</code></li>
+              <li>fgv100 用的是仓库根锚定的兄弟路径，不在工作副本内，只能 svn 直连 —— 既有事实，不返工</li>
+            </ul>
+            <p class="why">放树内则文档与代码同版本演进，查历史一次对齐；放树外每取一次都要连服务器，离线不可用。</p>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">C8.4</span>
+          <div>
+            <h3>目录形态照搬现在的</h3>
+            <p class="who">导入项目的文档责任人</p>
+            <ul class="rules">
+              <li>一号一目录、目录名即完整号、文件名以号开头</li>
+              <li>模板字段名沿用现成那套（客户编码 / 定制产品 / 完成时间 …）</li>
+            </ul>
+            <p class="why">自动化覆盖率全靠这条。换项目换形态，等于每个项目重写一遍抽取规则。</p>
+            <p class="anti"><span class="lbl">反例</span>新项目目录沿用公司名命名</p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="block" style="margin-top:26px">
+        <div class="block-label">项目登记表 · 脚本读的那一份</div>
+        <p class="prose">与台账同目录的 <code>customizations.config.json</code>，人工维护。配不出来时先让脚本起草 —— 列出顶层目录、疑似版本目录、含号的文本文件，人工确认后固化。</p>
+        <div class="tscroll">
+          <table>
+            <caption>取值随项目变，采集流程不变</caption>
+            <thead>
+              <tr><th>登记项</th><th>写什么</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>svn.code_path</code> · <code>svn.doc_path</code></td><td class="sub">代码分支与文档树在库内的路径</td></tr>
+              <tr><td><code>id.pattern</code> + <code>id.length</code></td><td class="sub">号正则与长度窗口（16–18 位），两条合起来才是判据</td></tr>
+              <tr><td><code>code.dir_globs</code></td><td class="sub">以号命名的目录在哪几处 —— fgv100 实测 5 处</td></tr>
+              <tr><td><code>code.build_registry</code></td><td class="sub">构建开关注册表：把协议版本映射到号的那个文件</td></tr>
+              <tr><td><code>date.bin.window</code> · <code>date.bin.pick</code></td><td class="sub">挡掉脏文件名；fgv100 按 2010–2026 取最新</td></tr>
+              <tr><td><code>output.*</code></td><td class="sub">索引、型号别名表、史前清单、档案的落点</td></tr>
+              <tr><td><code>release.*</code></td><td class="sub">发布系统接口位；未接入时走固件文件名退路</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="block">
+        <div class="block-label">换项目后的检索</div>
+        <ul class="rules">
+          <li>台账按项目各一份：<code>customizations/&lt;产品&gt;/&lt;项目&gt;/index.json</code></li>
+          <li>查询带项目：<code>query.mjs --project &lt;产品&gt;/&lt;项目&gt;</code>；不传即全库，跨项目重号按项目分组显示</li>
+          <li>平台侧不搬家：只读各项目的 <code>index.json</code>，项目维度复用既有路由与项目表里的仓库地址</li>
+          <li>老编码或无号目录沿用史前段，主键是目录名 —— 这条对任何项目都成立</li>
+        </ul>
+      </div>
+    </section>
+
     <section id="ask">
-      <h2>需要团队定的四件事</h2>
-      <p class="lede">这几件定了，方案才能从「仓库数据层」走到「跨系统关联」。</p>
+      <h2>需要团队定的六件事</h2>
+      <p class="lede">这几件定了，方案才能从「仓库数据层」走到「跨系统关联」，也才能安全导入第二个项目。</p>
       <ul class="qs">
         <li class="q">
           <p class="q-t">谁发号，发号系统能否内嵌日期？</p>
@@ -812,6 +901,14 @@
         <li class="q">
           <p class="q-t">要不要上 SVN 服务端强约束？</p>
           <p>pre-commit 钩子拒绝无效提交，约束最强，但要动共享服务器；或先靠检核脚本。</p>
+        </li>
+        <li class="q">
+          <p class="q-t">文档跟代码放同一个库，还是各项目另立库？</p>
+          <p>同库同树最省事（C8.1–C8.4）；另立库要先给平台加第二个仓库地址与凭据。</p>
+        </li>
+        <li class="q">
+          <p class="q-t">新项目导入时，先整顿文档还是先按现状扫？</p>
+          <p>先整顿覆盖率立刻上去，但导入多一道人工；先扫则缺号的先进史前段，日后再补。</p>
         </li>
       </ul>
     </section>
