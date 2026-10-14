@@ -105,7 +105,7 @@ status: draft-for-team-review
 
 | 编号 | 载体 | 形态 |
 |---|---|---|
-| E1 | 协议版本目录 | `protocol/version/<号>/`（23 项：19 个号 + 4 个功能目录），另在 `goaheadcgi/` 下有两处同构目录 |
+| E1 | 以号命名的目录 | 实测 26 个，分布在 5 处：`protocol/version/`（22 项 = 18 个号 + 4 个功能目录 gungdongxiaoshuidian／mosquitto／mqtt／obs），以及 `goaheadcgi/` 下四处（`protocol/version`、`web/protocol/version`、`web/lang/zhcn/protocol`、`web/skins/images/version`，各 2 个号，均与主目录重复） |
 | E2 | 条件编译 | `#ifdef <号>`、`#if defined(<号>)`、`#ifdef prj_<号>` |
 | E3 | 符号名 | 如 `DGUS_uartLcd_FF625350007001DO` |
 | E4 | 构建开关 | `protocol_version_config` 注册表，把协议版本号映射到定制号 |
@@ -144,10 +144,10 @@ E4 的注册表长这样，是纯文本可机读的：
 | 文档有独立目录 | 53 | 目录名就是号，最实 |
 | 文档仅被提及 | 4 | 只出现在别的号的文件名里，需确认归属 |
 | 代码有内容命中 | 23 | 宏、符号、版本目录里有实际代码 |
-| 代码仅版本目录 | 10 | 有 `protocol/version/<号>/`，但文件里搜不到号 |
+| 代码仅目录 | 10 | 有以号命名的目录，但文件里搜不到号 |
 | 进入构建开关注册表 | 10 | 发布固件时能选到，说明这个定制是活的 |
 
-**一次踩到的坑（写进实现要求）**：只用「文件内容里搜号」来定代码侧号集合，会漏掉 `FF3720200615FJ02`、`FF62536000709A68`、`FF62541000104AEF` 这类**只在版本目录名、文件内容里没有号**的定制——实测漏了 12 个号。号码集合必须三路并集（E1 目录 ∪ E2/E3 内容 ∪ E4 注册表），任何一种单路都有盲区。
+**一次踩到的坑（写进实现要求）**：只用「文件内容里搜号」来定代码侧号集合，会漏掉 `FF3720200615FJ02`、`FF62536000709A68`、`FF62541000104AEF` 这类**只在版本目录名、文件内容里没有号**的定制——实测漏了 12 个号。号码集合必须三路并集（E1 目录 ∪ E2/E3 内容 ∪ E4 注册表），任何一种单路都有盲区。**E1 本身也不是一个目录**：实测以号命名的目录分布在 5 处（§2.7），只扫 `protocol/version/*` 会漏掉 `goaheadcgi/` 下四处；实测受影响的只有 `FF625350007686EB`（它不在主目录里，靠内容与注册表命中才进集合），故号码集合的结论不变，但登记与扫描必须写全这 5 处。
 
 **另一处判据修正**：早期以为「第三个字符必须是数字」足以排除十六进制常量，实测这条不成立——`0xFF00FF00FF00FF00` 第三位正是数字。可用判据是**长度 16–18 位**、**不被夹在更长的十六进制串里**、**不带 `0x` 前缀**，三条同时满足才是号。
 
@@ -286,24 +286,30 @@ docs/knowledge-base/customizations/
 
 ```json
 {
+  "schema": "kb.customization-config.v1",
   "project": "surveillance/fgv100",
-  "svn_url": "https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple",
-  "doc_path": "trunk/文档/定制文档",
-  "id_pattern": "FF[0-9][0-9A-Z]{12,}",
-  "carriers": {
-    "version_dir": ["protocol/version/<ID>/"],
-    "macro_forms": ["<ID>", "prj_<ID>"],
-    "build_registry": { "file": "protocol_version_config" }
-  },
-  "model_alias": "model-alias.json",
-  "date": { "bin_glob": "**/*.bin", "window": ["2010-01-01", "2026-12-31"], "pick": "latest" }
+  "svn":  { "repo_root": "https://192.168.7.208/svn/hi_dvr", "code_path": "trunk/NVR_APP/branches/projectMixmultiple", "doc_path": "trunk/文档/定制文档" },
+  "id":   { "pattern": "FF[0-9][0-9A-Z]{12,}", "length": [16, 18], "reject_if_prefixed": ["0x", "0X"], "typo_variant_max_edit_distance": 1 },
+  "code": { "dir_globs": ["protocol/version/*", "goaheadcgi/protocol/version/*", "goaheadcgi/web/protocol/version/*",
+                          "goaheadcgi/web/lang/zhcn/protocol/*", "goaheadcgi/web/skins/images/version/*"],
+            "macro_forms": ["#ifdef <ID>", "#if defined(<ID>)", "#ifdef prj_<ID>"],
+            "build_registry": { "file": "protocol_version_config", "kind": "shell-picker" } },
+  "docs": { "root": "trunk/文档/定制文档",
+            "fields": { "custom_id": ["客户编码", "项目名称"], "model": ["定制产品", "定制产品型号", "硬件版本", "硬件主板", "测试软件版本"],
+                        "date": ["完成时间", "目标评估完成时间", "自测时间"], "category": ["定制类别"], "summary": ["需求说明"], "customer": ["客户名称"] } },
+  "date": { "sources": ["id_embedded", "bin_file_name", "template_field"],
+            "bin": { "tree": "docs", "glob": "**/*.bin", "window": ["2010-01-01", "2026-12-31"], "pick": "latest" } },
+  "output":  { "index": "index.json", "model_alias": "model-alias.json", "legacy": "legacy.json", "archive": "<ID>.md" },
+  "legacy":  { "key": "dir_name", "rename": false },
+  "release": { "system": null, "status": "待接入", "fallback_key": "固件文件名 -<ID>-<YYYYMMDD>.bin" }
 }
 ```
 
-- `id_pattern` 之外还要长度窗口（16–18 位、不夹在更长的十六进制串里、不带 `0x`），两条合起来才是判据（§2.8）。
-- `carriers` 只声明这个项目真有的载体，三路并集少一路不报错。fgv100 的 `goaheadcgi/` 下另有两处同构版本目录，登记时一并写上，确切相对路径以实测为准。
-- `date.window` 与 `pick` 就是 §2.5 那条合理性窗口的配置化。
+- `id.pattern` 之外还要 `id.length` 长度窗口（16–18 位），加上「不夹在更长的十六进制串里、不带 `0x` 前缀」，合起来才是判据（§2.8）。
+- `code.dir_globs` 只写这个项目真有的载体目录，三路并集少一路不报错。fgv100 的以号命名目录分布在 5 处（§2.7），全部写上。
+- `date.bin.window` 与 `date.bin.pick` 就是 §2.5 那条合理性窗口的配置化；`date.bin.tree: docs` 亦为实测——工作副本里的 `.bin` 是模型权重（yolowt2.bin）与编译器探针，不是固件。
 - 配不出来时用 `scan-code.mjs --discover` 起草：列出顶层目录、疑似版本目录、含号的文本文件，人工确认后固化。
+- fgv100 的实测全量（长度窗口、拼写变体、模板字段名、日期窗口、发布接口位）见 `docs/knowledge-base/customizations/surveillance/fgv100/customizations.config.json`。
 
 **检索侧的变化**：`index.json` 按项目各一份（`customizations/<产品>/<项目>/`，取代 §6 树里原先的单项目落点），或一份根索引带 `projects[]`；`query.mjs` 加 `--project`，不传即全库、跨项目重号按项目分组；平台侧只读各项目的 `index.json` 渲染，项目维度复用既有路由 `/:productSlug/:projectSlug/…` 与 `projects.svn_url`。
 
@@ -372,11 +378,11 @@ node tools/customizations/query.mjs --unmapped                # 列出缺字段�
 | 7 | 号长不固定 | 统一 `FF[0-9][0-9A-Z]{12,}`，禁用定长 |
 | 8 | 重跑覆盖人工填写 | 自动段用注释标记包裹 |
 | 9 | 提交约定只管未来 | 档案「涉及修订」初期为空属正常 |
-| 10 | 只按内容搜号会漏 E1 版本目录型定制 | 三路并集（目录 ∪ 内容 ∪ 注册表），实测漏 12 个 |
+| 10 | 只按内容搜号会漏 E1 目录型定制 | 三路并集（目录 ∪ 内容 ∪ 注册表），实测漏 12 个 |
 | 11 | 号拼写笔误会被当成新号 | 编辑距离 1 的变体自动识别并告警，进人工确认队列 |
 | 12 | 文档根、号正则、代码载体、日期窗口写死在 fgv100 | 抽成项目登记表（§6.2），新项目配置化，`--discover` 起草 |
 | 13 | 跨库文档取不到（平台一个项目一个 `svn_url`） | 硬约束：文档树须在同一 SVN 库内；另立库需先给平台加 URL 与凭据 |
-| 14 | 各项目号体系不同（前缀／长度／是否内嵌日期） | `id_pattern` + 长度窗口按项目配置；老编码进 `legacy` |
+| 14 | 各项目号体系不同（前缀／长度／是否内嵌日期） | `id.pattern` + `id.length` 按项目配置；老编码进 `legacy` |
 
 ## 12. 非目标
 

@@ -1,0 +1,87 @@
+{
+  "schema": "kb.customization-config.v1",
+  "project": "surveillance/fgv100",
+  "svn": {
+    "repo_root": "https://192.168.7.208/svn/hi_dvr",
+    "code_path": "trunk/NVR_APP/branches/projectMixmultiple",
+    "doc_path": "trunk/文档/定制文档"
+  },
+  "id": {
+    "pattern": "FF[0-9][0-9A-Z]{12,}",
+    "length": [16, 18],
+    "reject_if_prefixed": ["0x", "0X"],
+    "reject_if_inside_longer_token": true,
+    "typo_variant_max_edit_distance": 1
+  },
+  "code": {
+    "dir_globs": [
+      "protocol/version/*",
+      "goaheadcgi/protocol/version/*",
+      "goaheadcgi/web/protocol/version/*",
+      "goaheadcgi/web/lang/zhcn/protocol/*",
+      "goaheadcgi/web/skins/images/version/*"
+    ],
+    "count_any_path_segment_matching_id": true,
+    "non_id_dir_names": ["gungdongxiaoshuidian", "mosquitto", "mqtt", "obs"],
+    "macro_forms": ["#ifdef <ID>", "#if defined(<ID>)", "#ifdef prj_<ID>"],
+    "ignore_commented_out": true,
+    "build_registry": {
+      "file": "protocol_version_config",
+      "kind": "shell-picker",
+      "table": {
+        "after_line_prefix": "echo 'protocol version:",
+        "until_line": "'",
+        "row_pattern": "([0-9]{3})\\s*:\\s*([^\\s]+)"
+      },
+      "value_rule": "取每行冒号右侧的空白分词，只收匹配 id.pattern 的词；功能名（std / zhongxing / sl / hj / sz / hnsw / hndam / gungdongxiaoshuidian）不登记为定制号",
+      "emits": "ff_script/protocol_version.sh（VER_DIR = <号>）"
+    }
+  },
+  "docs": {
+    "root": "trunk/文档/定制文档",
+    "transport": "svn-direct",
+    "id_in_any_path_segment": true,
+    "layout": {
+      "one_dir_per_id": true,
+      "dir_name_equals_full_id": true,
+      "file_name_prefix": "<ID>-<类型>-<序号>.<ext>"
+    },
+    "fields": {
+      "custom_id": ["客户编码", "项目名称"],
+      "model": ["定制产品", "定制产品型号", "硬件版本", "硬件主板", "测试软件版本"],
+      "date": ["完成时间", "目标评估完成时间", "自测时间"],
+      "category": ["定制类别"],
+      "summary": ["需求说明"],
+      "customer": ["客户名称"]
+    },
+    "personnel_fields_are_evidence_only": ["商务人员", "技术人员", "产品经理", "开发人员", "客户确认", "技术负责人审批", "自测人员"],
+    "sniff_by_magic": ["PK", "D0CF11E0"],
+    "unpack_archives": false,
+    "archive_ext": [".rar", ".zip"]
+  },
+  "date": {
+    "sources": ["id_embedded", "bin_file_name", "template_field"],
+    "bin": {
+      "tree": "docs",
+      "glob": "**/*.bin",
+      "window": ["2010-01-01", "2026-12-31"],
+      "pick": "latest"
+    }
+  },
+  "output": {
+    "index": "index.json",
+    "model_alias": "model-alias.json",
+    "legacy": "legacy.json",
+    "archive": "<ID>.md"
+  },
+  "legacy": {
+    "key": "dir_name",
+    "rename": false
+  },
+  "release": {
+    "system": null,
+    "status": "待接入",
+    "fallback_key": "固件文件名 -<ID>-<YYYYMMDD>.bin",
+    "authoritative_for_personnel": true
+  }
+}

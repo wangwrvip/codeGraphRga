@@ -129,7 +129,7 @@ G1 为什么是 `{12,}` 而不是定长：实测号长不固定，多数 16 位�
 | C6.1 | 台账每条有发布记录，或固件文件名带号 | 列出缺发布记录的号 |
 | C7.1 | 字段齐全才允许置 `closed` | 拒绝结项并列出缺失字段 |
 | C8.1 | `doc_path` 在该项目 `svn_url` 指向的库内可达（`svn info` 成功） | 报错并停止生成台账 |
-| C8.2 / C8.4 | 文档树目录名匹配该项目 `id_pattern`；不匹配则进 `legacy` 或告警 | 列入无号目录报告 |
+| C8.2 / C8.4 | 文档树目录名匹配该项目 `id.pattern`；不匹配则进 `legacy` 或告警 | 列入无号目录报告 |
 | C9.1 | 每个已导入项目都有 `index.json`，且其 `project` 字段与所在目录一致 | 告警 |
 
 ## 4. 落地顺序
@@ -185,28 +185,33 @@ C1.1 新号内嵌日期（发号方）、C6.1 发布系统加号字段（发布�
 
 ```json
 {
+  "schema": "kb.customization-config.v1",
   "project": "surveillance/fgv100",
-  "svn_url": "https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple",
-  "doc_path": "trunk/文档/定制文档",
-  "id_pattern": "FF[0-9][0-9A-Z]{12,}",
-  "carriers": {
-    "version_dir": ["protocol/version/<ID>/"],
-    "macro_forms": ["<ID>", "prj_<ID>"],
-    "build_registry": { "file": "protocol_version_config" }
-  },
-  "model_alias": "model-alias.json",
-  "date": { "bin_glob": "**/*.bin", "window": ["2010-01-01", "2026-12-31"], "pick": "latest" }
+  "svn":  { "repo_root": "https://192.168.7.208/svn/hi_dvr", "code_path": "trunk/NVR_APP/branches/projectMixmultiple", "doc_path": "trunk/文档/定制文档" },
+  "id":   { "pattern": "FF[0-9][0-9A-Z]{12,}", "length": [16, 18], "reject_if_prefixed": ["0x", "0X"], "typo_variant_max_edit_distance": 1 },
+  "code": { "dir_globs": ["protocol/version/*", "goaheadcgi/protocol/version/*", "goaheadcgi/web/protocol/version/*",
+                          "goaheadcgi/web/lang/zhcn/protocol/*", "goaheadcgi/web/skins/images/version/*"],
+            "macro_forms": ["#ifdef <ID>", "#if defined(<ID>)", "#ifdef prj_<ID>"],
+            "build_registry": { "file": "protocol_version_config", "kind": "shell-picker" } },
+  "docs": { "root": "trunk/文档/定制文档",
+            "fields": { "custom_id": ["客户编码", "项目名称"], "model": ["定制产品", "定制产品型号", "硬件版本", "硬件主板", "测试软件版本"],
+                        "date": ["完成时间", "目标评估完成时间", "自测时间"], "category": ["定制类别"], "summary": ["需求说明"], "customer": ["客户名称"] } },
+  "date": { "sources": ["id_embedded", "bin_file_name", "template_field"],
+            "bin": { "tree": "docs", "glob": "**/*.bin", "window": ["2010-01-01", "2026-12-31"], "pick": "latest" } },
+  "output":  { "index": "index.json", "model_alias": "model-alias.json", "legacy": "legacy.json", "archive": "<ID>.md" },
+  "legacy":  { "key": "dir_name", "rename": false },
+  "release": { "system": null, "status": "待接入", "fallback_key": "固件文件名 -<ID>-<YYYYMMDD>.bin" }
 }
 ```
 
 | 字段 | 说明 |
 |---|---|
-| `id_pattern` | 号正则，要和长度窗口（16–18 位、不夹在更长的十六进制串里、不带 `0x`）合起来才是判据。`FF` 是本产品线的前缀，换产品线换前缀 |
-| `carriers` | 只声明这个项目真有的载体；三路并集（版本目录 ∪ 内容命中 ∪ 注册表）少一路不报错。fgv100 的 `goaheadcgi/` 下另有两处同构版本目录，登记时要一并写上 |
-| `date.window` / `pick` | 挡掉脏文件名，避免把 `20001128` 这种当成交付日期 |
-| `model_alias` | 指向型号别名表；新项目先空表，靠 §3 检核清单累积 |
+| `id.pattern` + `id.length` | 号正则要与长度窗口（16–18 位、不夹在更长的十六进制串里、不带 `0x`）合起来才是判据。`FF` 是本产品线的前缀，换产品线换前缀 |
+| `code.dir_globs` / `code.build_registry` | 只声明这个项目真有的载体；三路并集（版本目录 ∪ 内容命中 ∪ 注册表）少一路不报错。fgv100 的以号命名目录分布在 5 处（设计文档 §2.7），登记时要写全 |
+| `date.bin.window` / `date.bin.pick` | 挡掉脏文件名，避免把 `20001128` 这种当成交付日期；`date.bin.tree` 指向 `.bin` 所在树（fgv100 实测是文档树，不是工作副本） |
+| `output.model_alias` | 指向型号别名表；新项目先空表，靠 §3 检核清单累积 |
 
-配不出来时先让脚本起草：`scan-code.mjs --discover` 列出顶层目录、疑似版本目录、含号的文本文件，人工确认后固化。
+配不出来时先让脚本起草：`scan-code.mjs --discover` 列出顶层目录、疑似版本目录、含号的文本文件，人工确认后固化。fgv100 的实测全量见 `customizations/surveillance/fgv100/customizations.config.json`。
 
 ### 6.3 换项目后的检索
 
