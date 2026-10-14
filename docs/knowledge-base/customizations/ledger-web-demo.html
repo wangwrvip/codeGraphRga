@@ -55,6 +55,10 @@ a{color:var(--kb-link)}
   padding-block:var(--kb-space-6);padding-inline:var(--kb-space-7);min-width:0}
 .page__top{display:flex;gap:var(--kb-space-4);align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
 .page__sub{color:var(--kb-text-secondary);font-size:13px;margin-top:2px}
+.scope{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--kb-text-tertiary);margin-bottom:2px}
+.scope__label{letter-spacing:.04em}
+.scope__seg{color:var(--kb-text-secondary);font-weight:500}
+.scope__sep{color:var(--kb-text-tertiary)}
 .notice{display:flex;gap:var(--kb-space-3);align-items:flex-start;margin-top:var(--kb-space-4);
   background:var(--kb-hl-bg);border:1px solid #EFD97F;border-radius:var(--kb-radius-md);
   padding:var(--kb-space-3) var(--kb-space-4);font-size:13px;color:var(--kb-hl-text)}
@@ -212,6 +216,7 @@ tbody tr:focus-visible{outline:2px solid var(--kb-primary);outline-offset:-2px}
     <header>
       <div class="page__top">
         <div>
+          <p class="scope" id="scope"></p>
           <h1>定制台账</h1>
           <p class="page__sub" id="subtitle"></p>
         </div>
@@ -341,7 +346,12 @@ tbody tr:focus-visible{outline:2px solid var(--kb-primary);outline-offset:-2px}
     ["设置",[["订阅设置",null,0],["个人设置",null,0]]],
     ["管理",[["产品管理",null,0],["用户管理",null,0]]]
   ];
-  el("subtitle").textContent = DATA.project + " · " + DATA.branch + " · 工作副本 r" + DATA.svn_revision;
+  /* 项目范围：与平台路由同形（产品 / 项目），切项目即换 URL；见设计文档 §6.2 */
+  el("scope").innerHTML = '<span class="scope__label">项目范围</span>' +
+    String(DATA.project || "").split("/").map(function(s){
+      return '<span class="scope__seg mono">' + esc(s) + '</span>';
+    }).join('<span class="scope__sep"> / </span>');
+  el("subtitle").textContent = DATA.branch + " · 工作副本 r" + DATA.svn_revision;
   el("gen-at").textContent = "扫描于 " + DATA.generated_at;
   document.querySelector(".menu").innerHTML = NAV.map(function(g){
     return '<div class="menu__group"><span class="menu__title">'+g[0]+'</span>'+
@@ -560,7 +570,8 @@ tbody tr:focus-visible{outline:2px solid var(--kb-primary);outline-offset:-2px}
     "定制文档树 <code>^/"+DATA.docs_root+"/</code>（svn 直连，不在工作副本内）",
     "日期：<b>"+S.dated_by_id+"</b> 个由号内嵌解出，<b>"+S.dated_by_bin+"</b> 个由 <code>.bin</code> 文件名补，仍缺 <b>"+S.no_date+"</b> 个待人工补录",
     "拼写变体剔除 <b>"+DATA.typos.length+"</b> 处"+(DATA.typos.length?
-      "（<code>"+esc(DATA.typos[0].seen)+"</code> 疑为 <code>"+esc(DATA.typos[0].expect)+"</code> 的笔误）":"")
+      "（<code>"+esc(DATA.typos[0].seen)+"</code> 疑为 <code>"+esc(DATA.typos[0].expect)+"</code> 的笔误）":""),
+    "覆盖范围：本页只含 <code>"+esc(DATA.project)+"</code> 一个项目的台账。台账按项目各一份，切项目即换 URL（平台路由按「产品 / 项目」分段），当前仓库只导入了这一个项目"
   ].map(function(t){ return "<li>"+t+"</li>"; }).join("");
 
   /* 事件 */

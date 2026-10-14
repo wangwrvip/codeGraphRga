@@ -25,6 +25,8 @@ status: draft-for-team-review
 
 ## 2. 实测事实（2026-10-14）
 
+> 本节全部数据来自 fgv100；其中的路径与号形态是**该项目的事实**，不是通用约定——换项目时的配置见 §6.2。
+
 ### 2.1 文档侧
 
 `^/trunk/文档/定制文档/` 下 **82 个顶层条目（79 个目录 + 3 个归档文件）、1336 个条目**：
@@ -191,6 +193,8 @@ E4 的注册表长这样，是纯文本可机读的：
 2. **一个定制号挂多个型号时，发布记录怎么归属**：发布是按型号发的，还是一个固件覆盖多个型号。
 3. **定制的「结束」口径**：台账里一条定制什么时候算关闭（发布即关闭 / 验收后关闭）。
 4. **史前定制（27 个公司名目录）要不要纳入**，若纳入是否需要补 FF 号。
+5. **定制文档与代码是否必须同库同树**：同库是硬约束（平台一个项目一个 `svn_url`），同树是首选（见 §6.2）。
+6. **新项目导入时是否要求先整顿文档**，还是先按现状扫、缺号的进 `legacy`。
 
 ## 5. 采集与脚本
 
@@ -206,21 +210,25 @@ tools/customizations/
 └── query.mjs            # 查询入口（号 / 型号 / 文件 / 缺字段）
 ```
 
+脚本不写死本项目：文档根、号正则、代码载体、日期窗口一律从**项目登记表**读入（`customizations.config.json`，见 §6.2）。新项目先用 `scan-code.mjs --discover` 起草这份登记表，人工确认后固化。
+
 脚本一律用 **node**（本机无 `jq`）。抽取用 `/tmp` 工作区做中转，**绝不写入 `products/`**。
 
 ## 6. 落点
 
 ```
 docs/knowledge-base/customizations/
-├── README.md              # 定制关联约定（由 specs/2026-10-14-customization-conventions.md 定稿）
-├── linkage-overview.html  # 团队参考页面（约定提案的渲染版，可直接转发）
-├── ledger-web-demo.html   # 台账页面演示（阶段二平台页面的形态预览，数据实测注入）
-├── index.json             # 机器索引（脚本生成，进 git）
-├── model-alias.json       # 型号别名表（人工维护，V200 = F9164-v200）
-├── legacy.json            # 史前定制目录清单
-├── FF625350002868BB.md    # 档案，每号一份
-└── ...
-.cache/customizations/     # svn 日志 dump、文档正文缓存（不进 git）
+├── README.md                       # 定制关联约定（由 specs/2026-10-14-customization-conventions.md 定稿）
+├── linkage-overview.html           # 团队参考页面（约定提案渲染版）；跨项目的方法说明，不进项目维度
+├── ledger-web-demo.html            # 台账页面演示（阶段二平台页面形态预览）；同上
+└── <产品>/<项目>/                   # 台账按项目一份，见 §6.2（当前仅 surveillance/fgv100/）
+    ├── customizations.config.json  # 项目登记表（人工维护：文档根、号正则、代码载体、日期窗口）
+    ├── index.json                  # 机器索引（脚本生成，进 git）
+    ├── model-alias.json            # 型号别名表（人工维护，V200 = F9164-v200）
+    ├── legacy.json                 # 史前定制目录清单
+    ├── FF625350002868BB.md         # 档案，每号一份
+    └── ...
+.cache/customizations/              # svn 日志 dump、文档正文缓存（不进 git）
 ```
 
 `.gitignore` 需补 `.cache/`（已核实当前没有 cache 条目）。
@@ -264,15 +272,55 @@ docs/knowledge-base/customizations/
 
 自动段用 HTML 注释标记包裹，人工段原样保留，重跑不覆盖。人工字段：定制类型（小 / 大 / 简易）、责任人、状态、合同号、硬件版本、验收记录、关联定制。
 
+### 6.2 多项目扩展：导入其他项目时的配置与文档落点
+
+台账不写死 fgv100。导入其他项目时，**采集流程不变，路径与号形态跟着项目登记走**。
+
+**三条硬约束**：
+
+1. **文档树必须与该项目的代码在同一个 SVN 库内**。平台每个项目只登记一个 `svn_url` 与一套凭据（`projects` 表，见 `packages/db/src/entities/project.entity.ts`），跨库的文档今天取不到；要另立库就先给平台加第二个 URL 与凭据（建表迁移 + 凭据面）。
+2. **文档根路径按项目登记**。fgv100 用的是仓库根锚定的兄弟路径 `trunk/文档/定制文档`（不在工作副本内，走 svn 直连）。新项目**首选放进自己的工作副本树内**（`<项目根>/文档/定制文档`）——文档与代码同版本演进，`svn log` 一次对齐。
+3. **目录形态沿用现有约定**：一个号一个目录、目录名即完整号、文件名以号开头、模板字段名沿用现成那套。自动化覆盖率全靠这条。
+
+**项目登记表**（`customizations.config.json`，与 `index.json` 同目录）：
+
+```json
+{
+  "project": "surveillance/fgv100",
+  "svn_url": "https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple",
+  "doc_path": "trunk/文档/定制文档",
+  "id_pattern": "FF[0-9][0-9A-Z]{12,}",
+  "carriers": {
+    "version_dir": ["protocol/version/<ID>/"],
+    "macro_forms": ["<ID>", "prj_<ID>"],
+    "build_registry": { "file": "protocol_version_config" }
+  },
+  "model_alias": "model-alias.json",
+  "date": { "bin_glob": "**/*.bin", "window": ["2010-01-01", "2026-12-31"], "pick": "latest" }
+}
+```
+
+- `id_pattern` 之外还要长度窗口（16–18 位、不夹在更长的十六进制串里、不带 `0x`），两条合起来才是判据（§2.8）。
+- `carriers` 只声明这个项目真有的载体，三路并集少一路不报错。fgv100 的 `goaheadcgi/` 下另有两处同构版本目录，登记时一并写上，确切相对路径以实测为准。
+- `date.window` 与 `pick` 就是 §2.5 那条合理性窗口的配置化。
+- 配不出来时用 `scan-code.mjs --discover` 起草：列出顶层目录、疑似版本目录、含号的文本文件，人工确认后固化。
+
+**检索侧的变化**：`index.json` 按项目各一份（`customizations/<产品>/<项目>/`，取代 §6 树里原先的单项目落点），或一份根索引带 `projects[]`；`query.mjs` 加 `--project`，不传即全库、跨项目重号按项目分组；平台侧只读各项目的 `index.json` 渲染，项目维度复用既有路由 `/:productSlug/:projectSlug/…` 与 `projects.svn_url`。
+
+**逃生口沿用**：老编码或无号目录（`重点客户编码=20171102` 这类）进 `legacy` 段，主键是目录名——这条对任何项目都成立。
+
 ## 7. 查询
 
 ```
 node tools/customizations/query.mjs --id FF625350002868BB     # 号 → 全部关联
+node tools/customizations/query.mjs --project surveillance/fgv100 --id FF625350002868BB  # 限定项目（§6.2）
 node tools/customizations/query.mjs --model F9164-V200        # 型号 → 该型号下所有定制
 node tools/customizations/query.mjs --file hi_dvr_bs_svn/src/main.c   # 代码 → 号
 node tools/customizations/query.mjs --undated                 # 列出仍缺日期的号
 node tools/customizations/query.mjs --unmapped                # 列出缺字段的档案
 ```
+
+传 `--project` 限定项目；不传即全库，跨项目重号按项目分组显示（见 §6.2）。
 
 `codegraph` 只能当富化原语：实测 `codegraph explore -p products/surveillance/fgv100 "FF625350002868BB"` 返回 `No relevant code found`，它是符号检索不是文本检索。正确用法是先由本方案扫出命中文件，再用 codegraph 查这些文件的符号与调用关系。
 
@@ -292,7 +340,9 @@ node tools/customizations/query.mjs --unmapped                # 列出缺字段�
 
 ## 9. 分期
 
-**阶段一（本次范围）**：仓库数据层。采集与生成脚本（`release-link.mjs` 待接口确认后实现）、台账档案、`index.json`、型号别名表、史前清单、`.gitignore` 补 `.cache/`、提交约定入团队规范。发布系统对接留接口位。
+**阶段一（本次范围）**：仓库数据层。采集与生成脚本（`release-link.mjs` 待接口确认后实现）、台账档案、项目登记表、`index.json`、型号别名表、史前清单、`.gitignore` 补 `.cache/`、提交约定入团队规范。发布系统对接留接口位。
+
+项目登记表与 `index.json` 的项目维度**从第一天就按多项目形状写**——当前只有一个项目，但落点与配置形状先定死，避免日后返工。
 
 **阶段二（另开 change）**：发布系统对接 + 平台页面。kb-platform 已登记 `surveillance/fgv100`（`indexStatus=ready`），平台只读仓库里的 `index.json` 渲染，数据层不搬家。
 
@@ -324,6 +374,9 @@ node tools/customizations/query.mjs --unmapped                # 列出缺字段�
 | 9 | 提交约定只管未来 | 档案「涉及修订」初期为空属正常 |
 | 10 | 只按内容搜号会漏 E1 版本目录型定制 | 三路并集（目录 ∪ 内容 ∪ 注册表），实测漏 12 个 |
 | 11 | 号拼写笔误会被当成新号 | 编辑距离 1 的变体自动识别并告警，进人工确认队列 |
+| 12 | 文档根、号正则、代码载体、日期窗口写死在 fgv100 | 抽成项目登记表（§6.2），新项目配置化，`--discover` 起草 |
+| 13 | 跨库文档取不到（平台一个项目一个 `svn_url`） | 硬约束：文档树须在同一 SVN 库内；另立库需先给平台加 URL 与凭据 |
+| 14 | 各项目号体系不同（前缀／长度／是否内嵌日期） | `id_pattern` + 长度窗口按项目配置；老编码进 `legacy` |
 
 ## 12. 非目标
 
