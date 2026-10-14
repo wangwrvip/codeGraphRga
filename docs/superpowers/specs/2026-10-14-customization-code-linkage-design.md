@@ -191,7 +191,7 @@ tools/customizations/
 
 ```
 docs/knowledge-base/customizations/
-├── README.md              # 使用与维护约定
+├── README.md              # 定制关联约定（由 specs/2026-10-14-customization-conventions.md 定稿）
 ├── index.json             # 机器索引（脚本生成，进 git）
 ├── model-alias.json       # 型号别名表（人工维护，V200 = F9164-v200）
 ├── legacy.json            # 史前定制目录清单
@@ -253,15 +253,19 @@ node tools/customizations/query.mjs --unmapped                # 列出缺字段�
 
 `codegraph` 只能当富化原语：实测 `codegraph explore -p products/surveillance/fgv100 "FF625350002868BB"` 返回 `No relevant code found`，它是符号检索不是文本检索。正确用法是先由本方案扫出命中文件，再用 codegraph 查这些文件的符号与调用关系。
 
-## 8. 提交约定（已决定采纳）
+## 8. 提交约定
 
-涉及定制的提交，提交信息以 `[定制号]` 开头：
+涉及定制的提交，信息首行 `[<号>] 描述`；横跨多号写 `[<号1>,<号2>]`；与定制无关的公共改动写 `[公共]`，不猜归属。
 
 ```
 [FF625350002868BB] 增加河南协议记录类型
+[FF625350002868BB,FF625350007686EB] 抽取公共记录校验
+[公共] 升级 liblog 编译选项
 ```
 
 `fetch-history.mjs` 用 `^\[(FF[0-9][0-9A-Z]{12,})\]` 归因，命中即写入档案的「涉及修订」。**只对未来提交生效**，历史修订无法追溯。
+
+完整约定（号书写、目录命名、模板字段、代码锚注释、发布对接、落地顺序）见配套文档 `2026-10-14-customization-conventions.md`。
 
 ## 9. 分期
 
