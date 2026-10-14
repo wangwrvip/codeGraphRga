@@ -192,6 +192,7 @@ tools/customizations/
 ```
 docs/knowledge-base/customizations/
 ├── README.md              # 定制关联约定（由 specs/2026-10-14-customization-conventions.md 定稿）
+├── linkage-overview.html  # 团队参考页面（约定提案的渲染版，可直接转发）
 ├── index.json             # 机器索引（脚本生成，进 git）
 ├── model-alias.json       # 型号别名表（人工维护，V200 = F9164-v200）
 ├── legacy.json            # 史前定制目录清单

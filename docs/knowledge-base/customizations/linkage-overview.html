@@ -1,0 +1,835 @@
+<title>定制关联体系</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+SC:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    color-scheme: light;
+    --ground: #F4F7F7;
+    --surface: #FFFFFF;
+    --surface-2: #EBF1F1;
+    --ink: #10191C;
+    --ink-2: #4E6167;
+    --ink-3: #7C8E94;
+    --line: #D8E1E2;
+    --line-2: #C2CFD1;
+    --accent: #0E6F6B;
+    --accent-soft: #DCEFED;
+    --accent-ink: #0A4F4C;
+    --warn: #96600A;
+    --warn-soft: #F7EBD6;
+    --warn-ink: #6E4607;
+    --seg-mute: #9BB0B4;
+    --font-body: 'IBM Plex Sans SC', 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', 'Noto Sans Mono CJK SC', 'Noto Sans SC', 'Noto Sans CJK SC', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --measure: 68ch;
+    --wide: 1000px;
+    --radius: 4px;
+    --fs-xs: 0.8125rem;
+    --fs-sm: 0.875rem;
+    --fs-base: 0.9375rem;
+    --fs-lg: 1.0625rem;
+    --fs-h3: 1.1875rem;
+    --fs-h2: 1.5rem;
+    --fs-h1: 2.4rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --ground: #0C1315;
+      --surface: #131E21;
+      --surface-2: #1B272B;
+      --ink: #E7EFF0;
+      --ink-2: #9BAEB4;
+      --ink-3: #75878D;
+      --line: #26363A;
+      --line-2: #334549;
+      --accent: #43BDB2;
+      --accent-soft: #14302F;
+      --accent-ink: #7AD6CC;
+      --warn: #D9A24A;
+      --warn-soft: #2F2513;
+      --warn-ink: #E8BE7A;
+      --seg-mute: #33454A;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --ground: #0C1315;
+    --surface: #131E21;
+    --surface-2: #1B272B;
+    --ink: #E7EFF0;
+    --ink-2: #9BAEB4;
+    --ink-3: #75878D;
+    --line: #26363A;
+    --line-2: #334549;
+    --accent: #43BDB2;
+    --accent-soft: #14302F;
+    --accent-ink: #7AD6CC;
+    --warn: #D9A24A;
+    --warn-soft: #2F2513;
+    --warn-ink: #E8BE7A;
+    --seg-mute: #33454A;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: var(--fs-base);
+    line-height: 1.75;
+    padding-inline: clamp(16px, 5vw, 40px);
+    padding-block: 0;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .wrap {
+    max-width: var(--wide);
+    margin-inline: auto;
+  }
+
+  code, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  code {
+    font-size: 0.88em;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 0.5px 4px;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- masthead ---------- */
+  .masthead {
+    padding-block: 56px 40px;
+  }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-size: var(--fs-h1);
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin: 0 0 18px;
+    text-wrap: balance;
+  }
+  .standfirst {
+    font-size: var(--fs-lg);
+    color: var(--ink-2);
+    max-width: var(--measure);
+    margin: 0 0 28px;
+    text-wrap: pretty;
+  }
+  .meta {
+    list-style: none;
+    margin: 0 0 32px;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .meta li {
+    flex: 1 1 220px;
+    padding: 12px 16px;
+    border-inline-end: 1px solid var(--line);
+  }
+  .meta li:last-child { border-inline-end: 0; }
+  .meta .k {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    color: var(--ink-3);
+    margin-bottom: 3px;
+  }
+  .meta .v { display: block; font-size: var(--fs-sm); line-height: 1.5; }
+  .meta .v.strong { color: var(--accent-ink); font-weight: 600; }
+
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; }
+  .toc a {
+    font-size: var(--fs-xs);
+    text-decoration: none;
+    color: var(--ink-2);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 5px 12px;
+    transition: border-color 120ms ease, color 120ms ease;
+  }
+  .toc a:hover, .toc a:focus-visible { border-color: var(--accent); color: var(--accent-ink); }
+  .toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- sections ---------- */
+  main { padding-bottom: 24px; }
+  section {
+    border-top: 1px solid var(--line);
+    padding-block: 48px 0;
+  }
+  section:last-of-type { padding-bottom: 8px; }
+  h2 {
+    font-size: var(--fs-h2);
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    margin: 0 0 8px;
+    text-wrap: balance;
+  }
+  .lede {
+    color: var(--ink-2);
+    max-width: var(--measure);
+    margin: 0 0 28px;
+    text-wrap: pretty;
+  }
+  h3 { font-size: var(--fs-h3); font-weight: 600; margin: 0 0 4px; }
+  p { margin: 0 0 16px; }
+  p:last-child { margin-bottom: 0; }
+  .prose { max-width: var(--measure); }
+
+  /* ---------- id anatomy ---------- */
+  .split {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .idcard {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+  }
+  .idcard.hit { border-color: var(--accent); }
+  .idcard.miss { border-color: var(--line-2); }
+  .idcard .tag {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-bottom: 14px;
+  }
+  .idcard.hit .tag { background: var(--accent-soft); color: var(--accent-ink); }
+  .idcard.miss .tag { background: var(--surface-2); color: var(--ink-2); }
+  .idstr {
+    font-family: var(--font-mono);
+    font-size: 1.25rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    margin-bottom: 14px;
+    overflow-wrap: anywhere;
+  }
+  .idparts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .part {
+    border: 1px dashed var(--line-2);
+    border-radius: 3px;
+    padding: 4px 8px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+  }
+  .part .cap {
+    display: block;
+    font-family: var(--font-body);
+    font-size: 0.6875rem;
+    color: var(--ink-3);
+    letter-spacing: 0.02em;
+  }
+  .idcard.hit .part.date { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
+  .idcard.hit .part.date .cap { color: var(--accent-ink); }
+  .verdict { font-size: var(--fs-sm); color: var(--ink-2); margin: 0; }
+  .verdict .yes { color: var(--accent-ink); font-weight: 600; }
+  .verdict .no { color: var(--warn-ink); font-weight: 600; }
+
+  /* ---------- bars ---------- */
+  .chart { margin-bottom: 8px; }
+  .chart-title {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.04em;
+    color: var(--ink-2);
+    margin-bottom: 10px;
+  }
+  .bar {
+    display: flex;
+    height: 16px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .seg { height: 100%; }
+  .seg-hit { background: var(--accent); }
+  .seg-miss { background: var(--seg-mute); }
+  .seg-code { background: var(--warn); }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .legend li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+  .swatch { width: 11px; height: 11px; border-radius: 2px; flex: 0 0 auto; }
+  .swatch-hit { background: var(--accent); }
+  .swatch-miss { background: var(--seg-mute); }
+  .swatch-code { background: var(--warn); }
+  .legend .num { font-family: var(--font-mono); font-weight: 500; }
+  .caption { font-size: var(--fs-sm); color: var(--ink-2); margin-top: 14px; max-width: var(--measure); }
+
+  /* ---------- chips ---------- */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+  .chips code { font-size: var(--fs-xs); }
+  .chips.gap { margin-bottom: 6px; }
+  .block { margin-bottom: 26px; }
+  .block:last-child { margin-bottom: 0; }
+  .block h3 { margin-bottom: 8px; }
+  .block-label {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.05em;
+    color: var(--ink-2);
+    margin-bottom: 8px;
+  }
+
+  /* ---------- three links ---------- */
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 4px; }
+  .link-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .link-card.authority { border-color: var(--accent); background: var(--surface); }
+  .link-card h3 { font-size: var(--fs-base); margin-bottom: 6px; }
+  .link-card p { font-size: var(--fs-sm); color: var(--ink-2); margin: 0 0 10px; }
+  .badge {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.04em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    display: inline-block;
+  }
+  .badge-auth { background: var(--accent-soft); color: var(--accent-ink); }
+  .badge-side { background: var(--surface-2); color: var(--ink-2); }
+
+  /* ---------- moments ---------- */
+  .moments { list-style: none; margin: 0; padding: 0; }
+  .moment {
+    display: grid;
+    grid-template-columns: 46px 1fr;
+    gap: 16px;
+    padding-block: 22px;
+    border-top: 1px solid var(--line);
+  }
+  .moment:first-child { border-top: 0; padding-top: 4px; }
+  .moment-no {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    color: var(--accent);
+  }
+  .who {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--ink-3);
+    margin: 0 0 10px;
+  }
+  .rules { list-style: none; margin: 0 0 12px; padding: 0; }
+  .rules li {
+    position: relative;
+    padding-left: 16px;
+    margin-bottom: 5px;
+    font-size: var(--fs-sm);
+    line-height: 1.65;
+  }
+  .rules li::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 0.72em;
+    width: 5px;
+    height: 1px;
+    background: var(--line-2);
+  }
+  .why {
+    font-size: var(--fs-sm);
+    color: var(--ink-2);
+    border-left: 2px solid var(--accent);
+    padding-left: 12px;
+    margin: 0 0 10px;
+  }
+  .anti { font-size: var(--fs-sm); color: var(--ink-3); margin: 0; }
+  .anti .lbl {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.05em;
+    color: var(--warn-ink);
+    margin-right: 6px;
+  }
+  pre {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin: 0 0 12px;
+    overflow-x: auto;
+    line-height: 1.9;
+  }
+  pre .c { color: var(--ink-3); }
+
+  .note {
+    background: var(--warn-soft);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--warn);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    font-size: var(--fs-sm);
+    max-width: var(--measure);
+  }
+  .note strong { color: var(--warn-ink); }
+  .note.plain { background: var(--surface-2); border-left-color: var(--accent); }
+  .note.plain strong { color: var(--accent-ink); }
+
+  /* ---------- stages ---------- */
+  .stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .stage {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    gap: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .stage.wide-first { border-color: var(--accent); }
+  .stage-batch {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+  .stage-batch b { display: block; color: var(--accent-ink); font-weight: 600; font-size: var(--fs-sm); }
+  .stage p { font-size: var(--fs-sm); margin: 0 0 6px; }
+  .stage p:last-child { margin-bottom: 0; }
+  .stage .tail { color: var(--ink-3); font-size: var(--fs-xs); }
+
+  /* ---------- questions ---------- */
+  .qs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .q {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .q .q-t { font-size: var(--fs-sm); font-weight: 600; margin: 0 0 6px; }
+  .q p { font-size: var(--fs-sm); color: var(--ink-2); margin: 0; }
+
+  /* ---------- appendix table ---------- */
+  .tscroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 460px; font-size: var(--fs-sm); }
+  caption { text-align: left; padding: 0 0 12px; color: var(--ink-2); font-size: var(--fs-sm); }
+  th, td { text-align: left; padding: 9px 16px; border-bottom: 1px solid var(--line); }
+  th {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.n.hi { color: var(--accent-ink); font-weight: 600; }
+  td.n.lo { color: var(--warn-ink); }
+  td .sub { color: var(--ink-3); font-size: var(--fs-xs); }
+
+  footer {
+    border-top: 1px solid var(--line);
+    margin-top: 48px;
+    padding-block: 24px 0;
+    font-size: var(--fs-xs);
+    color: var(--ink-3);
+    max-width: var(--measure);
+  }
+  footer p { margin: 0 0 6px; }
+
+  @media (max-width: 520px) {
+    :root { --fs-h1: 1.85rem; --fs-h2: 1.3rem; }
+    .masthead { padding-block: 40px 32px; }
+    section { padding-block: 36px 0; }
+    .moment { grid-template-columns: 34px 1fr; gap: 12px; }
+    .stage { grid-template-columns: 1fr; gap: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto !important; }
+    * { transition: none !important; }
+  }
+  html { scroll-behavior: smooth; }
+</style>
+
+<div class="wrap">
+  <header class="masthead">
+    <p class="eyebrow">产品仓定制关联 · 团队参考</p>
+    <h1>定制关联体系</h1>
+    <p class="standfirst">让同一个定制号出现在文档、代码和发布记录里，这样「这个定制改了哪些代码」「谁确认、谁发布」都能一次查到。</p>
+    <ul class="meta">
+      <li>
+        <span class="k">一句话</span>
+        <span class="v strong">号写全，提交带号，目录用号命名</span>
+      </li>
+      <li>
+        <span class="k">依据</span>
+        <span class="v">工作副本 r4167 · 82 个文档目录 · 1336 个条目</span>
+      </li>
+      <li>
+        <span class="k">状态</span>
+        <span class="v">提案待评审 · 2026-10-14</span>
+      </li>
+    </ul>
+    <nav class="toc" aria-label="目录">
+      <a href="#id">号是主键</a>
+      <a href="#tiers">三级与三条线</a>
+      <a href="#gap">现状覆盖</a>
+      <a href="#rules">七个时机</a>
+      <a href="#order">落地顺序</a>
+      <a href="#ask">待团队决定</a>
+      <a href="#facts">实测底数</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="id">
+      <h2>号是主键</h2>
+      <p class="lede">整个体系挂在定制号上。号的结构决定了一件事：第三级「定制日期」是自动解出来的，还是得人工补录。实测两种代际并存。</p>
+      <div class="split">
+        <div class="idcard hit">
+          <span class="tag">日期型 · 23 个</span>
+          <div class="idstr">FF0220200316NWH8</div>
+          <div class="idparts">
+            <span class="part">FF<span class="cap">前缀</span></span>
+            <span class="part">02<span class="cap">类别码</span></span>
+            <span class="part date">20200316<span class="cap">定制日期</span></span>
+            <span class="part">NWH8<span class="cap">序列</span></span>
+          </div>
+          <p class="verdict">日期 <span class="yes">可直接解出</span> —— 2020-03-16</p>
+        </div>
+        <div class="idcard miss">
+          <span class="tag">序列号型 · 36 个</span>
+          <div class="idstr">FF625350002868BB</div>
+          <div class="idparts">
+            <span class="part">FF<span class="cap">前缀</span></span>
+            <span class="part">62<span class="cap">类别码</span></span>
+            <span class="part">5350002868BB<span class="cap">序列 · 不含日期</span></span>
+          </div>
+          <p class="verdict">日期 <span class="no">取不到</span> —— 只能靠固件文件名或人工补录</p>
+        </div>
+      </div>
+      <div class="chart">
+        <div class="chart-title">59 个定制号里，号自身能给出日期的比例</div>
+        <div class="bar" role="img" aria-label="59 个定制号中，23 个号内嵌日期，36 个不含日期">
+          <div class="seg seg-hit" style="flex: 0 0 39%"></div>
+          <div class="seg seg-miss" style="flex: 0 0 61%"></div>
+        </div>
+        <ul class="legend">
+          <li><span class="swatch swatch-hit"></span>号内嵌日期 <span class="num">23</span></li>
+          <li><span class="swatch swatch-miss"></span>不含日期 <span class="num">36</span></li>
+        </ul>
+      </div>
+      <p class="caption">长度还不固定。最长的一个号是 <code>FF625350001591D113</code>，18 位，所以识别号的正则必须写成 <code>FF[0-9][0-9A-Z]{12,}</code>；按定长写会把它截成两个假号。</p>
+    </section>
+
+    <section id="tiers">
+      <h2>三级与三条线</h2>
+      <p class="lede">三级分级不是三张独立的表，而是同一个主键的三层信息。三条关联线也都挂在号上。</p>
+      <div class="block">
+        <div class="block-label">三级分级</div>
+        <ul class="rules">
+          <li>第一级 <strong>定制号</strong> —— 主键，全局唯一。</li>
+          <li>第二级 <strong>设备型号</strong> —— 一个号可能对应多个型号，所以是属性不是主键。</li>
+          <li>第三级 <strong>定制日期</strong> —— 号内嵌（23 个）、固件文件名、或人工补录。</li>
+        </ul>
+      </div>
+      <div class="block">
+        <div class="block-label">三条关联线</div>
+        <div class="links">
+          <div class="link-card authority">
+            <h3>发布系统</h3>
+            <span class="badge badge-auth">人员权威</span>
+            <p style="margin-top:10px">固件版本、研发确认人（谁确认）、测试发布人（谁发布）、发布日期。</p>
+          </div>
+          <div class="link-card">
+            <h3>定制文档</h3>
+            <span class="badge badge-side">人员仅作旁证</span>
+            <p style="margin-top:10px">需求、立项、执行表、自测记录单 —— 需求来源与立项记录。</p>
+          </div>
+          <div class="link-card">
+            <h3>代码</h3>
+            <span class="badge badge-side">生成时快照</span>
+            <p style="margin-top:10px">命中的文件与行号，来自协议版本目录、条件编译、符号名、构建开关。</p>
+          </div>
+        </div>
+        <p class="caption">人员字段以发布系统为准。文档里填的人不等于实际开发人员，只能当旁证，不进权威字段。</p>
+      </div>
+    </section>
+
+    <section id="gap">
+      <h2>现状覆盖</h2>
+      <p class="lede">文档侧和代码侧各能认出 51 个和 17 个号，但两边对得上的只有 9 个。</p>
+      <div class="chart">
+        <div class="chart-title">59 个定制号的双向可达情况</div>
+        <div class="bar" role="img" aria-label="59 个定制号中，双向可达 9 个，仅代码有 8 个，仅文档有 42 个">
+          <div class="seg seg-hit" style="flex: 0 0 15.3%"></div>
+          <div class="seg seg-code" style="flex: 0 0 13.6%"></div>
+          <div class="seg seg-miss" style="flex: 0 0 71.1%"></div>
+        </div>
+        <ul class="legend">
+          <li><span class="swatch swatch-hit"></span>文档与代码双向可达 <span class="num">9</span></li>
+          <li><span class="swatch swatch-code"></span>只有代码 <span class="num">8</span></li>
+          <li><span class="swatch swatch-miss"></span>只有文档 <span class="num">42</span></li>
+        </ul>
+      </div>
+      <div class="block" style="margin-top:26px">
+        <div class="block-label">双向可达的 9 个</div>
+        <ul class="chips gap">
+          <li><code>FF39202112200JTZ</code></li>
+          <li><code>FF3920220815TNWV</code></li>
+          <li><code>FF4220210908CRBA</code></li>
+          <li><code>FF6251400018945C</code></li>
+          <li><code>FF625350001591D113</code></li>
+          <li><code>FF625350002868BB</code></li>
+          <li><code>FF625350007001DO</code></li>
+          <li><code>FF62544000181D15</code></li>
+          <li><code>FF62550000567BB2</code></li>
+        </ul>
+      </div>
+      <div class="block">
+        <div class="block-label">只有代码、文档缺失的 8 个</div>
+        <ul class="chips gap">
+          <li><code>FF04202109065YRU</code></li>
+          <li><code>FF3720200421ESEJ</code></li>
+          <li><code>FF4720200214PYMW</code></li>
+          <li><code>FF4920210701N8EG</code></li>
+          <li><code>FF62542000156E90</code></li>
+          <li><code>FF6255200013926E</code></li>
+          <li><code>FF6420231221IPN3</code></li>
+          <li><code>FF86200000091C18</code></li>
+        </ul>
+      </div>
+      <div class="note plain" style="margin-top:26px">
+        <strong>自动化只能直达 9 个（约 15%）。</strong>其余靠三件事补上：发布系统对接、提交信息里写定制号的约定、人工补录。约定生效后新产生的定制不再新增断链。
+      </div>
+    </section>
+
+    <section id="rules">
+      <h2>七个时机的约定</h2>
+      <p class="lede">按定制的生命周期排。每条都写了谁在什么时候做、以及脚本拿什么查 —— 没有机器判据的约定会衰减成墙上的标语。</p>
+      <ol class="moments">
+        <li class="moment">
+          <span class="moment-no">M1</span>
+          <div>
+            <h3>领号时</h3>
+            <p class="who">发号方 / 商务或产品</p>
+            <ul class="rules">
+              <li>新号内嵌日期：<code>FF</code> + 2 位类别码 + <code>YYYYMMDD</code> + 4 位</li>
+              <li>号发出即登记台账，不等文档交付</li>
+              <li>领号时登记型号，写法取型号别名表</li>
+            </ul>
+            <p class="why">第三级日期从此不用人工补录 —— 实测只有 23/59 个号能自己解出日期。</p>
+            <p class="anti"><span class="lbl">反例</span><code>FF6320211210KZGJ</code>（无日期，只能人工补）</p>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">M2</span>
+          <div>
+            <h3>建目录与归档</h3>
+            <p class="who">定制的文档责任人</p>
+            <ul class="rules">
+              <li>目录名 = 完整定制号，禁公司名与项目名</li>
+              <li>一个号一个目录，禁一号多目录</li>
+              <li>文件名以号开头：<code>&lt;号&gt;-&lt;类型&gt;-&lt;序号&gt;.&lt;ext&gt;</code>，类型用既有模板词表</li>
+              <li>史前目录不改名，登记进 legacy 段</li>
+            </ul>
+            <p class="why">实测 27/82 个目录用公司名命名，是断链主因。目录名就是键，这条最便宜也最有效。</p>
+            <p class="anti"><span class="lbl">反例</span><code>上海深兰定制/</code> · <code>新建文件夹/1.xlsx</code></p>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">M3</span>
+          <div>
+            <h3>填模板时</h3>
+            <p class="who">同上</p>
+            <ul class="rules">
+              <li>号字段写完整号，允许的唯一后缀是「定制」二字</li>
+              <li>型号用别名表的标准写法</li>
+              <li>日期统一 <code>YYYY-MM-DD</code>，一个字段只用一种格式</li>
+              <li>人员字段照填，但不作为开发人员的权威来源</li>
+            </ul>
+            <p class="why">同一个型号实测有 <code>V200</code> / <code>F9164-v200</code> / <code>F9164_V200</code> / <code>F9164-V200V2</code> 四种写法，不归一第二级分级就会散。</p>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">M4</span>
+          <div>
+            <h3>写代码时</h3>
+            <p class="who">实际开发人员</p>
+            <ul class="rules">
+              <li>定制改动处加锚注释：C 用 <code>/* CUST: &lt;号&gt; */</code>，Makefile 与 shell 用 <code># CUST: &lt;号&gt;</code></li>
+              <li>条件编译仍写 <code>#ifdef &lt;号&gt;</code>，并同步登记 <code>protocol_version_config</code> 注册表</li>
+              <li>定制专属文件放 <code>protocol/version/&lt;号&gt;/</code></li>
+            </ul>
+            <p class="why">代码侧现在四类痕迹都要求新建文件、加宏或加符号。只在已有函数里改几行，四类都抓不到 —— 锚注释补的就是这个缺口。</p>
+            <p class="anti"><span class="lbl">反例</span><code>if (model == 0x200) { ... }</code> 不写锚，半年后没人知道这属于哪个定制</p>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">M5</span>
+          <div>
+            <h3>提交时</h3>
+            <p class="who">实际开发人员</p>
+            <ul class="rules">
+              <li>信息首行 <code>[&lt;号&gt;] 描述</code>，一次提交只归一个号</li>
+              <li>确实横跨多号：<code>[&lt;号1&gt;,&lt;号2&gt;] 描述</code></li>
+              <li>与定制无关的公共改动：<code>[公共] 描述</code>，不猜归属</li>
+            </ul>
+            <pre><span class="c"># 提交信息首行</span>
+[FF625350002868BB] 增加河南协议记录类型
+[FF625350002868BB,FF625350007686EB] 抽取公共记录校验
+[公共] 升级 liblog 编译选项</pre>
+            <p class="why">平台库的 <code>commits.message</code> 是文本字段，<code>changed_files</code> 与 <code>impact</code> 也已落库。约定生效后，台账的「涉及修订」可以直接从库里生成，不必重跑 svn log。</p>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">M6</span>
+          <div>
+            <h3>发布时</h3>
+            <p class="who">测试 / 发布，研发确认</p>
+            <ul class="rules">
+              <li>发布记录必须能对到号 —— 发布系统加定制号字段</li>
+              <li>固件文件名统一 <code>...-&lt;号&gt;-&lt;YYYYMMDD&gt;.bin</code></li>
+              <li>研发确认人与测试发布人以发布系统为准</li>
+            </ul>
+            <p class="why">实测 213 个 <code>.bin</code> 里，95 个文件名已带号、107 个已带日期 —— 团队本来就是这个习惯，固化即可。</p>
+            <div class="note" style="margin-top:12px">
+              <strong>退路不等价。</strong>发布系统短期加不了字段时，先靠固件文件名过渡。但文件名给不出「谁确认、谁发布」，那部分只能人工维护。
+            </div>
+          </div>
+        </li>
+        <li class="moment">
+          <span class="moment-no">M7</span>
+          <div>
+            <h3>结项时</h3>
+            <p class="who">产品经理</p>
+            <ul class="rules">
+              <li>字段齐全才允许置为 closed：号 / 型号 / 日期 / 发布记录 / 代码命中</li>
+              <li>记关闭日期</li>
+            </ul>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section id="order">
+      <h2>落地顺序</h2>
+      <p class="lede">一次推二十条一定推不动。按「改书写方式」还是「改流程」排序，先做不改流程的。</p>
+      <ol class="stages">
+        <li class="stage wide-first">
+          <div class="stage-batch"><b>第一批</b>零成本<br>不用工具与审批</div>
+          <div>
+            <p>提交信息带号 · 目录名用完整号 · 表内号写全</p>
+            <p class="tail">纯书写习惯，新建目录与提交时生效。这三条正好堵住断链的两个来源。</p>
+          </div>
+        </li>
+        <li class="stage">
+          <div class="stage-batch"><b>第二批</b>低成本<br>需一次沟通</div>
+          <div>
+            <p>代码锚注释 · 文件名规范 · 型号归一 · 日期格式统一</p>
+            <p class="tail">需要开发与文档责任人改现有书写习惯。</p>
+          </div>
+        </li>
+        <li class="stage">
+          <div class="stage-batch"><b>第三批</b>跨团队<br>需他方配合</div>
+          <div>
+            <p>新号内嵌日期（发号方）· 发布系统加定制号字段（发布系统方）</p>
+            <p class="tail">人员字段的自动化完全取决于这一批。</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section id="ask">
+      <h2>需要团队定的四件事</h2>
+      <p class="lede">这几件定了，方案才能从「仓库数据层」走到「跨系统关联」。</p>
+      <ul class="qs">
+        <li class="q">
+          <p class="q-t">谁发号，发号系统能否内嵌日期？</p>
+          <p>不能改的话，号到日期的对照在哪一步登记。</p>
+        </li>
+        <li class="q">
+          <p class="q-t">发布系统能否加定制号字段？</p>
+          <p>这是研发确认人与测试发布人自动化的唯一前提。</p>
+        </li>
+        <li class="q">
+          <p class="q-t">一号多型号时，发布记录按号还是按型号归属？</p>
+          <p>发布通常按型号发，台账的主键却是号。</p>
+        </li>
+        <li class="q">
+          <p class="q-t">要不要上 SVN 服务端强约束？</p>
+          <p>pre-commit 钩子拒绝无效提交，约束最强，但要动共享服务器；或先靠检核脚本。</p>
+        </li>
+      </ul>
+    </section>
+
+    <section id="facts">
+      <h2>实测底数</h2>
+      <p class="lede">上面所有数字的来源，供核验。</p>
+      <div class="tscroll">
+        <table>
+          <caption>采集于 2026-10-14 · 工作副本修订 r4167</caption>
+          <thead>
+            <tr><th>项</th><th>数值</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>文档顶层目录</td><td class="n">82</td><td class="sub">共 1336 个条目</td></tr>
+            <tr><td>号命名的目录</td><td class="n hi">55</td><td class="sub">去重后 51 个唯一号</td></tr>
+            <tr><td>公司名命名的目录</td><td class="n lo">27</td><td class="sub">多为 FF 号体系之前，单列 legacy</td></tr>
+            <tr><td>唯一定制号</td><td class="n">59</td><td class="sub">文档侧 51 + 代码侧 17 − 交集 9</td></tr>
+            <tr><td>两侧都能认出</td><td class="n hi">9</td><td class="sub">可机器直达</td></tr>
+            <tr><td>仅代码侧</td><td class="n lo">8</td><td class="sub">文档缺失</td></tr>
+            <tr><td>仅文档侧</td><td class="n lo">42</td><td class="sub">代码里无痕迹</td></tr>
+            <tr><td>号内嵌日期</td><td class="n">23</td><td class="sub">另 36 个为序列号型</td></tr>
+            <tr><td>固件文件 .bin</td><td class="n">213</td><td class="sub">95 个文件名带号，107 个带日期（两类有重叠）</td></tr>
+            <tr><td>代码侧协议版本目录</td><td class="n">22</td><td class="sub">18 个号 + 4 个功能目录</td></tr>
+            <tr><td>无结构化模板的条目</td><td class="n lo">8</td><td class="sub">5 个目录 + 3 个压缩包</td></tr>
+            <tr><td>修订历史</td><td class="n">87 / 81</td><td class="sub">文档侧 / 代码分支，按子树分别导出</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>完整提案见仓库 <code>docs/superpowers/specs/</code> 下两份文档：定制台账与代码关联方案、定制关联约定。</p>
+    <p>本页不含内网地址与人员姓名，可直接转发。</p>
+  </footer>
+</div>
