@@ -17,6 +17,8 @@ interface TimeoutRow {
   status: ReviewStatus;
   assignee_ids: number[];
   project_name: string;
+  /** project-disable：项目停用时刻；非空 ⇒ 本项目已停用，超时提醒/升级静默 */
+  disabled_at: Date | null;
 }
 
 /** 终态：评审已经定稿，任何超时提醒都不再有意义 */
@@ -62,6 +64,15 @@ export class TimeoutProcessor {
     }
     if (TERMINAL.includes(row.status)) return;
 
+    // project-disable（D6）：停用项目的超时提醒/升级静默。位置在两个更强的早退（!row / 终态）之后、
+    // 任何 notify/audit 之前 ⇒ 零副作用。**绝不改评审状态**：只有人的表态能定稿（与 AI 同口径）。
+    // **不写审计**（否则每次超时都往时间线丢噪声）——副作用是升级去重键不落，恢复后升级会重新完整触发一次
+    // 提醒，这正是期望行为（恢复后重新计时提醒是对的，见 design §5）。
+    if (row.disabled_at) {
+      logInfo('review-timeout', `项目 ${row.project_id} 已停用，跳过${escalate ? '升级' : ''}提醒（评审 ${reviewId}）`);
+      return;
+    }
+
     if (escalate) {
       if (await this.alreadyEscalated(row.project_id, reviewId)) return;
       logInfo('review-timeout', `评审超时升级：评审 ${reviewId}（${row.project_name} r${row.revision}）通知 admin`);
@@ -104,7 +115,7 @@ export class TimeoutProcessor {
 
   private async review(reviewId: number): Promise<TimeoutRow | null> {
     const rows = (await this.ds.query(
-      `SELECT r.id, r.project_id, r.revision, r.status, r.assignee_ids, p.name AS project_name
+      `SELECT r.id, r.project_id, r.revision, r.status, r.assignee_ids, p.name AS project_name, p.disabled_at
          FROM reviews r JOIN projects p ON p.id = r.project_id
         WHERE r.id=$1`,
       [reviewId],
