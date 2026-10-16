@@ -8,6 +8,15 @@
       </template>
     </PageHeader>
 
+    <!-- project-disable：所有可读者都该看到（**不依赖 canManage**）——数据仍可读，只是不再维护 -->
+    <el-alert
+      v-if="p.disabledAt"
+      type="warning"
+      class="gap"
+      :closable="false"
+      :title="`该项目已停用（${new Date(p.disabledAt).toLocaleDateString('zh-CN')}），已停止轮询与同步；历史、检索与问答仍可读`"
+    />
+
     <div class="repo-layout">
       <!-- 左主列：最新提交行 + 文件树（GitHub 仓库首页同款结构），整列一张卡（去内边距让拼块贴边成整卡） -->
       <div class="repo-main">
@@ -42,9 +51,19 @@
         </div>
         <!-- 管理卡（canManage 门控）：同步/重建索引 + AI 初审 + 可访问用户 + 评审人设置 -->
         <div v-if="canManage" class="kb-card gap">
+          <!-- project-disable：维护状态（**仅 admin**）。项目管理员不得停用（后端 INFRA_FIELDS 403） -->
+          <div v-if="isAdmin" class="ai-settings">
+            <div class="ai-settings-title">维护状态</div>
+            <div class="ai-settings-row">
+              <span class="loc">{{ p.disabledAt ? '已停用' : '运行中' }}</span>
+              <el-button v-if="!p.disabledAt" size="small" type="warning" :loading="disableSaving" @click="disableProject">停用</el-button>
+              <el-button v-else size="small" type="primary" :loading="disableSaving" @click="restoreProject">恢复</el-button>
+            </div>
+            <div class="loc ai-settings-hint">停用 = 停止轮询、hook 唤醒、手动触发与评审超时提醒；数据与历史保留，恢复后一个对账周期内自动恢复</div>
+          </div>
           <div>
-            <el-button size="small" @click="trigger('sync')">同步</el-button>
-            <el-button size="small" @click="trigger('reindex')">重建索引</el-button>
+            <el-button size="small" :disabled="!!p.disabledAt" @click="trigger('sync')">同步</el-button>
+            <el-button size="small" :disabled="!!p.disabledAt" @click="trigger('reindex')">重建索引</el-button>
           </div>
           <!-- AI 初审设置（admin 与项目管理员）：项目级开关 + 默认引擎。PATCH /admin/projects/:id 后端早已
                支持（此前只能手打 curl），这里补上管理端入口；对既有评审换引擎重跑在评审页。 -->
@@ -145,9 +164,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { useRoute } from 'vue-router';
-import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, updateProjectAiConfig, updateProjectDefaultReviewers, updateProjectReviewConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
+import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, setProjectDisabled, updateProjectAiConfig, updateProjectDefaultReviewers, updateProjectReviewConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
@@ -207,6 +226,58 @@ function fmtDate(iso: string): string {
 async function trigger(action: 'sync' | 'reindex') {
   const r = await api.post(`/admin/projects/${id}/${action}`);
   ElMessage.success(`已入队：${r.data.jobId}`);
+}
+
+// —— 维护状态（project-disable）：停用/恢复（**仅 admin**，后端 PATCH 对项目管理员 403）——
+const disableSaving = ref(false);
+
+/** 停用：原因可选（≤200 字符）；取消即放弃，不发请求 */
+async function disableProject(): Promise<void> {
+  let reason = '';
+  try {
+    const r = await ElMessageBox.prompt('停用原因（可选，仅记录进审计）', '停用项目', {
+      inputPlaceholder: '停用原因（可选，仅记录进审计）',
+      inputValidator: (v: string) => !v || v.length <= 200 || '最多 200 字符',
+      confirmButtonText: '停用',
+      cancelButtonText: '取消',
+    });
+    reason = (r.value ?? '').trim();
+  } catch {
+    return;   // 取消
+  }
+  disableSaving.value = true;
+  try {
+    await setProjectDisabled(Number(id), true, reason || undefined);
+    ElMessage.success('已停用：不再轮询与同步');
+    await refresh();
+  } catch {
+    ElMessage.error('停用失败（需要管理员权限）');
+  } finally {
+    disableSaving.value = false;
+  }
+}
+
+/** 恢复：说明「一个对账周期内自动恢复轮询；停用期间积累的提交会作为一批处理」 */
+async function restoreProject(): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '恢复后一个对账周期内自动恢复轮询；停用期间积累的提交会作为一批处理（可能一次性产生较多通知与评审）。',
+      '恢复项目',
+      { confirmButtonText: '恢复', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+  disableSaving.value = true;
+  try {
+    await setProjectDisabled(Number(id), false);
+    ElMessage.success('已恢复：一个对账周期内自动恢复轮询');
+    await refresh();
+  } catch {
+    ElMessage.error('恢复失败（需要管理员权限）');
+  } finally {
+    disableSaving.value = false;
+  }
 }
 
 // —— AI 初审设置（admin 与项目管理员）：项目级开关 + 默认引擎，保存走 PATCH /admin/projects/:id ——

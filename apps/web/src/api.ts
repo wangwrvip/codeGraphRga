@@ -185,6 +185,14 @@ export function updateProjectAiConfig(
   return api.patch(`/admin/projects/${projectId}`, body).then((r) => r.data);
 }
 
+/** project-disable：停用（true）/ 恢复（false）。停用原因可选，≤200 字符，**只进服务端审计 detail**。 */
+export function setProjectDisabled(projectId: number, disabled: boolean, reason?: string): Promise<unknown> {
+  return api.patch(`/admin/projects/${projectId}`, {
+    disabled,
+    ...(disabled && reason ? { disabledReason: reason } : {}),
+  }).then((r) => r.data);
+}
+
 // ---------------------------------------------------------------------------
 // 订阅设置与通知偏好（T10 的端点在服务端已就绪，这里只补前端调用）
 // ---------------------------------------------------------------------------
