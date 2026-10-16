@@ -41,7 +41,7 @@ interface PreparedCred {
  * **向前兼容规则**：未来 PATCH 新增管理字段默认进本清单，显式委托才移出——
  * 防止新字段自动向项目管理员开放。
  */
-export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken'] as const;
+export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken', 'disabled', 'disabledReason'] as const;
 
 @Injectable()
 export class ProjectsService {
@@ -278,6 +278,13 @@ export class ProjectsService {
     if (dto.aiReviewEnabled !== undefined) push(dto.aiReviewEnabled, 'ai_review_enabled');
     if (dto.aiEngine !== undefined) push(dto.aiEngine, 'ai_engine');
     if (dto.llmSummaryEnabled !== undefined) push(dto.llmSummaryEnabled, 'llm_summary_enabled');
+    // project-disable：停用用**裸表达式**（幂等的来源在 SQL 里，不依赖应用层判断）——
+    // 重复停用不刷新时刻（COALESCE），恢复直接置 NULL。注意停用分支不 push 参数，
+    // 因此下方的 `params.push(id)` 与 `$${params.length}` 序号仍自洽。
+    if (dto.disabled !== undefined) {
+      if (dto.disabled) sets.push('disabled_at = COALESCE(disabled_at, now())');
+      else push(null, 'disabled_at');
+    }
     if (dto.hookToken !== undefined) {
       if (dto.hookToken === null) {
         // 清除：三列与掩码一并置空 ⇒ hook 端点回到「未配置」（404）
@@ -303,6 +310,14 @@ export class ProjectsService {
     if (!r[0]) throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
     // 信息性标记（业务写之后、非事务）：detail 只有 op 一个键——不含任何凭据材料
     if (cred?.converted) await writeAudit(this.ds, id, 'cred', 'ok', { op: 'p12-convert' });
+    if (dto.disabled !== undefined) {
+      // detail 白名单：{action, actor[, reason]}——绝不含凭据材料（Global Constraints）
+      await writeAudit(this.ds, id, 'project-admin', 'ok', {
+        action: dto.disabled ? 'disable' : 'restore',
+        actor: { id: actor.id, username: actor.username, role: actor.role },
+        ...(dto.disabled && dto.disabledReason ? { reason: dto.disabledReason } : {}),
+      });
+    }
     if (oldIds !== undefined && dto.defaultReviewerIds !== undefined && !sameIdSet(oldIds, dto.defaultReviewerIds)) {
       // null（清除名单）与 [] 对订阅的净效果一致：目标集为空 ⇒ 传 []，仅变更检测用 sameIdSet 区分
       await syncReviewerSubscriptionsSafe(this.ds, id, dto.defaultReviewerIds ?? [], 'list');
