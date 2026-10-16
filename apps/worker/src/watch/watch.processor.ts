@@ -154,9 +154,22 @@ export class WatchProcessor {
     const repo = this.ds.getRepository(ProjectEntity);
     const project = await repo.findOne({
       where: { id: projectId },
-      select: { id: true, status: true, lastSyncedRev: true, updatedAt: true },
+      select: { id: true, status: true, lastSyncedRev: true, updatedAt: true, disabledAt: true },
     });
     if (!project) throw new Error(`项目 ${projectId} 不存在，无法执行提交监听`);
+
+    // ⓪ project-disable 闸门：位置在 syncing 守卫**之前**、咨询锁**之前**。
+    //    为什么不可省（调度移除只省成本，正确性靠这里）：① 撤调度与在途 job 之间有窗口，
+    //    已入队的 project-watch/watch-now 仍会跑；② hook 唤醒的项目 id 来自 Redis 键，永不经 DB 过滤；
+    //    ③ 运维手改 DB 或局部回滚调度时。三条都退化为「一次空轮 + 一条 skip 审计」。
+    //    为什么返回空轮而不是抛错：抛错会走 on('failed') 的终态化（置 status=error + 给 admin 告警），
+    //    把「正常停用」误报成故障。为什么在守卫之前：停用项目不再刷 already-syncing/takeover 噪声。
+    //    为什么在咨询锁之前：停用项目根本不需要互斥——去拿锁等于白白占一条独占连接，
+    //    还会把该项目的锁竞争推进到 pg 侧；闸门放在锁前，停用路径就完全不碰数据库连接。
+    if (project.disabledAt) {
+      await writeAudit(this.ds, projectId, 'watch', 'info', { phase: 'skip', skip: 'disabled' });
+      return emptyRound();
+    }
 
     // ① 同步管道自己会把 status 置 syncing；已在同步中就跳过，不必再排队等锁。
     //    但**必须有基于时间的过期接管**：进程在 svn update 与终态回写之间被杀（或同步线程卡死）时

@@ -489,6 +489,25 @@ describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () =>
     await expect(processor.runProjectWatch(7)).rejects.toThrow('7');
     expect(sync.process).not.toHaveBeenCalled();
   });
+
+  it('停用项目：入口闸门返回空轮、零次 sync.process、写 watch/info{phase:skip,skip:disabled}', async () => {
+    const { processor, sync, audits, runner, repo } = makeProcessor({ snapshots: [{ disabledAt: new Date() }] });
+    const r = await processor.runProjectWatch(7);
+    expect(r).toEqual({ revisions: [], batchId: null });
+    expect(sync.process).not.toHaveBeenCalled();
+    expect(audits().some((a) => a.status === 'info' && a.detail.phase === 'skip' && a.detail.skip === 'disabled')).toBe(true);
+    expect(runner.connect).not.toHaveBeenCalled();          // 闸门在咨询锁之前：锁都没去拿
+    const entryOpts = (repo.findOne.mock.calls[0] as [{ select?: Record<string, boolean> }])[0];
+    expect(entryOpts.select?.disabledAt).toBe(true);        // 投影契约：入口确实把 disabled_at 读回来了
+  });
+
+  it('停用优先于 syncing：status=syncing + 已停用 ⇒ 走 disabled，不写 already-syncing', async () => {
+    const { processor, sync, audits } = makeProcessor({ snapshots: [{ status: 'syncing', disabledAt: new Date() }] });
+    await processor.runProjectWatch(7);
+    expect(sync.process).not.toHaveBeenCalled();
+    expect(audits().some((a) => a.detail.skip === 'already-syncing')).toBe(false);
+    expect(audits().some((a) => a.detail.skip === 'disabled')).toBe(true);
+  });
 });
 
 describe('WatchProcessor.runWakeScan（Redis 唤醒键 → watch-now job）', () => {
