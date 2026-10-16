@@ -1,0 +1,8 @@
+{
+  "openspec_proposal": "openspec/changes/project-disable/proposal.md",
+  "openspec_design": "openspec/changes/project-disable/design.md",
+  "openspec_tasks": "openspec/changes/project-disable/tasks.md",
+  "openspec_delta_spec": "openspec/changes/project-disable/specs/code-review-workflow/spec.md",
+  "handoff_context": "openspec/changes/project-disable/.comet/handoff/design-context.json",
+  "handoff_markdown": "openspec/changes/project-disable/.comet/handoff/design-context.md"
+}

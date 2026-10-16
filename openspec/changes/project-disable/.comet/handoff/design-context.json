@@ -1,0 +1,16 @@
+{
+  "change": "project-disable",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "c0017a04a91ad09af1c37ea6e6c6b58f0af01aa70de882fa8f769ee49931f2f4",
+  "files": [
+    { "path": "openspec/changes/project-disable/proposal.md", "sha256": "9111d839dfe0e275a95ea68b53b95b0da1147536a22cb4427af307d8b551e3e7" },
+    { "path": "openspec/changes/project-disable/design.md", "sha256": "65e73be2f17f7d76fd04e627cc78c3f0945e2827b771552d93a8d944395e024c" },
+    { "path": "openspec/changes/project-disable/tasks.md", "sha256": "e40c7efb5b27ec340a2fd8a55a4a31a71605029978440f7b094c06f8d256877b" },
+    { "path": "openspec/changes/project-disable/specs/code-review-workflow/spec.md", "sha256": "bb6c4cf27111e4a17418a43a19fd4ed7b93cc8334682b2c2b821146431074b65" },
+    { "path": "openspec/changes/project-disable/specs/commit-watch-notify/spec.md", "sha256": "0525beb02aaa4ebd1b15f6a531f21cd7e1a37808e425c9b219c8c57f377cf16d" },
+    { "path": "openspec/changes/project-disable/specs/kb-admin-management/spec.md", "sha256": "871c716a53911f9a77e4dd03077f70cb7eba3c4e9b4e3466b3cfe441038e7d40" }
+  ]
+}
