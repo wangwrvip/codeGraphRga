@@ -20,7 +20,7 @@
 | 2.1 | `UpdateProjectDto` 停用字段 | 完成 | b77b92e | 非风险任务：控制侧复核 diff（+16 / 1 文件；独立重跑 `@kb/api` build exit 0），无每任务 reviewer |
 | 2.2 | `ProjectsService`：分级 / 幂等 SET / 审计 | 完成 | b44af54 + 658ecfa | 每任务 reviewer **Approved**（Spec ✅；0 Critical、1 Important plan-mandated、4 Minor；R15/R16 记接受理由）|
 | 2.3 | `sync.controller` 三触发 409 闸门 | 完成 | d4c4136 | 每任务 reviewer **Approved**（Spec ✅；0 Critical、1 Important＝计划文案缺陷、3 Minor；R22/R23 记裁决）|
-| 2.4 | D9 读时回源 + api 集成测试 | 未开始 | — | |
+| 2.4 | D9 读时回源 + api 集成测试 | 完成 | 221caea | 非风险任务：控制侧复核 diff（+153/−3，5 文件；生产改动仅 1 个合取项 `!row.disabled_at` + R22 注释更正）；独立重跑三支 int spec 36/36；R33 简报第 5 处缺陷（Date 裸 toBe 恒假）已修；R34 `history-diff.int.spec.ts` 既有失败 4/5（已回退 base 独立复现证明非本分支引入）|
 | 3.1 | 调度侧过滤停用行 | 未开始 | — | |
 | 3.2 | `runProjectWatch` 轮次入口闸门 | 未开始 | — | 命中：并发（咨询锁/租约顺序） |
 | 3.3 | 评审超时静默 | 未开始 | — | |

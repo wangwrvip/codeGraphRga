@@ -563,7 +563,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/sync/s
 - Consumes: Task 1.4 的 `ProjectRow.disabled_at?`；`getProjectRow` 的 `SELECT p.*`（`row` 已是它的产物 ⇒ **零额外查询**）
 - Produces: 停用项目的 `GET /projects/:id/commits` 恒 `syncing=false` 且**零入队**
 
-- [ ] **Step 1: D9 守卫**（`apps/api/src/history/history.service.ts` 第 69 行）
+- [x] **Step 1: D9 守卫**（`apps/api/src/history/history.service.ts` 第 69 行）
 
 ```ts
     // project-disable（D9）：停用项目不做滞后回源——这是第四条入队路径（读路径）。
@@ -576,7 +576,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/sync/s
 
 停用项目的历史页只回缓存 + `asOf`，`syncing` 恒 `false`（响应形状逐字不变）。
 
-- [ ] **Step 2: 写 `projects-config.int.spec.ts` 的停用/恢复用例**（沿用文件既有 `patch()`/`row()`/`expectRejected()` 工具；`userCookie` 已是名单内的项目管理员）
+- [x] **Step 2: 写 `projects-config.int.spec.ts` 的停用/恢复用例**（沿用文件既有 `patch()`/`row()`/`expectRejected()` 工具；`userCookie` 已是名单内的项目管理员）
 
 ```ts
   it('admin 停用 → disabled_at 落库、disabledAt 回显、审计行 project-admin/disable 带 actor，无 reason 键', async () => {
@@ -643,7 +643,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/sync/s
 
 （用例在 `beforeAll` 里已建好的 `pid` 上跑；每条用例末尾不必清理 `disabled_at`，但**末条用例**请把项目恢复成启用态，避免污染同文件后续断言。）
 
-- [ ] **Step 3: 写 `sync-trigger.int.spec.ts` 的 409 / 恢复用例**
+- [x] **Step 3: 写 `sync-trigger.int.spec.ts` 的 409 / 恢复用例**
 
 ```ts
   const setDisabled = (v: boolean) => ds.query(`UPDATE projects SET disabled_at = ${v ? 'now()' : 'NULL'} WHERE id=$1`, [pid]);
@@ -707,7 +707,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/sync/s
 
 **注意（本计划新发现）**：本文件的 `it-trig` 夹具 `svn_url = https://svn.example/t` **不可达** ⇒ `headRev` 返回 `null` ⇒ 上一条用例的 `syncing=false` 是**平凡通过**，并未真正走到 D9 守卫的分支。因此必须补 Step 4。
 
-- [ ] **Step 4: 在 `history-commits.int.spec.ts` 补 D9 的**真**用例**（该文件已有可用的 svn 夹具与滞后场景 `缓存 max(rev)=1 < HEAD=2 → syncing=true`，line 124）
+- [x] **Step 4: 在 `history-commits.int.spec.ts` 补 D9 的**真**用例**（该文件已有可用的 svn 夹具与滞后场景 `缓存 max(rev)=1 < HEAD=2 → syncing=true`，line 124）
 
 ```ts
   it('停用项目：滞后分支被 D9 守卫关闭 → syncing=false 且不入队（asOf 仍返回）', async () => {
@@ -726,7 +726,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/sync/s
 
 （变量名按该文件既有命名对齐——先看它的 `beforeAll` 里滞后项目叫什么、cookie 变量叫什么，再落笔；不要新造夹具。）
 
-- [ ] **Step 5: 跑三支集成测试**
+- [x] **Step 5: 跑三支集成测试**
 
 Run:
 
@@ -736,7 +736,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && KB_IT=1 pnpm exec vitest ru
 
 Expected: 全绿。若 409 用例失败且返回 202 ⇒ `assertEnabled` 没被执行（检查是否插在 `enqueueSync` 之前）；若 403 用例里 `watch_interval_sec` 变成了 999 ⇒ 前置闸门位置被挪到了 SET 构造之后。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/history/history.service.ts apps/api/test/projects-config.int.spec.ts apps/api/test/sync-trigger.int.spec.ts apps/api/test/history-commits.int.spec.ts && git commit -m "feat(api): 读时回源收口（D9）+ 停用/恢复集成测试"
