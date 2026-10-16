@@ -23,7 +23,7 @@
 | 2.4 | D9 读时回源 + api 集成测试 | 完成 | 221caea | 非风险任务：控制侧复核 diff（+153/−3，5 文件；生产改动仅 1 个合取项 `!row.disabled_at` + R22 注释更正）；独立重跑三支 int spec 36/36；R33 简报第 5 处缺陷（Date 裸 toBe 恒假）已修；R34 `history-diff.int.spec.ts` 既有失败 4/5（已回退 base 独立复现证明非本分支引入）|
 | 3.1 | 调度侧过滤停用行 | 完成 | 2564c0f | 非风险任务：控制侧复核 diff（+32/−2，2 文件；生产改动＝`IsNull` import + 两处 `where`）；独立重跑 spec 30/30；R20 修正版（`watch-scan` + 正向钉子）与 R32 第三条用例（`queries[0].where.disabledAt.type==="isNull"`）均落地；报告两顾虑按 R38 记入 Verify 残留 |
 | 3.2 | `runProjectWatch` 轮次入口闸门 | 完成 | 4de6008 | 每任务 reviewer **Approved-with-minors**（Spec ✅；0 Critical、0 Important、4 Minor；R40 记裁决；判别力缺口一档折入 3.4）|
-| 3.3 | 评审超时静默 | 未开始 | — | |
+| 3.3 | 评审超时静默 | 完成 | 9944140 | 每任务 reviewer **Approved**（Spec ✅ / 质量 ✅；0 Critical、0 Important、4 Minor（2 新观测 + 2 既有接受项）；R43 终局：五条顾虑全接受，R37 空洞按「3.3 不加强」转 Verify 残留）|
 | 3.4 | worker 测试收口 | 未开始 | — | |
 | 4.1 | 列表页标注与折叠 | 未开始 | — | |
 | 4.2 | 详情页停用段 + PATCH helper | 未开始 | — | |

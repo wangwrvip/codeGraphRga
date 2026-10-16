@@ -901,7 +901,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/wat
 - Consumes: `projects.disabled_at`（经 `review()` 的 `JOIN projects p` 投影）
 - Produces: 停用项目下 remind/escalate **零** `notifyUsers`、**零**审计、**零** `reviews` 写入（含不写 `timeout-escalated` 去重行）
 
-- [ ] **Step 1: 夹具补必填字段 + 写失败用例**
+- [x] **Step 1: 夹具补必填字段 + 写失败用例**
 
 `ROW` 加 `disabled_at: null`（Step F3）：
 
@@ -931,7 +931,7 @@ const ROW = { id: 21, project_id: 1, revision: 301, status: 'reviewing', assigne
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/worker/src/review/timeout.processor.spec.ts`
 Expected: FAIL（fake SQL 里 `p.disabled_at` 未被投影、`run` 也无静默分支）。
 
-- [ ] **Step 2: `TimeoutRow` 加必填字段**
+- [x] **Step 2: `TimeoutRow` 加必填字段**
 
 ```ts
 interface TimeoutRow {
@@ -946,7 +946,7 @@ interface TimeoutRow {
 }
 ```
 
-- [ ] **Step 3: `review()` 投影加列**
+- [x] **Step 3: `review()` 投影加列**
 
 ```ts
       `SELECT r.id, r.project_id, r.revision, r.status, r.assignee_ids, p.name AS project_name, p.disabled_at
@@ -954,7 +954,7 @@ interface TimeoutRow {
         WHERE r.id=$1`,
 ```
 
-- [ ] **Step 4: `run()` 加静默早退**（紧接 `if (TERMINAL.includes(row.status)) return;` 之后）
+- [x] **Step 4: `run()` 加静默早退**（紧接 `if (TERMINAL.includes(row.status)) return;` 之后）
 
 ```ts
     // project-disable（D6）：停用项目的超时提醒/升级静默。位置在两个更强的早退（!row / 终态）之后、
@@ -967,12 +967,12 @@ interface TimeoutRow {
     }
 ```
 
-- [ ] **Step 5: 跑测试**
+- [x] **Step 5: 跑测试**
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/worker/src/review/timeout.processor.spec.ts`
 Expected: PASS（既有 remind/escalate/终态回归不变）。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/review/timeout.processor.ts apps/worker/src/review/timeout.processor.spec.ts && git commit -m "feat(worker): 停用项目评审超时静默（不改评审状态）"
