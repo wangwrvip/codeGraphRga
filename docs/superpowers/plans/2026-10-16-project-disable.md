@@ -449,7 +449,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/projec
 - Consumes: Task 2.1 的 DTO 字段；Task 1.3 的 `toViewRow.disabledAt`；Task 1.4 的 `AuditKind='project-admin'`
 - Produces: 审计行 `kind='project-admin'`、`status='ok'`、`detail={action,actor[,reason]}`；DB 列 `disabled_at` 的写入口（`COALESCE(disabled_at, now())` / NULL）
 
-- [ ] **Step 1: `INFRA_FIELDS` 追加两字段**（第 44 行，常量注释里的「向前兼容规则」已覆盖本追加）
+- [x] **Step 1: `INFRA_FIELDS` 追加两字段**（第 44 行，常量注释里的「向前兼容规则」已覆盖本追加）
 
 ```ts
 export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken', 'disabled', 'disabledReason'] as const;
@@ -457,7 +457,7 @@ export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken', 'disa
 
 既有前置闸（第 228 行 `if (actor.role !== 'admin' && INFRA_FIELDS.some(...))`）即自动生效：非 admin 提交任一者 → `403 需要管理员权限`，**先于任何 SET 构造与查库** ⇒ 零部分落库。
 
-- [ ] **Step 2: SET 段加幂等表达式**（放在「项目级配置」段内、`llmSummaryEnabled` 之后）
+- [x] **Step 2: SET 段加幂等表达式**（放在「项目级配置」段内、`llmSummaryEnabled` 之后）
 
 ```ts
     // project-disable：停用用**裸表达式**（幂等的来源在 SQL 里，不依赖应用层判断）——
@@ -469,7 +469,7 @@ export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken', 'disa
     }
 ```
 
-- [ ] **Step 3: 审计**（业务写成功之后、非事务；与既有 `cred/p12-convert` 同位，即 `if (cred?.converted) await writeAudit(...)` 之后）
+- [x] **Step 3: 审计**（业务写成功之后、非事务；与既有 `cred/p12-convert` 同位，即 `if (cred?.converted) await writeAudit(...)` 之后）
 
 ```ts
     if (dto.disabled !== undefined) {
@@ -482,7 +482,7 @@ export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken', 'disa
     }
 ```
 
-- [ ] **Step 4: 编译**
+- [x] **Step 4: 编译**
 
 Run:
 
@@ -492,7 +492,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm build
 
 Expected: 全绿（`actor: SessionUser` 已有 `id/username/role`；`'project-admin'` 已在 Task 1.4 入联合）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/projects/projects.service.ts && git commit -m "feat(api): PATCH 停用/恢复（admin-only、幂等、写 project-admin 审计）"
