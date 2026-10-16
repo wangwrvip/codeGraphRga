@@ -1,6 +1,6 @@
 import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import type { DataSource } from 'typeorm';
+import { IsNull, type DataSource } from 'typeorm';
 import { DATA_SOURCE, ProjectEntity } from '@kb/db';
 import {
   QUEUE_WATCH,
@@ -144,6 +144,9 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
 
   private async reconcileAll(): Promise<void> {
     const rows = await this.ds.getRepository(ProjectEntity).find({
+      // project-disable：停用项目不参与轮询。过滤掉即「真正撤销」——reconcile 第 1 步会把
+      // desired 中缺失的 managed scheduler 按 key removeJobScheduler 掉（不是「跑了再跳过」）。
+      where: { disabledAt: IsNull() },
       select: { id: true, watchIntervalSec: true },
       order: { id: 'ASC' },
     });
@@ -161,7 +164,7 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
   private async reconcileProject(projectId: number): Promise<void> {
     const schedulerId = watchJobId(projectId);
     const row = await this.ds.getRepository(ProjectEntity).findOne({
-      where: { id: projectId },
+      where: { id: projectId, disabledAt: IsNull() },
       select: { id: true, watchIntervalSec: true },
     });
 

@@ -332,6 +332,33 @@ describe('WatchSchedulerService 对账', () => {
 
     expect(upsertIds()).toEqual(['watch-scan']);
   });
+
+  it('reconcileAll：对账查询只取未停用行（where.disabledAt 是 IsNull 判定）', async () => {
+    // ⚠ 本文件的 makeDs.find 是**不透传 where** 的假实现：它只把 opts 记进 queries、无条件回全表行。
+    // 所以「过滤」只能断言在**查询契约**上：服务确实向 DB 要了「仅未停用」这一条约束。
+    const { svc, queries } = makeService([{ id: 4, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+    const findOpts = queries[0] as { where?: { disabledAt?: { type?: string } } };
+    expect(findOpts.where?.disabledAt?.type).toBe('isNull');
+  });
+
+  it('reconcileAll：DB 不再返回的（含已停用）项目，其既有 watch:<id> 调度被 removeJobScheduler 撤销', async () => {
+    const { svc } = makeService([{ id: 4, watchIntervalSec: null }]);   // 只回启用行 = 过滤后的期望集合
+    seed('watch:4', 60_000);                                            // 4 号在期望集合里 → 保留
+    seed('watch:6', 60_000);                                            // 6 号已停用 → 不在期望集合里 → 撤销
+    await svc.syncSchedules();
+    expect(state.removed).toContain('watch:6');
+    expect(state.removed).not.toContain('watch:4');
+    expect(state.removed).not.toContain('watch-scan');          // 全局唤醒扫描不在项目维度上，恒被保留
+    expect(upsertIds()).toContain('watch-scan');                // 正向钉子：扫描调度仍被 upsert（它不是「被误过滤掉」）
+  });
+
+  it('reconcileProject：单项目对账也只取未停用行', async () => {
+    const { svc, queries } = makeService([{ id: 4, watchIntervalSec: null }]);
+    await svc.syncProjectSchedule(4);
+    const findOneOpts = queries[0] as { where?: { disabledAt?: { type?: string } } };
+    expect(findOneOpts.where?.disabledAt?.type).toBe('isNull');
+  });
 });
 
 describe('WatchSchedulerService 生命周期与单项目重建', () => {
