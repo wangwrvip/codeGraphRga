@@ -13,7 +13,7 @@
 
 | # | 任务 | 状态 | commit | 备注 |
 |---|---|---|---|---|
-| 1.1 | 迁移 `1760000000013` + 两处注册 | 进行中 | — | 命中风险信号：schema migration ⇒ 派每任务 reviewer |
+| 1.1 | 迁移 `1760000000013` + 两处注册 | 完成 | de11303 | 每任务 reviewer 通过（Spec ✅ / Approved；0 Critical、0 Important，3 Minor 均非缺陷）|
 | 1.2 | `ProjectEntity.disabledAt` | 未开始 | — | |
 | 1.3 | `ProjectViewDto.disabledAt` + api 视图收口 | 未开始 | — | |
 | 1.4 | kb-core：AuditKind / ProjectRow / ProjectMeta | 未开始 | — | 命中：公共契约（kb-core 被 api+mcp 共用） |
