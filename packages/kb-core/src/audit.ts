@@ -23,7 +23,12 @@ export type AuditKind =
   | 'user-admin'
   // 'review-routes'：评审人路由整体替换（multi-reviewer-consensus）。detail 白名单
   // {action:'replace', actor:{id,username,role}, added:[{pattern,reviewerIds,priority}], removed:[...]}——无敏感材料。
-  | 'review-routes';
+  | 'review-routes'
+  // 'project-admin'：项目生命周期写操作（disable/restore）。detail 白名单
+  // {action:'disable'|'restore', actor:{id,username,role}[, reason]}——绝不含凭据材料。
+  // 与平台级 'user-admin'（projectId=null）对称：本 kind 带项目归属，时间线按项目聚合。
+  // ⚠ sync_events.kind 是 VARCHAR(16) 且无 CHECK：新成员免迁移，但长度必须 ≤16（本值 13），勿加长。
+  | 'project-admin';
 
 /** sync_events：全程审计单一事实源。detail 一律不落明文密码/完整证书。 */
 export async function writeAudit(

@@ -16,6 +16,8 @@ export interface ProjectMeta {
   projectName: string;
   indexStatus: string;
   lastSyncedRev: number | null;
+  /** project-disable：停用时刻（ISO 或 null）；MCP 项目清单据此标注「已停用」 */
+  disabledAt: string | null;
 }
 
 /**
@@ -27,7 +29,7 @@ export async function listProjectMetas(ds: DataSource, viewer?: Viewer): Promise
   const rows = viewer && viewer.role === 'user'
     ? await ds.query(
       `SELECT pr.id AS product_id, pr.slug AS product_slug, p.id AS project_id, p.slug AS project_slug,
-              p.name AS project_name, p.index_status, p.last_synced_rev
+              p.name AS project_name, p.index_status, p.last_synced_rev, p.disabled_at
        FROM projects p JOIN products pr ON pr.id = p.product_id
        JOIN project_user_access pua ON pua.project_id = p.id AND pua.user_id = $1
        ORDER BY pr.slug, p.slug`,
@@ -35,7 +37,7 @@ export async function listProjectMetas(ds: DataSource, viewer?: Viewer): Promise
     )
     : await ds.query(
       `SELECT pr.id AS product_id, pr.slug AS product_slug, p.id AS project_id, p.slug AS project_slug,
-              p.name AS project_name, p.index_status, p.last_synced_rev
+              p.name AS project_name, p.index_status, p.last_synced_rev, p.disabled_at
        FROM projects p JOIN products pr ON pr.id = p.product_id
        ORDER BY pr.slug, p.slug`,
     );
@@ -47,6 +49,7 @@ export async function listProjectMetas(ds: DataSource, viewer?: Viewer): Promise
     projectName: String(r.project_name),
     indexStatus: String(r.index_status),
     lastSyncedRev: r.last_synced_rev === null ? null : Number(r.last_synced_rev),
+    disabledAt: r.disabled_at == null ? null : new Date(r.disabled_at as string).toISOString(),
   }));
 }
 

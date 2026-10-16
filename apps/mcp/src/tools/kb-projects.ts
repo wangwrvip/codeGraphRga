@@ -14,10 +14,11 @@ export async function kbProjects(deps: ToolDeps, ctx: ToolContext): Promise<Tool
     name: m.projectName,
     indexStatus: m.indexStatus,
     lastSyncedRev: m.lastSyncedRev,
+    disabledAt: m.disabledAt,
   }));
   const text = [
     `共 ${projects.length} 个项目：`,
-    ...projects.map((p) => `- ${p.project}（${p.name}，索引 ${p.indexStatus}，最近同步 ${p.lastSyncedRev === null ? '无记录' : `r${p.lastSyncedRev}`}）`),
+    ...projects.map((p) => `- ${p.project}（${p.name}，索引 ${p.indexStatus}，最近同步 ${p.lastSyncedRev === null ? '无记录' : `r${p.lastSyncedRev}`}${p.disabledAt ? '，**已停用**' : ''}）`),
   ].join('\n');
   return { text, structuredContent: { total: projects.length, projects } };
 }

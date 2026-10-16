@@ -8,6 +8,9 @@ export interface ProjectRow {
   status: string; index_status: string;
   cred_enc: string | null; cred_iv: string | null; cred_tag: string | null;
   has_cert: boolean; cert_enc: string | null; cert_iv: string | null; cert_tag: string | null;
+  /** project-disable：停用时刻（可空）。声明为可选 —— SELECT p.* 已含该列，
+   *  读侧（history 滞后回源 / QA notice）据此停掉自动行为；可选性保证既有夹具零改动。 */
+  disabled_at?: Date | null;
 }
 
 /** 中性 Error（§3）：本包无 Nest 依赖；api 边界（project-row 薄壳）负责把本错误映射为 404。 */
