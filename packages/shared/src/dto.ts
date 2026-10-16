@@ -31,6 +31,8 @@ export interface ProjectViewDto {
   aiEngine: AiEngine;
   llmSummaryEnabled: boolean;
   hookTokenMasked: string | null;
+  /** project-disable：停用时刻（ISO 或 null）。非 null 即「已停用」，读侧只标注不拦截。 */
+  disabledAt: string | null;
 }
 export interface SyncEventViewDto { id: number; kind: string; status: string; detail: unknown; createdAt: string }
 export interface SyncJobDto { jobId: string }

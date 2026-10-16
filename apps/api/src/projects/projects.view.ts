@@ -31,5 +31,7 @@ export function toProjectView(p: ProjectEntity, productSlug: string, productsRoo
     aiEngine: p.aiEngine,
     llmSummaryEnabled: p.llmSummaryEnabled,
     hookTokenMasked: p.hookTokenMasked ?? null,
+    // project-disable：唯一「停用与否」的读侧事实源；凭据仍不出 API（本函数即收口）
+    disabledAt: p.disabledAt ? new Date(p.disabledAt).toISOString() : null,
   };
 }

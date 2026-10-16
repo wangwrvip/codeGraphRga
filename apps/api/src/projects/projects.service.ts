@@ -327,6 +327,7 @@ export class ProjectsService {
       errorMsg: r.error_msg ?? null,
       // —— 项目级配置（T22） ——
       watchIntervalSec: r.watch_interval_sec ?? null,
+      disabledAt: (r.disabled_at ?? null) as Date | null,   // snake→camel 手工映射：漏了这行 p.disabledAt 恒为 undefined
       quietHours: (r.quiet_hours ?? null) as ProjectEntity['quietHours'],
       autoReview: r.auto_review,
       defaultReviewerIds: (r.default_reviewer_ids ?? null) as number[] | null,
