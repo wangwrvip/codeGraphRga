@@ -1148,13 +1148,13 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/web/src/views/
 - Consumes: `p.disabledAt`（Task 1.3 的响应字段）
 - Produces: `setProjectDisabled(projectId, disabled, reason?)` —— 打 `PATCH /admin/projects/:id`
 
-- [ ] **Step 1: web `ProjectView` 加字段**（`apps/web/src/api.ts` 第 18 行，接口行尾 `}` 前）
+- [x] **Step 1: web `ProjectView` 加字段**（`apps/web/src/api.ts` 第 18 行，接口行尾 `}` 前）
 
 ```ts
 export interface ProjectView { /* …既有字段… */ errorMsg: string | null; workdir: string; disabledAt: string | null }
 ```
 
-- [ ] **Step 2: 加 PATCH helper**（紧邻 `updateProjectAiConfig`）
+- [x] **Step 2: 加 PATCH helper**（紧邻 `updateProjectAiConfig`）
 
 ```ts
 /** project-disable：停用（true）/ 恢复（false）。停用原因可选，≤200 字符，**只进服务端审计 detail**。 */
@@ -1166,7 +1166,7 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
 }
 ```
 
-- [ ] **Step 3: 详情页横幅**（`.detail` 内、`<PageHeader>` 之后、`<div class="repo-layout">` 之前）
+- [x] **Step 3: 详情页横幅**（`.detail` 内、`<PageHeader>` 之后、`<div class="repo-layout">` 之前）
 
 ```html
     <!-- project-disable：所有可读者都该看到（**不依赖 canManage**）——数据仍可读，只是不再维护 -->
@@ -1179,7 +1179,7 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
     />
 ```
 
-- [ ] **Step 4: 管理卡内加「维护状态」段**（门控 `isAdmin`，**不是** `canManage`：项目管理员停用会被后端 `INFRA_FIELDS` 403，UI 提前隐藏避免「看着能点却必失败」）
+- [x] **Step 4: 管理卡内加「维护状态」段**（门控 `isAdmin`，**不是** `canManage`：项目管理员停用会被后端 `INFRA_FIELDS` 403，UI 提前隐藏避免「看着能点却必失败」）
 
 放在管理卡第一段（同步/重建索引）之前：
 
@@ -1196,14 +1196,14 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
           </div>
 ```
 
-- [ ] **Step 5: 停用时把同卡同步/重建索引按钮置灰**（后端已 409 兜底，UI 层避免无谓失败）
+- [x] **Step 5: 停用时把同卡同步/重建索引按钮置灰**（后端已 409 兜底，UI 层避免无谓失败）
 
 ```html
             <el-button size="small" :disabled="!!p.disabledAt" @click="trigger('sync')">同步</el-button>
             <el-button size="small" :disabled="!!p.disabledAt" @click="trigger('reindex')">重建索引</el-button>
 ```
 
-- [ ] **Step 6: script 加动作**（两处 import 改动 + 两个函数）
+- [x] **Step 6: script 加动作**（两处 import 改动 + 两个函数）
 
   1. 第 3 行 `import { ElMessage } from 'element-plus';` → `import { ElMessage, ElMessageBox } from 'element-plus';`（该文件现在**没有** `ElMessageBox`，不补会编译失败）
   2. `../api` 的具名 import 列表里补 `setProjectDisabled`
@@ -1262,12 +1262,12 @@ async function restoreProject(): Promise<void> {
 }
 ```
 
-- [ ] **Step 7: 构建验证**
+- [x] **Step 7: 构建验证**
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm --filter @kb/web build`
 Expected: 全绿（`vue-tsc` 会把 `p.disabledAt` 的类型与 `ElMessageBox` 的 import 问题当场报出）。
 
-- [ ] **Step 8: 提交**
+- [x] **Step 8: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/web/src/api.ts apps/web/src/views/ProjectDetailView.vue && git commit -m "feat(web): 项目详情页停用/恢复（admin-only）与停用横幅"
