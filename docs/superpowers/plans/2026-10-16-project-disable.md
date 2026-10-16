@@ -64,7 +64,7 @@ base-ref: fdcec3a171f395d2071f6c8e73b09eac9278d6e4
 
 新增**必填**字段会打断既有夹具，属预期工作量（design §4）。以下步骤独立执行、可在编译/测试报错时回头补：每个字段落地的同一提交里就要补齐对应夹具，否则 `pnpm build` 或 `pnpm test:unit` 会先红。
 
-- [ ] **Step F1 盘点 ProjectViewDto 夹具**
+- [x] **Step F1 盘点 ProjectViewDto 夹具**
 
 Run:
 
@@ -74,7 +74,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && grep -rn "ProjectViewDto\|t
 
 Expected: 命中 `apps/api/src/projects/projects.view.ts`、`apps/api/src/projects/projects.service.ts`（产品代码，Task 1.3 会改）与 api 测试里的视图对象构造点。凡显式构造 `ProjectViewDto` 字面量的地方补 `disabledAt: null`。
 
-- [ ] **Step F2 盘点 ProjectMeta 夹具（MCP 面）**
+- [x] **Step F2 盘点 ProjectMeta 夹具（MCP 面）**
 
 Run:
 
@@ -84,7 +84,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && grep -rn "ProjectMeta\|list
 
 Expected: 命中 `packages/kb-core/src/projects-meta.ts`、`apps/mcp/src/tools/{types.ts,kb-projects.ts}`、`packages/kb-core/src/project-access.spec.ts`。后者若构造 `ProjectMeta` 字面量，补 `disabledAt: null`。
 
-- [ ] **Step F3 盘点 TimeoutRow 夹具（worker 评审）**
+- [x] **Step F3 盘点 TimeoutRow 夹具（worker 评审）**
 
 Run:
 
@@ -987,7 +987,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/rev
 - Consumes: Task 3.1–3.3 的实现
 - Produces: design §6 的三行 worker 断言集合齐（含**负向**断言：零 `sync.process`、停用优先于 syncing、评审状态不变）
 
-- [ ] **Step 1: 补齐 `watch.processor.spec.ts` 的 hook 唤醒路径用例**（唤醒路径不产生同步轮次）
+- [x] **Step 1: 补齐 `watch.processor.spec.ts` 的 hook 唤醒路径用例**（唤醒路径不产生同步轮次）
 
 ```ts
   it('hook 唤醒路径：提升照常发生，但提升出的那一轮在闸门处空转', async () => {
@@ -1012,14 +1012,14 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/rev
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/worker/src/watch/watch.processor.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 2: 补一条「恢复即自动恢复」的对账用例（进程无重启语义）**
+- [x] **Step 2: 补一条「恢复即自动恢复」的对账用例（进程无重启语义）**
 
 在 `watch-scheduler.spec.ts` 里断言：同一实例上先跑一次「过滤后无该行」的对账（撤销 `watch:6`），再把启用行喂回去跑第二次 —— `watch:6` 被重新 upsert（`state.upserts` 里出现 `id === 'watch:6'`）。这钉住「无需重启 worker，一个对账周期内自愈」（delta spec 的「恢复后自动恢复轮询」）。
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/worker/src/watch/watch-scheduler.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 3: 跑三支 spec + 全量单测**
+- [x] **Step 3: 跑三支 spec + 全量单测**
 
 Run:
 
@@ -1029,7 +1029,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/w
 
 Expected: 全绿。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/watch/watch-scheduler.spec.ts apps/worker/src/watch/watch.processor.spec.ts && git commit -m "test(worker): 停用闸门边界与恢复自愈用例收口"
