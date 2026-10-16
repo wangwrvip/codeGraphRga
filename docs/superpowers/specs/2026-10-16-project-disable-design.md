@@ -302,7 +302,7 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
 | 停用项目被手动「加入评审」 | **允许**（不闸） | `POST /projects/:id/commits/:rev/review` 只建评审行、不跑同步管道、不触碰工作副本（`history.service.ts:115`） |
 | 停用项目被 QA 提问 | 允许，附 `project-disabled` notice 标注 | 与 D5「标注不拦截」一致 |
 | 重复停用 | `disabled_at` 不变（`COALESCE`） | 幂等由 SQL 给出，不依赖应用层判断；**审计只在状态真变时写入（应用层变更检测），时刻由 SQL 的 `COALESCE` 保证不刷新** |
-| 重复恢复 | `disabled_at` 保持 NULL | 同上；**审计只在状态真变时写入（应用层变更检测），时刻由 SQL 的 `COALESCE` 保证不刷新** |
+| 重复恢复 | `disabled_at` 保持 NULL | **审计只在状态真变时写入（应用层变更检测）；重复恢复即重新置 NULL，SQL 层天然幂等** |
 | 项目管理员提交 `disabled`/`disabledReason` | 403 整体拒绝，零部分落库 | `INFRA_FIELDS` 前置闸 |
 | 恢复后升级提醒 | 会重新完整触发一次 | 静默期不写 `timeout-escalated` 审计 ⇒ 去重闸无既有行 |
 | 审计 kind 长度 | `'project-admin'` 13 ≤ 16 | 无 CHECK 的隐式约束；注释里写明「勿加长」 |
