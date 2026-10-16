@@ -17,7 +17,7 @@
 | 1.2 | `ProjectEntity.disabledAt` | 完成 | 741f76c | 非风险任务（单文件列映射）：控制侧复核 diff 通过，无每任务 reviewer |
 | 1.3 | `ProjectViewDto.disabledAt` + api 视图收口 | 完成 | f64ad7e | 非风险任务：控制侧复核 diff（+5 / 3 文件）；TDD 走 toProjectView 探针 |
 | 1.4 | kb-core：AuditKind / ProjectRow / ProjectMeta | 完成 | aeb2686 | 每任务 reviewer **Approved**（Spec ✅；0 Critical、0 Important、2 Minor 均非缺陷，R12 记接受理由）|
-| 2.1 | `UpdateProjectDto` 停用字段 | 未开始 | — | |
+| 2.1 | `UpdateProjectDto` 停用字段 | 完成 | b77b92e | 非风险任务：控制侧复核 diff（+16 / 1 文件；独立重跑 `@kb/api` build exit 0），无每任务 reviewer |
 | 2.2 | `ProjectsService`：分级 / 幂等 SET / 审计 | 未开始 | — | 命中：安全面（admin 门控 + 审计） |
 | 2.3 | `sync.controller` 三触发 409 闸门 | 未开始 | — | 命中：公共 API 契约 |
 | 2.4 | D9 读时回源 + api 集成测试 | 未开始 | — | |

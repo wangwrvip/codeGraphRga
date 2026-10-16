@@ -400,14 +400,14 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/kb-core/sr
 - Consumes: 无
 - Produces: `UpdateProjectDto.disabled?: boolean`、`UpdateProjectDto.disabledReason?: string` —— 被 `projects.service.ts`（Task 2.2）与 `sync.controller` 之外的 PATCH 入口消费；常量 `DISABLED_REASON_MAX = 200`
 
-- [ ] **Step 1: 加常量**（与 `present`/`clampWatchIntervalSec` 同段，必须在类定义**之前**——装饰器表达式在类定义时求值）
+- [x] **Step 1: 加常量**（与 `present`/`clampWatchIntervalSec` 同段，必须在类定义**之前**——装饰器表达式在类定义时求值）
 
 ```ts
 /** 停用原因的长度上限（只进审计 detail，不落列；design D8） */
 export const DISABLED_REASON_MAX = 200;
 ```
 
-- [ ] **Step 2: 加字段**
+- [x] **Step 2: 加字段**
 
 ```ts
   /**
@@ -424,7 +424,7 @@ export const DISABLED_REASON_MAX = 200;
   @IsOptional() @IsString() @MaxLength(DISABLED_REASON_MAX) disabledReason?: string;
 ```
 
-- [ ] **Step 3: 校验层验证**（`@MaxLength`/`@IsBoolean` 的 400 必须来自校验层：`message` 是数组且点名该字段）
+- [x] **Step 3: 校验层验证**（`@MaxLength`/`@IsBoolean` 的 400 必须来自校验层：`message` 是数组且点名该字段）
 
 Run:
 
@@ -434,7 +434,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm build
 
 Expected: 全绿（`MaxLength`、`IsBoolean`、`ValidateIf` 已在文件既有 import 中）。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/projects/dto.ts && git commit -m "feat(api): UpdateProjectDto 加 disabled/disabledReason"
