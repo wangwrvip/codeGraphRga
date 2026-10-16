@@ -40,19 +40,22 @@ function makeService(readBackRow: Record<string, unknown> = { ...VIEW_ROW }) {
 }
 
 describe('INFRA_FIELDS 常量（向前兼容规则的锚点）', () => {
-  it('恰为四个基础设施字段', () => {
-    expect([...INFRA_FIELDS]).toEqual(['name', 'svnUrl', 'credentials', 'hookToken']);
+  it('恰为六个基础设施字段', () => {
+    expect([...INFRA_FIELDS]).toEqual(['name', 'svnUrl', 'credentials', 'hookToken', 'disabled', 'disabledReason']);
   });
 });
 
 describe('update 字段分级闸：项目管理员（非 admin）', () => {
   it.each([...INFRA_FIELDS])('提交 %s → 403「需要管理员权限」且零查库（零部分落库）', async (field) => {
     const { service, calls } = makeService();
-    // 每个字段给一个「提交了」的值：string 字段给新值、credentials/hookToken 给 null（null 也是提交）
+    // 每个字段给一个「提交了」的值：string 字段给新值、credentials/hookToken 给 null（null 也是提交）、
+    // disabled 给 true、disabledReason 给新值——**逐字段自有分支**，不许落到 hookToken 兜底（否则标题与实体不符）
     const body: Record<string, unknown> =
       field === 'name' ? { name: 'x' }
       : field === 'svnUrl' ? { svnUrl: 'https://svn.example/y' }
       : field === 'credentials' ? { credentials: null }
+      : field === 'disabled' ? { disabled: true }
+      : field === 'disabledReason' ? { disabledReason: 'x' }
       : { hookToken: null };
     try {
       await service.update(7, body as never, manager);
