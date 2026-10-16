@@ -106,4 +106,21 @@ d('同步触发与查询（集成）', () => {
     expect(list.status).toBe(200);
     expect(list.body.some((x: { id: number }) => x.id === pid)).toBe(true);
   });
+
+  // project-disable Task 2.3：停用项目拒绝一切**人主动触发**的同步，三处入口同形 409
+  it('停用项目 import/sync/reindex 三者均 → 409 且提示先恢复', async () => {
+    await ds.query(`UPDATE projects SET disabled_at = now() WHERE id=$1`, [pid]);
+    try {
+      for (const action of ['import', 'sync', 'reindex']) {
+        const r = await request(app.getHttpServer())
+          .post(`/admin/projects/${pid}/${action}`)
+          .set('Cookie', adminCookie);
+        expect(r.status, action).toBe(409);
+        expect(r.body.message, action).toBe('项目已停用，无法触发同步；请先恢复');
+      }
+    } finally {
+      // 还原停用标记，保证本文件其余用例与执行顺序无关
+      await ds.query(`UPDATE projects SET disabled_at = NULL WHERE id=$1`, [pid]);
+    }
+  });
 });
