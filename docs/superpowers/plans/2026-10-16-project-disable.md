@@ -220,7 +220,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/db/src/mig
 - Consumes: Task 1.1 的 `disabled_at` 列
 - Produces: `ProjectEntity.disabledAt!: Date | null` —— 被 `projects.service.ts`（`toViewRow` 的 `as ProjectEntity`）、`watch.processor.ts`（`repo.findOne` 的 `select`）、`watch-scheduler.service.ts`（`where: { disabledAt: IsNull() }`）、`projects.view.ts`（`toProjectView(p: ProjectEntity)`）消费
 
-- [ ] **Step 1: 加列映射**
+- [x] **Step 1: 加列映射**
 
 ```ts
   // —— project-disable：停用时刻（NULL = 启用中）。与 status 正交：status 归同步管道独占写，
@@ -228,7 +228,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/db/src/mig
   @Column({ name: 'disabled_at', type: 'timestamptz', nullable: true }) disabledAt!: Date | null;
 ```
 
-- [ ] **Step 2: 类型与构建验证**
+- [x] **Step 2: 类型与构建验证**
 
 Run:
 
@@ -238,7 +238,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm build
 
 Expected: 全绿（此刻尚无消费方，纯加字段）。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/db/src/entities/project.entity.ts && git commit -m "feat(db): ProjectEntity 映射 disabled_at"
