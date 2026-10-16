@@ -94,7 +94,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && grep -rn "project_name" app
 
 Expected: 命中 `apps/worker/src/review/timeout.processor.spec.ts` 的 `const ROW = { id: 21, ... }`。给该字面量补 `disabled_at: null`（Task 3.3 把 `disabled_at` 声明为**必填**）。
 
-- [ ] **Step F4 盘点 web `ProjectView` 夹具 + 既有接线断言（两处，第二处是本计划新发现）**
+- [x] **Step F4 盘点 web `ProjectView` 夹具 + 既有接线断言（两处，第二处是本计划新发现）**
 
 Run:
 

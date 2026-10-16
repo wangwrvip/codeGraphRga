@@ -23,7 +23,7 @@
 
 - [x] 4.1 `apps/web/src/views/ProjectListView.vue`：已停用项目标注（启用既有 `StatusBadge` 的 `disabled` 样式）+ 默认折叠 + 「显示已停用（N）」切换
 - [x] 4.2 `apps/web/src/views/ProjectDetailView.vue`：管理卡加「停用/恢复」按钮（admin-only，含停用原因输入）+ 已停用横幅；`apps/web/src/api.ts` 补 PATCH helper
-- [ ] 4.3 web wiring spec：pin 列表折叠/标注与详情页停用按钮接线（沿用 `project-entry-wiring.spec.ts` 的源码文本断言风格）
+- [x] 4.3 web wiring spec：pin 列表折叠/标注与详情页停用按钮接线（沿用 `project-entry-wiring.spec.ts` 的源码文本断言风格）
 
 ## 5. 文档与端到端验证
 
