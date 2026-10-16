@@ -12,8 +12,8 @@ export interface QaCitation {
   line: number;
 }
 
-/** 提示类别：答案中被剥离的「无法访问代码库」类句式 / 上下文被截断 */
-export type QaNoticeKind = 'stripped-sentence' | 'truncated-context';
+/** 提示类别：答案中被剥离的「无法访问代码库」类句式 / 上下文被截断 / 项目已停用（project-disable） */
+export type QaNoticeKind = 'stripped-sentence' | 'truncated-context' | 'project-disabled';
 
 /** 降级检索（retrieval-only）命中的单条符号信息：LLM 不可用时仍给出可跳转的定位 */
 export interface QaDegradedHit {
@@ -29,7 +29,7 @@ export type QaSseEvent =
   | { event: 'meta'; data: { sessionId: number; userMessageId: number; assistantMessageId: number; cached: boolean; maxRev: number | null } }
   | { event: 'delta'; data: { text: string } }
   | { event: 'citation'; data: QaCitation }
-  | { event: 'notice'; data: { kind: QaNoticeKind; symbol?: string } }
+  | { event: 'notice'; data: { kind: QaNoticeKind; symbol?: string; disabledAt?: string } }
   | { event: 'degraded'; data: { mode: 'retrieval-only'; hits: QaDegradedHit[] } }
   | { event: 'done'; data: { citations: QaCitation[]; cached: boolean; stripped: number; elapsedMs: number } }
   | { event: 'error'; data: { message: string } };

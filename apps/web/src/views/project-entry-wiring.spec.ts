@@ -19,10 +19,11 @@ describe('项目列表详情入口（全员）', () => {
     expect(listSrc).toMatch(/<el-table-column label="操作" width="220">/);
   });
 
-  it('导入保持 admin-only；同步对全员渲染（project-admin-delegation：用户行=名单内项目）', () => {
+  it('导入保持 admin-only；同步对全员渲染（停用行由 v-if 收窄，后端 409 兜底）', () => {
     expect(listSrc).toMatch(/<el-button v-if="isAdmin" size="small" @click="trigger\(row, 'import'\)">导入<\/el-button>/);
-    expect(listSrc).toMatch(/<el-button size="small" @click="trigger\(row, 'sync'\)">同步<\/el-button>/);
-    expect(listSrc).not.toMatch(/<template v-if="isAdmin">/);   // 不再整组包裹（同步不随导入收窄）
+    expect(listSrc).toContain("trigger(row, 'sync')");
+    expect(listSrc).toContain('v-if="!row.disabledAt"');
+    expect(listSrc).not.toMatch(/<template v-if="isAdmin">/);   // 保留：不回到整组包裹
   });
 
   it('「详情」按钮在 admin 门控之外（无条件渲染，跳 /projects/:id）', () => {
@@ -95,9 +96,11 @@ describe('管理面委托接线（project-admin-delegation）', () => {
   const listSrc = readFileSync(join(__dirname, 'ProjectListView.vue'), 'utf8');
   const apiSrc = readFileSync(join(__dirname, '..', 'api.ts'), 'utf8');
 
-  it('详情页判定收敛到 canManage（admin ∨ 项目可加载），模板不再有 v-if="isAdmin"', () => {
+  it('详情页判定收敛到 canManage，isAdmin 只用于维护状态段', () => {
     expect(detailSrc).toMatch(/const canManage = computed\(\(\) => isAdmin\.value \|\| !!p\.value\);/);
-    expect(detailSrc).not.toMatch(/v-if="isAdmin"/);
+    // design §3.11：项目管理员停用会被后端 INFRA_FIELDS 403 ⇒ UI 提前隐藏 ⇒ 详情页唯一一处 isAdmin 门控
+    expect(detailSrc.match(/v-if="isAdmin"/g)?.length).toBe(1);
+    expect(detailSrc).toMatch(/v-if="isAdmin"[^>]*>\s*<div class="ai-settings-title">维护状态/);
   });
 
   it('六处门控一致：同步/重建、AI 初审卡、名单卡、自动评审卡、评审人设置卡（模板 5 处）+ events 拉取与 loadAccess（script 2 处）', () => {

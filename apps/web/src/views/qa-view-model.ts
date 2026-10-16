@@ -88,11 +88,15 @@ export function createTurn(): QaTurnState {
   return { answerText: '', citations: [], notices: [], stripped: 0, status: 'streaming', degradedHits: [] };
 }
 
-/** notice 事件归约：stripped-sentence 计入剥离计数，truncated-context 只出提示 */
+/** notice 事件归约：stripped-sentence 计入剥离计数，truncated-context 只出提示，project-disabled 只出标注 */
 function applyNotice(state: QaTurnState, kind: QaNoticeKind, symbol: string | undefined): QaTurnState {
   if (kind === 'stripped-sentence') {
     const detail = symbol ? `关于「${symbol}」的部分内容` : '部分内容';
     return { ...state, notices: [...state.notices, `${detail}因未能定位到代码库已被剥离`], stripped: state.stripped + 1 };
+  }
+  if (kind === 'project-disabled') {
+    // 文案不带日期：避免时区歧义；disabledAt 留给未来更精确的展示
+    return { ...state, notices: [...state.notices, '该项目已停用（不再维护），知识库内容可能滞后，回答仅供参考'] };
   }
   return { ...state, notices: [...state.notices, '上下文超出预算已被截断，回答可能不完整'] };
 }

@@ -131,6 +131,14 @@ export class QaService {
     const lastAssistant = await this.sessionSvc.lastAssistantAnswer(sessionId);
     const row = await getProjectRowCore(ds, projectId); // 不存在 → 中性 404 上抛
     assertIndexReady(row); // 未就绪 → IndexNotReadyError 上抛（控制器兜底 error 事件）
+    // project-disable：停用只标注不拦截。位置在 assertIndexReady 之后、**任何 return 分支之前** ⇒
+    // 覆盖全部五条出口（重复短路回放 / 缓存回放 / 检索零命中「未找到」/ 降级 / 正常）。
+    // 事件顺序：notice 允许先于 meta 到达——消费端 applyNotice 只 append 到 notices 列表，与 meta 无依赖
+    // （qa-view-model.spec.ts 钉住这一点）。不往 prompt 追加停用声明：prompt 承载「不臆测」语义，
+    // 加停用声明会诱导模型自我设限；标注归 UI 层（design D5）。
+    if (row.disabled_at) {
+      write({ event: 'notice', data: { kind: 'project-disabled', disabledAt: new Date(row.disabled_at).toISOString() } });
+    }
     const workdir = workdirOf(row);
 
     const user = await this.sessionSvc.appendUser(sessionId, question);

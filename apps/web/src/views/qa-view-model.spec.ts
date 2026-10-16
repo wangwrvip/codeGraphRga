@@ -144,6 +144,23 @@ describe('回合状态机', () => {
     // 状态枚举没有 error 值（简报权威）：错误以提示条呈现，但流式光标必须停
     expect(st.status).toBe('done');
   });
+
+  it('notice project-disabled → 出停用提示条（与既有两个 kind 各一条，不互相吞）', () => {
+    let st = applyEvent(createTurn(), { event: 'notice', data: { kind: 'project-disabled', disabledAt: '2026-10-16T00:00:00.000Z' } });
+    expect(st.notices).toHaveLength(1);
+    expect(st.notices[0]).toContain('该项目已停用');
+    expect(st.notices[0]).toContain('仅供参考');
+    st = applyEvent(st, { event: 'notice', data: { kind: 'truncated-context' } });
+    expect(st.notices).toHaveLength(2);   // 不是互斥分支
+  });
+
+  it('notice 先于 meta 到达仍可渲染（事件序容忍 notice 提前）', () => {
+    // META_NORMAL 是本 describe（'回合状态机'，spec:81）里已有的常量，直接用，别再造一份
+    const st = applyEvent(applyEvent(createTurn(), { event: 'notice', data: { kind: 'project-disabled' } }),
+      { event: 'meta', data: { ...META_NORMAL } });
+    expect(st.notices).toHaveLength(1);
+    expect(st.status).toBe('streaming');
+  });
 });
 
 // ---------------------------------------------------------------------------
