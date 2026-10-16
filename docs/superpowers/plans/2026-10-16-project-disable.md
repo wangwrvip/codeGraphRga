@@ -1287,7 +1287,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/web/src/api.ts
 - Consumes: Task 1.4 的 `ProjectRow.disabled_at?`
 - Produces: `QaNoticeKind` 新值 `'project-disabled'` + `notice.data.disabledAt?: string`；`applyNotice` 文案「该项目已停用（不再维护），知识库内容可能滞后，回答仅供参考」（**不带日期**，避免时区歧义）
 
-- [ ] **Step 1: 写失败用例（qa 文案 + notice 先于 meta）**
+- [x] **Step 1: 写失败用例（qa 文案 + notice 先于 meta）**
 
 在 `qa-view-model.spec.ts` 的 notice 用例组内追加：
 
@@ -1313,7 +1313,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/web/src/api.ts
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/web/src/views/qa-view-model.spec.ts`
 Expected: FAIL（`'project-disabled'` 落到 else 分支 ⇒ 文案变成「上下文超出预算已被截断」）。
 
-- [ ] **Step 2: shared 契约加值**
+- [x] **Step 2: shared 契约加值**
 
 ```ts
 /** 提示类别：答案中被剥离的「无法访问代码库」类句式 / 上下文被截断 / 项目已停用（project-disable） */
@@ -1326,7 +1326,7 @@ notice 事件变体（向后兼容：既有两个 kind 不带 `disabledAt`）：
   | { event: 'notice'; data: { kind: QaNoticeKind; symbol?: string; disabledAt?: string } }
 ```
 
-- [ ] **Step 3: `qa.service` 发 notice**（`const row = await getProjectRowCore(ds, projectId); assertIndexReady(row);` 之后、`const workdir = workdirOf(row);` 之前）
+- [x] **Step 3: `qa.service` 发 notice**（`const row = await getProjectRowCore(ds, projectId); assertIndexReady(row);` 之后、`const workdir = workdirOf(row);` 之前）
 
 ```ts
     // project-disable：停用只标注不拦截。位置在 assertIndexReady 之后、**任何 return 分支之前** ⇒
@@ -1339,7 +1339,7 @@ notice 事件变体（向后兼容：既有两个 kind 不带 `disabledAt`）：
     }
 ```
 
-- [ ] **Step 4: 前端文案映射**（`applyNotice` 内，`stripped-sentence` 分支之后、兜底「截断」文案之前）
+- [x] **Step 4: 前端文案映射**（`applyNotice` 内，`stripped-sentence` 分支之后、兜底「截断」文案之前）
 
 ```ts
 /** notice 事件归约：stripped-sentence 计入剥离计数，truncated-context 只出提示，project-disabled 只出标注 */
@@ -1355,7 +1355,7 @@ function applyNotice(state: QaTurnState, kind: QaNoticeKind, symbol: string | un
 }
 ```
 
-- [ ] **Step 5: 新建接线 spec** `apps/web/src/views/__tests__/project-list-wiring.spec.ts`（源码文本断言，与 `project-entry-wiring.spec.ts` 同族；注意本文件在 `__tests__/` 子目录 ⇒ 路径要 `join(__dirname, '..', 'ProjectListView.vue')`）
+- [x] **Step 5: 新建接线 spec** `apps/web/src/views/__tests__/project-list-wiring.spec.ts`（源码文本断言，与 `project-entry-wiring.spec.ts` 同族；注意本文件在 `__tests__/` 子目录 ⇒ 路径要 `join(__dirname, '..', 'ProjectListView.vue')`）
 
 ```ts
 import { readFileSync } from 'node:fs';
@@ -1406,7 +1406,7 @@ describe('项目详情：停用段受 isAdmin 门控、横幅对全员可见', (
 });
 ```
 
-- [ ] **Step 6: 修正 `project-entry-wiring.spec.ts` 的两条断言**（Task 4.1 给同步按钮加了 `v-if`；Task 4.2 给详情页加了唯一一处 `v-if="isAdmin"`）
+- [x] **Step 6: 修正 `project-entry-wiring.spec.ts` 的两条断言**（Task 4.1 给同步按钮加了 `v-if`；Task 4.2 给详情页加了唯一一处 `v-if="isAdmin"`）
 
 改动一：`describe('项目列表详情入口（全员）')` 里**只**放宽同步按钮那一条，其余断言一字不动（尤其**保留** `.not.toMatch(/<template v-if="isAdmin">/)`，它防整组 isAdmin 包裹的回退）：
 
@@ -1432,7 +1432,7 @@ describe('项目详情：停用段受 isAdmin 门控、横幅对全员可见', (
 
 同一 describe 里 `<[a-z-]+ v-if="canManage"` 的计数断言**仍是 5**（不动 canManage 门控）、`listSrc` 的**导入**按钮断言仍成立（导入保持 `v-if="isAdmin"`）、「详情」按钮的 tag 断言（`router.push(...)`）本 change 不碰 ⇒ 这三条**都不动**。
 
-- [ ] **Step 7: 跑 web 单测 + 构建**
+- [x] **Step 7: 跑 web 单测 + 构建**
 
 Run:
 
@@ -1442,7 +1442,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/w
 
 Expected: 全绿（含 `qa-view-model.spec.ts`、新 `__tests__/project-list-wiring.spec.ts`、修好的 `project-entry-wiring.spec.ts`）。
 
-- [ ] **Step 8: 提交**
+- [x] **Step 8: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/shared/src/qa-events.ts apps/api/src/qa/qa.service.ts apps/web/src/views/qa-view-model.ts apps/web/src/views/qa-view-model.spec.ts apps/web/src/views/__tests__/project-list-wiring.spec.ts apps/web/src/views/project-entry-wiring.spec.ts && git commit -m "feat(web): QA 停用提示 + 列表/详情接线 spec"
@@ -1462,11 +1462,11 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/shared/src
 - Consumes: 已落地的实现
 - Produces: 文档与代码事实一致（迁移 13 个、`disabled_at` 列、`project-admin` kind、停用/恢复操作说明）
 
-- [ ] **Step 1: `architecture.md` §2.2 迁移数**（第 71 行）
+- [x] **Step 1: `architecture.md` §2.2 迁移数**（第 71 行）
 
 `（12 个 migration）` → `（13 个 migration）`。
 
-- [ ] **Step 2: `architecture.md` §4 `projects` 行**（第 201 行）追加列说明
+- [x] **Step 2: `architecture.md` §4 `projects` 行**（第 201 行）追加列说明
 
 在该行字段列表末尾（`status / index_status / last_synced_rev` 之前）插入：
 
@@ -1474,7 +1474,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/shared/src
 … llm_summary_enabled；**disabled_at（停用时刻，NULL=启用中；project-disable）**；status / index_status / last_synced_rev |
 ```
 
-- [ ] **Step 3: `architecture.md` §4 迁移清单段**（第 220–224 行）
+- [x] **Step 3: `architecture.md` §4 迁移清单段**（第 220–224 行）
 
 `迁移 12 个文件（0000–0010＋0012，**无 0011**）` → `迁移 13 个文件（0000–0010＋0012＋0013，**无 0011**）`，并在链条末尾补：
 
@@ -1482,11 +1482,11 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/shared/src
 `…0012-AiReviewBatch` → `…0013-ProjectDisable`（`projects` 加 `disabled_at` timestamptz，additive nullable）
 ```
 
-- [ ] **Step 4: `architecture.md` §4 `sync_events` 行**（第 203 行）补 kind
+- [x] **Step 4: `architecture.md` §4 `sync_events` 行**（第 203 行）补 kind
 
 `kind ∈ svn/index/cred/watch/notify/review/ai/impact/qa/mcp` → 末尾补 `/project-admin`（并保留 `project_id NOT NULL` 与 detail 白名单的既有说明）。
 
-- [ ] **Step 5: `user-guide.md` §3.7 补停用/恢复操作**
+- [x] **Step 5: `user-guide.md` §3.7 补停用/恢复操作**
 
 在 §3.7 末尾追加一段（面向管理员，含「不再维护」语义与恢复语义）：
 
@@ -1494,7 +1494,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/shared/src
 **停用与恢复（仅管理员）**：详情页管理卡的「维护状态」段可停用不再维护的项目——停用后该项目**停止轮询与同步**（post-commit hook 唤醒同样被拦），三个手动触发（导入/同步/重建索引）返回 409；**数据与历史一律保留**，检索、浏览、历史与问答仍可用（问答会给出一条「该项目已停用…回答仅供参考」的提示）。恢复后**一个调度对账周期内**自动恢复轮询，停用期间积累的提交会作为**一批**处理（可能一次性产生较多通知与评审）。停用原因可选，只记录进该项目的**同步事件时间线**（项目详情「同步事件」卡）。
 ```
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add docs/kb-platform/architecture.md docs/kb-platform/user-guide.md && git commit -m "docs: 架构与用户指南补项目停用/恢复"
@@ -1512,7 +1512,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add docs/kb-platform/ar
 - Consumes: Task 1.1 的迁移名与序号
 - Produces: 升级须重跑 migrate 的显式声明（部署侧唯一可执行事实）
 
-- [ ] **Step 1: `software-manual.md` §6.1 补操作步骤**
+- [x] **Step 1: `software-manual.md` §6.1 补操作步骤**
 
 在 §6.1 内追加（操作者视角，与用户指南同事实、不同粒度）：
 
@@ -1520,18 +1520,18 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add docs/kb-platform/ar
 **停用/恢复项目**：项目详情 → 管理卡「维护状态」→「停用」（可填停用原因）。停用后：列表页该项目归入「已停用（N）」折叠组（默认收起），详情页顶部出现黄色横幅；轮询/同步/hook 唤醒停止；导入、同步、重建索引返回 409。恢复后一个对账周期（默认 10 秒）内自动恢复轮询。
 ```
 
-- [ ] **Step 2: `deploy.md`「数据」段改为本轮口径**
+- [x] **Step 2: `deploy.md`「数据」段改为本轮口径**
 
 把「**ai-review-batching 带 1 个迁移…**」那一段整体替换为 project-disable 口径：迁移 `1760000000013-ProjectDisable`（`projects` 加 `disabled_at` timestamptz，additive nullable，不新建表），**load 新镜像后必须重跑 `pnpm migrate` 再 up**；漏跑的直接症状是 PATCH 停用报「column does not exist」。保留原段落中的通用说明（typeorm 命令形态见 runbook §4）。
 
-- [ ] **Step 3: `server-deploy-runbook.md` 三处迁移计数**
+- [x] **Step 3: `server-deploy-runbook.md` 三处迁移计数**
 
 - 第 125 行「期望输出：12 行」→ **13 行**，并在括注里写「project-disable 新增 `1760000000013-ProjectDisable` 后的迁移数；2026-09-30 旧镜像只含 12 个」。
 - 第 126 行「**本轮（ai-review-batching）迁移**」段 → 改为「**本轮（project-disable）迁移**：`1760000000013-ProjectDisable`」，并写明诚实升级要点（必须重跑迁移；漏跑症状=PATCH 停用报列不存在）。
 - 第 141 行验收表第 1 行 → `select count(*) from migrations` **13**（旧镜像为 12）；表数仍 23（加列不建表）。
 - 第 191 行「> **ai-review-batching（2026-09-30）升级要点**」→ 改为 project-disable 的升级要点段（**1 个迁移**、必须重跑、无新增环境变量、compose 白名单不变）。
 
-- [ ] **Step 4: `CLAUDE.md` 与 `AGENTS.md` 各追加一节速览**
+- [x] **Step 4: `CLAUDE.md` 与 `AGENTS.md` 各追加一节速览**
 
 ```markdown
 ### 项目停用速览（project-disable 追加）
@@ -1546,7 +1546,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add docs/kb-platform/ar
 
 两份文件的上下文不同（`CLAUDE.md` 有「仓库定位/常用命令」段，`AGENTS.md` 是精简版），措辞按各自既有速览段的详略对齐；事实逐字一致。
 
-- [ ] **Step 5: 文档自查（无过期计数残留）**
+- [x] **Step 5: 文档自查（无过期计数残留）**
 
 Run:
 
@@ -1556,7 +1556,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && grep -rn "12 个 migration\
 
 Expected: 零命中（`e2e-*.md` 是历史测试记录，按当时事实写、一律不动）。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add docs/kb-platform/software-manual.md docs/kb-platform/deploy.md docs/kb-platform/server-deploy-runbook.md CLAUDE.md AGENTS.md && git commit -m "docs: 手册/部署/速览补项目停用与迁移计数 13"
@@ -1570,22 +1570,22 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add docs/kb-platform/so
 - Consumes: 第 1–4 组全部改动
 - Produces: 一份全绿证据（单测 + 集成 + 构建），作为 Verify 阶段的前置
 
-- [ ] **Step 1: 单测**
+- [x] **Step 1: 单测**
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm test:unit`
 Expected: 全绿。
 
-- [ ] **Step 2: 集成测试**
+- [x] **Step 2: 集成测试**
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && KB_IT=1 pnpm test:int`
 Expected: 全绿（需要本地 pg/redis：先 `pnpm dev:pg` 且 `pnpm migrate`；集成用例自带 `KB_PG_DB=kb_test`）。
 
-- [ ] **Step 3: 构建**
+- [x] **Step 3: 构建**
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm build && pnpm --filter @kb/web build`
 Expected: 全绿（`vue-tsc` 会把 web 模板类型问题当场报出）。
 
-- [ ] **Step 4: 汇总证据并提交（若前几步有修补）**
+- [x] **Step 4: 汇总证据并提交（若前几步有修补）**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git status --short
@@ -1601,7 +1601,7 @@ Expected: 除已提交内容外无残留未提交改动。把 Step 1–3 的输�
 - Consumes: 已部署的新镜像（`load → migrate → up`）
 - Produces: 一份可复核的走查记录（每条都要有可观察结果，不是「看着没问题」）
 
-- [ ] **Step 1: 起环境**
+- [x] **Step 1: 起环境**
 
 Run:
 
@@ -1611,17 +1611,17 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm dev:pg && pnpm migrate
 
 Expected: api/worker/web 均起；`comet status` 之外无需额外工具。
 
-- [ ] **Step 2: 停用生效（一个 tick 内）**
+- [x] **Step 2: 停用生效（一个 tick 内）**
 
 以 admin 在详情页停用 4/6 号项目，观察：
 - 一个 `KB_WATCH_WAKE_TICK_SEC`（默认 10s）后，该项目的 `watch:<id>` 调度从队列消失：`docker compose --env-file .env -f ops/docker-compose.yml exec -T redis redis-cli KEYS "bull:svn-watch:*"`，或看 worker 日志不再出现该项目的轮次。
 - 列表页该项目归入「已停用（1）」折叠组（默认收起、按钮带数字）；详情页顶部黄色横幅出现。
 
-- [ ] **Step 3: hook 唤醒被拦**
+- [x] **Step 3: hook 唤醒被拦**
 
 向该项目的 hook 端点投递一次唤醒（`POST /hooks/<id>/<token>` 或直接 `redis-cli SET kb:hook:wake:<id> 1`）→ 观察一个 tick 后该项目的 `sync_events` 里出现 `watch/info{phase:'skip',skip:'disabled'}`，且**没有**新的 `svn` 轮次、`last_synced_rev` 不变。
 
-- [ ] **Step 4: 三个手动触发 409、状态仍可读**
+- [x] **Step 4: 三个手动触发 409、状态仍可读**
 
 ```bash
 curl -i -X POST -b "<adminCookie>" http://127.0.0.1:3100/admin/projects/4/{import,sync,reindex}
@@ -1630,17 +1630,17 @@ curl -i -b "<adminCookie>" "http://127.0.0.1:3100/admin/projects/4/events?limit=
 
 Expected: 三触发皆 `409` 且体为 `项目已停用，无法触发同步；请先恢复`；`events` 仍 `200` 且能看到 `kind='project-admin'` 的停用审计行（含 `action`/`actor`/`reason`）。
 
-- [ ] **Step 5: 读侧零回归 + QA 标注**
+- [x] **Step 5: 读侧零回归 + QA 标注**
 
 - 检索/浏览/历史页对 4/6 均正常（响应内容与停用前逐字一致，历史页 `syncing=false` 不涨）；
 - MCP `kb_projects` 返回里该项目 `disabledAt` 非 null；
 - QA 页对 4/6 提问 → 流里出现一条 `notice`，前端提示条文案为「该项目已停用（不再维护），知识库内容可能滞后，回答仅供参考」，且 notice 出现在 meta 之前也能正常渲染。
 
-- [ ] **Step 6: 恢复即自动恢复轮询**
+- [x] **Step 6: 恢复即自动恢复轮询**
 
 admin 点「恢复」→ 一个 tick 内该项目的 `watch:<id>` 调度重新出现；列表页回到 active 组；三个手动触发恢复 202 受理。若停用期间仓库有新提交，恢复后首轮把 `(last_synced_rev, HEAD]` 当**一个批次**处理（通知/评审一次性涌出——这是预期行为，不是缺陷）。
 
-- [ ] **Step 7: 记录走查结果**
+- [x] **Step 7: 记录走查结果**
 
 把 Step 2–6 的观察（命令、时间点、输出摘要）写进 Verify 阶段的证据文件。**任一环节不达标就回到对应 Task**，不要在 Verify 阶段直接改实现（Native 纪律）——本 change 是 Classic，Verify 发现问题回到 Build 修改即可。
 
@@ -1648,13 +1648,13 @@ admin 点「恢复」→ 一个 tick 内该项目的 `watch:<id>` 调度重新�
 
 ## 附：全局自查清单（提交前逐条确认）
 
-- [ ] `products/` 下没有任何手工修改（`git status --short products/` 为空）。
-- [ ] `ops/docker-compose.yml` 未被改动（`git diff --stat -- ops/` 为空）。
-- [ ] 审计 detail 里没有密码/证书字段（`grep -rn "project-admin" apps/api/src/projects/projects.service.ts` 只命中白名单三键）。
-- [ ] `AuditKind` 新成员长度 ≤16（`'project-admin'` = 13）。
-- [ ] 停用路径上没有任何写 `projects.status` / `index_status` / `last_synced_rev` 的语句。
-- [ ] `reconcileAll`/`reconcileProject` 用的 `IsNull()` 是 typeorm 的（不是裸 SQL），且 `wake-scan` 调度不受影响。
-- [ ] 停用闸门在 `runProjectWatch` 里位于 syncing 守卫**之前**。
-- [ ] `TimeoutProcessor.run` 的停用早退在 `TERMINAL` 之后、任何 notify/audit 之前，且不写 `reviews`。
-- [ ] `qa.service` 的 notice 在 `assertIndexReady` 之后、所有 return 之前。
-- [ ] 文档里的迁移计数一律为 **13**，`e2e-*.md` 未被触碰。
+- [x] `products/` 下没有任何手工修改（`git status --short products/` 为空）。
+- [x] `ops/docker-compose.yml` 未被改动（`git diff --stat -- ops/` 为空）。
+- [x] 审计 detail 里没有密码/证书字段（`grep -rn "project-admin" apps/api/src/projects/projects.service.ts` 只命中白名单三键）。
+- [x] `AuditKind` 新成员长度 ≤16（`'project-admin'` = 13）。
+- [x] 停用路径上没有任何写 `projects.status` / `index_status` / `last_synced_rev` 的语句。
+- [x] `reconcileAll`/`reconcileProject` 用的 `IsNull()` 是 typeorm 的（不是裸 SQL），且 `wake-scan` 调度不受影响。
+- [x] 停用闸门在 `runProjectWatch` 里位于 syncing 守卫**之前**。
+- [x] `TimeoutProcessor.run` 的停用早退在 `TERMINAL` 之后、任何 notify/audit 之前，且不写 `reviews`。
+- [x] `qa.service` 的 notice 在 `assertIndexReady` 之后、所有 return 之前。
+- [x] 文档里的迁移计数一律为 **13**，`e2e-*.md` 未被触碰。
