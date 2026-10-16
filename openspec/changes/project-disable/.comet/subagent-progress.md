@@ -26,7 +26,7 @@
 | 3.3 | 评审超时静默 | 完成 | 9944140 | 每任务 reviewer **Approved**（Spec ✅ / 质量 ✅；0 Critical、0 Important、4 Minor（2 新观测 + 2 既有接受项）；R43 终局：五条顾虑全接受，R37 空洞按「3.3 不加强」转 Verify 残留）|
 | 3.4 | worker 测试收口 | 完成 | 430f622 | 每任务 reviewer **PASS-with-minors**（Spec ✅ / 质量 PASS-with-minors；0 Critical、0 Important、3 Minor 均非缺陷，接受理由记入勾选 commit body 与台账 §AF）；reviewer 自设突变 C（闸门移到 `createQueryRunner` 与 `connect` 之间）**只红** 1b 断言 ⇒ 独立证成 R40 断言的判别力；R49 单位修正（列单位是**秒**）复核通过；控制侧独立重跑 `pnpm test:unit` = 115 文件/1205 用例 EXIT=0 |
 | 4.1 | 列表页标注与折叠 | 完成 | 9eb1b08 | 每任务 reviewer **PASS-with-minors**（Spec ✅ / 质量 PASS-with-minors；0 Critical、0 Important、5 Minor 均非缺陷，接受理由记入勾选 commit body 与台账 §AJ）；reviewer 独立复核：独立重跑 `pnpm --filter @kb/web build` exit 0、**故意红恰 1 条且正是** `project-entry-wiring.spec.ts:24`（`:100` 属 4.2 的破坏面，此刻仍绿）、六契约 count=1 且反断言成立、两处偏离以**仓外 `mktemp -d` 隔离 tsc** 复现取证；**R53** 记判据缺口（`toContain('toggleDisabled')` 因定义存在而恒真 ⇒ 「折叠不可展开」无人把守，已补 3 条断言 + 引用计数 5）|
-| 4.2 | 详情页停用段 + PATCH helper | 未开始 | — | |
+| 4.2 | 详情页停用段 + PATCH helper | 完成 | 37bb62c | 每任务 reviewer **PASS-with-minors**（Spec ✅ / 质量 PASS-with-minors；0 Critical、1 Important、3 Minor）。Important 1 = `project-entry-wiring.spec.ts:100` 的反向断言是「转绿即致错」陷阱（M4 实证）⇒ 归口 4.3 改动二，须「替换」为正向「恰好一处 + 就该处」，不得删除（R58）；Minor 1 ⇒ 4.3 改计数断言 = 2（R59）；Minor 2/3 已由 4.3 新 spec 覆盖（brief :120 / :124-125）；接受理由记入勾选 commit body 与台账 §AM。reviewer 独立取证：M1/M2 均 exit 0 ⇒ 构建门零判别力、M3 正对照 exit 2 证明门是活的、两文件 sha256 突变前后逐字节一致；控制侧独立复核同哈希、`git diff --stat` 恒空 |
 | 4.3 | QA 文案 + 接线 spec | 未开始 | — | |
 | 5.1 / 5.2 | 文档落点 | 未开始 | — | |
 | 5.3 | 全量验证 | 未开始 | — | |
