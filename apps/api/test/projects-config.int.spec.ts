@@ -311,4 +311,81 @@ d('管理端：项目级配置读写（PATCH /admin/projects/:id，集成）', (
     const r = await patch({});
     expect(r.status).toBe(400);
   });
+
+  // —— project-disable Task 2.4：停用/恢复 + 字段分级 + 校验层 ——
+  // 状态推进式排列：停用 → 幂等 → 带 reason 停用 → 恢复 → 非 admin 整体拒绝 → 两条校验层用例。
+  it('admin 停用 → disabled_at 落库、disabledAt 回显、审计行 project-admin/disable 带 actor，无 reason 键', async () => {
+    const t0 = new Date().toISOString();
+    const r = await patch({ disabled: true });
+    expect(r.status).toBe(200);
+    expect(typeof r.body.disabledAt).toBe('string');
+    const db = await row();
+    expect(db.disabled_at).not.toBeNull();
+    expect(new Date(db.disabled_at as string).toISOString() >= t0).toBe(true);
+    const ev = (await ds.query(
+      `SELECT kind, status, detail FROM sync_events WHERE project_id=$1 AND kind='project-admin' ORDER BY id DESC LIMIT 1`, [pid],
+    )) as Array<{ kind: string; status: string; detail: Record<string, unknown> }>;
+    expect(ev[0].kind).toBe('project-admin');
+    expect(ev[0].status).toBe('ok');
+    expect(ev[0].detail.action).toBe('disable');
+    expect(ev[0].detail.actor).toMatchObject({ id: adminId, username: 'pc', role: 'admin' });   // 该 spec 的 admin 夹具用户名见 beforeAll
+    expect('reason' in ev[0].detail).toBe(false);
+  });
+
+  it('重复停用不刷新时刻（幂等由 COALESCE 给出）', async () => {
+    // timestamptz 经 pg 回来是 Date 实例：两次查询各得一个**不同**的对象，
+    // 裸 toBe 比的是对象同一性（Object.is）⇒ 恒假。归一成 ISO 串比「同一时刻」。
+    const t1 = new Date((await row()).disabled_at as string).toISOString();
+    expect((await patch({ disabled: true })).status).toBe(200);
+    expect(new Date((await row()).disabled_at as string).toISOString()).toBe(t1);
+  });
+
+  it('带 reason 停用（先恢复再停用）→ reason 只进审计 detail，projects 无 reason 列', async () => {
+    await patch({ disabled: false });                       // 先恢复，使本次停用是真实状态迁移
+    expect((await row()).disabled_at).toBeNull();
+    expect((await patch({ disabled: true, disabledReason: '产品 EOL，不再维护' })).status).toBe(200);
+    const ev = (await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='project-admin' ORDER BY id DESC LIMIT 1`, [pid],
+    )) as Array<{ detail: Record<string, unknown> }>;
+    expect(ev[0].detail.reason).toBe('产品 EOL，不再维护');
+  });
+
+  it('恢复 → disabled_at 置 NULL，审计 action=restore', async () => {
+    expect((await patch({ disabled: false })).status).toBe(200);
+    expect((await row()).disabled_at).toBeNull();
+    const ev = (await ds.query(
+      `SELECT detail FROM sync_events WHERE project_id=$1 AND kind='project-admin' ORDER BY id DESC LIMIT 1`, [pid],
+    )) as Array<{ detail: Record<string, unknown> }>;
+    expect(ev[0].detail.action).toBe('restore');
+  });
+
+  it('项目管理员提交 disabled → 403 整体拒绝、disabled_at 不变', async () => {
+    await patch({ disabled: true });
+    const before = new Date((await row()).disabled_at as string).toISOString();
+    // pu9 本不在 project_user_access 名单内（同文件「user 角色 PATCH（名单外）→ 404」用例即证）：
+    // 直接 PATCH 会先被 ProjectAccessGuard 拦成 404，永远到不了 projects.service 的角色闸门（403）。
+    // 故本用例自备授权：只授 (pid, userId) 一条，用完即删——放进 beforeAll 会破坏那条 404 用例。
+    await ds.query(
+      `INSERT INTO project_user_access (project_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [pid, userId],
+    );
+    try {
+      const r = await request(app.getHttpServer()).patch(`/admin/projects/${pid}`)
+        .set('Cookie', userCookie).send({ disabled: false, watchIntervalSec: 999 });
+      expect(r.status).toBe(403);
+    } finally {
+      await ds.query(`DELETE FROM project_user_access WHERE project_id=$1 AND user_id=$2`, [pid, userId]);
+    }
+    expect(new Date((await row()).disabled_at as string).toISOString()).toBe(before);   // 整体拒绝：同请求的配置字段也没落库
+    expect((await row()).watch_interval_sec ?? null).not.toBe(999);
+  });
+
+  it('disabledReason 超过 200 字符 → 400 来自校验层（message 为数组且点名该字段）', async () => {
+    expectRejected(await patch({ disabled: true, disabledReason: 'x'.repeat(201) }), 'disabledReason');
+  });
+
+  it('disabled 传非布尔 → 400 来自校验层', async () => {
+    expectRejected(await patch({ disabled: 'yes' }), 'disabled');
+    // 末条用例：把项目恢复成启用态，避免污染同文件其它断言（上面 403 用例把项目停在停用态）
+    expect((await patch({ disabled: false })).status).toBe(200);
+  });
 });

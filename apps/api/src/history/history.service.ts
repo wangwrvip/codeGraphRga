@@ -66,7 +66,9 @@ export class HistoryService {
     const maxRev = await queryMaxRevision(this.ds, projectId);
     const head = await this.headRev(row);
     let syncing = false;
-    if (head !== null && (maxRev === null || maxRev < head)) {
+    // project-disable（D9）：停用项目不做滞后回源——这是第四条入队路径（读路径）。
+    // row 来自 getProjectRow（SELECT p.*），disabled_at 已在行里，零额外查询。
+    if (!row.disabled_at && head !== null && (maxRev === null || maxRev < head)) {
       syncing = true;
       void this.queue.enqueueSync(projectId, 'auto').catch(() => undefined);   // 入队失败不影响本次响应
     }

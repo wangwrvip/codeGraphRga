@@ -123,4 +123,41 @@ d('同步触发与查询（集成）', () => {
       await ds.query(`UPDATE projects SET disabled_at = NULL WHERE id=$1`, [pid]);
     }
   });
+
+  // project-disable Task 2.4：403 用例之外的三条读路径语义。
+  // 注意（Task 2.3 已拥有）：三入口 409 由本文件上方「停用项目 import/sync/reindex 三者均 → 409」
+  // 用例钉住，此处**不重复**——重复只会让「闸门在 enqueueSync 之前」这一事实有两份会漂移的副本。
+  it('停用项目：GET :id/events 仍 200（同步状态与历史可读，含停用/恢复审计行）', async () => {
+    await ds.query(`UPDATE projects SET disabled_at = now() WHERE id=$1`, [pid]);
+    try {
+      const r = await request(app.getHttpServer()).get(`/admin/projects/${pid}/events?limit=10`).set('Cookie', adminCookie);
+      expect(r.status).toBe(200);
+      expect(Array.isArray(r.body)).toBe(true);
+    } finally {
+      await ds.query(`UPDATE projects SET disabled_at = NULL WHERE id=$1`, [pid]);
+    }
+  });
+
+  it('恢复后同样的触发恢复正常受理（202）', async () => {
+    await ds.query(`UPDATE projects SET disabled_at = NULL WHERE id=$1`, [pid]);
+    const r = await request(app.getHttpServer()).post(`/admin/projects/${pid}/import`).set('Cookie', adminCookie);
+    expect(r.status).toBe(202);
+    expect(r.body.jobId).toBe(syncJobId(pid));
+  });
+
+  it('停用项目：GET /projects/:id/commits 仍 200 且响应形状不变（D9 判别性断言在 history-commits）', async () => {
+    // 本夹具的 svn_url = https://svn.example/t **不可达** ⇒ headRev 返回 null ⇒ 这里 syncing=false
+    // 与 D9 守卫存在与否无关（守卫的真判别性断言在 history-commits.int.spec.ts：那边有可达的
+    // 临时仓库与真实滞后场景）。故本用例只作为**响应形状契约**：停用项目的历史页照常可读、
+    // 字段集不变（不是「证明守卫生效」）。
+    await ds.query(`UPDATE projects SET disabled_at = now() WHERE id=$1`, [pid]);
+    try {
+      const r = await request(app.getHttpServer()).get(`/projects/${pid}/commits`).set('Cookie', adminCookie);
+      expect(r.status).toBe(200);
+      expect(r.body.syncing).toBe(false);
+      expect(Object.keys(r.body).sort()).toEqual(['asOf', 'items', 'page', 'pageSize', 'syncing', 'total']);
+    } finally {
+      await ds.query(`UPDATE projects SET disabled_at = NULL WHERE id=$1`, [pid]);
+    }
+  });
 });

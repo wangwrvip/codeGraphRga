@@ -205,5 +205,37 @@ d('commits 列表与滞后回源（集成，svnadmin 临时仓库）', () => {
       await ds.query(`DELETE FROM projects WHERE id=$1`, [probePid]).catch(() => undefined);
     }
   });
-});
 
+  // project-disable Task 2.4（D9 守卫的**判别性**回归证据）：本文件是唯一能真正走到该分支的地方
+  // ——pid 指向可达的临时仓库（HEAD=2），把缓存回退到 maxRev=1 就恢复了真滞后场景。
+  // 反证：把 history.service.ts 的 `!row.disabled_at` 去掉，同一请求会回 syncing=true 并真的入队。
+  it('停用项目：滞后分支被 D9 守卫关闭 → syncing=false 且不入队（asOf 仍返回）', async () => {
+    const cfg = loadPlatformConfig(process.cwd());
+    const queueFor = () => new Queue(QUEUE_SVN_SYNC, { connection: { host: cfg.redis.host, port: cfg.redis.port } });
+    // ① 重建滞后：前面的「补齐后不再滞后」用例已把 r2 种进缓存（maxRev=2=HEAD），删掉它 →
+    //    maxRev=1 < HEAD=2，回到真滞后（否则本用例的 syncing=false 是平凡通过，证不了任何东西）；
+    // ② 清掉队列里该项目的残留 job（「滞后」用例**故意**留了一个，它断言 job 非空）；
+    // ③ 置停用。
+    const q0 = queueFor();
+    const stale = await q0.getJob(syncJobId(pid)).catch(() => null);
+    if (stale) await stale.remove().catch(() => undefined);
+    await q0.close();
+    await ds.query(`DELETE FROM commits WHERE project_id=$1 AND revision=2`, [pid]);
+    await ds.query(`UPDATE projects SET disabled_at = now() WHERE id=$1`, [pid]);
+    try {
+      const r = await request(app.getHttpServer()).get(`/projects/${pid}/commits`).set('Cookie', cookie);
+      expect(r.status).toBe(200);
+      expect(r.body.syncing).toBe(false);   // 守卫关掉滞后回源：停用项目不做读时入队
+      expect(r.body.asOf).toBeTruthy();     // 响应形状不变：仍回缓存 + asOf
+      const q = queueFor();
+      // 判别性断言：滞后又停用 ⇒ 队列里该项目的 job 必须不存在
+      expect(await q.getJob(syncJobId(pid))).toBeFalsy();
+      await q.close();
+    } finally {
+      // 复原：r2 放回缓存、清掉停用标记 ⇒ 本文件保持与执行顺序无关
+      await ds.query(`INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+        VALUES ($1, 2, 'alice', now(), 'r2 修改', $2) ON CONFLICT DO NOTHING`, [pid, JSON.stringify(['a.txt'])]);
+      await ds.query(`UPDATE projects SET disabled_at = NULL WHERE id=$1`, [pid]);
+    }
+  });
+});

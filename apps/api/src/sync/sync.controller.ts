@@ -58,7 +58,9 @@ export class SyncController {
    * project-disable：停用项目拒绝一切**人主动触发**的同步（导入/同步/重建索引）。
    *
    * 为什么在 controller 而不是 enqueueSync：`history.service.ts` 的**滞后回源**（读路径）也调
-   * `enqueueSync`，闸门放进去会让 `GET /projects/:id/commits` 在停用时炸成 409。
+   * `enqueueSync`，且那里写作 `void …enqueueSync(…).catch(() => undefined)` —— 闸门放进去抛出的异常会被
+   * `.catch` 吞掉：读路径于是**静默零入队却仍回 `syncing: true`**（对响应撒谎），而不是产生 409；
+   * 该读路径的停用语义已由 D9 守卫单独管辖，且队列基元不该承载业务策略 ⇒ 闸门留在三个「人主动触发」入口。
    * 为什么 409 而不是 403：既有冲突族先例（「项目索引未就绪」「项目 slug 已存在」皆 CONFLICT），
    * 且 admin 自己触发也会被拒 ⇒ 真相是冲突状态，不是「换个人就能做」。
    * ⚠ 将来新增「人主动触发同步」的写接口，必须同样加闸（测试钉住现有三处）。
