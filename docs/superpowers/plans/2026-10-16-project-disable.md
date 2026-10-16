@@ -255,7 +255,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/db/src/ent
 - Consumes: Task 1.2 的 `ProjectEntity.disabledAt`
 - Produces: 线上 JSON 形态 `disabledAt: string | null`（ISO 或 null）；被 web `ProjectView`（Task 4.2）、列表/详情页（Task 4.1/4.2）消费
 
-- [ ] **Step 1: shared DTO 加字段**
+- [x] **Step 1: shared DTO 加字段**
 
 ```ts
   hookTokenMasked: string | null;
@@ -263,7 +263,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/db/src/ent
   disabledAt: string | null;
 ```
 
-- [ ] **Step 2: `toViewRow` 补行字段**（`apps/api/src/projects/projects.service.ts`，`toViewRow` 内 `watchIntervalSec: r.watch_interval_sec ?? null,` 那一行之后）
+- [x] **Step 2: `toViewRow` 补行字段**（`apps/api/src/projects/projects.service.ts`，`toViewRow` 内 `watchIntervalSec: r.watch_interval_sec ?? null,` 那一行之后）
 
 ```ts
       watchIntervalSec: r.watch_interval_sec ?? null,
@@ -272,7 +272,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/db/src/ent
 
 （`list()`/`get()` 走 `SELECT p.*` ⇒ 新列自动在行里，**不改 SQL**。）
 
-- [ ] **Step 3: `toProjectView` 白名单逐字段补**（`apps/api/src/projects/projects.view.ts`，`hookTokenMasked` 行后）
+- [x] **Step 3: `toProjectView` 白名单逐字段补**（`apps/api/src/projects/projects.view.ts`，`hookTokenMasked` 行后）
 
 ```ts
     hookTokenMasked: p.hookTokenMasked ?? null,
@@ -280,7 +280,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/db/src/ent
     disabledAt: p.disabledAt ? new Date(p.disabledAt).toISOString() : null,
 ```
 
-- [ ] **Step 4: 夹具与构建验证**
+- [x] **Step 4: 夹具与构建验证**
 
 按 Step F1 盘点结果补齐 api 侧显式构造 `ProjectViewDto` 的测试字面量（补 `disabledAt: null`）。然后：
 
@@ -290,7 +290,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm build && pnpm test:uni
 
 Expected: 全绿。若有夹具缺字段，`vue-tsc`/`tsc` 会**指名报错**（这正是必填字段的价值）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/shared/src/dto.ts apps/api/src/projects/projects.view.ts apps/api/src/projects/projects.service.ts && git commit -m "feat(api): ProjectViewDto 加 disabledAt 并逐字段收口"
