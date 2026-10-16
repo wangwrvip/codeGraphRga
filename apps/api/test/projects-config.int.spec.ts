@@ -369,8 +369,8 @@ d('管理端：项目级配置读写（PATCH /admin/projects/:id，集成）', (
     expect((await row()).disabled_at).toBeNull();
   });
 
-  it('带 reason 停用（先恢复再停用）→ reason 只进审计 detail，projects 无 reason 列', async () => {
-    await patch({ disabled: false });                       // 先恢复，使本次停用是真实状态迁移
+  it('带 reason 停用（启用中 → 停用）→ reason 只进审计 detail，projects 无 reason 列', async () => {
+    await patch({ disabled: false });                       // 防御式前置：前序用例已把项目留在启用中，此调用通常为 no-op；本次真实迁移是下面那次停用
     expect((await row()).disabled_at).toBeNull();
     expect((await patch({ disabled: true, disabledReason: '产品 EOL，不再维护' })).status).toBe(200);
     const ev = (await ds.query(

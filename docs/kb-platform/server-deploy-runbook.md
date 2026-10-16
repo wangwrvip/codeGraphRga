@@ -123,7 +123,7 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full run --rm
 - `sh -c` 能替换进程命令，是因为 `api` 服务只设了 `command:`（CMD），**没有 ENTRYPOINT**。
 - 期望输出：**全新库 13 行** `Migration … has been executed successfully.`（project-disable 新增
   `1760000000013-ProjectDisable` 后的迁移数）。该判据**只在全新库成立**：已升到上一版的库本轮只会输出
-  **新增的 1 行**，按「12 行」读会误判成**没换镜像**。可靠判据是验收清单第 1 项的
+  **新增的 1 行**，**不能用行数反推镜像新旧**（旧镜像在全新库上是 12 行）。**可靠判据**是验收清单第 1 项的
   `select count(*) from migrations` → 13。
 - **本轮（project-disable）迁移**：`1760000000013-ProjectDisable`——`projects` 加 `disabled_at` timestamptz
   （additive nullable，不新建表）。**本轮 load 新镜像后必须重跑迁移再 up**；漏跑的直接症状是

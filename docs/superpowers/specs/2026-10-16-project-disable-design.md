@@ -311,7 +311,7 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
 
 | 层级 | 文件 | 断言要点 |
 | --- | --- | --- |
-| api 集成 | `apps/api/test/projects-config.int.spec.ts` | 停用/恢复落库与 `disabledAt` 回显；重复停用**不刷新时刻**（记 t1 → 再停用 → t1 不变）；恢复置 NULL；项目管理员 403 且 `disabled_at` 不变；审计行 `kind='project-admin'`、`action`、`actor`、有无 `reason` 两种形态 |
+| api 集成 | `apps/api/test/projects-config.int.spec.ts` | 停用/恢复落库与 `disabledAt` 回显；重复停用**不刷新时刻**（记 t1 → 再停用 → t1 不变）；恢复置 NULL；项目管理员 403 且 `disabled_at` 不变；审计行 `kind='project-admin'`、`action`、`actor`、有无 `reason` 两种形态；**状态未变 ⇒ 零新增审计行**（重复停用、对启用中项目恢复各一条） |
 | api 集成 | `apps/api/test/sync-trigger.int.spec.ts` | 停用后 import/sync/reindex 皆 409，且队列**无** `project:<id>:sync` job；恢复后 202；`events` 仍 200 |
 | api 集成 | 同上（新增用例） | `GET /projects/:id/commits` 对停用项目 `syncing === false` 且零入队（D9 守卫） |
 | worker 单测 | `apps/worker/src/watch/watch-scheduler.spec.ts` | `reconcileAll` 对停用行不建 `watch:<id>`；既有该 key 被 `removeJobScheduler` |
