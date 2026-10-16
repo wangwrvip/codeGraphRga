@@ -148,7 +148,7 @@ Expected: 全绿。`ProjectRow.disabled_at` 是**可选**字段 ⇒ kb-core 既�
 - Consumes: 无
 - Produces: 迁移类 `ProjectDisable1760000000013`（`up` 加列 / `down` 删列）；DB 列 `projects.disabled_at TIMESTAMPTZ NULL`，后续所有任务读的就是它
 
-- [ ] **Step 1: 写迁移文件**（体例照 `packages/db/src/migrations/1760000000012-AiReviewBatch.ts`）
+- [x] **Step 1: 写迁移文件**（体例照 `packages/db/src/migrations/1760000000012-AiReviewBatch.ts`）
 
 ```ts
 import type { MigrationInterface, QueryRunner } from 'typeorm';
@@ -169,7 +169,7 @@ export class ProjectDisable1760000000013 implements MigrationInterface {
 }
 ```
 
-- [ ] **Step 2: 注册（两处，缺一不可）**
+- [x] **Step 2: 注册（两处，缺一不可）**
 
 `packages/db/src/data-source.ts` 顶部 import 段末位加：
 
@@ -189,7 +189,7 @@ export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite176
 export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001, CommitNotifyReview1760000000002, AiQaMcp1760000000003, SvnMtlsCred1760000000004, ReviewFiles1760000000005, CommitDiffs1760000000006, CommitDiffPath1760000000007, UserAdmin1760000000008, ProjectUserAccess1760000000009, ReviewerConsensus1760000000010, AiReviewBatch1760000000012, ProjectDisable1760000000013];
 ```
 
-- [ ] **Step 3: 跑迁移验证（本地 dev 库）**
+- [x] **Step 3: 跑迁移验证（本地 dev 库）**
 
 Run:
 
@@ -205,7 +205,7 @@ docker compose --env-file .env -f ops/docker-compose.yml exec -T postgres psql -
 
 Expected: `migrations` 计数比升级前 +1；`projects` 列表里出现 `disabled_at | timestamp with time zone |`。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/db/src/migrations/1760000000013-ProjectDisable.ts packages/db/src/data-source.ts && git commit -m "feat(db): projects 加 disabled_at 迁移（1760000000013）"

@@ -1,0 +1,42 @@
+# Subagent-Driven 执行进度（project-disable · build）
+
+- change: project-disable · workflow: full（classic）· phase: build
+- plan: docs/superpowers/plans/2026-10-16-project-disable.md（base-ref fdcec3a）
+- design doc: docs/superpowers/specs/2026-10-16-project-disable-design.md
+- 隔离分支: feature/20261016/project-disable（isolation: branch）
+- build_mode: subagent-driven-development · subagent_dispatch: confirmed · tdd_mode: tdd · review_mode: standard
+- 本地 SDD 台账（git-ignored）: .superpowers/sdd/2026-10-16-project-disable/progress.md
+- 简报/报告目录: .superpowers/sdd/2026-10-16-project-disable/（task-<N>-brief.md / task-<N>-report.md）
+- 预检扫描: 任务对 22 行 + 逐任务自检 19 行，裁决 R1–R6（详见台账 §C）
+
+## 任务进度
+
+| # | 任务 | 状态 | commit | 备注 |
+|---|---|---|---|---|
+| 1.1 | 迁移 `1760000000013` + 两处注册 | 进行中 | — | 命中风险信号：schema migration ⇒ 派每任务 reviewer |
+| 1.2 | `ProjectEntity.disabledAt` | 未开始 | — | |
+| 1.3 | `ProjectViewDto.disabledAt` + api 视图收口 | 未开始 | — | |
+| 1.4 | kb-core：AuditKind / ProjectRow / ProjectMeta | 未开始 | — | 命中：公共契约（kb-core 被 api+mcp 共用） |
+| 2.1 | `UpdateProjectDto` 停用字段 | 未开始 | — | |
+| 2.2 | `ProjectsService`：分级 / 幂等 SET / 审计 | 未开始 | — | 命中：安全面（admin 门控 + 审计） |
+| 2.3 | `sync.controller` 三触发 409 闸门 | 未开始 | — | 命中：公共 API 契约 |
+| 2.4 | D9 读时回源 + api 集成测试 | 未开始 | — | |
+| 3.1 | 调度侧过滤停用行 | 未开始 | — | |
+| 3.2 | `runProjectWatch` 轮次入口闸门 | 未开始 | — | 命中：并发（咨询锁/租约顺序） |
+| 3.3 | 评审超时静默 | 未开始 | — | |
+| 3.4 | worker 测试收口 | 未开始 | — | |
+| 4.1 | 列表页标注与折叠 | 未开始 | — | |
+| 4.2 | 详情页停用段 + PATCH helper | 未开始 | — | |
+| 4.3 | QA 文案 + 接线 spec | 未开始 | — | |
+| 5.1 / 5.2 | 文档落点 | 未开始 | — | |
+| 5.3 | 全量验证 | 未开始 | — | |
+| 5.4 | 端到端走查 | 未开始 | — | 见裁决 R4 |
+
+## 裁决摘要（详见台账 §C）
+
+- R1: 2.3 的 409 断言由 2.3 自己在 `apps/api/test/sync-trigger.int.spec.ts` 写（TDD），2.4 追加其余用例与 D9 用例。
+- R2: 3.1 按计划同时过滤 `reconcileAll` 与 `reconcileProject`（tasks.md 只写前者）。
+- R3: 4.3 新接线 spec 平铺为 `apps/web/src/views/project-list-wiring.spec.ts`（计划写的 `__tests__/` 目录不存在）。
+- R4: 5.4 端到端走查作为 build 收尾执行；真机人工走查移交 Verify 阶段报告。
+- R5: 纯接线断言用一次突变校验代替 RED；4.3 的 QA notice 通路照常 TDD（真 RED）。
+- R6: 本计划任务标题是层级编号（Task 1.1），改用 `.superpowers/sdd/2026-10-16-project-disable/scripts/task-brief-dotted.sh` 抽取简报（上游 `scripts/task-brief` 会把 1.1–1.4 合并进同一份）。
