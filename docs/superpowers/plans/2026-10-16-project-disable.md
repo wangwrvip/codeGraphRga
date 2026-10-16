@@ -756,7 +756,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/histor
 - Consumes: Task 1.2 的 `ProjectEntity.disabledAt`
 - Produces: 停用项目**不进** `desired` ⇒ `reconcile` 第 1 步按 key `removeJobScheduler('watch:<id>')` **真正撤销**既有重复调度
 
-- [ ] **Step 1: 写失败用例**（`watch-scheduler.spec.ts`，与既有对账用例同组）
+- [x] **Step 1: 写失败用例**（`watch-scheduler.spec.ts`，与既有对账用例同组）
 
 已读核对（照抄事实，别按直觉改）：`makeDs(rows)` 的 `find(opts)` 把 opts 记进 `queries` 后**无条件返回全表行、不解析 `where`**；服务句柄是 `const { svc } = makeService(...)`（**不是** `service`）；预置调度用既有 `seed(key, every)`；`state.removed` / `state.upserts` / `state.schedulers` 由文件顶部的 `vi.mock('bullmq')` 记账，`beforeEach` 会清空它们。因此下面两条用例分别钉「查询契约」与「撤销效应」：
 
@@ -784,13 +784,13 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/histor
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/worker/src/watch/watch-scheduler.spec.ts`
 Expected: 用例 1 **FAIL**（`find` 的 opts 里还没有 `where.disabledAt`，读出的 `type` 是 `undefined`）；用例 2 是**回归钉子**——改前也 PASS（它只依赖「期望集合来自 DB」这个既有语义），它防的是将来有人把停用行重新塞回 `desired`。
 
-- [ ] **Step 2: import 加 `IsNull`**
+- [x] **Step 2: import 加 `IsNull`**
 
 ```ts
 import { IsNull, type DataSource } from 'typeorm';
 ```
 
-- [ ] **Step 3: `reconcileAll` 加 where 过滤**
+- [x] **Step 3: `reconcileAll` 加 where 过滤**
 
 ```ts
     const rows = await this.ds.getRepository(ProjectEntity).find({
@@ -802,7 +802,7 @@ import { IsNull, type DataSource } from 'typeorm';
     });
 ```
 
-- [ ] **Step 4: `reconcileProject` 加 where 过滤**（与「项目已删」同一分支：未命中即无需调度，reconcile 会清残留）
+- [x] **Step 4: `reconcileProject` 加 where 过滤**（与「项目已删」同一分支：未命中即无需调度，reconcile 会清残留）
 
 ```ts
     const row = await this.ds.getRepository(ProjectEntity).findOne({
@@ -811,12 +811,12 @@ import { IsNull, type DataSource } from 'typeorm';
     });
 ```
 
-- [ ] **Step 5: 跑测试**
+- [x] **Step 5: 跑测试**
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/worker/src/watch/watch-scheduler.spec.ts`
 Expected: PASS（含既有全部对账用例回归）。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/watch/watch-scheduler.service.ts apps/worker/src/watch/watch-scheduler.spec.ts && git commit -m "feat(worker): 调度对账跳过已停用项目"

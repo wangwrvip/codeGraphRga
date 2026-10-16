@@ -14,7 +14,7 @@
 
 ## 3. worker（真正停轮询）
 
-- [ ] 3.1 `apps/worker/src/watch/watch-scheduler.service.ts`：`reconcileAll` 的 select 加 `disabledAt` 并跳过停用行（对账据此撤销其既有重复调度）
+- [x] 3.1 `apps/worker/src/watch/watch-scheduler.service.ts`：`reconcileAll` 的 select 加 `disabledAt` 并跳过停用行（对账据此撤销其既有重复调度）
 - [ ] 3.2 `apps/worker/src/watch/watch.processor.ts`：`runProjectWatch` 入口读回 `disabledAt` 并早退（写 `watch` 审计 skip），使定时轮询与 hook 唤醒同受闸门约束
 - [ ] 3.3 `apps/worker/src/review/timeout.processor.ts`：`review()` 投影加 `p.disabled_at`，在 `!row` 与终态两个早退之后加停用静默早退（不提醒、不升级、不写 escalated 去重行、不改评审状态）
 - [ ] 3.4 worker 测试：`watch-scheduler.spec.ts`（对账跳过并撤销停用项目调度）、`watch.processor.spec.ts`（闸门空轮、唤醒路径不产生同步轮次）、`review/timeout.processor.spec.ts`（静默且评审状态不变）
