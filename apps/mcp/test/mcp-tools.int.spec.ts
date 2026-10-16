@@ -327,6 +327,20 @@ d('MCP 三工具（集成，kb_test + InMemoryTransport）', () => {
     expect(mine).toMatchObject({ project: PROJECT_REF, name: '集成夹具项目', indexStatus: 'ready', lastSyncedRev: 102 });
     const indexing = projects.find((p) => p.project === `${PRODUCT_SLUG}/${PROJ_INDEXING_SLUG}`);
     expect(indexing).toMatchObject({ indexStatus: 'indexing' });
+
+    // project-disable：读侧只标注不隐藏（MCP 面）——停用后该项仍在清单里，且 structuredContent/文本同步标注
+    expect(mine?.disabledAt).toBeNull();          // 启用中 → 映射分支一
+    await ds.query(`UPDATE projects SET disabled_at = now() WHERE id = $1`, [projId]);
+    try {
+      const r2 = await call('kb_projects', {});
+      const mine2 = (structuredOf(r2).projects as Array<Record<string, unknown>>)
+        .find((p) => p.project === PROJECT_REF);
+      expect(mine2).toMatchObject({ project: PROJECT_REF, indexStatus: 'ready', lastSyncedRev: 102 });  // 仍在清单、字段不变
+      expect(typeof mine2?.disabledAt).toBe('string');                                                    // 映射分支二：非空 ISO
+      expect(String((r2.content?.[0] as { text: string }).text)).toContain('**已停用**');                  // 文本标注
+    } finally {
+      await ds.query(`UPDATE projects SET disabled_at = NULL WHERE id = $1`, [projId]);  // 复位，勿污染 afterAll 与后续用例
+    }
   });
 
   it('用例 9：审计——explore 与 history 各留一行 kind=mcp（detail 白名单）；kb_projects 不写审计', async () => {

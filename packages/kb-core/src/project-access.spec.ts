@@ -68,4 +68,25 @@ describe('listProjectMetas(ds, viewer?)', () => {
     await listProjectMetas(dsNone);
     expect(vi.mocked(dsNone.query).mock.calls[0][0]).not.toContain('project_user_access');
   });
+
+  // project-disable 读侧标注：disabled_at 的映射两分支（读侧只标注不隐藏 ⇒ 行不因停用被剔除）
+  it('disabled_at 非 NULL → disabledAt 为 ISO 字符串（停用标注）', async () => {
+    const at = '2026-10-16T03:04:05.000Z';
+    const ds = makeDs([{
+      product_id: 1, product_slug: 'p', project_id: 2, project_slug: 'x', project_name: 'X',
+      index_status: 'ready', last_synced_rev: 102, disabled_at: at,
+    }]);
+    const [m] = await listProjectMetas(ds);
+    expect(typeof m.disabledAt).toBe('string');
+    expect(m.disabledAt).toBe(new Date(at).toISOString());
+  });
+
+  it('disabled_at 为 NULL → disabledAt 恰为 null（启用中，不是 undefined）', async () => {
+    const ds = makeDs([{
+      product_id: 1, product_slug: 'p', project_id: 2, project_slug: 'x', project_name: 'X',
+      index_status: 'ready', last_synced_rev: null, disabled_at: null,
+    }]);
+    const [m] = await listProjectMetas(ds);
+    expect(m.disabledAt).toBeNull();
+  });
 });

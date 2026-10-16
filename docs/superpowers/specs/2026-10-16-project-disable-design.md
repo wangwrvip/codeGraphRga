@@ -96,6 +96,9 @@ if (dto.disabled !== undefined) {
 }
 ```
 
+- **注记（最终审查修复轮）**：上面片段的 `if (dto.disabled !== undefined)` 只表达「写入时机 + detail 白名单」；
+  **门控已改为「状态真变才写」**（预读 `oldDisabledAt` + `disabledChanged`）——幂等与审计口径以 §5
+  「重复停用 / 重复恢复」两行为准，此处不再重复。
 - `toViewRow`（`:314`）追加 `disabledAt: r.disabled_at ?? null`。`list()`/`get()` 走 `SELECT p.*` ⇒ 新列自动在行里，无需改 SQL。
 - `projects.view.ts` 的 `toProjectView` 追加：
 
@@ -274,7 +277,7 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
 - **不碰** `StatusBadge :status="row.status"`（`:14`）——那列是同步状态；停用是正交维度，塞进去会覆盖真实状态。
 - 分组折叠：`groups` computed（`:53`）改为按产品返回 `{ product, active, disabled }`；行集 = `active` ∪（展开时 `disabled`），配一个 `<el-button text>` 切换，按钮文案 `已停用（N）`（**必须带数字**，否则折叠会被读成「项目被删」）。admin 与 user 两条分支都要处理。
 - 停用行的「同步」按钮 `v-if="!row.disabledAt"`（后端 409 兜底）。
-- 新增接线测试 `apps/web/src/views/__tests__/project-list-wiring.spec.ts`（源码断言，与既有 wiring spec 同族）：列表页存在「维护状态」列与「已停用（N）」切换按钮；详情页停用按钮所在段受 `isAdmin` 门控。
+- 新增接线测试 `apps/web/src/views/project-list-wiring.spec.ts`（源码断言，与既有 wiring spec 同族）：列表页存在「维护状态」列与「已停用（N）」切换按钮；详情页停用按钮所在段受 `isAdmin` 门控。
 
 ### 3.12 文档落点（Build 阶段执行，此处登记）
 
@@ -298,8 +301,8 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
 | 停用期间仓库有新提交 | 不处理、不跳过：恢复后首轮把 `(last_synced_rev, HEAD]` 当**一个批次** | 语义正确（这些提交确实发生了）；通知/评审会一次性涌出，用户手册须写明 |
 | 停用项目被手动「加入评审」 | **允许**（不闸） | `POST /projects/:id/commits/:rev/review` 只建评审行、不跑同步管道、不触碰工作副本（`history.service.ts:115`） |
 | 停用项目被 QA 提问 | 允许，附 `project-disabled` notice 标注 | 与 D5「标注不拦截」一致 |
-| 重复停用 | `disabled_at` 不变（`COALESCE`） | 幂等由 SQL 给出，不依赖应用层判断 |
-| 重复恢复 | `disabled_at` 保持 NULL | 同上 |
+| 重复停用 | `disabled_at` 不变（`COALESCE`） | 幂等由 SQL 给出，不依赖应用层判断；**审计只在状态真变时写入（应用层变更检测），时刻由 SQL 的 `COALESCE` 保证不刷新** |
+| 重复恢复 | `disabled_at` 保持 NULL | 同上；**审计只在状态真变时写入（应用层变更检测），时刻由 SQL 的 `COALESCE` 保证不刷新** |
 | 项目管理员提交 `disabled`/`disabledReason` | 403 整体拒绝，零部分落库 | `INFRA_FIELDS` 前置闸 |
 | 恢复后升级提醒 | 会重新完整触发一次 | 静默期不写 `timeout-escalated` 审计 ⇒ 去重闸无既有行 |
 | 审计 kind 长度 | `'project-admin'` 13 ≤ 16 | 无 CHECK 的隐式约束；注释里写明「勿加长」 |
@@ -315,7 +318,7 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
 | worker 单测 | `apps/worker/src/watch/watch.processor.spec.ts` | 停用项目 `runProjectWatch` 返回空轮、**零次** `sync.process`、写 `watch/info{phase:'skip',skip:'disabled'}`；且**停用优先于 syncing**（`status='syncing'` + 停用 ⇒ 走 disabled，不写 `already-syncing`） |
 | worker 单测 | `apps/worker/src/review/timeout.processor.spec.ts` | 停用项目 remind/escalate 皆不调 notify、不写审计、`reviews.status` 不变；未停用路径回归不变 |
 | web | `apps/web/src/views/qa-view-model.spec.ts` | `'project-disabled'` 文案；notice 先于 meta 到达仍能渲染 |
-| web | `apps/web/src/views/__tests__/project-list-wiring.spec.ts`（新） | 维护状态列、「已停用（N）」折叠切换、详情页停用段 `isAdmin` 门控 |
+| web | `apps/web/src/views/project-list-wiring.spec.ts`（新） | 维护状态列、「已停用（N）」折叠切换、详情页停用段 `isAdmin` 门控 |
 | 端到端（Verify 阶段人工走查） | — | 真停项目 4/6 → 一个 tick 内 watch 时间线停滞 → 触发同步得 409 → 恢复 → 一个 tick 内恢复轮询 |
 
 ## 7. 风险与缓解

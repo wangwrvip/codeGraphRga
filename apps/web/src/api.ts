@@ -15,7 +15,7 @@ api.interceptors.response.use(
   },
 );
 
-export interface ProjectView { id: number; productSlug: string; slug: string; name: string; status: string; indexStatus: string; svnUrl: string; hasCredentials: boolean; usernameMasked: string | null; hasCert: boolean; hasClientCert: boolean; lastSyncedRev: number | null; errorMsg: string | null; workdir: string }
+export interface ProjectView { id: number; productSlug: string; slug: string; name: string; status: string; indexStatus: string; svnUrl: string; hasCredentials: boolean; usernameMasked: string | null; hasCert: boolean; hasClientCert: boolean; lastSyncedRev: number | null; errorMsg: string | null; workdir: string; disabledAt: string | null }
 export interface HitItem { name: string; kind: string; path: string; line: number; url: string }
 export interface TreeResp { dirs: string[]; files: Array<{ name: string; size: number }> }
 export interface FileResp { content: string; size: number; lineCount: number }
