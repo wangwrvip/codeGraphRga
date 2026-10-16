@@ -50,6 +50,12 @@ d('管理端：项目级配置读写（PATCH /admin/projects/:id，集成）', (
   const row = async (): Promise<Record<string, unknown>> =>
     (await ds.query(`SELECT * FROM projects WHERE id=$1`, [pid]))[0];
 
+  /** 本项目已落的 `project-admin` 审计行数：用于断言「状态未变则零审计」（count(*) 经 pg 回来是字符串，归一为 number） */
+  const auditCount = async (): Promise<number> =>
+    Number(((await ds.query(
+      `SELECT count(*) AS n FROM sync_events WHERE project_id=$1 AND kind='project-admin'`, [pid],
+    ))[0] as { n: string }).n);
+
   /**
    * 断言「400 来自**校验层**，且拒的正是这个字段」。
    *
@@ -313,7 +319,7 @@ d('管理端：项目级配置读写（PATCH /admin/projects/:id，集成）', (
   });
 
   // —— project-disable Task 2.4：停用/恢复 + 字段分级 + 校验层 ——
-  // 状态推进式排列：停用 → 幂等 → 带 reason 停用 → 恢复 → 非 admin 整体拒绝 → 两条校验层用例。
+  // 状态推进式排列：停用 → 幂等 → 重复停用零审计 → 重复恢复零审计 → 带 reason 停用 → 恢复 → 非 admin 整体拒绝 → 两条校验层用例。
   it('admin 停用 → disabled_at 落库、disabledAt 回显、审计行 project-admin/disable 带 actor，无 reason 键', async () => {
     const t0 = new Date().toISOString();
     const r = await patch({ disabled: true });
@@ -338,6 +344,29 @@ d('管理端：项目级配置读写（PATCH /admin/projects/:id，集成）', (
     const t1 = new Date((await row()).disabled_at as string).toISOString();
     expect((await patch({ disabled: true })).status).toBe(200);
     expect(new Date((await row()).disabled_at as string).toISOString()).toBe(t1);
+  });
+
+  it('重复停用不追加审计行（应用层变更检测：状态未变 ⇒ 不写 project-admin）', async () => {
+    // 前置：上一条用例把项目留在「已停用」态（本用例依赖该状态，勿重排）
+    expect((await row()).disabled_at).not.toBeNull();
+    const t1 = new Date((await row()).disabled_at as string).toISOString();
+    const before = await auditCount();
+    expect((await patch({ disabled: true })).status).toBe(200);   // 幂等：仍 200（规格要求「请求成功」）
+    expect(await auditCount()).toBe(before);                      // 但不再追加审计行（无重复副作用）
+    expect(new Date((await row()).disabled_at as string).toISOString()).toBe(t1);
+  });
+
+  it('对启用中项目恢复不写虚假 restore 行（应用层变更检测：状态未变 ⇒ 不写 project-admin）', async () => {
+    // 先做一次**真实**恢复：此刻项目已停用 ⇒ 状态真变，写一条 restore
+    const before = await auditCount();
+    expect((await patch({ disabled: false })).status).toBe(200);
+    expect(await auditCount()).toBe(before + 1);
+    expect((await row()).disabled_at).toBeNull();
+    // 再恢复一次：什么都没发生 ⇒ 不得写第二条 restore（此前会落一条虚假的 action:'restore'）
+    const afterReal = await auditCount();
+    expect((await patch({ disabled: false })).status).toBe(200);
+    expect(await auditCount()).toBe(afterReal);
+    expect((await row()).disabled_at).toBeNull();
   });
 
   it('带 reason 停用（先恢复再停用）→ reason 只进审计 detail，projects 无 reason 列', async () => {

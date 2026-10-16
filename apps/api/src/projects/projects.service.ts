@@ -306,11 +306,23 @@ export class ProjectsService {
       ? ((((await this.ds.query(`SELECT default_reviewer_ids FROM projects WHERE id=$1`, [id]))[0] ??
           {}) as { default_reviewer_ids?: number[] | null }).default_reviewer_ids ?? null)
       : undefined;
+    // 记录旧停用态（仅当本请求带 disabled）：审计只在**状态真变**时写入（见下方 disabledChanged）。
+    // 与 oldIds 同型：`undefined` = 本请求未带该字段，`null` = 启用中——两者不能混用假值判断。
+    const oldDisabledAt = dto.disabled === undefined
+      ? undefined
+      : ((((await this.ds.query(`SELECT disabled_at FROM projects WHERE id=$1`, [id]))[0] ??
+          {}) as { disabled_at?: Date | null }).disabled_at ?? null);
     const r = await this.ds.query(`UPDATE projects SET ${sets.join(', ')} WHERE id=$${params.length} RETURNING id`, params);
     if (!r[0]) throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
     // 信息性标记（业务写之后、非事务）：detail 只有 op 一个键——不含任何凭据材料
     if (cred?.converted) await writeAudit(this.ds, id, 'cred', 'ok', { op: 'p12-convert' });
-    if (dto.disabled !== undefined) {
+    // 审计只在**状态真变**时落库：规格 Scenario「停用与恢复幂等」要求「不产生重复副作用」。
+    // 此前按 `dto.disabled !== undefined` 门控 ⇒ 重复停用会再落一条 disable、对启用中项目 PATCH
+    // `{disabled:false}` 会落一条**虚假**的 restore（什么都没发生）。响应语义不变（恒 200 + 回显）。
+    // 残留（已知）：预读与 UPDATE 非同事务 ⇒ 两个**并发**同值 PATCH 仍可能各写一条；顺序重试已消除。
+    const disabledChanged = oldDisabledAt !== undefined
+      && (dto.disabled ? oldDisabledAt === null : oldDisabledAt !== null);
+    if (disabledChanged) {
       // detail 白名单：{action, actor[, reason]}——绝不含凭据材料（Global Constraints）
       await writeAudit(this.ds, id, 'project-admin', 'ok', {
         action: dto.disabled ? 'disable' : 'restore',
