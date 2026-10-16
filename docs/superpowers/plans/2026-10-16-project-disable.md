@@ -507,7 +507,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/projec
 - Consumes: DB 列 `disabled_at`
 - Produces: `409`（`HttpStatus.CONFLICT`）响应体 `项目已停用，无法触发同步；请先恢复`；`GET :id/events` **不受影响**
 
-- [ ] **Step 1: 加私有闸门方法**（放类内末位）
+- [x] **Step 1: 加私有闸门方法**（放类内末位）
 
 ```ts
   /**
@@ -527,7 +527,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/projec
   }
 ```
 
-- [ ] **Step 2: 三处入口调用**（先闸门、后入队；项目不存在保持既有行为，不引入行为漂移）
+- [x] **Step 2: 三处入口调用**（先闸门、后入队；项目不存在保持既有行为，不引入行为漂移）
 
 ```ts
   async import(@Param('id', ParseIntPipe) id: number) {
@@ -537,7 +537,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/projec
   // sync / reindex 同形：await this.assertEnabled(id); 然后原有 enqueueSync 一字不动
 ```
 
-- [ ] **Step 3: 编译**
+- [x] **Step 3: 编译**
 
 Run:
 
@@ -545,7 +545,7 @@ Run:
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm build
 ```
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/api/src/sync/sync.controller.ts && git commit -m "feat(api): 停用项目三个手动触发返回 409"

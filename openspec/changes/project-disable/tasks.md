@@ -9,7 +9,7 @@
 
 - [x] 2.1 `apps/api/src/projects/dto.ts`：`UpdateProjectDto` 加停用/恢复字段与停用原因字段，沿用 `present` 约定（避免 `@IsOptional()` 吞 null 打到 NOT NULL 列）
 - [x] 2.2 `apps/api/src/projects/projects.service.ts`：`INFRA_FIELDS` 追加该字段（非 admin 整体 403、零部分落库）；SET 分支置 `now()` / 清 NULL；写审计 kind `project-admin`（detail `{action, actor:{id,username,role}, reason?}`，不落凭据材料）；`toViewRow` 补 `disabledAt`
-- [ ] 2.3 `apps/api/src/sync/sync.controller.ts`：`import`/`sync`/`reindex` 对停用项目返回 409（与既有冲突族同文案），`GET :id/events` 保持可读
+- [x] 2.3 `apps/api/src/sync/sync.controller.ts`：`import`/`sync`/`reindex` 对停用项目返回 409（与既有冲突族同文案），`GET :id/events` 保持可读
 - [ ] 2.4 api 测试：扩展 `apps/api/test/projects-config.int.spec.ts`（admin 停用/恢复落库与回显、项目管理员停用 403 整体拒绝、停用与恢复幂等、原因出现在同步事件时间线）与 `apps/api/test/sync-trigger.int.spec.ts`（停用项目三触发 409、恢复后 202 受理）
 
 ## 3. worker（真正停轮询）
