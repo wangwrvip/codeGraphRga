@@ -87,6 +87,9 @@ export function clampWatchIntervalSec(sec: number): number {
  */
 const present = (_o: unknown, v: unknown): boolean => v !== undefined;
 
+/** 停用原因的长度上限（只进审计 detail，不落列；design D8） */
+export const DISABLED_REASON_MAX = 200;
+
 export class UpdateProjectDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(128) name?: string;
   @IsOptional() @Matches(/^https?:\/\//, { message: 'svnUrl 必须是 http(s) 地址' }) @MaxLength(512) svnUrl?: string;
@@ -141,4 +144,17 @@ export class UpdateProjectDto {
    */
   @IsOptional() @IsString() @MinLength(HOOK_TOKEN_MIN_LENGTH, { message: `hookToken 至少 ${HOOK_TOKEN_MIN_LENGTH} 位` })
   @MaxLength(512) hookToken?: string | null;
+
+  /**
+   * 停用（true）/ 恢复（false）。停用记服务端时刻且**幂等**（重复停用不刷新，由 SQL 的 COALESCE 给出）；
+   * 恢复置 NULL。属基础设施字段分级（INFRA_FIELDS）⇒ 仅 admin；非 admin 提交 → 403 整体拒绝。
+   * 用 `present` 而非 `@IsOptional()`：后者把 null 一并跳过，而本字段无 null 语义（布尔开关）。
+   */
+  @ValidateIf(present) @IsBoolean() disabled?: boolean;
+
+  /**
+   * 停用原因，可选，≤200 字符；**只写审计 detail、不落列**。仅在 disabled=true 时有意义，恢复时忽略。
+   * 无 enabled/disabled 开关语义 ⇒ 必须 `@IsOptional()`（省略合法）。
+   */
+  @IsOptional() @IsString() @MaxLength(DISABLED_REASON_MAX) disabledReason?: string;
 }
