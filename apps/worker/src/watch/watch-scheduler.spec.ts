@@ -359,6 +359,28 @@ describe('WatchSchedulerService 对账', () => {
     const findOneOpts = queries[0] as { where?: { disabledAt?: { type?: string } } };
     expect(findOneOpts.where?.disabledAt?.type).toBe('isNull');
   });
+
+  it('恢复自愈：项目重新启用后，同一实例的下一轮对账就重新 upsert 出它的调度（无需重启 worker）', async () => {
+    // 停用的「真正撤销」靠对账删掉 watch:<id>；那么恢复就必须靠**同一套对账**把它建回来，
+    // 否则「恢复后自动恢复轮询」就退化成「必须重启 worker」，而重启是运维动作、不是自愈。
+    // 两轮跑在同一个 svc 实例上：没有重启语义，唯一的差别只是 DB 查询结果里 6 号又出现了。
+    // `rows` 交的是**数组引用本身**（不是 rows.map 的结果）：本文件 makeDs.find 每次调用都重读它，
+    // 所以两轮之间就地 push 就等于「管理端恢复了该项目」。
+    const rows: Row[] = [{ id: 4, watchIntervalSec: null }];
+    const { svc } = makeService(rows);
+    seed('watch:6', 60_000);                              // 已停用项目遗留的调度
+
+    await svc.syncSchedules();
+    expect(state.removed).toContain('watch:6');           // 第一轮：6 号不在期望集合里 → 撤销
+    expect(upsertIds()).not.toContain('watch:6');         // 且绝不 upsert（它压根不在 desired 里）
+
+    state.upserts.length = 0;                             // 只留第二轮的结果给最终断言
+    rows.push({ id: 6, watchIntervalSec: 60 });           // 恢复：6 号重新回到查询结果里（该列单位是**秒**，60 → every=60000）
+    await svc.syncSchedules();
+    expect(upsertIds()).toContain('watch:6');             // 第二轮：同一个实例上自动恢复轮询
+    expect(upsertEvery('watch:6')).toBe(60000);           // 恢复后按 DB 的间隔重建，不是沿用某个内存里的旧值
+    expect(state.schedulers.has('watch:6')).toBe(true);
+  });
 });
 
 describe('WatchSchedulerService 生命周期与单项目重建', () => {

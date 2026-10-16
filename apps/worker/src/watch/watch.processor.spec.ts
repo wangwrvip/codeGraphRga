@@ -491,12 +491,16 @@ describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () =>
   });
 
   it('停用项目：入口闸门返回空轮、零次 sync.process、写 watch/info{phase:skip,skip:disabled}', async () => {
-    const { processor, sync, audits, runner, repo } = makeProcessor({ snapshots: [{ disabledAt: new Date() }] });
+    const { processor, sync, audits, runner, repo, ds } = makeProcessor({ snapshots: [{ disabledAt: new Date() }] });
     const r = await processor.runProjectWatch(7);
     expect(r).toEqual({ revisions: [], batchId: null });
     expect(sync.process).not.toHaveBeenCalled();
     expect(audits().some((a) => a.status === 'info' && a.detail.phase === 'skip' && a.detail.skip === 'disabled')).toBe(true);
     expect(runner.connect).not.toHaveBeenCalled();          // 闸门在咨询锁之前：锁都没去拿
+    // 与上一条互补：`runner.connect` 只证明「没连上连接」，而闸门若被落在 `createQueryRunner()` 与 `connect()`
+    // 之间，那条断言照样通过（连接对象建了却没 connect）。这一条把「连 QueryRunner 都不该建」钉死——
+    // 停用路径完全不碰数据库连接（这也是把闸门放在咨询锁之前的一半理由）。
+    expect(ds.createQueryRunner).not.toHaveBeenCalled();
     const entryOpts = (repo.findOne.mock.calls[0] as [{ select?: Record<string, boolean> }])[0];
     expect(entryOpts.select?.disabledAt).toBe(true);        // 投影契约：入口确实把 disabled_at 读回来了
   });
@@ -581,6 +585,25 @@ describe('WatchProcessor.runWakeScan（Redis 唤醒键 → watch-now job）', ()
       removeOnComplete: true,
       removeOnFail: true,
     });
+  });
+
+  it('hook 唤醒路径：提升照常发生，但提升出的那一轮在闸门处空转', async () => {
+    // 停用闸门**不能**上移到唤醒这一层：唤醒的项目 id 来自 Redis 键（hook 写入的），永不经 DB 过滤，
+    // 所以唤醒路径必须照旧提升、照旧消费唤醒键——否则键会残留到下一轮（`del` 只在入队成功后才发生）。
+    // 而提升出的 watch-now job 落到 runProjectWatch 时正好就是闸门要拦的那一条：空轮 + skip 审计。
+    const key = `${HOOK_WAKE_KEY_PREFIX}7`;
+    const { processor, sync, audits, watchAdds, redis } = makeProcessor(
+      { snapshots: [{ disabledAt: new Date() }] },   // 入口读回的行：已停用
+      { redisKeys: [key] },
+    );
+
+    await processor.runWakeScan();
+    expect(watchAdds.map((a) => a.data)).toEqual([{ projectId: 7 }]);   // 唤醒这一层不判停用：照常提升为 watch job
+    expect(new Set(redis.deleted)).toEqual(new Set([key]));             // 唤醒键被消费（不残留到下一轮）
+
+    await processor.runProjectWatch(7);                                 // 提升出的那一轮落到闸门
+    expect(sync.process).not.toHaveBeenCalled();                        // ⇒ 零同步、零游标推进
+    expect(audits().some((a) => a.detail.skip === 'disabled')).toBe(true);
   });
 });
 
