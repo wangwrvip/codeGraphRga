@@ -1048,7 +1048,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/wat
 - Consumes: `ProjectViewDto.disabledAt`（Task 1.3）
 - Produces: 行集 = `active` ∪（展开时 `disabled`）；**不碰** `StatusBadge` 那两列（同步状态是正交维度，塞进去会覆盖真实状态）
 
-- [ ] **Step 1: `groups` computed 改形状为 `{ product, active, disabled }`**（admin 与 user 两条分支都要处理）
+- [x] **Step 1: `groups` computed 改形状为 `{ product, active, disabled }`**（admin 与 user 两条分支都要处理）
 
 ```ts
 const groups = computed(() => {
@@ -1081,7 +1081,7 @@ function toggleDisabled(slug: string): void {
 }
 ```
 
-- [ ] **Step 2: 模板接上分组头切换按钮与行集**
+- [x] **Step 2: 模板接上分组头切换按钮与行集**
 
 ```html
     <section v-for="g in groups" :key="g.product.slug" class="kb-card group">
@@ -1099,7 +1099,7 @@ function toggleDisabled(slug: string): void {
 
 （`ProjectListView.vue` 的 scoped 样式里**没有** `.spacer` 规则——该规则只在 ProjectDetailView/SettingsView 等文件里；所以用行内 `flex: 1`，不必新增类。`.group-head` 已是 `display: flex; align-items: baseline`。）
 
-- [ ] **Step 3: 加「维护状态」列 + 停用行同步按钮条件**
+- [x] **Step 3: 加「维护状态」列 + 停用行同步按钮条件**
 
 在「索引」列之后插入：
 
@@ -1119,7 +1119,7 @@ function toggleDisabled(slug: string): void {
             <el-button v-else size="small" disabled>同步</el-button>
 ```
 
-- [ ] **Step 4: 空态判据改为按项目数**（原 `v-if="!groups.length"` 在「全停用且折叠」时会误显空态）
+- [x] **Step 4: 空态判据改为按项目数**（原 `v-if="!groups.length"` 在「全停用且折叠」时会误显空态）
 
 ```html
     <div v-if="!projects.length" class="kb-card">
@@ -1127,12 +1127,12 @@ function toggleDisabled(slug: string): void {
     </div>
 ```
 
-- [ ] **Step 5: 构建验证（模板类型由 vue-tsc 把守）**
+- [x] **Step 5: 构建验证（模板类型由 vue-tsc 把守）**
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm --filter @kb/web build`
 Expected: 全绿。**注意**：此刻 `project-entry-wiring.spec.ts` 的同步按钮逐字断言会失败 —— 在 Task 4.3 修（Step F4 已登记，属预期）。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/web/src/views/ProjectListView.vue && git commit -m "feat(web): 项目列表加维护状态列与已停用折叠"
