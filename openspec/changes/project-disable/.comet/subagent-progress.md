@@ -29,7 +29,7 @@
 | 4.2 | 详情页停用段 + PATCH helper | 完成 | 37bb62c | 每任务 reviewer **PASS-with-minors**（Spec ✅ / 质量 PASS-with-minors；0 Critical、1 Important、3 Minor）。Important 1 = `project-entry-wiring.spec.ts:100` 的反向断言是「转绿即致错」陷阱（M4 实证）⇒ 归口 4.3 改动二，须「替换」为正向「恰好一处 + 就该处」，不得删除（R58）；Minor 1 ⇒ 4.3 改计数断言 = 2（R59）；Minor 2/3 已由 4.3 新 spec 覆盖（brief :120 / :124-125）；接受理由记入勾选 commit body 与台账 §AM。reviewer 独立取证：M1/M2 均 exit 0 ⇒ 构建门零判别力、M3 正对照 exit 2 证明门是活的、两文件 sha256 突变前后逐字节一致；控制侧独立复核同哈希、`git diff --stat` 恒空 |
 | 4.3 | QA 文案 + 接线 spec | 完成 | a1a74c1 + f18c228 | 每任务评审 1 Important（I-1）+ 1 Minor（M-1）；修复轮 f18c228 补齐（3 条 int 用例含负例，删恒真断言），范围化 re-review PASS（0/0/2）；R66–R68 记接受理由 |
 | 5.1 / 5.2 | 文档落点 | 完成 | 31db911 + 1431a58 + 39f04f2 | 每任务 reviewer PASS（Spec ✅ / 质量 PASS-with-minors；0 Critical、1 Important、4 Minor）。Important 1 = runbook 迭代名自相矛盾（`:113`/`:179` 仍写「本轮 ai-review-batching」，与已改的 `:126`/`:191` 冲突）⇒ 修正轮 39f04f2 三处逐字替换 + `:141` 旧镜像具名消歧（R69/R71）；范围化 re-review **PASS**（两 finding 均 ADDRESSED、无新破坏、无第四处改动）；R72 记 trailer 裁决（Fable 5.1 形态，无需 amend）。4 Minor 均非缺陷，接受理由见台账 §AS/§AT；R73/R74 两处既有可读性残留转终审输入 |
-| 5.3 | 全量验证 | 未开始 | — | |
+| 5.3 | 全量验证 | 完成 | 66ab984 | 控制侧执行（非派发）。单测 116 文件/1219 用例 EXIT=0（3.4 基线 115/1205）；`pnpm build`+`@kb/web build` EXIT=0/0；集成 8 文件/20 条失败，**回退 fdcec3a 复跑同 8 文件、同计数、同 20 条标题**（`5.3-int-compare.txt` 机器判定 IDENTICAL）⇒ 零新增失败；失败文件与本 change 62 文件 diff 交集为空；本 change 自带 4 支 int spec 全绿；既有失败集处置见 R76（转 Verify 残留 + 候选独立 tweak）|
 | 5.4 | 端到端走查 | 未开始 | — | 见裁决 R4 |
 
 ## 裁决摘要（详见台账 §C）
