@@ -832,7 +832,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/wat
 - Consumes: Task 1.2 的 `ProjectEntity.disabledAt`
 - Produces: `watch/info{phase:'skip', skip:'disabled'}` 审计行 + 空轮 `{revisions:[],batchId:null}`；**零** `sync.process` 调用
 
-- [ ] **Step 1: 写失败用例**（`watch.processor.spec.ts`；`snapshots` 第一条即入口读回的行）
+- [x] **Step 1: 写失败用例**（`watch.processor.spec.ts`；`snapshots` 第一条即入口读回的行）
 
 ```ts
   it('停用项目：入口闸门返回空轮、零次 sync.process、写 watch/info{phase:skip,skip:disabled}', async () => {
@@ -855,7 +855,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/wat
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/worker/src/watch/watch.processor.spec.ts`
 Expected: FAIL（第一条：闸门不存在 ⇒ 会走到咨询锁与 `sync.process`；第二条同上）。
 
-- [ ] **Step 2: 入口读回 `disabledAt`**
+- [x] **Step 2: 入口读回 `disabledAt`**
 
 ```ts
     const project = await repo.findOne({
@@ -865,7 +865,7 @@ Expected: FAIL（第一条：闸门不存在 ⇒ 会走到咨询锁与 `sync.pro
     if (!project) throw new Error(`项目 ${projectId} 不存在，无法执行提交监听`);
 ```
 
-- [ ] **Step 3: 插闸门**（`if (!project) throw ...` 之后、**syncing 守卫之前**）
+- [x] **Step 3: 插闸门**（`if (!project) throw ...` 之后、**syncing 守卫之前**）
 
 ```ts
     // ⓪ project-disable 闸门：位置在 syncing 守卫**之前**、咨询锁**之前**。
@@ -880,12 +880,12 @@ Expected: FAIL（第一条：闸门不存在 ⇒ 会走到咨询锁与 `sync.pro
     }
 ```
 
-- [ ] **Step 4: 跑测试**
+- [x] **Step 4: 跑测试**
 
 Run: `cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm exec vitest run apps/worker/src/watch/watch.processor.spec.ts`
 Expected: PASS（含既有租约/接管/失败终态用例回归）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add apps/worker/src/watch/watch.processor.ts apps/worker/src/watch/watch.processor.spec.ts && git commit -m "feat(worker): runProjectWatch 入口停用闸门"
