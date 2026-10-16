@@ -68,7 +68,7 @@ AI 初审、检索先行的 RAG 问答，并经 MCP 协议向外部 AI 工具（
 | `apps/web` | Vue3 管理端：产品/项目管理、检索/浏览/历史、评审、订阅、通知中心、问答、个人设置（PAT） |
 | `apps/mcp` | 独立进程：HTTP streamable MCP 服务，三只读工具，PAT 鉴权＋令牌桶限流 |
 | `packages/shared` | DTO/类型/常量/配置装载（`loadPlatformConfig`）；零运行时依赖，防循环依赖 |
-| `packages/db` | TypeORM 实体（22 表）与迁移（12 个 migration），api/worker/mcp 三方共用 |
+| `packages/db` | TypeORM 实体（22 表）与迁移（13 个 migration），api/worker/mcp 三方共用 |
 | `packages/svn-client` | svn 命令封装：info/list/checkout/update/log/diff（自签证书参数统一收口） |
 | `packages/codegraph-client` | codegraph CLI 封装：init/indexAll/status（写面）＋ query/callers/callees/impact（只读面） |
 | `packages/kb-core` | api/mcp 共享 service 层（无 Nest 依赖）：检索合并去重/信号量、history-core、PAT、审计、凭据解密、预算工具 |
@@ -198,9 +198,9 @@ web /qa → POST /projects/:id/qa（SSE；body {sessionId, question}）
 | | `sessions` | session 放 PG（滑动过期）；redis 专职 BullMQ 不放 session |
 | | `personal_access_tokens` | **只存 sha256（token_hash UNIQUE）＋prefix 前 8 位**；明文仅生成响应回显一次；last_used_at / revoked_at |
 | 产品与项目 | `products` | slug UNIQUE（kebab-case 校验）；四产品位数据化 |
-| | `projects` | (product_id,slug) 复合唯一；svn_url；**cred_enc/cred_iv/cred_tag AES-256-GCM 三元组**＋证书三元组＋用户名掩码；hook_token 三元组＋掩码；watch_interval_sec / quiet_hours / auto_review / default_reviewer_ids / review_timeout_hours / review_escalate_hours / ai_review_enabled / ai_engine / llm_summary_enabled；status / index_status / last_synced_rev |
+| | `projects` | (product_id,slug) 复合唯一；svn_url；**cred_enc/cred_iv/cred_tag AES-256-GCM 三元组**＋证书三元组＋用户名掩码；hook_token 三元组＋掩码；watch_interval_sec / quiet_hours / auto_review / default_reviewer_ids / review_timeout_hours / review_escalate_hours / ai_review_enabled / ai_engine / llm_summary_enabled；**disabled_at（停用时刻，NULL=启用中；project-disable）**；status / index_status / last_synced_rev |
 | | `project_user_access` | 项目访问白名单（(project_id,user_id) 唯一，PUT 整体替换）；名单内用户＝项目管理员；移除用户级联删其对该项目的订阅 |
-| 同步与审计 | `sync_events` | kind ∈ svn/index/cred/watch/notify/review/ai/impact/qa/mcp；**project_id NOT NULL**（kb_projects 工具因此不写审计）；detail 白名单 |
+| 同步与审计 | `sync_events` | kind ∈ svn/index/cred/watch/notify/review/ai/impact/qa/mcp/project-admin；**project_id NOT NULL**（kb_projects 工具因此不写审计）；detail 白名单 |
 | | `commits` | (project_id,revision) UNIQUE；changed_files jsonb（**仓库根锚定**路径，读侧归一到项目相对）；impact jsonb（level/symbols/callers） |
 | | `commit_diffs` | 历史页 diff/对比按需落库（(project,kind,from,to) 唯一）；api 只读、worker 经 `commit-diff` 队列拉取；未命中 202 前端轮询；error 行带冷却窗 |
 | 通知 | `notification_channels` | (project_id,kind) 唯一；**config_enc 三元组**（渠道配置 JSON 加密）＋masked_hint；api 加密、解密只在 worker |
@@ -217,11 +217,11 @@ web /qa → POST /projects/:id/qa（SSE；body {sessionId, question}）
 | | `qa_messages` | role ∈ user/assistant；citations jsonb 落库供回放；cached / degraded 标注 |
 | | `qa_cache` | key char(64)（sha256）；**降级答案不进缓存**；TTL 清理默认 30 天 |
 
-迁移 12 个文件（0000–0010＋0012，**无 0011**）：`1760000000000-InitFoundation` →
+迁移 13 个文件（0000–0010＋0012＋0013，**无 0011**）：`1760000000000-InitFoundation` →
 `…0001-ProjectsSlugComposite` → `…0002-CommitNotifyReview` → `…0003-AiQaMcp` →
 `…0004-SvnMtlsCred` → `…0005-ReviewFiles` → `…0006-CommitDiffs` → `…0007-CommitDiffPath` →
 `…0008-UserAdmin` → `…0009-ProjectUserAccess` → `…0010-ReviewerConsensus` →
-`…0012-AiReviewBatch`；生产建表一律走迁移，
+`…0012-AiReviewBatch` → `…0013-ProjectDisable`（`projects` 加 `disabled_at` timestamptz，additive nullable）；生产建表一律走迁移，
 `KB_DB_SYNCHRONIZE` 仅 dev 首启逃生门（生产强制 false）。
 
 ## 5. 横切设计
