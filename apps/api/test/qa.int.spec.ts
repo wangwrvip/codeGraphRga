@@ -143,6 +143,10 @@ d('QA 编排与 SSE 端点（集成）', () => {
     return id;
   };
 
+  const disableProject = async (projectId: number): Promise<void> => {
+    await ds.query(`UPDATE projects SET disabled_at = now() WHERE id = $1`, [projectId]);
+  };
+
   const createSession = async (projectId: number, cookie: string): Promise<number> => {
     const r = await request(app.getHttpServer()).post('/qa/sessions').set('Cookie', cookie).send({ projectId });
     expect(r.status).toBe(201);
@@ -452,5 +456,44 @@ d('QA 编排与 SSE 端点（集成）', () => {
     expect(r.status).toBe(404);
     expect(r.headers['content-type']).not.toContain('text/event-stream');
     expect(fake.streamCalls).toBe(0);
+  });
+
+  it('用例13 停用项目：出 notice{kind:project-disabled} 且先于 meta（覆盖正常出口）', async () => {
+    testCfg.qa.contextBudget = 8192; // 防御：用例8 把预算改成 300 且未被复位
+    const projectId = await makeProject();
+    await disableProject(projectId);
+    const sid = await createSession(projectId, cookieA);
+    const frames = await askParsed(projectId, sid, 'picStore 在哪', cookieA);
+
+    const noticeIdx = frames.findIndex((f) => f.event === 'notice' && f.data.kind === 'project-disabled');
+    const metaIdx = frames.findIndex((f) => f.event === 'meta');
+    expect(noticeIdx).toBeGreaterThanOrEqual(0);   // findIndex 未命中返回 -1，先钉非负，否则下一个比较可恒真
+    expect(metaIdx).toBeGreaterThanOrEqual(0);
+    expect(noticeIdx).toBeLessThan(metaIdx);
+    expect(typeof frames[noticeIdx]?.data.disabledAt).toBe('string'); // R39 的前向兼容字段随帧发出
+    expect(frames.at(-1)?.event).toBe('done');                        // 标注不拦截：问答照常走完
+  });
+
+  it('用例14 停用项目 + 检索零命中：仍发 notice（覆盖「未找到」早退出口）', async () => {
+    testCfg.qa.contextBudget = 8192;
+    fake.emptyRetrieval = true; // 触发三级「未找到」终态
+    const projectId = await makeProject();
+    await disableProject(projectId);
+    const sid = await createSession(projectId, cookieA);
+    const frames = await askParsed(projectId, sid, 'picStore 在哪', cookieA);
+
+    expect(frames.some((f) => f.event === 'notice' && f.data.kind === 'project-disabled')).toBe(true);
+    expect(frames.at(-1)?.event).toBe('done');
+  });
+
+  it('用例15 未停用项目：流里没有 project-disabled notice（负例，且流本身正常）', async () => {
+    testCfg.qa.contextBudget = 8192;
+    const projectId = await makeProject(); // 不设 disabled_at
+    const sid = await createSession(projectId, cookieA);
+    const frames = await askParsed(projectId, sid, 'picStore 在哪', cookieA);
+
+    expect(frames.some((f) => f.event === 'meta')).toBe(true); // 防「流空 ⇒ 空过」
+    expect(frames.at(-1)?.event).toBe('done');
+    expect(frames.some((f) => f.event === 'notice' && f.data.kind === 'project-disabled')).toBe(false);
   });
 });

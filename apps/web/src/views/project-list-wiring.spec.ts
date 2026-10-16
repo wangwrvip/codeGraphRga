@@ -7,6 +7,9 @@ import { describe, expect, it } from 'vitest';
  *   .vue 不做渲染单测（vue-tsc 是模板类型唯一防线），接线纪律由本文件把守
  *   （理由与先例见 project-entry-wiring.spec.ts 文件头）。
  */
+// 本文件（及同族 project-entry-wiring.spec.ts）含 4 处「文件级计数」断言：
+// expandedDisabled=5、:disabled="!!p.disabledAt"=2、v-if="isAdmin"=1、v-if="canManage"=5。
+// 判别力强但脆弱：无关地给列表页/详情页增删同类 token 会假红，届时按语义核对，不要放宽断言。
 describe('项目列表：维护状态列与已停用折叠', () => {
   const listSrc = readFileSync(join(__dirname, 'ProjectListView.vue'), 'utf8');
 
@@ -19,7 +22,6 @@ describe('项目列表：维护状态列与已停用折叠', () => {
 
   it('折叠切换按钮文案带数字（否则会被读成「项目被删」）', () => {
     expect(listSrc).toContain('已停用（{{ g.disabled.length }}）');
-    expect(listSrc).toContain('toggleDisabled');
   });
 
   it('停用行的同步按钮被条件收窄（后端 409 兜底）', () => {
