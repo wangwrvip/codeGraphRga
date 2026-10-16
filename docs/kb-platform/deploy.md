@@ -25,10 +25,9 @@
 ## 数据
 
 - 迁移：`pnpm migrate`（生产禁用 `KB_DB_SYNCHRONIZE`——synchronize 仅 dev 首启逃生门，生产建表一律走迁移）。
-- **ai-review-batching 带 1 个迁移，升级必重跑**（与上一迭代的「零新迁移勿重跑」相反）：迁移
-  `1760000000012-AiReviewBatch`（`reviews` 加 `ai_batch` jsonb，additive nullable）——load 新镜像后
-  **必须重跑 `pnpm migrate` 再 up**（服务器侧 typeorm 命令形态见 runbook §4）；漏跑的直接症状是
-  worker 回写 `ai_batch` 报「column does not exist」。
+- **project-disable 带 1 个迁移，升级必重跑**：迁移 `1760000000013-ProjectDisable`（`projects` 加
+  `disabled_at` timestamptz，additive nullable，不新建表）——load 新镜像后**必须重跑 `pnpm migrate` 再 up**
+  （服务器侧 typeorm 命令形态见 runbook §4）；漏跑的直接症状是 PATCH 停用报「column does not exist」。
 - 备份：`docker compose --env-file .env -f ops/docker-compose.yml exec postgres pg_dump -U kb kb > backup.sql`。
 - 回滚：`git revert` 或删 `apps/ packages/ ops/` + `docker compose -f ops/docker-compose.yml down -v`；`products/` 数据区不受影响（平台只读原则，工作副本由 svn 管理）。
 - **项目凭据的存储形态（svn-mtls-cred 起）**：`projects.cred_*` 单 AES-256-GCM 三元组加密整个凭据 blob，

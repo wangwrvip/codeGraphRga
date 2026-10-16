@@ -121,11 +121,11 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full run --rm
 ```
 
 - `sh -c` 能替换进程命令，是因为 `api` 服务只设了 `command:`（CMD），**没有 ENTRYPOINT**。
-- 期望输出：12 行 `Migration … has been executed successfully.`（ai-review-batching 新增
-  `1760000000012-AiReviewBatch` 后的迁移数；2026-09-28 旧镜像只含 11 个，跑出 11 行说明**没换新镜像**）。
-- **本轮（ai-review-batching）迁移**：`1760000000012-AiReviewBatch`——`reviews` 加 `ai_batch` jsonb
-  （additive nullable，不新建表）。与上一迭代（claude-headless-container，零新迁移、可跳过迁移步）相反，
-  **本轮 load 新镜像后必须重跑迁移再 up**；漏跑的直接症状是 worker 回写 `ai_batch` 报「column does not exist」。
+- 期望输出：13 行 `Migration … has been executed successfully.`（project-disable 新增
+  `1760000000013-ProjectDisable` 后的迁移数；2026-09-30 旧镜像只含 12 个，跑出 12 行说明**没换新镜像**）。
+- **本轮（project-disable）迁移**：`1760000000013-ProjectDisable`——`projects` 加 `disabled_at` timestamptz
+  （additive nullable，不新建表）。**本轮 load 新镜像后必须重跑迁移再 up**；漏跑的直接症状是
+  PATCH 停用报「column does not exist」。
 - **实测证据（2026-09-28）**：以同一命令形态对**全新空库**执行 → 11/11 成功、`migrations` 记录 11 条、
   public 表 **23** 张、exit 0；本次交付的 `kb-app-images-20260928.tar.gz` 内镜像已核含 11 个迁移文件。
 - **镜像决定迁移**：迁移读的是*镜像内*的 `packages/db/dist`。**load 了哪个版本的镜像，就只能跑到那一步**——
@@ -138,7 +138,7 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full run --rm
 
 | # | 检查 | 命令 / 期望 |
 | --- | --- | --- |
-| 1 | 迁移落库 | `docker compose … exec -T postgres psql -U kb -d kb -c '\dt'` → 23 张表（`ai_batch` 是加列不建表）；`select count(*) from migrations` → 12（ai-review-batching 起；旧镜像为 11） |
+| 1 | 迁移落库 | `docker compose … exec -T postgres psql -U kb -d kb -c '\dt'` → 23 张表（`disabled_at` 是加列不建表）；`select count(*) from migrations` → 13（project-disable 起；旧镜像为 12） |
 | 2 | 容器全 Up | `docker compose … --profile full ps` → postgres/redis/api/worker/mcp/web 全 Up（mcp 带 healthz 健康检查） |
 | 3 | 冒烟 | `API_URL=http://127.0.0.1:3100 bash ops/smoke.sh` → `[smoke] PASS`（校验 api /health 的 pg+redis up、worker 已连队列） |
 | 4 | web 登录 | 浏览器 `http://<服务器IP>:8080`，admin + 新密码登录成功 |
@@ -188,11 +188,10 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full up -d   
 > - compose 文件本身有变更时（如改 dns/ports），把 dev 机 `ops/docker-compose.yml` 一并 scp 到
 >   `~/work/codeGraphRga/ops/` 覆盖即可。
 
-> **ai-review-batching（2026-09-30）升级要点**：本迭代带 **1 个迁移** `1760000000012-AiReviewBatch`
-> （`reviews` 加 `ai_batch` jsonb，additive nullable）——③ 的迁移步**本轮必跑**，顺序 =
-> **load 新镜像 → 重跑 migrate → up**；`.env` 可选追加 `KB_AI_REVIEW_MAX_BATCHES=4`
-> （分批评审批数上限，省略走默认 4）；`KB_AI_DIFF_BUDGET` 现值 4096 **不需要改**——
-> 语义升级后它就是**单批阈值**，调大它 = 每批装更多、批数更少。
+> **project-disable（2026-10-16）升级要点**：本迭代带 **1 个迁移** `1760000000013-ProjectDisable`
+> （`projects` 加 `disabled_at` timestamptz，additive nullable，不新建表）——③ 的迁移步**本轮必跑**，顺序 =
+> **load 新镜像 → 重跑 migrate → up**；**无新增环境变量**（`KB_*` 全表与 compose 白名单均不变）；
+> 漏跑的直接症状 = PATCH 停用报「column does not exist」。
 
 > **B 迭代首跑实录（2026-09-28）**：按本节 ①→③ 流程交付——dev 机构建（带代理 build-arg）→ save → scp → 服务器 load →（该迭代无新迁移，跳过迁移步）→ `up -d --force-recreate`，六服务全部 Up；随后在容器内完成 fgv100 四层根因拆解，`svn info` 返回 Revision 4163（全链路通）。
 > **restart 策略**：首部署期曾以 `docker update --restart unless-stopped` 热挂六容器，但 B 迭代 `force-recreate` 会重置该设置——已把 `restart: unless-stopped` 写进 compose（e371788），此后重建不再丢开机自启；维护时手工 stop 不会被拉起。

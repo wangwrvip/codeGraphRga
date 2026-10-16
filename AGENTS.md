@@ -45,3 +45,12 @@
 - **6 个新变量**：`KB_QA_CONTEXT_BUDGET=8192`（字符）/`KB_QA_MAX_CONCURRENT=4`/`KB_QA_CACHE_TTL_DAYS=30`（api 读）；`KB_MCP_PORT=3100`（容器内恒 3100，宿主映射走插值）/`KB_MCP_RATE_LIMIT_PER_MIN=30`/`KB_MCP_DIFF_MAX_CHARS=20000`（mcp 读）；均已入 compose 白名单，变量表见 `docs/kb-platform/deploy.md`。
 - **文档落点**：`docs/kb-platform/{qa-guide,mcp-access-setup,pat-management}.md`；Claude Code 实测/E2E 记录（三问 + 401/吊销 + SSE 直打 + 客户端只转发 structuredContent 的已知观察）见 `docs/kb-platform/e2e-ai-qa-and-mcp.md`。
 - **products/ 只读原则不变**（本 change 复述）：MCP 容器挂载 `:ro`；QA/MCP 对工作副本只做 codegraph 只读查询，svn log/diff 全走 URL；MCP 面零写副作用（唯一写=审计行）。
+
+### 项目停用速览（project-disable 追加）
+
+- **停用位** `projects.disabled_at TIMESTAMPTZ NULL`（迁移 `1760000000013-ProjectDisable`；additive nullable，存量行全 NULL=启用中；无索引、无回填；无新增 `KB_*` 变量）。**不重载 `PROJECT_STATUS`**（`projects.status` 归同步管道独占写）。
+- **执行点（每处都可断言）**：① `watch-scheduler` 对账跳过停用行（`removeJobScheduler` 真正撤销，非「跑了再跳过」）；② `runProjectWatch` 入口闸门（定时轮询与 hook 唤醒的唯一汇合点；写 `watch/info{phase:'skip',skip:'disabled'}` + 返回空轮，**在 syncing 守卫之前**）；③ `POST …/import|sync|reindex` 前置 409（**闸门在 controller 不在 `enqueueSync`**——`history.service` 的读时回源也调它）；④ `TimeoutProcessor.run` 停用早退（**不改评审状态、不写审计**）。
+- **收敛延迟**：一个 wake-scan tick（默认 10s），靠既有全量调度对账自愈，不依赖重启 worker、无 api→worker 新通道。
+- **读侧只标注不拦截**：`ProjectViewDto.disabledAt` + MCP `ProjectMeta.disabledAt`；QA 只在既有 SSE `notice` 事件族加 `project-disabled`（文案不带日期）；检索/浏览/历史/MCP 命中响应**逐字不变**。
+- **审计**：新 kind `'project-admin'`（13≤16 字符，`sync_events.kind` 无 CHECK 故免迁移），detail 白名单 `{action:'disable'|'restore', actor:{id,username,role}[, reason]}`；**停用原因不落列**（只进 detail）。
+- **边界**：停用不打断在途一轮（跑完并回写下游）；停用期间提交不跳过——恢复后作为**一批**处理；手动「加入评审」不闸。
