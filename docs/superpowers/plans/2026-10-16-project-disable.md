@@ -124,7 +124,7 @@ expect(detailSrc).not.toMatch(/v-if="isAdmin"/);
 
    同一 describe 里 `<[a-z-]+ v-if="canManage"` 的计数断言**仍是 5**（本 change 不动 canManage 门控），`listSrc` 的**导入**按钮断言仍成立（导入保持 `v-if="isAdmin"`）⇒ 这两条**不要**动。
 
-- [ ] **Step F5 全仓夹具冒烟**
+- [x] **Step F5 全仓夹具冒烟**
 
 Run:
 

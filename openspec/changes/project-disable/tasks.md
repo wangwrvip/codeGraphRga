@@ -30,4 +30,4 @@
 - [x] 5.1 `docs/kb-platform/architecture.md`（§4 数据模型 `projects` 行补列说明、迁移数 12→13）与 `docs/kb-platform/user-guide.md` §3.7（管理面停用/恢复操作）
 - [x] 5.2 `docs/kb-platform/software-manual.md` §6.1（产品管理与项目接入补停用）、`docs/kb-platform/deploy.md` 与 `server-deploy-runbook.md`（本轮带 1 个迁移、升级须重跑 migrate）、CLAUDE.md 与 AGENTS.md 速览段
 - [x] 5.3 全量验证：`pnpm test:unit`、`KB_IT=1 pnpm test:int`、`pnpm --filter @kb/web build` 全绿
-- [ ] 5.4 端到端走查：admin 停用项目 4/6 → 一个 tick 后不再产生 watch job、hook 唤醒不产生同步、列表标注与折叠正确；三个手动触发端点 409；检索/浏览/问答/MCP 仍可用且 QA `notice` 有停用提示；恢复后一个 tick 内恢复轮询
+- [x] 5.4 端到端走查：admin 停用项目 4/6 → 一个 tick 后不再产生 watch job、hook 唤醒不产生同步、列表标注与折叠正确；三个手动触发端点 409；检索/浏览/问答/MCP 仍可用且 QA `notice` 有停用提示；恢复后一个 tick 内恢复轮询
