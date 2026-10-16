@@ -3,7 +3,7 @@
 - [x] 1.1 新增迁移 `1760000000013-ProjectDisable`（`ALTER TABLE projects ADD COLUMN disabled_at TIMESTAMPTZ`，down 为 `DROP COLUMN IF EXISTS disabled_at`），类名 `ProjectDisable1760000000013`，并在 `packages/db/src/data-source.ts` 的 import 与 `migrations` 数组两处注册
 - [x] 1.2 `packages/db/src/entities/project.entity.ts` 补 `disabled_at` 列映射（可空 timestamptz）
 - [x] 1.3 `packages/shared/src/dto.ts` 的 `ProjectViewDto` 加 `disabledAt: string | null`；`apps/api/src/projects/projects.view.ts` 白名单逐字段补该字段（凭据不出 API 的收口纪律）
-- [ ] 1.4 kb-core：`packages/kb-core/src/audit.ts` 的 `AuditKind` 加成员 `'project-admin'`（≤16 字符）；`packages/kb-core/src/project.ts` 的 `ProjectRow` 补 `disabled_at`；`packages/kb-core/src/projects-meta.ts` 的 `ProjectMeta` 加 `disabledAt` 并同步 `listProjectMetas` 的两个 SQL 投影分支
+- [x] 1.4 kb-core：`packages/kb-core/src/audit.ts` 的 `AuditKind` 加成员 `'project-admin'`（≤16 字符）；`packages/kb-core/src/project.ts` 的 `ProjectRow` 补 `disabled_at`；`packages/kb-core/src/projects-meta.ts` 的 `ProjectMeta` 加 `disabledAt` 并同步 `listProjectMetas` 的两个 SQL 投影分支
 
 ## 2. api（PATCH 停用/恢复与触发闸门）
 

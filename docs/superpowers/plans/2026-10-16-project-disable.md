@@ -315,7 +315,7 @@ export type AuditKind = /* …既有成员一字不动… */ | 'review-routes' |
   - `ProjectRow.disabled_at?: Date | null`（**可选** ⇒ kb-core 既有夹具零改动）—— 被 `history.service.ts`（Task 2.4）、`qa.service.ts`（Task 4.2 之外的 api 面）消费
   - `ProjectMeta.disabledAt: string | null` —— 被 MCP `kb_projects` 响应消费
 
-- [ ] **Step 1: `AuditKind` 加成员并写明 detail 白名单与长度上限**
+- [x] **Step 1: `AuditKind` 加成员并写明 detail 白名单与长度上限**
 
 ```ts
   // 'project-admin'：项目生命周期写操作（disable/restore）。detail 白名单
@@ -325,7 +325,7 @@ export type AuditKind = /* …既有成员一字不动… */ | 'review-routes' |
   | 'project-admin';
 ```
 
-- [ ] **Step 2: `ProjectRow` 加可选字段**
+- [x] **Step 2: `ProjectRow` 加可选字段**
 
 ```ts
 export interface ProjectRow {
@@ -339,7 +339,7 @@ export interface ProjectRow {
 }
 ```
 
-- [ ] **Step 3: `ProjectMeta` 加字段 + 两个 SQL 分支补投影**
+- [x] **Step 3: `ProjectMeta` 加字段 + 两个 SQL 分支补投影**
 
 ```ts
 export interface ProjectMeta {
@@ -357,7 +357,7 @@ export interface ProjectMeta {
     disabledAt: r.disabled_at == null ? null : new Date(r.disabled_at as string).toISOString(),
 ```
 
-- [ ] **Step 3.5: MCP 侧把 `disabledAt` 透出到 `kb_projects` 输出**（`apps/mcp/src/tools/kb-projects.ts`）
+- [x] **Step 3.5: MCP 侧把 `disabledAt` 透出到 `kb_projects` 输出**（`apps/mcp/src/tools/kb-projects.ts`）
 
 已读核对：`ProjectMeta` **只**定义在 `packages/kb-core/src/projects-meta.ts`，MCP 侧没有镜像类型 ⇒ 只需在工具输出映射里透出。该文件 `:11` 取 `listProjectMetas(deps.ds, toViewer(ctx))`，`:16` 有 `lastSyncedRev: m.lastSyncedRev,`。紧跟该行补：
 
@@ -373,7 +373,7 @@ export interface ProjectMeta {
 
 `kb_projects` **不写审计**（`sync_events.project_id NOT NULL` 所限）⇒ 本步只改输出形状，无写入面。
 
-- [ ] **Step 4: 按 Step F2 补 MCP/kb-core 夹具，并验证**
+- [x] **Step 4: 按 Step F2 补 MCP/kb-core 夹具，并验证**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm build && pnpm test:unit
@@ -381,7 +381,7 @@ cd /home/wangwenrong/work/wangwrtest/codeGraphRga && pnpm build && pnpm test:uni
 
 Expected: 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 cd /home/wangwenrong/work/wangwrtest/codeGraphRga && git add packages/kb-core/src/audit.ts packages/kb-core/src/project.ts packages/kb-core/src/projects-meta.ts && git commit -m "feat(kb-core): project-admin 审计 kind、ProjectRow.disabled_at、ProjectMeta.disabledAt"
