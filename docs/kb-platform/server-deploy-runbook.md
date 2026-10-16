@@ -110,7 +110,7 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full ps   # �
 >   而且它也不会替你更新镜像——更新镜像只有 §7 的 dev 构建→save→load 一条路。
 > - `postgres`/`redis` 无 profile，`api/worker/mcp/web` 在 `--profile full` 下启动。
 
-## 4. 迁移（在 `up` 之后、验收之前；带迁移的迭代升级**必须重跑**——本轮 ai-review-batching 即是）
+## 4. 迁移（在 `up` 之后、验收之前；带迁移的迭代升级**必须重跑**——本轮 project-disable 即是）
 
 **镜像运行段里没有 pnpm**（`ops/Dockerfile.node` 运行段只装 subversion + codegraph），所以不能用
 `pnpm migration:run`；用镜像内 pnpm 装依赖时生成的本地 typeorm 可执行文件 + 已编译的 datasource：
@@ -138,7 +138,7 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full run --rm
 
 | # | 检查 | 命令 / 期望 |
 | --- | --- | --- |
-| 1 | 迁移落库 | `docker compose … exec -T postgres psql -U kb -d kb -c '\dt'` → 23 张表（`disabled_at` 是加列不建表）；`select count(*) from migrations` → 13（project-disable 起；旧镜像为 12） |
+| 1 | 迁移落库 | `docker compose … exec -T postgres psql -U kb -d kb -c '\dt'` → 23 张表（`disabled_at` 是加列不建表）；`select count(*) from migrations` → 13（project-disable 起；旧镜像（ai-review-batching，2026-09-30）为 12） |
 | 2 | 容器全 Up | `docker compose … --profile full ps` → postgres/redis/api/worker/mcp/web 全 Up（mcp 带 healthz 健康检查） |
 | 3 | 冒烟 | `API_URL=http://127.0.0.1:3100 bash ops/smoke.sh` → `[smoke] PASS`（校验 api /health 的 pg+redis up、worker 已连队列） |
 | 4 | web 登录 | 浏览器 `http://<服务器IP>:8080`，admin + 新密码登录成功 |
@@ -176,7 +176,7 @@ scp ~/work/wangwrtest/kb-app-images-<日期>.tar.gz <user>@<服务器IP>:/tmp/
 ssh <user>@<服务器IP>
 gunzip -c /tmp/kb-app-images-<日期>.tar.gz | docker load
 
-# ③ 服务器：迁移（ai-review-batching 带 1 个新迁移，本轮必跑）+ 滚动换容器
+# ③ 服务器：迁移（project-disable 带 1 个新迁移，本轮必跑）+ 滚动换容器
 cd ~/work/codeGraphRga
 docker compose --env-file .env -f ops/docker-compose.yml --profile full run --rm api \
   sh -c "cd packages/db && ./node_modules/.bin/typeorm migration:run -d dist/migrate-cli.js"
