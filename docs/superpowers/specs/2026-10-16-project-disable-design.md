@@ -2,6 +2,8 @@
 comet_change: project-disable
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-10-19-project-disable
+status: final
 ---
 
 # project-disable 技术设计

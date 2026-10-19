@@ -46,7 +46,10 @@ TBD - created by archiving change svn-commit-notify-review. Update Purpose after
 - **THEN** 评论锚定到该行，其他评审人可见并回复
 
 ### Requirement: 评审人路由与超时提醒
+
 系统 SHALL 支持项目级评审人设置：**简单名单**（项目默认评审人，多人）与可选的按目录/模块路由规则（pattern → 评审人多人，priority 越小越优先、首条命中规则全员指派且不做并集、未命中回落名单）；设置面 SHALL 对 admin 与该项目名单内的项目管理员开放（名单外用户得到与项目不存在一致的 404）。设置进名单/路由的评审人 SHALL 自动订阅该项目动态（后续提交通知与订阅者同口径）。评审超过配置时限未定稿 SHALL 仅提醒**尚未表态**的被指派评审人（可配置升级；升级 SHALL 提醒 admin 且每笔评审最多一次）；时限与提醒渠道项目级可配。
+
+项目停用后，该项目**已排定的**评审超时提醒与升级 SHALL 静默：SHALL NOT 发出提醒或升级通知。该静默 SHALL NOT 改变任何评审状态——评审的定稿与流转权始终在人手里，停用不代人做决定。
 
 #### Scenario: 路由命中
 - **WHEN** 提交仅涉及 `driver/` 目录且存在该目录的路由规则（规则评审人为多人）
@@ -67,6 +70,14 @@ TBD - created by archiving change svn-commit-notify-review. Update Purpose after
 #### Scenario: 评审人自动订阅项目动态
 - **WHEN** 评审人被设置进项目默认名单或路由规则
 - **THEN** 该评审人自动订阅此项目，后续提交动态通知与订阅者同口径送达
+
+#### Scenario: 停用项目的超时提醒静默
+- **WHEN** 已停用项目的某笔待定稿评审到达提醒时限或升级时限
+- **THEN** 不产生提醒与升级通知，且该评审状态保持原样（不被自动定稿、否决或关闭）
+
+#### Scenario: 恢复后新排定的超时提醒正常
+- **WHEN** 项目恢复后，其后到期的评审提醒时限
+- **THEN** 提醒与升级按既有口径正常工作（仅未表态的被指派评审人收到提醒）
 
 ### Requirement: 评审列表排序
 

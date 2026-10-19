@@ -2,6 +2,7 @@
 change: project-disable
 design-doc: docs/superpowers/specs/2026-10-16-project-disable-design.md
 base-ref: fdcec3a171f395d2071f6c8e73b09eac9278d6e4
+archived-with: 2026-10-19-project-disable
 ---
 
 # project-disable 实施计划
