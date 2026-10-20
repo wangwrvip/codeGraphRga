@@ -48,12 +48,12 @@ const props = defineProps<{
 /** 树节点数据（节点类型即 el-tree 的 data；导出供浏览页定位返回值消费） */
 export interface TreeNode { name: string; path: string; leaf: boolean; size?: number }
 
-/** el-tree 节点实例的最小结构（不引 Element Plus 内部类型）：懒加载展开需要 loaded/expand */
+/** el-tree 节点实例的最小结构（不引 Element Plus 内部类型）：懒加载展开需要 loaded/expand。
+ *  注意 element-plus 2.14.5 的 model Node 没有 $el（DOM 行要按 data-key 另查）。 */
 interface TreeNodeInstance {
   loaded: boolean;
   expanded: boolean;
   data: TreeNode;
-  $el?: HTMLElement;
   expand(callback?: () => void): void;
 }
 
@@ -62,6 +62,8 @@ const treeRef = ref<{
   filter: (kw: string) => void;
   getNode: (key: string) => TreeNodeInstance | null;
   setCurrentKey: (key: string) => void;
+  /** 组件根元素（.el-tree）：定位后按 data-key 查真实行 DOM 并滚动 */
+  $el?: HTMLElement;
 } | null>(null);
 const filterKw = ref('');
 
@@ -105,6 +107,31 @@ async function waitForNode(key: string): Promise<boolean> {
   }
 }
 
+/** 单次懒加载展开的最长等待（loadData 失败 reject 不回调、节点正 loading 时回调也可能不触发） */
+const EXPAND_TIMEOUT_MS = 3000;
+
+/**
+ * 等待节点展开完成：expand 回调可能永不触发（/tree 请求失败或节点已在 loading），
+ * 超时按完成处理，绝不让 locate 永久挂起；超时后由调用方继续用 getNode 判定成败。
+ */
+function waitForExpand(node: TreeNodeInstance): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const done = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, EXPAND_TIMEOUT_MS);
+    try {
+      node.expand(done);
+    } catch {
+      done();
+    }
+  });
+}
+
 /**
  * 按项目相对路径定位树节点（懒加载下逐级展开父目录，再选中并滚入视野）。
  * 直达深层文件（/browse/:slugs/*path、History 跳转）时由浏览页调用；任何失败都返回
@@ -119,13 +146,13 @@ async function locate(path: string): Promise<TreeNode | null> {
     if (!segments.length) return null;
     // 根层节点要等 /tree 根请求回来
     if (!(await waitForNode(segments[0]))) return null;
-    // 逐级展开目标之前的所有父目录（前缀累积；未加载的等 expand 回调，已加载的直接展开）
+    // 逐级展开目标之前的所有父目录（前缀累积；未加载的等展开回调，已加载的直接展开）
     for (let i = 1; i < segments.length; i++) {
       const prefix = segments.slice(0, i).join('/');
       const node = treeRef.value?.getNode(prefix);
       if (!node) return null;
       if (!node.loaded) {
-        await new Promise<void>((resolve) => node.expand(() => resolve()));
+        await waitForExpand(node);
       } else if (!node.expanded) {
         node.expand();
       }
@@ -135,13 +162,18 @@ async function locate(path: string): Promise<TreeNode | null> {
     // 目标本身是目录时也展开（Task 3 按 leaf 分流到目录视图）
     if (!target.data.leaf && !target.expanded) {
       if (!target.loaded) {
-        await new Promise<void>((resolve) => target.expand(() => resolve()));
+        await waitForExpand(target);
       } else {
         target.expand();
       }
     }
     treeRef.value?.setCurrentKey(path);
-    target.$el?.scrollIntoView({ block: 'nearest' });
+    // 懒加载 Node 实例没有 $el：等本轮 DOM 更新后按 data-key（= node-key 路径）找行再滚动
+    await nextTick();
+    const rootEl = treeRef.value?.$el;
+    const rowEl = Array.from(rootEl?.querySelectorAll<HTMLElement>('[data-key]') ?? [])
+      .find((el) => el.dataset.key === path);
+    rowEl?.scrollIntoView({ block: 'nearest' });
     return target.data;
   } catch {
     return null;

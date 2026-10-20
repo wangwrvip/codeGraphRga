@@ -142,13 +142,28 @@ describe('文件树定位能力', () => {
   const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
   const treeSrc = readFileSync(join(__dirname, '..', 'components', 'ProjectFileTree.vue'), 'utf8');
 
-  it('树组件暴露 locate(path)：getNode/setCurrentKey 逐级展开、选中并滚动，返回 TreeNode 或 null', () => {
+  it('树组件暴露 locate(path)：getNode/setCurrentKey 逐级展开、选中并在树容器内滚入视野，返回 TreeNode 或 null', () => {
     expect(treeSrc).toMatch(/export interface TreeNode \{[^}]*\}/s);
     expect(treeSrc).toMatch(/async function locate\(path: string\): Promise<TreeNode \| null>/);
     expect(treeSrc).toMatch(/getNode\(/);
     expect(treeSrc).toMatch(/setCurrentKey\(/);
+    // 懒加载 Node 实例没有 $el（element-plus 2.14.5）：滚动必须查真实 DOM 行（data-key = node-key 路径）
+    expect(treeSrc).toContain('treeRef.value?.$el');
+    expect(treeSrc).toMatch(/\[data-key\]/);
     expect(treeSrc).toMatch(/scrollIntoView\(\{ block: 'nearest' \}\)/);
+    expect(treeSrc).not.toMatch(/target\.\$el/);
     expect(treeSrc).toMatch(/defineExpose\(\{ locate \}\)/);
+  });
+
+  it('expand 回调等待有超时兜底：loadData 失败或节点 loading 时 locate 不会永不 settle', () => {
+    // 超时助手 + 常量（毫秒）
+    expect(treeSrc).toMatch(/function waitForExpand\(node: TreeNodeInstance\): Promise<void>/);
+    expect(treeSrc).toMatch(/const EXPAND_TIMEOUT_MS = \d+/);
+    expect(treeSrc).toMatch(/setTimeout\(done, EXPAND_TIMEOUT_MS\)/);
+    // locate 里两处展开都走有界等待，不再裸等 expand 回调
+    expect(treeSrc).toMatch(/await waitForExpand\(node\)/);
+    expect(treeSrc).toMatch(/await waitForExpand\(target\)/);
+    expect(treeSrc).not.toMatch(/\.expand\(\(\) => resolve\(\)\)/);
   });
 
   it('浏览页路由变化时调用树定位：treeRef 绑定 + locate(当前路径)', () => {
