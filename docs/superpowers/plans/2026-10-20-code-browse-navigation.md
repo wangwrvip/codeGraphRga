@@ -116,25 +116,25 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
   - `locate(path: string): Promise<TreeNode | null>`，通过 `defineExpose({ locate })` 暴露；`ProjectFileTree` 实例类型包含 `locate`。
   - `BrowseView` 持有 `treeRef`，路由 path 变化时调用 `locate(当前路径)`；Task 3 消费其返回值做文件/目录分流。
 
-- [ ] **Step 1: 先补定位断言（失败）**
+- [x] **Step 1: 先补定位断言（失败）**
 
   在 `project-browse-wiring.spec.ts` 新增「文件树定位能力」断言：`treeSrc` 匹配 `defineExpose({ locate })`、`async function locate(`、`getNode(`、`setCurrentKey(`、`scrollIntoView({ block: 'nearest' })`，且 `locate` 的返回类型标注为 `Promise<TreeNode | null>`；`browseSrc` 匹配 `ref="treeRef"`（或 `:ref` 绑定）与 `treeRef.value?.locate(`。
 
   验证：`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`，预期新增用例失败。
 
-- [ ] **Step 2: 导出节点类型并扩展树实例最小类型**
+- [x] **Step 2: 导出节点类型并扩展树实例最小类型**
 
   在 `ProjectFileTree.vue` 将现有本地 `interface TreeNode` 改为 `export interface TreeNode`。把 `treeRef` 的类型从仅 `{ filter }` 扩展为最小结构：`filter(kw: string): void`、`getNode(key: string): TreeNodeInstance | null`、`setCurrentKey(key: string): void`。另定义组件内的 `TreeNodeInstance`，至少包含 `loaded: boolean`、`expanded: boolean`、`data: TreeNode`、`$el?: HTMLElement`、`expand(callback?: () => void): void`；不要引入 Element Plus 内部类型或 `any`。
 
   验证：`pnpm --filter @kb/web build`，预期类型检查通过（此时尚未新增 `locate`，build 只验证类型声明本身）。
 
-- [ ] **Step 3: 实现根层有限重试 `waitForNode`**
+- [x] **Step 3: 实现根层有限重试 `waitForNode`**
 
   新增 `waitForNode(key: string): Promise<boolean>`：先 `await nextTick()`，再用 `getNode(key)` 检查；未出现时做约 10 次、每次约 50ms 的短延迟重试；命中返回 `true`，超时返回 `false`。整个函数内部 `try/catch`，任何异常按未命中处理。
 
   验证：`grep -n "function waitForNode" apps/web/src/components/ProjectFileTree.vue` 命中；`pnpm --filter @kb/web build` 通过。
 
-- [ ] **Step 4: 实现 `locate(path)`**
+- [x] **Step 4: 实现 `locate(path)`**
 
   在 `ProjectFileTree.vue` 新增 `async function locate(path: string): Promise<TreeNode | null>`，严格按以下顺序：
   1. `path` 为空直接返回 `null`；
@@ -147,20 +147,20 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 
   验证：`grep -n "async function locate\|setCurrentKey\|scrollIntoView" apps/web/src/components/ProjectFileTree.vue`；`pnpm --filter @kb/web build` 通过。
 
-- [ ] **Step 5: 暴露 `locate` 并接入浏览页**
+- [x] **Step 5: 暴露 `locate` 并接入浏览页**
 
   在 `ProjectFileTree.vue` 加 `defineExpose({ locate })`；未调用 `locate` 时组件行为保持不变。在 `BrowseView.vue` 给 `<ProjectFileTree>` 绑定 `ref="treeRef"`，并从组件导入 `type TreeNode`，把 ref 声明为最小结构化类型 `{ locate(path: string): Promise<TreeNode | null> } | null`（不要用 `any`；`InstanceType<typeof ProjectFileTree>` 不保证包含 `defineExpose` 的方法，结构化类型更稳）。在 `openFromRoute` 中，项目就绪且 path 非空时先 `await nextTick()` 再 `await treeRef.value?.locate(p)`。本任务只调用定位、忽略返回值，文件加载逻辑保持不变，分流留到 Task 3。
 
   验证：`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts` 通过 Step 1 新增断言；`pnpm --filter @kb/web build` 通过。
 
-- [ ] **Step 6: 运行本任务验证**
+- [x] **Step 6: 运行本任务验证**
 
   验证：
   - `pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`
   - `pnpm test:unit`
   - `pnpm --filter @kb/web build`
 
-- [ ] **Step 7: 提交**
+- [x] **Step 7: 提交**
 
   ```bash
   git add apps/web/src/components/ProjectFileTree.vue apps/web/src/views/BrowseView.vue apps/web/src/views/project-browse-wiring.spec.ts

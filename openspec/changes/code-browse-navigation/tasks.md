@@ -6,10 +6,10 @@
 
 ## 2. 文件树定位能力
 
-- [ ] 2.1 `ProjectFileTree.vue` 新增 `locate(path): Promise<TreeNode | null>`：先清空 `filterKw`，按 `/` 逐级取节点，未加载时 `expand(callback)` 等待懒加载
-- [ ] 2.2 祖先全部展开后 `setCurrentKey(path)`，目标节点 `scrollIntoView({ block: 'nearest' })`；根层未就绪时有限重试，失败返回 `null` 且不抛异常
-- [ ] 2.3 `defineExpose({ locate })`，导出 `TreeNode` 类型；未调用 `locate` 时组件行为不变
-- [ ] 2.4 `BrowseView.vue` 为树组件加 `ref`，路由 path 变化时调用 `locate(当前路径)`
+- [x] 2.1 `ProjectFileTree.vue` 新增 `locate(path): Promise<TreeNode | null>`：先清空 `filterKw`，按 `/` 逐级取节点，未加载时 `expand(callback)` 等待懒加载
+- [x] 2.2 祖先全部展开后 `setCurrentKey(path)`，目标节点 `scrollIntoView({ block: 'nearest' })`；根层未就绪时有限重试，失败返回 `null` 且不抛异常
+- [x] 2.3 `defineExpose({ locate })`，导出 `TreeNode` 类型；未调用 `locate` 时组件行为不变
+- [x] 2.4 `BrowseView.vue` 为树组件加 `ref`，路由 path 变化时调用 `locate(当前路径)`
 
 ## 3. 目录浏览视图
 
