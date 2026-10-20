@@ -236,10 +236,21 @@ export class SvnSyncProcessor {
   private async stepIndex(project: ProjectEntity, workdir: string, mode: 'auto' | 'reindex'): Promise<void> {
     const repo = this.ds.getRepository(ProjectEntity);
     if (mode === 'auto') {
-      const st = await this.codegraph.status(workdir);
-      if (st.ok) {
-        await repo.update(project.id, { indexStatus: 'ready' });
-        await writeAudit(this.ds, project.id, 'index', 'info', { op: 'skip-healthy' }); // FGV100 接管路径
+      // 常规轮不得每轮跑 `codegraph status`（缺陷 E）：它要扫描整个工作副本算 pendingChanges
+      // ——fgv100（3k 文件）实测 6s，fg100（216k 文件 / 16G）远超 status() 的 60s 超时；
+      // 超时被这里当成「索引不健康」→ 每轮全量重建（实测 24.6 分钟一轮、下一轮再来一次）。
+      // `index_status=ready` 是**本管道上一次完整建索引成功**的既成事实，db 文件在即可信；
+      // status 只留给「状态未知」的场景（首次接管、上次在 building 中途被杀）作健康探测。
+      let healthy = project.indexStatus === 'ready' && existsSync(join(workdir, '.codegraph', 'codegraph.db'));
+      if (!healthy) {
+        const st = await this.codegraph.status(workdir);
+        if (st.ok) {
+          await repo.update(project.id, { indexStatus: 'ready' });
+          healthy = true; // FGV100 接管路径
+        }
+      }
+      if (healthy) {
+        await writeAudit(this.ds, project.id, 'index', 'info', { op: 'skip-healthy' });
         return;
       }
     }

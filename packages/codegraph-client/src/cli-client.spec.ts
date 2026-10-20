@@ -44,6 +44,18 @@ describe('CliCodegraphClient', () => {
     expect(spawnMock.mock.calls[1][1]).toEqual(['index', '-f', '/x']);
   });
 
+  it('indexAll：spawn 关闭 codegraph 内层存活性看门狗（本客户端的超时才是兜底）', async () => {
+    // 大仓库上 CLI index 在单线程跑 SQLite，一段长同步语句就会让事件循环静默 >10 分钟，
+    // codegraph 自带的 liveness watchdog 按「硬上限 = 10×60s 连续无心跳」把**健康**的索引
+    // SIGKILL（fg100 实测：216k 文件树每轮跑到 26–28 分钟被杀，DB 一直在增长）。本客户端
+    // 每个调用都有自己的超时 SIGKILL，不受看门狗保护，故在 spawn 环境里显式关掉它。
+    spawnMock.mockImplementation(() => ok('done'));
+    await new CliCodegraphClient('codegraph').indexAll('/repo/x');
+    expect(spawnMock.mock.calls[0][2]).toMatchObject({
+      env: { LC_ALL: 'C.UTF-8', CODEGRAPH_NO_WATCHDOG: '1' },
+    });
+  });
+
   it('超时：detached 起独立进程组，并杀整组（-pid），不留平台二进制孤儿', async () => {
     // `/usr/local/bin/codegraph` 是 JS shim，真身是它 fork 的平台二进制。只杀 shim 会让真身
     // 被 init 收养继续吃 I/O（fg100 实测：三个孤儿占全盘读 41%，队列深度≈16）。因此必须

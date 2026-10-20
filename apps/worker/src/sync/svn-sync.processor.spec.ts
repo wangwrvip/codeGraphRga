@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from 'bullmq';
 import type { DataSource } from 'typeorm';
@@ -120,6 +123,52 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     await p.process(job());
     expect(svn.checkout).toHaveBeenCalledWith('https://svn.example/repo', '/repo/products/surveillance/p1', undefined);
     expect(svn.update).not.toHaveBeenCalled();
+  });
+
+  // —— 缺陷 E：常规轮不得每轮跑 codegraph status
+  //    `status -j` 会扫描整个工作副本算 pendingChanges：fgv100（3k 文件）实测 6s，
+  //    fg100（216k 文件 / 16G）远超 status() 的 60s 超时 → 超时被当成「索引不健康」
+  //    → 每轮全量重建（实测 24.6 分钟一轮，且下一轮再来一次），形成 24 分钟死循环。
+  //    `index_status=ready` 是「本管道上一次完整建索引成功」的既成事实，db 文件在即可信。
+  it('index_status=ready 且索引 db 存在 → 不跑 codegraph status，直接跳过（防 60s 超时把健康索引判死）', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'kb-sync-'));
+    mkdirSync(join(root, 'surveillance', 'p1', '.codegraph'), { recursive: true });
+    writeFileSync(join(root, 'surveillance', 'p1', '.codegraph', 'codegraph.db'), 'x');
+    const cgmock = cg();
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'ready' })), null, svn as never, cgmock as never, root, () => true,
+    );
+
+    await p.process(job());
+
+    expect(cgmock.status).not.toHaveBeenCalled();
+    expect(cgmock.indexAll).not.toHaveBeenCalled();
+    expect(events.some((e) => e.kind === 'index' && e.status === 'info' && e.detail.includes('skip-healthy'))).toBe(true);
+  });
+
+  it('index_status=ready 但索引 db 缺失 → 回落 status 检查（接管/重建路径不变）', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'kb-sync-'));
+    mkdirSync(join(root, 'surveillance', 'p1'), { recursive: true }); // 无 .codegraph/
+    const cgmock = cg();
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'ready' })), null, svn as never, cgmock as never, root, () => true,
+    );
+
+    await p.process(job());
+
+    expect(cgmock.status).toHaveBeenCalledTimes(1);
+  });
+
+  it('index_status 非 ready（pending/error）→ 仍走 status 健康检查（首次接管路径）', async () => {
+    const cgmock = cg();
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'error' })), null, svn as never, cgmock as never, '/repo/products', () => true,
+    );
+
+    await p.process(job());
+
+    expect(cgmock.status).toHaveBeenCalledTimes(1);
+    expect(cgmock.indexAll).not.toHaveBeenCalled(); // status.ok=true → 接管
   });
 
   it('commits upsert 后推进 last_synced_rev=105 且状态 ready', async () => {

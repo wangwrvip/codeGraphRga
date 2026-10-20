@@ -17,6 +17,11 @@ export class CliCodegraphClient implements CodegraphClient {
     await this.run(opts.force ? ['index', '-f', dir] : ['index', dir], DEFAULT_TIMEOUT_MS);
   }
 
+  /**
+   * 健康探测：`status -j` 会**扫描整个工作副本**算 pendingChanges（fgv100 3k 文件 6s，
+   * fg100 216k 文件远超下面 60s 的超时）。因此**不要把它放进常规轮询**——超时会被调用方
+   * 误判为「索引不健康」而触发全量重建；只用于状态未知时的接管判断（见 stepIndex）。
+   */
   async status(dir: string): Promise<CodegraphStatusResult> {
     if (!existsSync(join(dir, '.codegraph'))) {
       return { ok: false, exists: false, raw: { reason: 'no .codegraph dir' } };
@@ -33,10 +38,16 @@ export class CliCodegraphClient implements CodegraphClient {
 
   private run(args: string[], timeoutMs: number): Promise<string> {
     return new Promise((resolve, reject) => {
-      // detached：让 codegraph 成为独立进程组组长。`/usr/local/bin/codegraph` 是 JS shim，真身是
-      // 它 fork 出的平台二进制；只杀 shim 会让真身被 init 收养、继续占 I/O。按负 pid 杀整组。
+      // CODEGRAPH_NO_WATCHDOG：关掉 codegraph 自带的存活性看门狗。它是给常驻 daemon 用的
+      // （daemon 主线程只做快速有界工作，60s 无心跳即判死锁）；而 CLI `index`/`init` 路径把
+      // SQLite 放在同一线程上跑，一段长同步语句就会让事件循环静默超过它的**硬上限**
+      // （10 × 60s 连续无心跳），把仍在推进的**健康**索引 SIGKILL 掉——fg100 实测：216k 文件
+      // 的厂商树每轮跑到 26–28 分钟被杀，而 codegraph.db 一直增长到 1.78 GiB。本客户端每次
+      // 调用都有自己的超时 SIGKILL 兜底，看门狗在此纯属多余，故显式关闭。
+      // detached：让 codegraph 成为独立进程组组长，超时时才能按负 pid 杀掉它 fork 出的
+      // 平台二进制（child.kill 只杀得到 npm shim，真身会被 init 收养继续吃 I/O）。
       const child = spawn(this.binary, args, {
-        env: { ...process.env, LC_ALL: 'C.UTF-8' },
+        env: { ...process.env, LC_ALL: 'C.UTF-8', CODEGRAPH_NO_WATCHDOG: '1' },
         detached: true,
       });
       let stdout = '';
