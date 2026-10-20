@@ -42,3 +42,26 @@ export function buildCredentialsPayload(
 export function emptyCredentialForm(): CredentialFormState {
   return { username: '', password: '', caPem: '', clientCertP12Base64: '', clientCertPassword: '' };
 }
+
+/**
+ * **既有项目**换凭据的 payload（PATCH /admin/projects/:id credentials 合并语义；年度轮换入口）。
+ * 与创建版 buildCredentialsPayload 有两点刻意不同：
+ * - 全空返回 **null** 而非 undefined 的「不带键」——PATCH 不带 credentials 是空操作，用户会以为
+ *   换成功了实际没换；null 让调用方禁用保存按钮，把误操作挡在发请求之前（清除走 `credentials: null`，
+ *   由对话框的独立按钮显式触发，绝不与「没填」混淆）；
+ * - clientCertPassword **不依附**新选的 p12：库内已有 p12、年度只换证书密码是合法场景
+ *   （创建时无 p12 单填密码等于没配，故创建版丢弃该字段）。
+ * 其余字段同规则：非空才带 = 替换，留空 = 保持库内现值（只换证书不掉用户名密码）。
+ */
+export function buildCredentialsUpdatePayload(
+  f: CredentialFormState,
+): { username?: string; password?: string; caPem?: string; clientCertP12Base64?: string; clientCertPassword?: string } | null {
+  if (!f.username && !f.password && !f.caPem && !f.clientCertP12Base64 && !f.clientCertPassword) return null;
+  return {
+    ...(f.username ? { username: f.username } : {}),
+    ...(f.password ? { password: f.password } : {}),
+    ...(f.caPem ? { caPem: f.caPem } : {}),
+    ...(f.clientCertP12Base64 ? { clientCertP12Base64: f.clientCertP12Base64 } : {}),
+    ...(f.clientCertPassword ? { clientCertPassword: f.clientCertPassword } : {}),
+  };
+}

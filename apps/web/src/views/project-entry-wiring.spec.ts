@@ -96,11 +96,13 @@ describe('管理面委托接线（project-admin-delegation）', () => {
   const listSrc = readFileSync(join(__dirname, 'ProjectListView.vue'), 'utf8');
   const apiSrc = readFileSync(join(__dirname, '..', 'api.ts'), 'utf8');
 
-  it('详情页判定收敛到 canManage，isAdmin 只用于维护状态段', () => {
+  it('详情页判定收敛到 canManage，isAdmin 只用于两处 INFRA_FIELDS 段（维护状态 / SVN 凭据）', () => {
     expect(detailSrc).toMatch(/const canManage = computed\(\(\) => isAdmin\.value \|\| !!p\.value\);/);
-    // design §3.11：项目管理员停用会被后端 INFRA_FIELDS 403 ⇒ UI 提前隐藏 ⇒ 详情页唯一一处 isAdmin 门控
-    expect(detailSrc.match(/v-if="isAdmin"/g)?.length).toBe(1);
+    // design §3.11：项目管理员碰 INFRA_FIELDS（停用、凭据）会被后端 403 ⇒ UI 提前隐藏 ⇒
+    // 详情页 isAdmin 门控恰好两处：维护状态段 + 凭据更换段（年度轮换入口），别处一律 canManage
+    expect(detailSrc.match(/v-if="isAdmin"/g)?.length).toBe(2);
     expect(detailSrc).toMatch(/v-if="isAdmin"[^>]*>\s*<div class="ai-settings-title">维护状态/);
+    expect(detailSrc).toMatch(/v-if="isAdmin"[^>]*>\s*<div class="ai-settings-title">SVN 凭据/);
   });
 
   it('六处门控一致：同步/重建、AI 初审卡、名单卡、自动评审卡、评审人设置卡（模板 5 处）+ events 拉取与 loadAccess（script 2 处）', () => {

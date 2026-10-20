@@ -61,6 +61,16 @@
             </div>
             <div class="loc ai-settings-hint">停用 = 停止轮询、hook 唤醒、手动触发与评审超时提醒；数据与历史保留，恢复后一个对账周期内自动恢复</div>
           </div>
+          <!-- SVN 凭据更换（**仅 admin**，后端 INFRA_FIELDS 对项目管理员 403）：年度轮换入口，
+               PATCH credentials 合并语义（只换证书不掉用户名密码），下一轮同步自动生效 -->
+          <div v-if="isAdmin" class="ai-settings">
+            <div class="ai-settings-title">SVN 凭据</div>
+            <div class="ai-settings-row">
+              <span class="loc">{{ p.hasCredentials ? `已配置 ${p.usernameMasked ?? ''}` : '匿名' }}{{ p.hasCert ? ' · CA证书' : '' }}{{ p.hasClientCert ? ' · mTLS客户端证书' : '' }}</span>
+              <el-button size="small" @click="credDialogVisible = true">更换凭据</el-button>
+            </div>
+            <div class="loc ai-settings-hint">合并更新：只填要换的字段，留空保持不变；凭据/证书每年轮换时从这里重交即可，无需重启</div>
+          </div>
           <div>
             <el-button size="small" :disabled="!!p.disabledAt" @click="trigger('sync')">同步</el-button>
             <el-button size="small" :disabled="!!p.disabledAt" @click="trigger('reindex')">重建索引</el-button>
@@ -157,6 +167,7 @@
         </div>
       </aside>
     </div>
+    <CredentialsUpdateDialog v-model="credDialogVisible" :project-id="p.id" :has-credentials="p.hasCredentials" @updated="refresh" />
   </div>
   <!-- 直连越权/不存在项目：统一「项目不存在」空态（替代此前的空白页） -->
   <div v-else-if="notFound" class="kb-page"><ProjectNotFound /></div>
@@ -168,6 +179,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { useRoute } from 'vue-router';
 import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, setProjectDisabled, updateProjectAiConfig, updateProjectDefaultReviewers, updateProjectReviewConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
+import CredentialsUpdateDialog from '../components/CredentialsUpdateDialog.vue';
 import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
@@ -227,6 +239,9 @@ async function trigger(action: 'sync' | 'reindex') {
   const r = await api.post(`/admin/projects/${id}/${action}`);
   ElMessage.success(`已入队：${r.data.jobId}`);
 }
+
+// —— SVN 凭据更换（仅 admin，INFRA_FIELDS）：年度轮换入口，对话框在模板尾部挂载 ——
+const credDialogVisible = ref(false);
 
 // —— 维护状态（project-disable）：停用/恢复（**仅 admin**，后端 PATCH 对项目管理员 403）——
 const disableSaving = ref(false);

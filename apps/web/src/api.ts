@@ -193,6 +193,18 @@ export function setProjectDisabled(projectId: number, disabled: boolean, reason?
   }).then((r) => r.data);
 }
 
+/**
+ * 既有项目换凭据（PATCH /admin/projects/:id 的 credentials 合并语义；**仅 admin**，INFRA_FIELDS）。
+ * 非空字段替换、留空保持库内现值（只换证书不掉用户名密码）；`credentials: null` 清除全部回匿名只读。
+ * worker 每轮同步重新解密，改完下一轮即生效，无需重启。payload 组装见 project-credentials.ts。
+ */
+export function updateProjectCredentials(
+  projectId: number,
+  credentials: { username?: string; password?: string; caPem?: string; clientCertP12Base64?: string; clientCertPassword?: string } | null,
+): Promise<unknown> {
+  return api.patch(`/admin/projects/${projectId}`, { credentials }).then((r) => r.data);
+}
+
 // ---------------------------------------------------------------------------
 // 订阅设置与通知偏好（T10 的端点在服务端已就绪，这里只补前端调用）
 // ---------------------------------------------------------------------------
