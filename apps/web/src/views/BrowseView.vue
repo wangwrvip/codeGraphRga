@@ -27,6 +27,8 @@
       </div>
       <div class="pane kb-card">
         <el-alert v-if="fileErr" :title="fileErr" type="warning" show-icon :closable="false" />
+        <!-- 有 path 但内容未就绪：先给骨架屏，不显示「左侧选择文件」（文案在语义上是撒谎） -->
+        <el-skeleton v-else-if="loading" :rows="6" animated />
         <template v-else-if="kind !== 'none'">
           <div class="file-head">
             <span class="crumbs">
@@ -74,6 +76,7 @@ import { api, type FileResp, type ProjectView, type TreeResp } from '../api';
 import { getHighlighter, langOf } from '../shiki';
 import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
+import { normalizeProjectPath } from '../components/ProjectFileTree.vue';
 import type { TreeNode } from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
@@ -92,6 +95,8 @@ const fileErr = ref('');
 const fileMeta = ref<FileResp | null>(null);
 /** 右侧内容形态：none=未选择、file=文件、dir=目录列表 */
 const kind = ref<'none' | 'file' | 'dir'>('none');
+/** 路由已指向某路径但内容还没就绪（定位/取数期间）：右侧用骨架屏占位，不显示空态 */
+const loading = ref(false);
 const dirEntries = ref<TreeNode[]>([]);
 const dirLoading = ref(false);
 const dirErr = ref('');
@@ -100,7 +105,9 @@ let loadSeq = 0;
 
 const productSlug = () => String(route.params.productSlug);
 const projectSlug = () => String(route.params.projectSlug);
-const routePath = () => (typeof route.params.path === 'string' ? route.params.path : '');
+/** 当前路由的项目相对路径（规范形：去首尾斜杠、丢弃空段；与树 key / 目录条目同坐标系） */
+const routePath = () =>
+  normalizeProjectPath(typeof route.params.path === 'string' ? route.params.path : '');
 
 /** 文件头面包屑分段：每段带累计前缀；根级文件只有一段（last 恒真，不产生空目录链接） */
 const pathSegments = computed(() => {
@@ -121,6 +128,7 @@ function resetAll(): void {
   dirErr.value = '';
   kind.value = 'none';
   dirLoading.value = false;
+  loading.value = false;
 }
 
 onMounted(async () => {
@@ -132,22 +140,43 @@ onMounted(async () => {
 
 watch(() => route.fullPath, () => void openFromRoute());
 
-/** 打开路由所指文件/目录：先让左侧树定位（返回节点供分流），再决定右侧形态 */
+/**
+ * 打开路由所指文件/目录：先让左侧树定位（返回节点供分流），再决定右侧形态。
+ * 空 path 保持「左侧选择文件」空态且不发任何请求；有 path 时先置 loading，
+ * 内容就绪前右侧显示骨架屏（不是空态）。
+ */
 async function openFromRoute(): Promise<void> {
   const p = routePath();
   const seq = ++loadSeq;
   resetAll();
-  if (!project.value || !p) { kind.value = 'none'; return; }
-  // 懒加载树刚挂载时根层还没回来：等一帧再定位（locate 内部另有有限重试，失败不抛）
-  await nextTick();
-  const node = await treeRef.value?.locate(p);
-  if (seq !== loadSeq) return;
-  if (node && !node.leaf) { await loadDir(p, seq); return; }
-  if (node && node.leaf) { await loadFile(p); return; }
-  // 树里没有该路径（例如文件刚被删/树请求失败）：先按文件探测，仅 404 才当目录兜底；
-  // 403/413/网络等错误必须留在错误态，不能把「读不到」误展示成空目录
-  const r = await loadFile(p);
-  if (r === 'missing' && seq === loadSeq) await loadDir(p, seq);
+  if (!project.value || !p) return;
+  loading.value = true;
+  try {
+    // 懒加载树刚挂载时根层还没回来：等一帧再定位（locate 内部另有有界重试，失败不抛）
+    await nextTick();
+    const node = await treeRef.value?.locate(p);
+    if (seq !== loadSeq) return;
+    if (node && !node.leaf) {
+      const r = await loadDir(p, seq);
+      // 显式目录也 404：目录已不存在，按目录加载失败展示（「文件不存在」只属于文件探测兜底）
+      if (r === 'notfound' && seq === loadSeq) dirErr.value = '目录加载失败';
+      return;
+    }
+    if (node && node.leaf) { await loadFile(p); return; }
+    // 树里没有该路径（例如文件刚被删/树请求失败）：先按文件探测，仅 404 才当目录兜底；
+    // 403/413/网络等错误必须留在错误态，不能把「读不到」误展示成空目录
+    const r = await loadFile(p);
+    if (seq !== loadSeq) return;
+    if (r !== 'missing') return;
+    const dir = await loadDir(p, seq);
+    // /file 与 /tree 都 404：真实原因是文件不存在（loadDir 入口清掉了探测文案，这里还原）
+    if (dir === 'notfound' && seq === loadSeq) {
+      kind.value = 'none';
+      fileErr.value = '文件不存在';
+    }
+  } finally {
+    if (seq === loadSeq) loading.value = false;
+  }
 }
 
 /**
@@ -168,6 +197,8 @@ async function loadFile(path: string): Promise<'ok' | 'missing' | 'error'> {
     if (seq !== loadSeq) return 'error';
     fileMeta.value = r.data;
     html.value = code;
+    // 先撤 loading 再切 file：否则骨架屏优先于 .code 渲染，markLines 会在 codeEl 为空时白跑
+    loading.value = false;
     kind.value = 'file';
     await nextTick();
     markLines();
@@ -180,12 +211,17 @@ async function loadFile(path: string): Promise<'ok' | 'missing' | 'error'> {
     const status = (e as { response?: { status?: number } }).response?.status;
     const reason = (e as { response?: { data?: { reason?: string } } }).response?.data?.reason;
     const size = (e as { response?: { data?: { size?: number } } }).response?.data?.size;
+    if (status === 404) {
+      fileErr.value = reason
+        ? `${reason}${size ? `（${size} 字节）` : ''}`
+        : '文件不存在';
+      return 'missing';
+    }
+    // 403（路径越界）/413（文件过大）/415（二进制）/网络等一律 error，绝不落目录视图
     fileErr.value = reason
       ? `${reason}${size ? `（${size} 字节）` : ''}`
       : status === 403 ? '路径越界'
-      : status === 404 ? '文件不存在'
       : '文件加载失败';
-    if (status === 404) return 'missing';
     return 'error';
   }
 }
@@ -193,23 +229,33 @@ async function loadFile(path: string): Promise<'ok' | 'missing' | 'error'> {
 /**
  * 打开目录：只拉一层子项（/tree?path=，目录在前、文件带 size），绝不用目录路径去探 /file。
  * seq 来自 openFromRoute；过期响应（含 finally 的 loading 复位）一律丢弃。
+ * 返回三态：404 回 'notfound' 由调用方按语境出文案（文件探测兜底 vs 显式目录）；
+ * 其它错误已写 dirErr，回 'error'。
  */
-async function loadDir(path: string, seq: number): Promise<void> {
+async function loadDir(path: string, seq: number): Promise<'ok' | 'notfound' | 'error'> {
   kind.value = 'dir';
   dirLoading.value = true;
+  // 目录分支自带 dirLoading 骨架屏，关掉文件分支的 loading 占位
+  loading.value = false;
+  dirErr.value = '';
   // 清掉文件探测（node 为 null 时的兜底）留下的「文件不存在」，让骨架屏在请求期间可见
   fileErr.value = '';
   try {
     const r = await api.get<TreeResp>(`/projects/${project.value!.id}/tree`, { params: { path } });
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) return 'error';
+    // 规范化拼路径：path 已无首尾斜杠，条目路径不会出现 //
     dirEntries.value = [
-      ...r.data.dirs.map((d): TreeNode => ({ name: d, path: `${path}/${d}`, leaf: false })),
-      ...r.data.files.map((f): TreeNode => ({ name: f.name, path: `${path}/${f.name}`, leaf: true, size: f.size })),
+      ...r.data.dirs.map((d): TreeNode => ({ name: d, path: normalizeProjectPath(`${path}/${d}`), leaf: false })),
+      ...r.data.files.map((f): TreeNode => ({ name: f.name, path: normalizeProjectPath(`${path}/${f.name}`), leaf: true, size: f.size })),
     ];
-  } catch {
-    if (seq !== loadSeq) return;
+    return 'ok';
+  } catch (e) {
+    if (seq !== loadSeq) return 'error';
     dirEntries.value = [];
+    const status = (e as { response?: { status?: number } }).response?.status;
+    if (status === 404) return 'notfound';
     dirErr.value = '目录加载失败';
+    return 'error';
   } finally {
     if (seq === loadSeq) dirLoading.value = false;
   }

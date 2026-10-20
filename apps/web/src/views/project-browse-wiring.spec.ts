@@ -2,6 +2,28 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+/** 源码里某个 token 出现了几次（用于钉住逐边界生效的竞态守卫，删任一处即红） */
+function countMatches(src: string, re: RegExp): number {
+  return Array.from(src.matchAll(re)).length;
+}
+
+/** 取 `start` 之后第一个 `{ ... }` 的块内文本（按花括号配对，不依赖缩进/换行） */
+function braceBlock(src: string, start: string): string {
+  const at = src.indexOf(start);
+  if (at < 0) return '';
+  const open = src.indexOf('{', at + start.length);
+  if (open < 0) return '';
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') depth += 1;
+    else if (src[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return src.slice(open + 1, i);
+    }
+  }
+  return '';
+}
+
 /**
  * 项目详情页 GitHub 化 + 文件浏览 History 按钮 + 单文件提交历史的**接线纪律**
  * （本仓 .vue 不做渲染单测，vue-tsc 是模板类型唯一防线，取数/跳转接线由本文件把守，
@@ -174,6 +196,33 @@ describe('文件树定位能力', () => {
     expect(treeSrc).toMatch(/await waitForExpand\(node\)/);
     expect(treeSrc).toMatch(/await waitForExpand\(target\)/);
     expect(treeSrc).not.toMatch(/\.expand\(\(\) => resolve\(\)\)/);
+    // 根层等待预算与其它等待同量级（冷启动/慢后端不能 ~450ms 就静默丢失定位）
+    expect(treeSrc).toMatch(/const ROOT_NODE_TIMEOUT_MS = \d+/);
+    expect(treeSrc).toMatch(/Date\.now\(\) \+ ROOT_NODE_TIMEOUT_MS/);
+  });
+
+  it('locate 可取消：入口自增 locateSeq，每个 await 之后检查过期，过期不再选中/滚动/继续展开', () => {
+    const locateBlock = treeSrc.match(/async function locate[\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(locateBlock).toMatch(/const mySeq = \+\+locateSeq/);
+    // 根层等待、每级展开、目标展开、nextTick、行渲染、稳定等待之后都要检查
+    expect(countMatches(locateBlock, /if \(mySeq !== locateSeq\) return null;/g)).toBeGreaterThanOrEqual(6);
+    expect(locateBlock).toMatch(/waitForNode\(segments\[0\], \(\) => mySeq !== locateSeq\)/);
+    // 选中前已至少有一次过期检查；滚动前必须再过一次（过期定位不得改高亮/视野）
+    const firstStale = locateBlock.indexOf('mySeq !== locateSeq');
+    const lastStale = locateBlock.lastIndexOf('mySeq !== locateSeq');
+    expect(firstStale).toBeGreaterThan(-1);
+    expect(locateBlock.indexOf('setCurrentKey(canonical)')).toBeGreaterThan(firstStale);
+    expect(locateBlock.indexOf('scrollRowIntoView(rowEl, scrollEl)')).toBeGreaterThan(lastStale);
+    // 定位路径先规范化：getNode/data-key 一律用规范形（尾斜杠/双斜杠不会让定位失效）
+    expect(locateBlock).toMatch(/const canonical = normalizeProjectPath\(path\)/);
+    expect(locateBlock).toMatch(/getNode\(canonical\)/);
+    expect(locateBlock).not.toMatch(/getNode\(path\)/);
+  });
+
+  it('locate 失败静默返回 null（不向调用方抛出，定位失败不影响浏览）', () => {
+    const locateBlock = treeSrc.match(/async function locate[\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(locateBlock).toMatch(/catch\s*\{[\s\S]*?return null;\s*\}/);
+    expect(locateBlock).not.toMatch(/\bthrow\b/);
   });
 
   /**
@@ -186,7 +235,7 @@ describe('文件树定位能力', () => {
     // ① 等目标行 DOM 出现（有界）
     expect(treeSrc).toMatch(/const ROW_RENDER_TIMEOUT_MS = \d+/);
     expect(treeSrc).toMatch(/function waitForRowRendered\(rootEl: HTMLElement, path: string\): Promise<boolean>/);
-    expect(treeSrc).toMatch(/await waitForRowRendered\(rootEl, path\)/);
+    expect(treeSrc).toMatch(/await waitForRowRendered\(rootEl, canonical\)/);
     // ② 等树层稳定：判据 = 祖先层无进行中的展开动画 + scrollHeight 与行位置连续两次采样不变
     expect(treeSrc).toMatch(/const TREE_SETTLE_TIMEOUT_MS = \d+/);
     expect(treeSrc).toMatch(/const POLL_INTERVAL_MS = \d+/);
@@ -194,9 +243,11 @@ describe('文件树定位能力', () => {
     expect(treeSrc).toMatch(/function hasRunningExpandTransition\(rowEl: HTMLElement, rootEl: HTMLElement\): boolean/);
     expect(treeSrc).toMatch(/el-tree-node__children/);
     expect(treeSrc).toMatch(/scrollEl\.scrollHeight/);
-    expect(treeSrc).toMatch(/stable >= 2/);
+    // 稳定判据是合取式：祖先层无进行中动画 + 高度/行位置连续两次采样不变；只留 stable>=2 即红
+    const settleBody = treeSrc.match(/async function waitForTreeSettled[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(settleBody).toMatch(/stable >= 2 && !hasRunningExpandTransition\(rowEl, rootEl\)/);
     // ③ locate 的滚动前必须先等稳定（有界超时兜底，locate 绝不挂起）
-    expect(treeSrc).toMatch(/await waitForTreeSettled\(rootEl, scrollEl, path\)/);
+    expect(treeSrc).toMatch(/await waitForTreeSettled\(rootEl, scrollEl, canonical\)/);
     // ④ 滚动动作：直接设容器 scrollTop（scrollIntoView 的 nearest 在高度未长出来时会被钳到 0）
     expect(treeSrc).toMatch(/scrollRowIntoView\(rowEl, scrollEl\)/);
     // ⑤ 所有新等待都有上限：不出现无界循环
@@ -442,8 +493,10 @@ describe('目录浏览视图', () => {
   const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
   const treeSrc = readFileSync(join(__dirname, '..', 'components', 'ProjectFileTree.vue'), 'utf8');
 
-  it('页面有 none/file/dir 三态与目录列表状态（resetAll 清空但不递增 loadSeq）', () => {
+  it('页面有 none/file/dir 三态、loading 占位与目录列表状态（resetAll 清空但不递增 loadSeq）', () => {
     expect(browseSrc).toMatch(/const kind = ref<'none' \| 'file' \| 'dir'>\('none'\)/);
+    expect(browseSrc).toMatch(/const loading = ref\(false\)/);
+    expect(browseSrc).toMatch(/v-else-if="loading"/);
     expect(browseSrc).toMatch(/const dirEntries = ref<TreeNode\[\]>\(\[\]\)/);
     expect(browseSrc).toMatch(/const dirLoading = ref\(false\)/);
     expect(browseSrc).toMatch(/const dirErr = ref\(''\)/);
@@ -452,37 +505,82 @@ describe('目录浏览视图', () => {
     // 递增只发生在 openFromRoute（resetAll 里递增会让同轮 loadFile/loadDir 立刻过期）
     const resetBlock = browseSrc.match(/function resetAll\(\): void \{[\s\S]*?\n\}\n/)?.[0] ?? '';
     expect(resetBlock).not.toMatch(/loadSeq/);
+    // resetAll 必须把上一路径的残留状态全部归零（任一漏清都会闪现旧内容/旧错误）
+    for (const clearing of [
+      "html.value = ''",
+      'fileMeta.value = null',
+      "fileErr.value = ''",
+      'dirEntries.value = []',
+      "dirErr.value = ''",
+      "kind.value = 'none'",
+      'dirLoading.value = false',
+      'loading.value = false',
+    ]) {
+      expect(resetBlock).toContain(clearing);
+    }
   });
 
   it('目录取数走 /tree 且带 params.path：目录分支不得调 /file', () => {
-    expect(browseSrc).toMatch(/async function loadDir\(path: string, seq: number\): Promise<void>/);
+    expect(browseSrc).toMatch(/async function loadDir\(path: string, seq: number\): Promise<'ok' \| 'notfound' \| 'error'>/);
     const dirBlock = browseSrc.match(/async function loadDir[\s\S]*?\n\}\n/)?.[0] ?? '';
     expect(dirBlock).toMatch(/\/tree`/);
     expect(dirBlock).toMatch(/params:\s*\{\s*path\s*\}/);
     expect(dirBlock).not.toMatch(/\/file`/);
-    // 先目录后文件、文件项带 size、路径按项目相对拼接
+    // 先目录后文件、文件项带 size、路径按项目相对拼接（规范化后不会出现 //）
     expect(dirBlock).toMatch(/\.\.\.r\.data\.dirs\.map/);
     expect(dirBlock).toMatch(/\.\.\.r\.data\.files\.map/);
     expect(dirBlock).toMatch(/size: f\.size/);
+    expect(dirBlock).toMatch(/normalizeProjectPath\(/);
   });
 
-  it('文件加载是三态返回：仅 404（missing）允许目录兜底，403/网络等不得落到目录视图', () => {
+  it('文件加载是三态返回：仅 404（missing）允许目录兜底，403/413/415/网络等不得落到目录视图', () => {
     expect(browseSrc).toMatch(/async function loadFile\(path: string\): Promise<'ok' \| 'missing' \| 'error'>/);
-    expect(browseSrc).toMatch(/return 'ok'/);
-    expect(browseSrc).toMatch(/return 'missing'/);
-    expect(browseSrc).toMatch(/return 'error'/);
-    // 兜底条件必须同时满足 missing 与未过期（过期响应的 error 不能触发目录请求）
-    expect(browseSrc).toMatch(/r === 'missing' && seq === loadSeq/);
-    expect(browseSrc).toMatch(/await loadDir\(p, seq\)/);
-    // 过期响应丢弃：loadFile 入口记 seq，loadDir 收 seq 参数，finally 也只认当前 seq
-    expect(browseSrc).toMatch(/seq !== loadSeq/);
-    expect(browseSrc).toMatch(/finally \{\s*if \(seq === loadSeq\)/);
+    const fileBlock = browseSrc.match(/async function loadFile[\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(fileBlock).toMatch(/return 'ok'/);
+    expect(fileBlock).toMatch(/return 'error'/);
+    // 「只有 404 才 missing」钉成块内不变式（而非某处存在字面量）：
+    // 唯一一处 return 'missing' 必须落在 status === 404 的 if 块里，改条件/挪出去即红
+    expect(countMatches(fileBlock, /return 'missing'/g)).toBe(1);
+    const notFoundBlock = braceBlock(fileBlock, 'if (status === 404)');
+    expect(notFoundBlock).toMatch(/return 'missing'/);
+    expect(notFoundBlock).toMatch(/fileErr\.value/);
+    // 403/413/415/网络走 error 分支：不存在「非 404 也 missing」的写法
+    expect(fileBlock).not.toMatch(/status !== 404[\s\S]{0,160}return 'missing'/s);
+    expect(fileBlock).not.toMatch(/status !== 403[\s\S]{0,160}return 'missing'/s);
+    expect(fileBlock).toMatch(/status === 403/);
+    expect(fileBlock).toMatch(/文件加载失败/);
+    // 文件分支不请求 /tree（目录端点只归 loadDir）
+    expect(fileBlock).not.toMatch(/\/tree`/);
+    // 兜底条件：仅 missing 且未过期（过期响应的 error 不能触发目录请求）
+    const openBlock = browseSrc.match(/async function openFromRoute[\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(openBlock).toMatch(/if \(r !== 'missing'\) return;/);
+    expect(openBlock).toMatch(/await loadDir\(p, seq\)/);
+    expect(countMatches(openBlock, /seq !== loadSeq/g)).toBeGreaterThanOrEqual(2);
+    // 竞态守卫逐边界生效：loadFile 每个 await 之后（4 处）、loadDir 两个写入点（2 处）+ finally（1 处）
+    expect(countMatches(fileBlock, /seq !== loadSeq/g)).toBe(4);
+    const dirBlock = browseSrc.match(/async function loadDir[\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(countMatches(dirBlock, /seq !== loadSeq/g)).toBe(2);
+    expect(countMatches(dirBlock, /seq === loadSeq/g)).toBe(1);
   });
 
   it('目录请求期间显示骨架屏，失败给「目录加载失败」，空目录给 el-empty', () => {
     expect(browseSrc).toMatch(/v-else-if="dirLoading"/);
     expect(browseSrc).toMatch(/dirErr\.value = '目录加载失败'/);
     expect(browseSrc).toMatch(/description="目录为空"/);
+  });
+
+  it('无 path 保持「左侧选择文件」空态且不发请求；有 path 未就绪时先给骨架屏', () => {
+    const openBlock = browseSrc.match(/async function openFromRoute[\s\S]*?\n\}\n/)?.[0] ?? '';
+    const guard = openBlock.indexOf('if (!project.value || !p)');
+    expect(guard).toBeGreaterThan(-1);
+    // 空 path 在任何定位/取数之前返回（不发 /tree、/file）
+    expect(openBlock.indexOf('locate(')).toBeGreaterThan(guard);
+    expect(openBlock.indexOf('loadFile(')).toBeGreaterThan(guard);
+    expect(openBlock.indexOf('loadDir(')).toBeGreaterThan(guard);
+    // 模板：loading 骨架先于空态；「左侧选择文件」只在 v-else（kind==='none' 且非 loading）出现
+    expect(browseSrc).toMatch(/<el-skeleton v-else-if="loading" :rows="\d+" animated \/>/);
+    expect(browseSrc).toMatch(/v-else-if="loading"[\s\S]*?v-else description="左侧选择文件"/);
+    expect(browseSrc).toMatch(/<el-empty v-else description="左侧选择文件" \/>/);
   });
 
   it('目录视图渲染 .dir-list/.dir-row：图标按 leaf 分流、点击走 openEntry（各自 router.push）', () => {
@@ -492,7 +590,13 @@ describe('目录浏览视图', () => {
     expect(browseSrc).toMatch(/:kind="e\.leaf \? 'file' : 'dir'"/);
     expect(browseSrc).toMatch(/@click="openEntry\(e\)"/);
     expect(browseSrc).toMatch(/function openEntry\(e: TreeNode\): void/);
-    expect(browseSrc).toMatch(/router\.push\(\{ path: `\/browse\/\$\{productSlug\(\)\}\/\$\{projectSlug\(\)\}\/\$\{e\.path\}` \}\)/);
+    // 跳转口径按关键 token 组合断言（不逐字符耦合引号/空格）：/browse/<product>/<project>/<条目 path>
+    const openEntryBlock = browseSrc.match(/function openEntry[\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(openEntryBlock).toMatch(/router\.push/);
+    expect(openEntryBlock).toMatch(/\/browse\//);
+    expect(openEntryBlock).toMatch(/\$\{productSlug\(\)\}/);
+    expect(openEntryBlock).toMatch(/\$\{projectSlug\(\)\}/);
+    expect(openEntryBlock).toMatch(/\$\{e\.path\}/);
   });
 
   it('History 按钮只在文件形态出现（目录没有提交历史入口）', () => {
