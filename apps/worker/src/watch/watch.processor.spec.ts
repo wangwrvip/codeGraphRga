@@ -268,14 +268,15 @@ describe('WatchProcessor.runProjectWatch（mock DataSource/sync/queue）', () =>
     expect(job.id).toBe('watch:7');
   });
 
-  it('N1：watch 是游标唯一所有者——调同步管道时显式声明 advanceCursor=true', async () => {
+  it('N1：watch 是游标唯一所有者——调同步管道时显式声明 advanceCursor=true（且已持锁）', async () => {
     // last_synced_rev 是 watch 发现「新 revision」的唯一凭据。绕过 watch 的同步（管理端 sync/import/reindex、
     // 历史页自动回源）若也推进它，watch 下一轮读到 before==after 就整批静默丢弃（不建影响面/不通知/不建评审，
     // 且不写任何审计）。因此游标归属必须在**调用点**显式声明：watch 传 true，SyncWorkerService 传 false。
+    // holdsProjectLock 同理：runProjectWatch 已持有咨询锁，管道再自抢同一把锁必失败而误跳过。
     const { processor, sync } = makeProcessor();
     await processor.runProjectWatch(7);
 
-    expect(sync.process.mock.calls[0][1]).toEqual({ advanceCursor: true });
+    expect(sync.process.mock.calls[0][1]).toEqual({ advanceCursor: true, holdsProjectLock: true });
   });
 
   it('游标 4156→4159：取 (4156,4159] 的 3 条 revision 入队 1 个 impact job，jobId=impact:7:7-4159', async () => {

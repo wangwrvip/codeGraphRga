@@ -12,6 +12,7 @@ vi.mock('node:fs/promises', () => ({
 
 import { BASE_SVN_FLAGS } from './args';
 import { SvnClient } from './client';
+import { SVN_CHECKOUT_TIMEOUT_MS, SVN_TIMEOUT_MS } from '@kb/shared';
 
 function fakeProcess(code = 0, stdout = '', stderr = ''): ChildProcess {
   const p = new EventEmitter() as ChildProcess;
@@ -99,6 +100,13 @@ describe('SvnClient 命令组装（mock spawn）', () => {
     await expect(new SvnClient().update('/tmp/wc')).rejects.toMatchObject({ kind: 'auth' });
   });
 
+  it('cleanup：本地维护命令（带统一 flags，不带凭据）', async () => {
+    spawnMock.mockImplementation(() => fakeProcess(0, '', ''));
+    await new SvnClient().cleanup('/tmp/wc');
+    const args = spawnMock.mock.calls[0][1] as string[];
+    expect(args).toEqual(['cleanup', '/tmp/wc', ...BASE_SVN_FLAGS]);
+  });
+
   it('log 命令带 --xml -v 与 -r fromRev:HEAD', async () => {
     spawnMock.mockImplementation(() => fakeProcess(0, '<?xml version="1.0"?><log></log>', ''));
     await new SvnClient().log('https://svn.example/repo', { fromRev: 4161 });
@@ -136,5 +144,25 @@ describe('SvnClient 命令组装（mock spawn）', () => {
     const assertion = expect(promise).rejects.toMatchObject({ kind: 'other', message: /超时/ });
     await vi.advanceTimersByTimeAsync(60);
     await assertion;
+  });
+
+  it('checkout 超时独立放宽：常规命令超时上限到点不杀，2 小时上限才 SIGKILL', async () => {
+    // 大仓库全量检出跑几十分钟是常态：与 update 共用 600s 上限会在中途 SIGKILL，
+    // 工作副本必留残锁（E155037），下一次同步再也起不来——checkout 必须吃独立上限。
+    vi.useFakeTimers();
+    const p = new EventEmitter() as ChildProcess;
+    (p as unknown as { stdout: EventEmitter }).stdout = new EventEmitter();
+    (p as unknown as { stderr: EventEmitter }).stderr = new EventEmitter();
+    (p as unknown as { kill: unknown }).kill = vi.fn();
+    spawnMock.mockImplementation(() => p);
+    // 客户端级 50ms 只作用于常规命令（对照上一用例）：若 checkout 没吃独立上限，这里立刻被杀
+    const client = new SvnClient({ timeoutMs: 50 });
+    let failure: unknown;
+    client.checkout('https://svn.example/repo', '/tmp/wc').catch((e: unknown) => { failure = e; });
+    await vi.advanceTimersByTimeAsync(SVN_TIMEOUT_MS + 60_000);
+    expect(failure).toBeUndefined(); // 常规命令的超时上限（+余量）到点不杀 checkout
+    await vi.advanceTimersByTimeAsync(SVN_CHECKOUT_TIMEOUT_MS);
+    expect(failure).toMatchObject({ kind: 'other' });
+    expect(String((failure as Error).message)).toMatch(/超时/);
   });
 });

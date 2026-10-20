@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import type { ProjectEntity } from '@kb/db';
+import { SvnError } from '@kb/svn-client';
 import { SvnSyncProcessor } from './svn-sync.processor';
 
 const events: Array<{ kind: string; status: string; detail: string }> = [];
@@ -26,6 +27,7 @@ const svn = {
   // 让「有区间」的既有用例走原来的 log 分支。
   info: vi.fn(async () => ({ url: 'https://svn.example/repo', revision: 110 })),
   checkout: vi.fn(async () => undefined), update: vi.fn(async () => ({ output: 'At revision 105.' })),
+  cleanup: vi.fn(async () => undefined),
   log: vi.fn(async () => [
     { revision: 101, author: 'a', date: '2026-01-01T00:00:00Z', message: 'm1', changedFiles: ['/x.c'] },
     { revision: 105, author: 'b', date: '2026-01-02T00:00:00Z', message: 'm2', changedFiles: [] },
@@ -38,13 +40,29 @@ const cg = () => ({
   init: vi.fn(), indexAll: vi.fn(),
 });
 
-function makeDs(project: ProjectEntity): DataSource {
+/** 队列路径执行权闸门用的 QueryRunner fake：默认拿得到咨询锁，lockOk=false 模拟在途同步持锁 */
+function makeRunner(lockOk: boolean) {
+  return {
+    connect: vi.fn(async () => undefined),
+    query: vi.fn(async (sql: string) => {
+      if (sql.includes('pg_try_advisory_lock')) return [{ ok: lockOk }];
+      if (sql.includes('pg_advisory_unlock')) return [{ ok: true }];
+      return [];
+    }),
+    release: vi.fn(async () => undefined),
+  };
+}
+let lastRunner: ReturnType<typeof makeRunner> | null = null;
+
+function makeDs(project: ProjectEntity, lockOk = true): DataSource {
   const repo = {
     findOneByOrFail: vi.fn(async () => project),
     update: vi.fn(async (_id: number, patch: Record<string, unknown>) => { projectUpdates.push(patch); }),
   };
+  lastRunner = makeRunner(lockOk);
   return {
     getRepository: vi.fn(() => repo),
+    createQueryRunner: vi.fn(() => lastRunner),
     query: vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql.startsWith('INSERT INTO sync_events')) {
         const [projectId, kind, status, detail] = params as [number, string, string, string];
@@ -63,7 +81,7 @@ const job = (data: Record<string, unknown> = { projectId: 7, mode: 'auto' }) =>
 
 describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
   beforeEach(() => {
-    events.length = 0; projectUpdates.length = 0;
+    events.length = 0; projectUpdates.length = 0; lastRunner = null;
     vi.clearAllMocks();
   });
 
@@ -148,5 +166,63 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
 
     await expect(p.process(job())).rejects.toThrow(/越过/);
     expect(svn.log).not.toHaveBeenCalled();
+  });
+  // —— 执行权闸门（pg 会话级咨询锁）：watch 首同步 checkout 可能长跑（大仓库 >10 分钟），
+  //    期间队列路径（管理端 sync/import、历史页回源）不得对同一工作副本并发跑 svn
+  //    （2026-10-16 项目 9 fg100 的 E155037 事故根因）——
+  it('队列路径：咨询锁被在途同步占用 → 跳过本轮，不跑 svn、不动项目状态，审计 lock-busy，连接照常归还', async () => {
+    const p = new SvnSyncProcessor(makeDs(fakeProject(), false), null, svn as never, cg() as never, '/repo/products', () => true);
+    await expect(p.process(job())).resolves.toBeUndefined();
+    expect(svn.update).not.toHaveBeenCalled();
+    expect(projectUpdates).toHaveLength(0); // 终态归在途那轮
+    expect(lastRunner?.release).toHaveBeenCalled();
+    expect(lastRunner?.query).not.toHaveBeenCalledWith(expect.stringContaining('pg_advisory_unlock'), expect.anything());
+    expect(events.some((e) => e.kind === 'svn' && e.status === 'info' && e.detail.includes('lock-busy'))).toBe(true);
+  });
+
+  it('队列路径：拿到锁 → 执行本轮，结束后同会话解锁并归还连接', async () => {
+    const p = new SvnSyncProcessor(makeDs(fakeProject()), null, svn as never, cg() as never, '/repo/products', () => true);
+    await p.process(job());
+    expect(svn.update).toHaveBeenCalledTimes(1);
+    expect(lastRunner?.query).toHaveBeenCalledWith(expect.stringContaining('pg_advisory_unlock'), expect.anything());
+    expect(lastRunner?.release).toHaveBeenCalled();
+  });
+
+  it('watch 持锁直调（holdsProjectLock）：不自抢锁（同进程另一条连接抢同一把锁必失败），直接执行', async () => {
+    const ds = makeDs(fakeProject());
+    const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
+    await p.process(job(), { holdsProjectLock: true });
+    expect(svn.update).toHaveBeenCalledTimes(1);
+    expect((ds.createQueryRunner as unknown as ReturnType<typeof vi.fn>)).toBeTruthy();
+    expect(ds.createQueryRunner).not.toHaveBeenCalled();
+  });
+
+  it('update 撞工作副本残锁（E155037）→ svn cleanup 后重试一次成功（自愈，不终态失败）', async () => {
+    svn.update.mockRejectedValueOnce(new SvnError(
+      'locked',
+      "svn 命令失败（locked，exit=1）：svn: E155037: Previous operation has not finished",
+      "svn: E155037: Previous operation has not finished; run 'cleanup' if it was interrupted",
+      'svn update /wc',
+    ));
+    const p = new SvnSyncProcessor(makeDs(fakeProject()), null, svn as never, cg() as never, '/repo/products', () => true);
+    await expect(p.process(job())).resolves.toBeUndefined();
+    expect(svn.cleanup).toHaveBeenCalledWith('/repo/products/surveillance/p1');
+    expect(svn.update).toHaveBeenCalledTimes(2);
+    expect(events.some((e) => e.kind === 'svn' && e.status === 'info' && e.detail.includes('wc-cleanup'))).toBe(true);
+  });
+
+  it('cleanup 后重试仍失败 → 原样上抛交 BullMQ 重试，写 error 审计', async () => {
+    const locked = new SvnError(
+      'locked',
+      'svn 命令失败（locked，exit=1）：svn: E155037: Previous operation has not finished',
+      'svn: E155037: Previous operation has not finished',
+      'svn update /wc',
+    );
+    svn.update.mockRejectedValueOnce(locked).mockRejectedValueOnce(locked);
+    const p = new SvnSyncProcessor(makeDs(fakeProject()), null, svn as never, cg() as never, '/repo/products', () => true);
+    await expect(p.process(job())).rejects.toThrow(/E155037/);
+    expect(svn.cleanup).toHaveBeenCalledTimes(1);
+    expect(svn.update).toHaveBeenCalledTimes(2);
+    expect(events.some((e) => e.kind === 'svn' && e.status === 'error')).toBe(true);
   });
 });

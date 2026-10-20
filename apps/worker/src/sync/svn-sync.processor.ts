@@ -3,7 +3,14 @@ import { join } from 'node:path';
 import type { Job } from 'bullmq';
 import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
-import { logInfo, logWarn, projectWorkdir, type CredentialCipher, type SvnSyncJobData } from '@kb/shared';
+import {
+  SVN_PROJECT_LOCK_KEY,
+  logInfo,
+  logWarn,
+  projectWorkdir,
+  type CredentialCipher,
+  type SvnSyncJobData,
+} from '@kb/shared';
 import type { SvnAuth, SvnClient } from '@kb/svn-client';
 import { SvnError } from '@kb/svn-client';
 import type { CodegraphClient } from '@kb/codegraph-client';
@@ -30,6 +37,9 @@ type FsProbe = (dir: string) => boolean;
 export interface SyncRunOptions {
   /** 是否推进 last_synced_rev（= 本次调用是否代表「游标所有者」）。默认 true */
   advanceCursor?: boolean;
+  /** 调用方已持有本项目执行权（pg 咨询锁）时置 true：watch 路径已在 runProjectWatch 取锁，
+   *  管道不得再抢——同进程另一条连接 pg_try 同一把锁必失败，持锁者会被自己跳过。 */
+  holdsProjectLock?: boolean;
 }
 
 export class SvnSyncProcessor {
@@ -43,6 +53,53 @@ export class SvnSyncProcessor {
   ) {}
 
   async process(job: Job<SvnSyncJobData>, opts: SyncRunOptions = {}): Promise<void> {
+    // watch 路径已在 runProjectWatch 持有本项目咨询锁：直进管道，不得再抢（见 SyncRunOptions）
+    if (opts.holdsProjectLock === true) return this.runPipeline(job, opts);
+
+    // 队列路径的执行权闸门（2026-10-16 项目 9 fg100 的 E155037 事故根因）：watch 首同步
+    // checkout 可能长跑（大仓库 >10 分钟），期间管理端 sync/import、历史页回源投来的 job 会对
+    // 同一工作副本并发跑 svn → E155037/E155004 级联。watch 侧早已用咨询锁互斥（同键），这里补上
+    // 队列侧：拿不到锁就跳过本轮（在途那轮负责把项目带到终态），而不是排队等下一次再撞。
+    // 锁与解锁必须落在同一条 QueryRunner 连接上：pg 咨询锁是会话级的，池化下分属两条连接时
+    // 解锁会作用在别人的会话（返回 false），本进程握的锁要拖到连接断开才释放——表现为
+    // 「该项目此后无论哪条路径都不再同步」。
+    const runner = this.ds.createQueryRunner();
+    let locked = false;
+    try {
+      await runner.connect();
+      const acquired: Array<{ ok: boolean }> = await runner.query(
+        'SELECT pg_try_advisory_lock($1::int,$2::int) AS ok',
+        [SVN_PROJECT_LOCK_KEY, job.data.projectId],
+      );
+      if (acquired[0]?.ok !== true) {
+        await writeAudit(this.ds, job.data.projectId, 'svn', 'info', { phase: 'skip', skip: 'lock-busy' });
+        logInfo('worker', `项目 ${job.data.projectId} 同步跳过（lock-busy）：另一路同步正在执行，本轮不并发碰工作副本`);
+        return;
+      }
+      locked = true;
+      return await this.runPipeline(job, opts);
+    } finally {
+      if (locked) {
+        try {
+          // 列名带 ` AS ok`：不带别名时 pg 驱动回的行是 { pg_advisory_unlock: true }，读 .ok 恒 undefined
+          const unlocked: Array<{ ok: boolean }> = await runner.query('SELECT pg_advisory_unlock($1::int,$2::int) AS ok', [
+            SVN_PROJECT_LOCK_KEY,
+            job.data.projectId,
+          ]);
+          if (unlocked[0]?.ok !== true) {
+            logWarn('worker', `项目 ${job.data.projectId} 咨询锁解锁返回 false：本连接可能仍在持锁，需排查看守进程`);
+          }
+        } catch (e) {
+          // 解锁失败不得覆盖原始异常（连接断开时锁随会话释放，只留痕）
+          logWarn('worker', `项目 ${job.data.projectId} 咨询锁释放失败：${String(e)}`);
+        }
+      }
+      await runner.release().catch(() => undefined);
+    }
+  }
+
+  /** 持锁（或本就无需锁）的同步管道本体：状态流转 → 凭据 → svn → 索引 → commits → 游标 */
+  private async runPipeline(job: Job<SvnSyncJobData>, opts: SyncRunOptions): Promise<void> {
     const repo = this.ds.getRepository(ProjectEntity);
     const project = await repo.findOneByOrFail({ id: job.data.projectId });
     const workdir = projectWorkdir(this.productsRoot, await this.productSlug(project.productId), project.slug);
@@ -61,11 +118,7 @@ export class SvnSyncProcessor {
     // ② svn checkout | update（失败抛 SvnError → BullMQ 指数退避重试 3 次）
     const op = this.hasWorkingCopy(workdir) ? 'update' : 'checkout';
     try {
-      if (op === 'update') {
-        await this.svn.update(workdir, auth);
-      } else {
-        await this.svn.checkout(project.svnUrl, workdir, auth);
-      }
+      await this.runSvnOp(op, project, workdir, auth);
       await writeAudit(this.ds, project.id, 'svn', 'ok', { op, workdir });
     } catch (err) {
       await writeAudit(this.ds, project.id, 'svn', 'error', {
@@ -132,6 +185,27 @@ export class SvnSyncProcessor {
       `同步完成：项目 ${project.id}（${project.slug}）${op} 本批 ${entries.length} 条提交，head r${head}` +
         `，游标${patch.lastSyncedRev !== undefined ? `推进到 r${patch.lastSyncedRev}` : '不动'}，耗时 ${Date.now() - startedAt}ms`,
     );
+  }
+
+  /** svn checkout|update，撞工作副本残锁（E155037/E155004：上次操作被中断/被杀留下）时
+   *  svn cleanup 后重试一次自愈。重试仍失败则原样上抛（交 BullMQ 重试），不反复 cleanup 轰炸。 */
+  private async runSvnOp(
+    op: 'update' | 'checkout',
+    project: ProjectEntity,
+    workdir: string,
+    auth: SvnAuth | undefined,
+  ): Promise<void> {
+    const attempt = () =>
+      op === 'update' ? this.svn.update(workdir, auth) : this.svn.checkout(project.svnUrl, workdir, auth);
+    try {
+      await attempt();
+    } catch (err) {
+      if (!(err instanceof SvnError) || err.kind !== 'locked') throw err;
+      logWarn('worker', `项目 ${project.id}（${project.slug}）工作副本被锁，svn cleanup 后重试一次：${err.message}`);
+      await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'wc-cleanup', op, message: err.message.slice(0, 200) });
+      await this.svn.cleanup(workdir);
+      await attempt();
+    }
   }
 
   /** api 加密的凭据 blob（mTLS 起单三元组收敛全部 5 字段）→ worker 解密组装 SvnAuth；匿名项目返回 undefined */

@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
 import {
   HOOK_WAKE_KEY_PREFIX,
+  SVN_PROJECT_LOCK_KEY,
   SVN_TIMEOUT_MS,
   impactJobId,
   loadPlatformConfig,
@@ -18,6 +19,7 @@ import {
 import type { SvnClient } from '@kb/svn-client';
 import { limitProjects } from './cursor';
 import { writeAudit } from '../sync/audit';
+import type { SyncRunOptions } from '../sync/svn-sync.processor';
 
 /**
  * 提交监听的编排层：把 T3 的调度（何时扫）与 change 2 的同步管道（怎么扫）串起来。
@@ -39,8 +41,9 @@ export interface WatchRoundResult {
 /** watch 队列载荷（与 T3 调度器的 WatchQueue 同型，两处必须是同一条队列） */
 export type WatchQueue = Queue<WatchJobData | WatchScanJobData>;
 
-/** pg_advisory_lock 的两参命名空间键，同 change 内固定；换值等于放弃跨进程互斥 */
-export const DEFAULT_WATCH_LOCK_KEY = 4711;
+/** pg_advisory_lock 的两参命名空间键：与队列路径（svn-sync.processor）共用同一把锁
+ *  （单一定义在 shared 的 SVN_PROJECT_LOCK_KEY）——两处各自硬编码必然漂移，漂移即失去互斥。 */
+export const DEFAULT_WATCH_LOCK_KEY = SVN_PROJECT_LOCK_KEY;
 
 /**
  * 单项目一轮的**租约时长**：与 watch worker 的 `lockDuration` 同源（同一常量，避免两处漂移）。
@@ -73,8 +76,9 @@ export interface WakeRedis {
 
 /** 同步管道的最小契约：生产传 SvnSyncProcessor 实例 */
 export interface WatchSyncRunner {
-  /** 第二个参数显式声明游标归属——watch 是 last_synced_rev 的唯一所有者（见 SvnSyncProcessor.SyncRunOptions） */
-  process(job: Job<SvnSyncJobData>, opts?: { advanceCursor?: boolean }): Promise<void>;
+  /** 第二个参数显式声明游标归属与执行权归属——watch 是 last_synced_rev 的唯一所有者，
+   *  且锁已在 runProjectWatch 持有（见 SvnSyncProcessor.SyncRunOptions） */
+  process(job: Job<SvnSyncJobData>, opts?: SyncRunOptions): Promise<void>;
 }
 
 /**
@@ -292,12 +296,14 @@ export class WatchProcessor {
   private async runLocked(projectId: number, before: number | null): Promise<WatchRoundResult> {
     // ③④ svn update|checkout → 增量索引 → commits upsert → last_synced_rev 推进
     //    显式声明 advanceCursor=true：本路径是游标的唯一所有者，下面第⑤步读回的 after 才是「本批新增」的右端点。
+    //    holdsProjectLock=true：本方法只在 runProjectWatch 拿到咨询锁之后执行，管道不得再自抢锁
+    //    （同进程另一条连接 pg_try 同一把锁必失败，持锁者会被自己跳过）。
     await this.sync.process(
       {
         data: { projectId, mode: 'auto' },
         id: watchJobId(projectId),
       } as unknown as Job<SvnSyncJobData>,
-      { advanceCursor: true },
+      { advanceCursor: true, holdsProjectLock: true },
     );
 
     // ⑤ 游标只有管道这一个写者，必须回库重读，不能用内存里的旧值推断

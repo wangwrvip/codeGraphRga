@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SVN_TIMEOUT_MS } from '@kb/shared';
+import { SVN_CHECKOUT_TIMEOUT_MS, SVN_TIMEOUT_MS } from '@kb/shared';
 import { BASE_SVN_FLAGS, buildAuthArgs } from './args';
 import { SvnError, classifySvnError } from './errors';
 import { parseSvnLogXml } from './log-xml';
@@ -20,13 +20,23 @@ export class SvnClient {
     return { url: line?.slice(4).trim() ?? url, revision: Number(revLine?.split(':')[1] ?? 0) };
   }
 
+  /** checkout 独立吃 2h 上限（SVN_CHECKOUT_TIMEOUT_MS）：大仓库全量检出跑几十分钟是常态，
+   *  共用常规命令的 600s 会在中途 SIGKILL、工作副本必留残锁（E155037），首同步再也起不来。 */
   async checkout(url: string, dir: string, auth?: SvnAuth): Promise<void> {
-    await this.run(['checkout', url, dir, ...buildAuthArgs(auth), ...BASE_SVN_FLAGS], auth);
+    await this.run(['checkout', url, dir, ...buildAuthArgs(auth), ...BASE_SVN_FLAGS], auth, {
+      timeoutMs: SVN_CHECKOUT_TIMEOUT_MS,
+    });
   }
 
   async update(dir: string, auth?: SvnAuth): Promise<{ output: string }> {
     const { stdout } = await this.run(['update', dir, ...buildAuthArgs(auth), ...BASE_SVN_FLAGS], auth);
     return { output: stdout };
+  }
+
+  /** 工作副本维护命令：清残锁（E155037/E155004 的自愈手段，products/ 数据区允许的两个
+   *  工作副本维护操作之一）。纯本地操作，不带凭据也不触网。 */
+  async cleanup(dir: string): Promise<void> {
+    await this.run(['cleanup', dir, ...BASE_SVN_FLAGS]);
   }
 
   async log(url: string, opts: SvnLogOptions = {}, auth?: SvnAuth): Promise<SvnLogEntry[]> {
@@ -64,12 +74,16 @@ export class SvnClient {
    * - `ssl-client-cert-file` / `ssl-client-cert-password`：mTLS 客户端证书（PKCS#12）及其密码，
    *   four-faith 内网 SVN 这类「服务器也验客户端」的部署必需。
    */
-  private run(args: string[], auth?: SvnAuth): Promise<{ stdout: string; stderr: string }>;
-  private run(args: string[], auth: SvnAuth | undefined, opts: { binaryStdout: true }): Promise<{ stdout: Buffer; stderr: string }>;
+  private run(args: string[], auth?: SvnAuth, opts?: { timeoutMs?: number }): Promise<{ stdout: string; stderr: string }>;
+  private run(
+    args: string[],
+    auth: SvnAuth | undefined,
+    opts: { binaryStdout: true; timeoutMs?: number },
+  ): Promise<{ stdout: Buffer; stderr: string }>;
   private async run(
     args: string[],
     auth?: SvnAuth,
-    opts?: { binaryStdout?: boolean },
+    opts?: { binaryStdout?: boolean; timeoutMs?: number },
   ): Promise<{ stdout: string | Buffer; stderr: string }> {
     let certDir: string | null = null;
     const finalArgs = [...args];
@@ -91,14 +105,18 @@ export class SvnClient {
       }
     }
     try {
-      return await this.spawnSvn(finalArgs, opts?.binaryStdout === true);
+      return await this.spawnSvn(finalArgs, opts?.binaryStdout === true, opts?.timeoutMs);
     } finally {
       if (certDir) await rm(certDir, { recursive: true, force: true });
     }
   }
 
-  private spawnSvn(args: string[], binaryStdout = false): Promise<{ stdout: string | Buffer; stderr: string }> {
-    const timeoutMs = this.opts.timeoutMs ?? SVN_TIMEOUT_MS;
+  private spawnSvn(
+    args: string[],
+    binaryStdout = false,
+    timeoutMsOverride?: number,
+  ): Promise<{ stdout: string | Buffer; stderr: string }> {
+    const timeoutMs = timeoutMsOverride ?? this.opts.timeoutMs ?? SVN_TIMEOUT_MS;
     // I-2：argv 中两处明文凭据在命令串中脱敏——`--password` 的值、`--config-option` 值里的
     // `ssl-client-cert-password=` 段（mTLS 追加）。宿主 svn 1.9.3 无 --password-from-stdin，
     // argv 传递为既有约束，但错误对象/日志绝不能再携带明文——此处构造的 cmd 是

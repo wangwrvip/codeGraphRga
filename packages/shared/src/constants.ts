@@ -1,5 +1,11 @@
 export const QUEUE_SVN_SYNC = 'svn-sync';
 export const SVN_TIMEOUT_MS = 600_000;
+/** checkout 全量检出的独立超时：大仓库跑几十分钟是常态（fg100 首同步实测 >10 分钟），
+ *  与常规命令共吃 SVN_TIMEOUT_MS(600s) 会在中途 SIGKILL、工作副本必留残锁（E155037）。 */
+export const SVN_CHECKOUT_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+/** 同步执行权 pg 咨询锁的命名空间键（第一参数）：watch 路径（watch.processor）与队列路径
+ *  （svn-sync.processor）必须同键才互得住——两处各自硬编码必然漂移，漂移即失去互斥。 */
+export const SVN_PROJECT_LOCK_KEY = 4711;
 export const SVN_RETRY_ATTEMPTS = 3;
 export const SVN_BACKOFF_DELAY_MS = 5_000;
 export const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
