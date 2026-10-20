@@ -30,6 +30,20 @@
   </div>
 </template>
 
+<script lang="ts">
+/** 树节点数据（节点类型即 el-tree 的 data；导出供浏览页定位返回值消费） */
+export interface TreeNode { name: string; path: string; leaf: boolean; size?: number }
+
+/**
+ * 项目相对路径规范化（全链路唯一坐标系）：去掉首尾斜杠、丢弃空段。
+ * 路由参数（可能带尾斜杠/双斜杠）、树节点 node-key、目录条目 path 一律用它，
+ * 保证 getNode / data-key 匹配与 /tree、/file 的 path 参数同形。
+ */
+export function normalizeProjectPath(raw: string): string {
+  return raw.split('/').filter(Boolean).join('/');
+}
+</script>
+
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -40,15 +54,16 @@ import TreeIcon from './TreeIcon.vue';
  * 项目文件树（懒加载 el-tree）：文件浏览页左侧与项目详情页共用的「左侧文件列表」。
  * 抽自 BrowseView（原树内联在页面里，详情页复用不了）；项目定位一律由 props 给齐，
  * 组件自己不查 /projects 列表。
+ *
+ * DOM 假设基于 element-plus 2.14.x（model Node 无 $el、data-key 落在 .el-tree-node、
+ * collapse-transition 动画期间用 inline max-height）；升级 element-plus 时必须复核
+ * locate 的滚动实现（findRow / rowContentEl / hasRunningExpandTransition）。
  */
 const props = defineProps<{
   projectId: number;
   productSlug: string;
   projectSlug: string;
 }>();
-
-/** 树节点数据（节点类型即 el-tree 的 data；导出供浏览页定位返回值消费） */
-export interface TreeNode { name: string; path: string; leaf: boolean; size?: number }
 
 /** el-tree 节点实例的最小结构（不引 Element Plus 内部类型）：懒加载展开需要 loaded/expand。
  *  注意 element-plus 2.14.5 的 model Node 没有 $el（DOM 行要按 data-key 另查）。 */
@@ -79,12 +94,18 @@ function filterNode(kw: string, data: TreeNode): boolean {
 
 /** el-tree 懒加载：level 0 = 根层；目录在前由后端保证 */
 async function loadNode(node: { level: number; data?: TreeNode }, resolve: (children: TreeNode[]) => void): Promise<void> {
-  const parent = node.level === 0 ? '' : node.data!.path;
-  const r = await api.get<TreeResp>(`/projects/${props.projectId}/tree`, { params: { path: parent } });
-  resolve([
-    ...r.data.dirs.map((d): TreeNode => ({ name: d, path: parent ? `${parent}/${d}` : d, leaf: false })),
-    ...r.data.files.map((f): TreeNode => ({ name: f.name, path: parent ? `${parent}/${f.name}` : f.name, leaf: true, size: f.size })),
-  ]);
+  const parent = node.level === 0 ? '' : normalizeProjectPath(node.data!.path);
+  try {
+    const r = await api.get<TreeResp>(`/projects/${props.projectId}/tree`, { params: { path: parent } });
+    resolve([
+      ...r.data.dirs.map((d): TreeNode => ({ name: d, path: normalizeProjectPath(parent ? `${parent}/${d}` : d), leaf: false })),
+      ...r.data.files.map((f): TreeNode => ({ name: f.name, path: normalizeProjectPath(parent ? `${parent}/${f.name}` : f.name), leaf: true, size: f.size })),
+    ]);
+  } catch {
+    // 请求失败按空目录收口：节点不再永久 loading，也不会留下 unhandled rejection
+    // （el-tree 的 loadData 只消费 resolve 回调，async 函数抛出的 rejection 没人接）
+    resolve([]);
+  }
 }
 
 /** 行点击 → /browse/<product>/<project>/<path>：文件与目录都导航（目录由浏览页分流到目录视图，
@@ -93,18 +114,35 @@ function onNodeClick(data: TreeNode): void {
   void router.push({ path: `/browse/${props.productSlug}/${props.projectSlug}/${data.path}` });
 }
 
+/** 定位等待的采样间隔（毫秒）：比一帧（16ms）粗，能分辨「还在长」与「不再变化」 */
+const POLL_INTERVAL_MS = 50;
+
+/** 睡眠助手：所有有界等待统一走它（不阻塞事件循环） */
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
 /**
- * 等待根层出现目标节点：首轮 nextTick 后检查，未出现再约 10 次 × 50ms 短重试
- * （根层 /tree 请求在飞时 locate 会被路由 watch 早于数据到达调用）。异常一律按未命中。
+ * 根层等待预算（毫秒）：根层 /tree 请求随树挂载才发出，冷启动/慢后端远超原先的 ~450ms；
+ * 预算与其它等待同量级（有界），超时按未命中处理（locate 绝不挂起）。
  */
-async function waitForNode(key: string): Promise<boolean> {
+const ROOT_NODE_TIMEOUT_MS = 2500;
+
+/**
+ * 等待根层出现目标节点（有界）：首轮 nextTick 后检查，之后每 50ms 重试到预算用尽；
+ * isStale 为真（已有更新的 locate 入口）时立即结束，不再为过期定位空转。
+ * 异常一律按未命中。
+ */
+async function waitForNode(key: string, isStale: () => boolean): Promise<boolean> {
   try {
     await nextTick();
-    for (let attempt = 0; attempt < 10; attempt++) {
-      if (attempt > 0) await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    const deadline = Date.now() + ROOT_NODE_TIMEOUT_MS;
+    for (;;) {
+      if (isStale()) return false;
       if (treeRef.value?.getNode(key)) return true;
+      if (Date.now() >= deadline) return false;
+      await sleep(POLL_INTERVAL_MS);
     }
-    return false;
   } catch {
     return false;
   }
@@ -118,15 +156,8 @@ const ROW_RENDER_TIMEOUT_MS = 1000;
 
 /**
  * 展开动画稳定等待的上限（毫秒）：el-collapse-transition 动画 .3s，超时按现状继续（不挂起）。
- * 采样间隔（毫秒）比一帧（16ms）粗，能分辨「还在长」与「不再变化」。
  */
 const TREE_SETTLE_TIMEOUT_MS = 3000;
-const POLL_INTERVAL_MS = 50;
-
-/** 睡眠助手：所有有界等待统一走它（不阻塞事件循环） */
-function sleep(ms: number): Promise<void> {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
-}
 
 /**
  * 等待节点展开完成：expand 回调可能永不触发（/tree 请求失败或节点已在 loading），
@@ -266,19 +297,30 @@ function scrollRowIntoView(rowEl: HTMLElement, scrollEl: HTMLElement | null): vo
 }
 
 /**
+ * 定位序号：每次 locate 入口自增；每个 await 之后检查 mySeq === locateSeq，
+ * 过期定位立即返回 null，不再 setCurrentKey / 滚动 / 继续展开（快速切换路径时
+ * 后完成的旧定位不会覆盖新路由的高亮与视野）。
+ */
+let locateSeq = 0;
+
+/**
  * 按项目相对路径定位树节点（懒加载下逐级展开父目录，再选中并滚入视野）。
  * 直达深层文件（/browse/:slugs/*path、History 跳转）时由浏览页调用；任何失败都返回
- * null，不向调用方抛出。返回节点数据供调用方按 leaf 做文件/目录分流。
+ * null，不向调用方抛出。路径先规范化（去首尾斜杠/空段）再与 node-key 对齐。
+ * 返回节点数据供调用方按 leaf 做文件/目录分流。
  */
 async function locate(path: string): Promise<TreeNode | null> {
+  const mySeq = ++locateSeq;
   try {
-    if (!path) return null;
+    const canonical = normalizeProjectPath(path);
+    if (!canonical) return null;
     // 过滤会把不匹配节点 display:none 隐藏，定位前先清空（空串不触发 watch 也无需）
     filterKw.value = '';
-    const segments = path.split('/').filter(Boolean);
+    const segments = canonical.split('/');
     if (!segments.length) return null;
-    // 根层节点要等 /tree 根请求回来
-    if (!(await waitForNode(segments[0]))) return null;
+    // 根层节点要等 /tree 根请求回来（有界；过期定位提前结束）
+    if (!(await waitForNode(segments[0], () => mySeq !== locateSeq))) return null;
+    if (mySeq !== locateSeq) return null;
     // 逐级展开目标之前的所有父目录（前缀累积；未加载的等展开回调，已加载的直接展开）
     for (let i = 1; i < segments.length; i++) {
       const prefix = segments.slice(0, i).join('/');
@@ -286,33 +328,41 @@ async function locate(path: string): Promise<TreeNode | null> {
       if (!node) return null;
       if (!node.loaded) {
         await waitForExpand(node);
+        if (mySeq !== locateSeq) return null;
       } else if (!node.expanded) {
         node.expand();
       }
     }
-    const target = treeRef.value?.getNode(path);
+    if (mySeq !== locateSeq) return null;
+    const target = treeRef.value?.getNode(canonical);
     if (!target) return null;
     // 目标本身是目录时也展开（Task 3 按 leaf 分流到目录视图）
     if (!target.data.leaf && !target.expanded) {
       if (!target.loaded) {
         await waitForExpand(target);
+        if (mySeq !== locateSeq) return null;
       } else {
         target.expand();
       }
     }
-    treeRef.value?.setCurrentKey(path);
+    if (mySeq !== locateSeq) return null;
+    treeRef.value?.setCurrentKey(canonical);
     // 懒加载 Node 实例没有 $el：等本轮 DOM 更新后按 data-key（= node-key 路径）找行
     await nextTick();
+    if (mySeq !== locateSeq) return null;
     const rootEl = treeRef.value?.$el;
     if (!rootEl) return target.data;
     // 行还没挂上（展开动画/重渲染未完成）时再等一小段（有界），仍找不到就按「未渲染」处理
-    if (!(await waitForRowRendered(rootEl, path))) return target.data;
+    const rendered = await waitForRowRendered(rootEl, canonical);
+    if (mySeq !== locateSeq) return null;
+    if (!rendered) return target.data;
     // 等展开动画结束、树层高度稳定后再滚：动画期间容器可滚动高度还没长出来，
     // 此时滚会被钳到 0（深层文件行停在容器外，见 fix(web) 文件树定位等树层展开稳定后再滚动）
     const scrollEl = rootEl.closest<HTMLElement>('.tree-scroll');
-    if (scrollEl) await waitForTreeSettled(rootEl, scrollEl, path);
+    if (scrollEl) await waitForTreeSettled(rootEl, scrollEl, canonical);
+    if (mySeq !== locateSeq) return null;
     // 动画期间 Vue 可能重挂行节点，滚动前再取一次当前行
-    const rowEl = findRow(rootEl, path);
+    const rowEl = findRow(rootEl, canonical);
     if (rowEl) scrollRowIntoView(rowEl, scrollEl);
     return target.data;
   } catch {
