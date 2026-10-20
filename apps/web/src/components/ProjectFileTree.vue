@@ -2,26 +2,29 @@
   <div class="pft">
     <el-input v-model="filterKw" size="small" placeholder="过滤已加载节点" clearable class="filter" />
     <!-- 懒加载树（fgv100 有 1.5 万文件，必须按目录逐层拉 /tree，不能一次全量）；
-         目录行 el-tree 自带展开/收起，文件行点击由父路由接管（onNodeClick push /browse） -->
-    <el-tree
-      ref="treeRef"
-      class="tree"
-      lazy
-      :load="loadNode"
-      :props="{ label: 'name', isLeaf: 'leaf' }"
-      node-key="path"
-      highlight-current
-      :filter-node-method="filterNode"
-      @node-click="onNodeClick"
-    >
-      <!-- 行首图标（GitHub 文件列表同款：蓝色文件夹 / 灰色文档），与另两处自绘树共用 TreeIcon -->
-      <template #default="{ data }">
-        <span class="node-label">
-          <TreeIcon :kind="data.leaf ? 'file' : 'dir'" />
-          <span>{{ data.name }}</span>
-        </span>
-      </template>
-    </el-tree>
+         目录行 el-tree 自带展开/收起，文件行点击由父路由接管（onNodeClick push /browse）。
+         滚动容器只包树不包过滤框：限高放在组件内，页面层不再叠第二层滚动 -->
+    <div class="tree-scroll">
+      <el-tree
+        ref="treeRef"
+        class="tree"
+        lazy
+        :load="loadNode"
+        :props="{ label: 'name', isLeaf: 'leaf' }"
+        node-key="path"
+        highlight-current
+        :filter-node-method="filterNode"
+        @node-click="onNodeClick"
+      >
+        <!-- 行首图标（GitHub 文件列表同款：蓝色文件夹 / 灰色文档），与另两处自绘树共用 TreeIcon -->
+        <template #default="{ data }">
+          <span class="node-label">
+            <TreeIcon :kind="data.leaf ? 'file' : 'dir'" />
+            <span>{{ data.name }}</span>
+          </span>
+        </template>
+      </el-tree>
+    </div>
   </div>
 </template>
 
@@ -75,5 +78,7 @@ function onNodeClick(data: TreeNode): void {
 <style scoped>
 .pft { min-width: 0; }
 .filter { margin-bottom: var(--kb-space-1); }
+/* 树自身限高内滚（与 .pane / DiffViewer 同口径 70vh）：目录展开只滚这一层，页面高度不随树增长 */
+.tree-scroll { max-height: 70vh; overflow-y: auto; }
 .node-label { display: inline-flex; align-items: center; gap: 6px; }
 </style>

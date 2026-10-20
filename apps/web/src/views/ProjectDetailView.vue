@@ -562,8 +562,9 @@ onUnmounted(() => clearInterval(timer));
 .ai-settings .loc { color: var(--kb-text-tertiary); font-size: 12px; }
 .ai-settings-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ai-settings-hint { margin-top: 6px; }
-/* 文件树接在 latest 行下面，圆角与横条拼成一块（GitHub 文件列表区同款视觉） */
-.tree-box { border: 1px solid var(--kb-border); border-radius: 0 0 var(--kb-radius-lg) var(--kb-radius-lg); padding: 8px; max-height: 72vh; overflow: auto; }
+/* 文件树接在 latest 行下面，圆角与横条拼成一块（GitHub 文件列表区同款视觉）；
+   限高内滚已收敛到 ProjectFileTree 的 .tree-scroll，这里只负责边框/内边距/圆角 */
+.tree-box { border: 1px solid var(--kb-border); border-radius: 0 0 var(--kb-radius-lg) var(--kb-radius-lg); padding: 8px; }
 /* 窄屏：右栏折到下面，避免横向滚动 */
 @media (max-width: 1100px) {
   .repo-layout { flex-direction: column; }

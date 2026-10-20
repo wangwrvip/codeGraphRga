@@ -99,6 +99,8 @@ describe('项目详情页 GitHub 化接线', () => {
 describe('文本展示面限高内滚', () => {
   const diffSrc = readFileSync(join(__dirname, '..', 'components', 'DiffViewer.vue'), 'utf8');
   const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
+  const treeSrc = readFileSync(join(__dirname, '..', 'components', 'ProjectFileTree.vue'), 'utf8');
+  const detailSrc = readFileSync(join(__dirname, 'ProjectDetailView.vue'), 'utf8');
 
   it('DiffViewer（评审面板/历史 diff 页共用）限高 70vh 内滚，滚动中文件头 sticky 可见', () => {
     expect(diffSrc).toMatch(/\.diff \{[^}]*max-height: 70vh;[^}]*overflow-y: auto/s);
@@ -113,6 +115,20 @@ describe('文本展示面限高内滚', () => {
   it('浏览页文件内容（.pane）限高 70vh 内滚，文件头 sticky（#L 锚点滚动照常工作）', () => {
     expect(browseSrc).toMatch(/\.pane \{[^}]*max-height: 70vh;[^}]*overflow-y: auto/s);
     expect(browseSrc).toMatch(/\.file-head \{[^}]*position: sticky; top: 0/s);
+  });
+
+  it('共享文件树自带 70vh 内滚容器（只包树不包过滤框），页面层不再叠第二层滚动', () => {
+    // 组件滚动契约：.pft > .filter + .tree-scroll > .tree（Task 5 的定位/展开依赖这两个选择器）
+    expect(treeSrc).toMatch(/<div class="tree-scroll">\s*<el-tree/s);
+    const scrollRule = treeSrc.match(/\.tree-scroll \{[^}]*\}/s)?.[0] ?? '';
+    expect(scrollRule).toContain('max-height: 70vh;');
+    expect(scrollRule).toContain('overflow-y: auto;');
+    // 详情页 .tree-box 只负责边框/内边距/圆角；max-height/overflow 全交给组件内滚动（双层滚动会互相打架）
+    const treeBoxRule = detailSrc.match(/\.tree-box \{[^}]*\}/s)?.[0] ?? '';
+    expect(treeBoxRule).toMatch(/border:/);
+    expect(treeBoxRule).toMatch(/border-radius:/);
+    expect(treeBoxRule).toMatch(/padding:/);
+    expect(treeBoxRule).not.toMatch(/max-height|overflow/);
   });
 });
 
