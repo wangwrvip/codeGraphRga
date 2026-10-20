@@ -3,6 +3,9 @@
 ambient_resume: true
 # Classic 工作流配置，不会改变 Native 的状态或行为。
 classic:
+  # Classic 产物布局；默认使用 docs，update 检测到根目录 legacy 产物时予以保留。
+  # 可选值：legacy | docs
+  artifact_layout: legacy
   # Classic 工作流文档使用的产物语言。
   # 可选值：en | zh-CN
   language: zh-CN
