@@ -255,32 +255,32 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
   - `gotoDir(prefix: string): void`
   - 面包屑 DOM：非末段 `a.crumb` 调用 `gotoDir(s.path)`；末段 `b.crumb-current` 调用 `treeRef?.locate(s.path)`；段间 `span.crumb-sep`。
 
-- [ ] **Step 1: 替换旧断言并补分段断言（失败）**
+- [x] **Step 1: 替换旧断言并补分段断言（失败）**
 
   在 `project-browse-wiring.spec.ts` 删除「文件头显示文件路径本身」用例中的 `<b>{{ routePath() }}</b>` 整串断言，改为：`browseSrc` 匹配 `routePath().split('/').filter(Boolean)`、`pathSegments`、`function gotoDir`、`v-for="(s, i) in pathSegments"`、`@click="gotoDir(s.path)"`、末段 `treeRef?.locate(s.path)`；继续断言不存在裸 `{{ routePath }}`（不调用函数）。
 
   验证：`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`，预期旧断言已删除、新断言失败。
 
-- [ ] **Step 2: 实现路径分段与目录跳转**
+- [x] **Step 2: 实现路径分段与目录跳转**
 
   在 `BrowseView.vue` 增加 `computed` 导入（若尚未导入）与 `pathSegments`：对 `routePath().split('/').filter(Boolean)` 逐段映射 `{ name, path: parts.slice(0, i + 1).join('/'), last: i === parts.length - 1 }`。新增 `gotoDir(prefix)`：`void router.push({ path: \`/browse/${productSlug()}/${projectSlug()}/${prefix}\` })`。根级文件只有一段，`last` 为真，不产生空目录链接。
 
   验证：`grep -n "pathSegments\|function gotoDir\|split('/')" apps/web/src/views/BrowseView.vue` 命中；`pnpm --filter @kb/web build` 通过。
 
-- [ ] **Step 3: 替换文件头路径渲染**
+- [x] **Step 3: 替换文件头路径渲染**
 
   将 `.file-head` 里的整串 `<b>{{ routePath() }}</b>` 替换为 `v-for="(s, i) in pathSegments"`：`i > 0` 渲染 `/` 分隔符；非末段渲染可点击目录链接并调用 `gotoDir(s.path)`；末段渲染当前段并调用 `treeRef?.locate(s.path)`（只定位，不改路由）。保留 `.file-head` 的 `position: sticky; top: 0`、`History` 按钮、`spacer`、目录项数/文件元信息布局。新增样式：链接色 `var(--kb-link)`、分隔符用 `var(--kb-text-tertiary)`，末段可点击光标。
 
   验证：`grep -n "crumb\|pathSegments\|gotoDir\|treeRef?.locate" apps/web/src/views/BrowseView.vue` 命中；`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts` 通过 Step 1 新增断言。
 
-- [ ] **Step 4: 运行本任务验证**
+- [x] **Step 4: 运行本任务验证**
 
   验证：
   - `pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`
   - `pnpm test:unit`
   - `pnpm --filter @kb/web build`
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
   ```bash
   git add apps/web/src/views/BrowseView.vue apps/web/src/views/project-browse-wiring.spec.ts

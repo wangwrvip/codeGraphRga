@@ -20,9 +20,9 @@
 
 ## 4. 文件头路径面包屑
 
-- [ ] 4.1 `BrowseView.vue` 新增路径分段计算（`routePath().split('/').filter(Boolean)`），每段维护累积前缀
-- [ ] 4.2 `file-head` 按段渲染：目录段可点击并 `router.push` 到该目录的 `/browse` 路径；最后一段点击只定位当前节点
-- [ ] 4.3 根级文件只有文件名一段，不渲染空目录链接；面包屑样式与 sticky 文件头、History 按钮布局兼容
+- [x] 4.1 `BrowseView.vue` 新增路径分段计算（`routePath().split('/').filter(Boolean)`），每段维护累积前缀
+- [x] 4.2 `file-head` 按段渲染：目录段可点击并 `router.push` 到该目录的 `/browse` 路径；最后一段点击只定位当前节点
+- [x] 4.3 根级文件只有文件名一段，不渲染空目录链接；面包屑样式与 sticky 文件头、History 按钮布局兼容
 
 ## 5. 测试与验证
 
