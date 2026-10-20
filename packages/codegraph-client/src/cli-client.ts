@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { killTree } from './kill-tree';
 import type { CodegraphClient, CodegraphIndexOptions, CodegraphStatusResult } from './types';
 
 const DEFAULT_TIMEOUT_MS = 30 * 60_000; // 索引是长任务，给足时间（FGV100 实测 <30 分钟）
@@ -32,10 +33,15 @@ export class CliCodegraphClient implements CodegraphClient {
 
   private run(args: string[], timeoutMs: number): Promise<string> {
     return new Promise((resolve, reject) => {
-      const child = spawn(this.binary, args, { env: { ...process.env, LC_ALL: 'C.UTF-8' } });
+      // detached：让 codegraph 成为独立进程组组长。`/usr/local/bin/codegraph` 是 JS shim，真身是
+      // 它 fork 出的平台二进制；只杀 shim 会让真身被 init 收养、继续占 I/O。按负 pid 杀整组。
+      const child = spawn(this.binary, args, {
+        env: { ...process.env, LC_ALL: 'C.UTF-8' },
+        detached: true,
+      });
       let stdout = '';
       let stderr = '';
-      const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`codegraph 超时：${args.join(' ')}`)); }, timeoutMs);
+      const timer = setTimeout(() => { killTree(child); reject(new Error(`codegraph 超时：${args.join(' ')}`)); }, timeoutMs);
       child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()));
       child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
       child.on('error', (e) => { clearTimeout(timer); reject(e); });

@@ -18,12 +18,26 @@ function ok(stdout: string): ChildProcess {
   return p;
 }
 
+/** 永不退出的子进程（模拟超时现场）：带 pid 与可断言的 kill。 */
+function hang(pid: number): ChildProcess & { kill: ReturnType<typeof vi.fn> } {
+  const p = new EventEmitter() as unknown as ChildProcess & { kill: ReturnType<typeof vi.fn> };
+  (p as unknown as { pid: number }).pid = pid;
+  (p as unknown as { stdout: EventEmitter }).stdout = new EventEmitter();
+  (p as unknown as { stderr: EventEmitter }).stderr = new EventEmitter();
+  (p as unknown as { kill: ReturnType<typeof vi.fn> }).kill = vi.fn();
+  return p;
+}
+
 // 以下 stdout 为 2026-09-17 FGV100 实测样本（缩节）
 const QUERY_JSON = JSON.stringify([{ node: { id: 'function:x', kind: 'function', name: 'picStore_DISK', qualifiedName: 'picStore_DISK', filePath: 'libStore/StorePicMgr.c', language: 'c', startLine: 513, endLine: 577 }, score: 127.7 }]);
 const CALLERS_JSON = JSON.stringify({ symbol: 'picStore_DISK', callers: [{ name: 'picStoreFromFile', kind: 'function', filePath: 'libStore/StorePicMgr.c', startLine: 583 }] });
 
 describe('CodegraphQueryClient：只读查询面（spawn 每查询）', () => {
-  afterEach(() => spawnMock.mockReset());
+  afterEach(() => {
+    spawnMock.mockReset();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   it('query：命令组装（--json 前置、-- 分隔、limit/kind）', async () => {
     spawnMock.mockImplementation(() => ok(QUERY_JSON));
@@ -48,6 +62,22 @@ describe('CodegraphQueryClient：只读查询面（spawn 每查询）', () => {
     const out = await new CodegraphQueryClient().callees('/dir', 'a');
     expect(spawnMock.mock.calls[1][1][0]).toBe('callees');
     expect(out[0].name).toBe('b');
+  });
+
+  it('超时：detached 起独立进程组，并杀整组（-pid），不留平台二进制孤儿', async () => {
+    // 查询走同一套 shim → 平台二进制进程链；只杀 shim 时真身被 init 收养继续吃 I/O，
+    // impact 超时每次泄漏一个孤儿（fg100 实测）。必须按进程组杀。
+    vi.useFakeTimers();
+    const groupKill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const child = hang(5151);
+    spawnMock.mockImplementation(() => child);
+    const p = new CodegraphQueryClient().query('/dir', 'x');
+    const failure = expect(p).rejects.toThrow(/超时/);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await failure;
+    expect(spawnMock.mock.calls[0][2]).toMatchObject({ detached: true });
+    expect(groupKill).toHaveBeenCalledWith(-5151, 'SIGKILL');
+    expect(child.kill).not.toHaveBeenCalled();
   });
 
   it('非零退出 → reject 且带 stderr 片段', async () => {
@@ -88,7 +118,11 @@ const IMPACT_JSON = JSON.stringify({
 });
 
 describe('CodegraphQueryClient.impact：影响半径（impact，不是 affected）', () => {
-  afterEach(() => spawnMock.mockReset());
+  afterEach(() => {
+    spawnMock.mockReset();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   it('命令组装：impact --json -p dir -d depth -- 符号；并丢弃首项（被查询符号自身）', async () => {
     spawnMock.mockImplementation(() => ok(IMPACT_JSON));

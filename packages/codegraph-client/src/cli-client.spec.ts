@@ -18,8 +18,22 @@ function ok(stdout: string): ChildProcess {
   return p;
 }
 
+/** 永不退出的子进程（模拟超时现场）：带 pid 与可断言的 kill。 */
+function hang(pid: number): ChildProcess & { kill: ReturnType<typeof vi.fn> } {
+  const p = new EventEmitter() as unknown as ChildProcess & { kill: ReturnType<typeof vi.fn> };
+  (p as unknown as { pid: number }).pid = pid;
+  (p as unknown as { stdout: EventEmitter }).stdout = new EventEmitter();
+  (p as unknown as { stderr: EventEmitter }).stderr = new EventEmitter();
+  (p as unknown as { kill: ReturnType<typeof vi.fn> }).kill = vi.fn();
+  return p;
+}
+
 describe('CliCodegraphClient', () => {
-  afterEach(() => spawnMock.mockReset());
+  afterEach(() => {
+    spawnMock.mockReset();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   it('indexAll：调用 codegraph index <dir>（force 时加 -f）', async () => {
     spawnMock.mockImplementation(() => ok('done'));
@@ -28,6 +42,23 @@ describe('CliCodegraphClient', () => {
     expect(spawnMock.mock.calls[0][1]).toEqual(['index', '/repo/products/surveillance/fgv100']);
     await c.indexAll('/x', { force: true });
     expect(spawnMock.mock.calls[1][1]).toEqual(['index', '-f', '/x']);
+  });
+
+  it('超时：detached 起独立进程组，并杀整组（-pid），不留平台二进制孤儿', async () => {
+    // `/usr/local/bin/codegraph` 是 JS shim，真身是它 fork 的平台二进制。只杀 shim 会让真身
+    // 被 init 收养继续吃 I/O（fg100 实测：三个孤儿占全盘读 41%，队列深度≈16）。因此必须
+    // detached 起独立进程组，超时时按负 pid 杀整组。
+    vi.useFakeTimers();
+    const groupKill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const child = hang(4242);
+    spawnMock.mockImplementation(() => child);
+    const p = new CliCodegraphClient('codegraph').indexAll('/repo/x');
+    const failure = expect(p).rejects.toThrow(/超时/);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await failure;
+    expect(spawnMock.mock.calls[0][2]).toMatchObject({ detached: true });
+    expect(groupKill).toHaveBeenCalledWith(-4242, 'SIGKILL');
+    expect(child.kill).not.toHaveBeenCalled();
   });
 
   it('init：调用 codegraph init <dir>', async () => {

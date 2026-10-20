@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { killTree } from './kill-tree';
 
 /** 只读查询面（design doc 第 1 节）：与 CliCodegraphClient 同 spawn 模式，但每查询一个子进程、60s 超时。
  *  命令映射为 change 1 实测：query/callers/callees + --json（--json 前置、位置参数前加 --，防搜索词以 - 开头）。 */
@@ -64,12 +65,17 @@ export class CodegraphQueryClient {
     return refs[0]?.name === symbol ? refs.slice(1) : refs;
   }
 
-  /** 与 cli-client.ts 的 run 同构（spawn 每查询 / 60s SIGKILL / 非零 reject） */
+  /** 与 cli-client.ts 的 run 同构（spawn 每查询 / 60s 杀进程组 / 非零 reject） */
   private run(args: string[]): Promise<string> {
     return new Promise((resolve, reject) => {
-      const child = spawn(this.binary, args, { env: { ...process.env, LC_ALL: 'C.UTF-8' } });
+      // detached：同 cli-client——超时只杀 npm shim 会把平台二进制留成孤儿（fg100 每次 impact
+      // 超时漏一个，持续吃 I/O），故按独立进程组起、超时按负 pid 杀整组。
+      const child = spawn(this.binary, args, {
+        env: { ...process.env, LC_ALL: 'C.UTF-8' },
+        detached: true,
+      });
       let stdout = ''; let stderr = '';
-      const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`codegraph 查询超时（60s）：${args[0]}`)); }, QUERY_TIMEOUT_MS);
+      const timer = setTimeout(() => { killTree(child); reject(new Error(`codegraph 查询超时（60s）：${args[0]}`)); }, QUERY_TIMEOUT_MS);
       child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()));
       child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
       child.on('error', (e) => { clearTimeout(timer); reject(e); });
