@@ -62,38 +62,38 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 - Consumes: 现有 `ProjectFileTree` 的 props（`projectId`、`productSlug`、`projectSlug`）与 `loadNode` 行为不变。
 - Produces: 组件内滚动契约 `.pft > .filter + .tree-scroll > .tree`；详情页 `.tree-box` 只保留边框/内边距/圆角，不再有 `max-height` / `overflow`。Task 5 的断言依赖这两个选择器与 CSS 声明。
 
-- [ ] **Step 1: 先补滚动接线断言（失败）**
+- [x] **Step 1: 先补滚动接线断言（失败）**
 
   在 `project-browse-wiring.spec.ts` 的「文本展示面限高内滚」组内新增用例：读取 `treeSrc`，断言 `.tree-scroll` 规则同时包含 `max-height: 70vh;` 与 `overflow-y: auto;`；读取 `detailSrc`，断言 `.tree-box` 规则块匹配 `border`、`border-radius`、`padding`，且该规则块内不出现 `max-height`。同时保留现有 `.pane` 70vh 与 `.file-head` sticky 断言不动。
 
   验证：`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`，预期新增用例失败（`ProjectFileTree.vue` 尚无 `.tree-scroll`，详情页仍有 `max-height: 72vh`）。
 
-- [ ] **Step 2: 给树加独立滚动容器**
+- [x] **Step 2: 给树加独立滚动容器**
 
   修改 `ProjectFileTree.vue` 模板：`el-input.filter` 保持在外，新增 `<div class="tree-scroll">` 包裹 `<el-tree>`；滚动容器只包树，不包过滤框。样式新增 `.tree-scroll { max-height: 70vh; overflow-y: auto; }`，保留 `.pft { min-width: 0; }` 与 `.filter { margin-bottom: var(--kb-space-1); }`。不要给 `.pft` 或页面层加限高。
 
   验证：`grep -n "tree-scroll\|max-height: 70vh\|overflow-y: auto" apps/web/src/components/ProjectFileTree.vue` 命中新容器与两条声明。
 
-- [ ] **Step 3: 移除详情页第二层滚动**
+- [x] **Step 3: 移除详情页第二层滚动**
 
   修改 `ProjectDetailView.vue` 的 `.tree-box`：删除 `max-height: 72vh;` 与 `overflow: auto;`，保留 `border`、`border-radius`、`padding`。`.repo-card` 的 `overflow: hidden` 保持不动，它只负责裁圆角，不再承担滚动。
 
   验证：`grep -n "tree-box" -A 1 apps/web/src/views/ProjectDetailView.vue` 确认规则中无 `max-height` / `overflow`；`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts` 通过 Step 1 新增断言。
 
-- [ ] **Step 4: 确认浏览页不需要页面层滚动改动**
+- [x] **Step 4: 确认浏览页不需要页面层滚动改动**
 
   检查 `BrowseView.vue` 的 `.tree-col { width: 320px; flex: none; }` 与 `.pane { max-height: 70vh; overflow-y: auto; }`，本任务不修改这两处；确认左栏高度由组件内 `.tree-scroll` 决定，页面高度不随目录展开增长。
 
   验证：`grep -n "\.tree-col\|\.pane" apps/web/src/views/BrowseView.vue` 确认两处规则未被改动。
 
-- [ ] **Step 5: 运行本任务验证**
+- [x] **Step 5: 运行本任务验证**
 
   验证：
   - `pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`
   - `pnpm test:unit`
   - `pnpm --filter @kb/web build`
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
   ```bash
   git add apps/web/src/components/ProjectFileTree.vue apps/web/src/views/ProjectDetailView.vue apps/web/src/views/project-browse-wiring.spec.ts

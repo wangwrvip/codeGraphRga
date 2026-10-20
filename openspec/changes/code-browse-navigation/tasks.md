@@ -1,8 +1,8 @@
 ## 1. 共享树滚动统一
 
-- [ ] 1.1 `ProjectFileTree.vue` 增加 `.tree-scroll` 包裹 `el-tree`，设置 `max-height: 70vh; overflow-y: auto;`，过滤框留在滚动区外
-- [ ] 1.2 `ProjectDetailView.vue` 的 `.tree-box` 移除 `max-height` 与 `overflow`（保留边框/内边距/圆角），确认详情页只有组件内一层滚动
-- [ ] 1.3 确认 `BrowseView.vue` 的 `.tree-col` 不再需要页面层滚动，展开长目录时页面高度不变
+- [x] 1.1 `ProjectFileTree.vue` 增加 `.tree-scroll` 包裹 `el-tree`，设置 `max-height: 70vh; overflow-y: auto;`，过滤框留在滚动区外
+- [x] 1.2 `ProjectDetailView.vue` 的 `.tree-box` 移除 `max-height` 与 `overflow`（保留边框/内边距/圆角），确认详情页只有组件内一层滚动
+- [x] 1.3 确认 `BrowseView.vue` 的 `.tree-col` 不再需要页面层滚动，展开长目录时页面高度不变
 
 ## 2. 文件树定位能力
 
