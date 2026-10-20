@@ -26,6 +26,10 @@ export type UserRole = (typeof USER_ROLES)[number];
 // —— svn-commit-notify-review：提交监听 / 影响面 / 通知 / 评审 / AI 初审 ——
 // 队列名与默认阈值是全 change 的词汇表，后续任务一律从这里取值，不得就地硬编码。
 export const QUEUE_WATCH = 'svn-watch';
+/** 唤醒扫描的独立队列：wake-scan 是每 KB_WATCH_WAKE_TICK_SEC 必跑一次的轻量 tick（Redis SCAN +
+ *  入队 + 调度对账），不能与单项目长轮共享 svn-watch 的 concurrency=1 单槽——否则一个大仓库索引
+ *  一轮 20+ 分钟就把 hook 唤醒与调度对账一起饿死（fg100 实测扫描 tick 压了 40 分钟没跑）。 */
+export const QUEUE_WATCH_SCAN = 'svn-watch-scan';
 export const QUEUE_IMPACT = 'commit-impact';
 export const QUEUE_NOTIFY = 'commit-notify';
 export const QUEUE_REVIEW = 'commit-review';

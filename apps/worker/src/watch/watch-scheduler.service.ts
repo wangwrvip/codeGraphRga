@@ -4,6 +4,7 @@ import { IsNull, type DataSource } from 'typeorm';
 import { DATA_SOURCE, ProjectEntity } from '@kb/db';
 import {
   QUEUE_WATCH,
+  QUEUE_WATCH_SCAN,
   SVN_BACKOFF_DELAY_MS,
   SVN_RETRY_ATTEMPTS,
   WATCH_WAKE_TICK_SEC,
@@ -20,6 +21,12 @@ import { effectiveIntervalSec } from './cursor';
  *
  * 单一事实来源是 DB（projects.watch_interval_sec）——不维护内存态：每次对账都按 DB 重新算期望集合，
  * 与队列现状比对（删掉不再期望的、覆盖间隔变了的），因此崩溃重启、管理端改配置、项目增删都能自愈。
+ *
+ * **两条队列**（缺陷 D）：项目轮在 `QUEUE_WATCH`（concurrency=1，串行保证不与索引抢带宽），
+ * 唤醒扫描在 `QUEUE_WATCH_SCAN`（也是 concurrency=1，但独立槽位）。wake-scan 只做 Redis SCAN +
+ * 入队 + 对账，必须每 tick 都跑得到；若与项目轮同队列，一个大仓库的 20+ 分钟索引就会把 hook
+ * 唤醒与调度对账一起饿死（fg100 实测扫描 tick 压了 40 分钟）。对账时**分别**比对两条队列：
+ * watch 队列的受管范围包含历史遗留的 wake-scan 调度（升级后会从旧队列移除，避免双扫描）。
  *
  * 为什么统一用 Job Scheduler 口径（upsertJobScheduler/getJobSchedulers/removeJobScheduler）：
  * 老 API 已 @deprecated（v6 移除），且承载不了 `watch:<id>` 这套命名——不传 `repeat.key` 时
@@ -96,6 +103,8 @@ function isWatchJobName(name: string | null | undefined): boolean {
 @Injectable()
 export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
   private queue: WatchQueue | null;
+  /** 唤醒扫描的独立队列（缺陷 D）；未注入时 onModuleInit 自建 */
+  private scanQueue: WatchQueue | null;
   /** 重入守卫：onModuleInit 与管理端重建可能并发触发，串行化避免对同一 scheduler 反复增删 */
   private chain: Promise<void> = Promise.resolve();
 
@@ -103,18 +112,22 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
     queue: WatchQueue | null,
     private readonly cfg: PlatformConfig,
+    scanQueue: WatchQueue | null = null,
   ) {
     this.queue = queue;
+    this.scanQueue = scanQueue;
   }
 
   async onModuleInit(): Promise<void> {
     // 未注入时（Nest 直接提供本服务）自建队列；注入场景（单测/自定义 provider）复用传入实例
     this.queue ??= new Queue<WatchJobData | WatchScanJobData>(QUEUE_WATCH, { connection: this.cfg.redis });
+    this.scanQueue ??= new Queue<WatchJobData | WatchScanJobData>(QUEUE_WATCH_SCAN, { connection: this.cfg.redis });
     await this.syncSchedules();
   }
 
   async onModuleDestroy(): Promise<void> {
     await this.queue?.close();
+    await this.scanQueue?.close();
   }
 
   /** 全量对账：为每个项目建/更新调度，删除多余项（项目已删或已移出受管范围） */
@@ -142,6 +155,11 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
     return this.queue;
   }
 
+  private get scanQ(): WatchQueue {
+    if (!this.scanQueue) throw new Error('watch-scan 队列未初始化：请先调用 onModuleInit 或注入队列实例');
+    return this.scanQueue;
+  }
+
   private async reconcileAll(): Promise<void> {
     const rows = await this.ds.getRepository(ProjectEntity).find({
       // project-disable：停用项目不参与轮询。过滤掉即「真正撤销」——reconcile 第 1 步会把
@@ -155,10 +173,14 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
     for (const row of rows) {
       desired.set(watchJobId(row.id), this.projectSchedule(row.id, row.watchIntervalSec));
     }
-    desired.set(watchScanJobId(), this.scanSchedule());
 
-    // 受管范围＝自家 job 名（含老 API 遗留的摘要 key 条目）：绝不碰队列里别人的调度
-    await this.reconcile(desired, (s) => isWatchJobName(s.name));
+    // 项目轮只落在 watch 队列。受管范围仍按 job 名（含老 API 遗留的摘要 key）——历史遗留的
+    // wake-scan 调度也在这里被删掉：它已迁到独立队列，留着会让两个队列各扫一遍。
+    await this.reconcile(this.q, desired, (s) => isWatchJobName(s.name));
+
+    // 唤醒扫描落在独立队列（缺陷 D）：不与项目轮共享 concurrency=1 的单槽。
+    const scanDesired = new Map<string, DesiredSchedule>([[watchScanJobId(), this.scanSchedule()]]);
+    await this.reconcile(this.scanQ, scanDesired, (s) => s.name === SCAN_JOB_NAME);
   }
 
   private async reconcileProject(projectId: number): Promise<void> {
@@ -172,17 +194,21 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
     if (row) desired.set(schedulerId, this.projectSchedule(row.id, row.watchIntervalSec));
 
     // 只受管这一个项目的调度：单项目重建不得顺手删掉其他项目
-    await this.reconcile(desired, (s) => s.key === schedulerId);
+    await this.reconcile(this.q, desired, (s) => s.key === schedulerId);
   }
 
-  private async reconcile(desired: Map<string, DesiredSchedule>, isManaged: (s: SchedulerLike) => boolean): Promise<void> {
-    const current = (await this.q.getJobSchedulers()) as unknown as SchedulerLike[];
+  private async reconcile(
+    queue: WatchQueue,
+    desired: Map<string, DesiredSchedule>,
+    isManaged: (s: SchedulerLike) => boolean,
+  ): Promise<void> {
+    const current = (await queue.getJobSchedulers()) as unknown as SchedulerLike[];
 
     // 1) 差集删除：受管且不再期望（项目被删/移出范围）→ 按 key 移除
     for (const exist of current) {
       if (!isManaged(exist)) continue;
       if (desired.has(exist.key)) continue;
-      await this.q.removeJobScheduler(exist.key);
+      await queue.removeJobScheduler(exist.key);
     }
 
     // 2) 覆盖/新建：缺的建、契约变了的按同 id 覆盖（upsertJobScheduler 原地更新，不会堆出第二条）
@@ -194,7 +220,7 @@ export class WatchSchedulerService implements OnModuleInit, OnModuleDestroy {
     for (const [id, want] of desired) {
       const exist = current.find((s) => s.key === id);
       if (exist && exist.name === want.name && toMs(exist.every) === want.everyMs && sameManagedOpts(exist.template?.opts)) continue;
-      await this.q.upsertJobScheduler(id, { every: want.everyMs }, {
+      await queue.upsertJobScheduler(id, { every: want.everyMs }, {
         name: want.name,
         data: want.data,
         opts: SCHEDULE_JOB_OPTS,

@@ -6,6 +6,7 @@ import { DATA_SOURCE, ProjectEntity } from '@kb/db';
 import {
   QUEUE_IMPACT,
   QUEUE_WATCH,
+  QUEUE_WATCH_SCAN,
   assertMasterKeyUsable,
   createCredentialCipher,
   loadPlatformConfig,
@@ -36,8 +37,10 @@ import { WATCH_LOCK_DURATION_MS, WatchProcessor, dispatchWatchJob, type WatchQue
 @Injectable()
 export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
   private worker?: Worker;
+  private scanWorker?: Worker;
   private redis?: Redis;
   private watchQueue?: Queue;
+  private scanQueue?: Queue;
   private impactQueue?: Queue;
   private scheduler?: WatchSchedulerService;
 
@@ -57,12 +60,14 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     this.redis.on('error', (e: Error) => logWarn('watch', `Redis 连接异常：${e.message}`));
 
     this.watchQueue = new Queue(QUEUE_WATCH, { connection: cfg.redis });
+    // 唤醒扫描的独立队列（缺陷 D）：项目轮单槽被大仓库索引长期占住时，扫描 tick 仍必须准点跑。
+    this.scanQueue = new Queue(QUEUE_WATCH_SCAN, { connection: cfg.redis });
     this.impactQueue = new Queue(QUEUE_IMPACT, { connection: cfg.redis });
 
-    // 调度器复用本服务持有的 watch 队列：队列生命周期归本服务（onModuleDestroy 统一关闭）。
+    // 调度器复用本服务持有的两条队列：队列生命周期归本服务（onModuleDestroy 统一关闭）。
     // **必须在 processor 之前建**：processor 的每轮 wake-scan tick 末尾要调它做调度对账（N-1），
     // 否则 PATCH 改间隔与新建项目都要等 worker 重启才生效，而且没有任何报错。
-    this.scheduler = new WatchSchedulerService(this.ds, this.watchQueue as WatchQueue, cfg);
+    this.scheduler = new WatchSchedulerService(this.ds, this.watchQueue as WatchQueue, cfg, this.scanQueue as WatchQueue);
 
     const processor = new WatchProcessor({
       ds: this.ds,
@@ -83,9 +88,19 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     this.worker.on('failed', (job, err) => void this.handleJobFailed(job, err));
     this.worker.on('error', (err) => logError('watch', `worker 异常：${err.message}`));
 
+    // 扫描 worker 独立于项目轮：wake-scan 只做 SCAN/入队/对账（毫秒级），但必须每 tick 都跑得到。
+    // 两者共用一个 processor —— 处理器本身无跨轮状态，dispatch 按 job 名分流。
+    this.scanWorker = new Worker(QUEUE_WATCH_SCAN, (job) => dispatchWatchJob(processor, job), {
+      connection: cfg.redis,
+      concurrency: 1,
+      lockDuration: WATCH_LOCK_DURATION_MS,
+    });
+    this.scanWorker.on('failed', (job, err) => void this.handleJobFailed(job, err));
+    this.scanWorker.on('error', (err) => logError('watch-scan', `worker 异常：${err.message}`));
+
     // 启动对账：进程重起后按 DB 全量重建调度（此后每轮 wake-scan tick 还会再对账一次，见 processor）
     await this.scheduler.syncSchedules();
-    logInfo('watch', `已连接 ${QUEUE_WATCH}（concurrency=1）并完成调度对账`);
+    logInfo('watch', `已连接 ${QUEUE_WATCH}（concurrency=1）与 ${QUEUE_WATCH_SCAN}（扫描独立队列），并完成调度对账`);
   }
 
   /**
@@ -202,8 +217,10 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     await this.worker?.close();
+    await this.scanWorker?.close();
     // 调度器与处理器共用本服务持有的队列，故不调用 scheduler.onModuleDestroy（避免双关闭）
     await this.watchQueue?.close();
+    await this.scanQueue?.close();
     await this.impactQueue?.close();
     await this.redis?.quit().catch(() => undefined);
   }

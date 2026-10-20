@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataSource } from 'typeorm';
 import {
   QUEUE_WATCH,
+  QUEUE_WATCH_SCAN,
   SVN_BACKOFF_DELAY_MS,
   SVN_RETRY_ATTEMPTS,
   type PlatformConfig,
@@ -13,12 +14,19 @@ import {
 //    upsert 按 schedulerId 覆盖写、getJobSchedulers 回读、removeJobScheduler 注销。
 //    语义按真实 bullmq 5.81.5 校准（本地用真 Redis 验过）：同 id 反复 upsert 只有一条；
 //    老 API 建的 repeatable 也会出现在 getJobSchedulers 里，但 key 是 md5 摘要、没有 template。
+//    **两个队列各自独立存储**（真实 Redis 里 bull:<queue>:repeat:<id> 就是按队列隔离的），
+//    `state.schedulers` 保留为 watch 队列的别名以兼容既有断言。
 type Scheduler = { key: string; name: string; every: number; template?: any };
 
 const state = {
-  schedulers: new Map<string, Scheduler>(),
-  upserts: [] as Array<{ id: string; repeat: any; template: any }>,
+  watch: new Map<string, Scheduler>(),
+  scan: new Map<string, Scheduler>(),
+  get schedulers(): Map<string, Scheduler> {
+    return this.watch;
+  },
+  upserts: [] as Array<{ id: string; repeat: any; template: any; queue: string }>,
   removed: [] as string[],
+  removedOn: [] as Array<{ id: string; queue: string }>,
   closed: 0,
   created: [] as Array<{ name: string; opts: any }>,
 };
@@ -28,19 +36,23 @@ vi.mock('bullmq', () => ({
     constructor(public name: string, public opts?: any) {
       state.created.push({ name, opts });
     }
+    private get store(): Map<string, Scheduler> {
+      return this.name === QUEUE_WATCH_SCAN ? state.scan : state.watch;
+    }
     async getJobSchedulers() {
-      return [...state.schedulers.values()].map((s) => ({ key: s.key, name: s.name, every: s.every, template: s.template }));
+      return [...this.store.values()].map((s) => ({ key: s.key, name: s.name, every: s.every, template: s.template }));
     }
     async upsertJobScheduler(id: string, repeat: any, template: any) {
-      state.upserts.push({ id, repeat, template });
-      state.schedulers.set(id, { key: id, name: template?.name ?? 'project-watch', every: Number(repeat?.every), template });
+      state.upserts.push({ id, repeat, template, queue: this.name });
+      this.store.set(id, { key: id, name: template?.name ?? 'project-watch', every: Number(repeat?.every), template });
       return { id };
     }
     async removeJobScheduler(id: string) {
       state.removed.push(id);
+      state.removedOn.push({ id, queue: this.name });
       // 真实语义（bullmq 5.81.5 真 Redis 实测）：删掉存在的 scheduler → true；id 不存在 → false。
       // queue.js 里写作 `return !removed`，但 lua 回的是「未找到」指示，取反后就是正常布尔语义。
-      return state.schedulers.delete(id);
+      return this.store.delete(id);
     }
     async close() {
       state.closed++;
@@ -93,18 +105,27 @@ function makeDs(rows: Row[]) {
   return { ds, queries };
 }
 
-/** injectQueue=false 时不注入队列，用于验证 onModuleInit 会自建 QUEUE_WATCH 队列 */
+/** injectQueue=false 时不注入队列，用于验证 onModuleInit 会自建 QUEUE_WATCH / QUEUE_WATCH_SCAN 队列 */
 function makeService(rows: Row[], cfg: PlatformConfig = makeCfg(), injectQueue = true) {
   const { ds, queries } = makeDs(rows);
   const queue = injectQueue ? (new Queue(QUEUE_WATCH) as unknown as WatchQueue) : null;
-  return { svc: new WatchSchedulerService(ds, queue, cfg), queries };
+  const scanQueue = injectQueue ? (new Queue(QUEUE_WATCH_SCAN) as unknown as WatchQueue) : null;
+  return { svc: new WatchSchedulerService(ds, queue, cfg, scanQueue), queries };
 }
 
-/** 预置一条调度（老 API 遗留时 key 传摘要、不给 template） */
+/** 预置一条调度（老 API 遗留时 key 传摘要、不给 template）；默认落在 watch 队列 */
 function seed(key: string, every: number, name = 'project-watch', template?: any) {
   // 默认 template 取「当前代码建出来的形状」：对账要把 opts 也算进「已最新」，夹具必须先自洽
-  state.schedulers.set(key, { key, name, every, template: template ?? { data: {}, opts: MANAGED_OPTS } });
+  state.watch.set(key, { key, name, every, template: template ?? { data: {}, opts: MANAGED_OPTS } });
 }
+
+/** 预置一条落在扫描队列上的调度 */
+function seedScan(key: string, every: number, name = 'wake-scan', template?: any) {
+  state.scan.set(key, { key, name, every, template: template ?? { data: {}, opts: MANAGED_OPTS } });
+}
+
+/** 两个队列的调度总数（跨队列断言用；`state.schedulers` 只是 watch 队列的别名） */
+const totalSchedulers = () => state.watch.size + state.scan.size;
 
 const upsertIds = () => state.upserts.map((u) => u.id);
 /** 调度实例的重试口径（与 api 触发同步同源常量）：断言里与 removeOn* 一起用 */
@@ -118,8 +139,10 @@ const upsertEvery = (id: string) => {
 describe('WatchSchedulerService 对账', () => {
   beforeEach(() => {
     state.schedulers.clear();
+    state.scan.clear();
     state.upserts.length = 0;
     state.removed.length = 0;
+    state.removedOn.length = 0;
     state.closed = 0;
     state.created.length = 0;
   });
@@ -228,7 +251,7 @@ describe('WatchSchedulerService 对账', () => {
     expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
     expect(state.schedulers.get('watch:1')!.name).toBe('project-watch');
     expect(state.schedulers.get('watch:1')!.template.data).toEqual({ projectId: 1 });
-    expect(state.schedulers.size).toBe(2);
+    expect(totalSchedulers()).toBe(2);
   });
 
   it('间隔变更 → 按同 id 覆盖，不产生第二条调度（真实 upsert 语义）', async () => {
@@ -237,7 +260,7 @@ describe('WatchSchedulerService 对账', () => {
     await svc.syncSchedules();
 
     expect(upsertEvery('watch:1')).toBe(30000);
-    expect(state.schedulers.size).toBe(2);          // watch:1 + watch-scan，没有堆出第二条
+    expect(totalSchedulers()).toBe(2);          // watch:1 + watch-scan，没有堆出第二条
     expect(state.schedulers.get('watch:1')!.every).toBe(30000);
   });
 
@@ -258,7 +281,7 @@ describe('WatchSchedulerService 对账', () => {
 
     expect(state.removed).toEqual(['784b6d6fa206e481b9fdf09780d978b7']);
     expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
-    expect(state.schedulers.size).toBe(2);          // 遗留条目清掉后不重复
+    expect(totalSchedulers()).toBe(2);          // 遗留条目清掉后不重复
   });
 
   it('watch-scan 全局只有一个、不随项目数增长，且由 cfg.watch.wakeTickSec 驱动', async () => {
@@ -274,7 +297,29 @@ describe('WatchSchedulerService 对账', () => {
     state.upserts.length = 0;
     await svc.syncSchedules();                       // 再对账不得新增第二个 scan
     expect(upsertIds()).toEqual([]);
-    expect(state.schedulers.size).toBe(7);
+    expect(totalSchedulers()).toBe(7);
+  });
+
+  it('wake-scan 落在独立队列 QUEUE_WATCH_SCAN（不与项目轮共享 concurrency=1 的单槽）', async () => {
+    // 缺陷 D：wake-scan 原先与 project-watch 同在 svn-watch（concurrency=1）。fg100 索引一轮
+    // 24 分钟就把扫描 tick 饿死 40 分钟——hook 唤醒不提升、调度对账不执行（停用 20 分钟后
+    // 调度仍在）。wake-scan 只做 Redis SCAN + 入队 + 对账，必须有自己的槽位。
+    const { svc } = makeService([{ id: 1, watchIntervalSec: null }]);
+    await svc.syncSchedules();
+
+    expect(state.upserts.map((u) => ({ id: u.id, queue: u.queue }))).toEqual([
+      { id: 'watch:1', queue: QUEUE_WATCH },
+      { id: 'watch-scan', queue: QUEUE_WATCH_SCAN },
+    ]);
+  });
+
+  it('老部署遗留在 watch 队列上的 wake-scan 调度 → 对账移除（避免两个队列各扫一遍）', async () => {
+    seed('watch-scan', 10000, 'wake-scan');            // 升级前的遗留：扫描调度建在 svn-watch 上
+    const { svc } = makeService([]);
+    await svc.syncSchedules();
+
+    expect(state.removedOn).toContainEqual({ id: 'watch-scan', queue: QUEUE_WATCH });
+    expect(state.scan.has('watch-scan')).toBe(true);   // 新位置照常建立
   });
 
   it('wakeTickSec 被空串环境变量渲染成 0 → 回落 WATCH_WAKE_TICK_SEC，不产生 every=0 的非法调度', async () => {
@@ -316,7 +361,12 @@ describe('WatchSchedulerService 对账', () => {
   it('每轮对账都按 DB 重新计算（不缓存内存态）：DB 行变化后无需重启即生效', async () => {
     const rows: Row[] = [{ id: 1, watchIntervalSec: null }];
     const { ds, queries } = makeDs(rows);
-    const svc = new WatchSchedulerService(ds, new Queue(QUEUE_WATCH) as unknown as WatchQueue, makeCfg());
+    const svc = new WatchSchedulerService(
+      ds,
+      new Queue(QUEUE_WATCH) as unknown as WatchQueue,
+      makeCfg(),
+      new Queue(QUEUE_WATCH_SCAN) as unknown as WatchQueue,
+    );
 
     await svc.syncSchedules();
     rows.push({ id: 2, watchIntervalSec: null });
@@ -386,20 +436,22 @@ describe('WatchSchedulerService 对账', () => {
 describe('WatchSchedulerService 生命周期与单项目重建', () => {
   beforeEach(() => {
     state.schedulers.clear();
+    state.scan.clear();
     state.upserts.length = 0;
     state.removed.length = 0;
+    state.removedOn.length = 0;
     state.closed = 0;
     state.created.length = 0;
   });
 
-  it('onModuleInit 自建 QUEUE_WATCH 队列（连接取自 cfg.redis）并完成首次对账', async () => {
+  it('onModuleInit 自建 QUEUE_WATCH 与 QUEUE_WATCH_SCAN 两条队列（连接取自 cfg.redis）并完成首次对账', async () => {
     const cfg = makeCfg();
     const { svc } = makeService([{ id: 1, watchIntervalSec: null }], cfg, false);
     await svc.onModuleInit();
 
-    expect(state.created).toHaveLength(1);
-    expect(state.created[0].name).toBe(QUEUE_WATCH);
-    expect(state.created[0].opts).toEqual({ connection: cfg.redis });
+    expect(state.created).toHaveLength(2);
+    expect(state.created.map((c) => c.name)).toEqual([QUEUE_WATCH, QUEUE_WATCH_SCAN]);
+    for (const c of state.created) expect(c.opts).toEqual({ connection: cfg.redis });
     expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
   });
 
@@ -412,12 +464,12 @@ describe('WatchSchedulerService 生命周期与单项目重建', () => {
     expect(upsertIds()).toEqual(['watch:1', 'watch-scan']);
   });
 
-  it('onModuleDestroy 关闭队列', async () => {
+  it('onModuleDestroy 关闭两条队列', async () => {
     const { svc } = makeService([], makeCfg(), false);
     await svc.onModuleInit();
     await svc.onModuleDestroy();
 
-    expect(state.closed).toBe(1);
+    expect(state.closed).toBe(2);
   });
 
   it('syncProjectSchedule：改间隔后只覆盖该项目，其他项目不动', async () => {
@@ -457,8 +509,10 @@ describe('WatchSchedulerService 生命周期与单项目重建', () => {
 describe('wake-scan tick 的调度自愈（N-1：改间隔 / 新建项目无需重启 worker）', () => {
   beforeEach(() => {
     state.schedulers.clear();
+    state.scan.clear();
     state.upserts.length = 0;
     state.removed.length = 0;
+    state.removedOn.length = 0;
     state.closed = 0;
     state.created.length = 0;
   });
@@ -469,12 +523,13 @@ describe('wake-scan tick 的调度自愈（N-1：改间隔 / 新建项目无需�
     del: async () => 0,
   };
 
-  /** 装配「真实调度器 + 真实处理器」，两者共用同一个（被 mock 成有状态的）队列 */
+  /** 装配「真实调度器 + 真实处理器」：对账分别在 watch / scan 两条队列上落调度 */
   function makeTick(rows: Row[]) {
     const { ds } = makeDs(rows);
     const queue = new Queue(QUEUE_WATCH) as unknown as WatchQueue;
+    const scanQueue = new Queue(QUEUE_WATCH_SCAN) as unknown as WatchQueue;
     const cfg = makeCfg();
-    const scheduler = new WatchSchedulerService(ds, queue, cfg);
+    const scheduler = new WatchSchedulerService(ds, queue, cfg, scanQueue);
     const processor = new WatchProcessor({
       ds,
       svn: {} as never,

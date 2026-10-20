@@ -5,6 +5,7 @@ import type { DataSource } from 'typeorm';
 import {
   HOOK_WAKE_KEY_PREFIX,
   QUEUE_WATCH,
+  QUEUE_WATCH_SCAN,
   WATCH_MAX_PROJECTS_PER_TICK,
   type PlatformConfig,
 } from '@kb/shared';
@@ -617,7 +618,12 @@ describe('watch 分派与 T3 调度器的 job 名契约', () => {
     const ds = {
       getRepository: () => ({ find: async () => [{ id: 1, watchIntervalSec: null }] }),
     } as unknown as DataSource;
-    await new WatchSchedulerService(ds, new Queue(QUEUE_WATCH) as never, makeCfg()).syncSchedules();
+    await new WatchSchedulerService(
+      ds,
+      new Queue(QUEUE_WATCH) as never,
+      makeCfg(),
+      new Queue(QUEUE_WATCH_SCAN) as never,
+    ).syncSchedules();
 
     const names = Object.fromEntries(schedulerTemplates.map((t) => [t.id, t.name]));
     expect(names['watch:1']).toBe(PROJECT_WATCH_JOB_NAME);
@@ -801,5 +807,13 @@ describe('WatchWorkerService 装配纪律：wake-scan 对账器必须真的传�
   it('WatchProcessor 真的调用了 syncSchedules（否则注入了也白注）', () => {
     const proc = readFileSync(join(__dirname, 'watch.processor.ts'), 'utf8');
     expect(proc).toMatch(/this\.scheduler\?\.syncSchedules\(\)/);
+  });
+
+  it('扫描 worker 真的连在独立队列 QUEUE_WATCH_SCAN 上（拆分只做一半 = 扫描 job 永远 waiting）', () => {
+    // 缺陷 D 的修复是「调度挪队列 + worker 挪队列」两半：只挪调度会造出一堆没人消费的 job，
+    // 只挪 worker 则新队列永远没调度——两者都必须钉住。
+    expect(src).toMatch(/this\.scanQueue = new Queue\(QUEUE_WATCH_SCAN/);
+    expect(src).toMatch(/new WatchSchedulerService\(\s*this\.ds,\s*this\.watchQueue as WatchQueue,\s*cfg,\s*this\.scanQueue as WatchQueue,?\s*\)/);
+    expect(src).toMatch(/this\.scanWorker = new Worker\(QUEUE_WATCH_SCAN/);
   });
 });
