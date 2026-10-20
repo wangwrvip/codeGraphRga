@@ -26,8 +26,8 @@
 
 ## 5. 测试与验证
 
-- [ ] 5.1 更新 `apps/web/src/views/project-browse-wiring.spec.ts`：删除「file-head 整串 `<b>{{ routePath() }}</b>`」断言，改为分段渲染断言
-- [ ] 5.2 新增接线断言：`.tree-scroll` 含 `max-height` + `overflow-y: auto`；详情页 `.tree-box` 不再含 `max-height`；`ProjectFileTree` 含 `defineExpose` 与 `locate`；面包屑含 `split('/')` 与目录段路由跳转；目录视图调用 `/tree` 且不调用 `/file`；`BrowseView` 仍无 `function loadNode` / `function onNodeClick`
-- [ ] 5.3 运行 `pnpm test:unit`，确认接线测试全绿
-- [ ] 5.4 运行 `pnpm --filter @kb/web build`（含 `vue-tsc --noEmit`），确认模板类型检查通过
-- [ ] 5.5 启动 dev 服务实测：长目录树只在树内滚动；直接访问文件 URL 树自动展开并高亮；直接访问目录 URL 渲染目录列表；点击面包屑 `src` / `router` 跳转目录视图并定位树；项目详情页只有一层滚动条
+- [x] 5.1 更新 `apps/web/src/views/project-browse-wiring.spec.ts`：删除「file-head 整串 `<b>{{ routePath() }}</b>`」断言，改为分段渲染断言
+- [x] 5.2 新增接线断言：`.tree-scroll` 含 `max-height` + `overflow-y: auto`；详情页 `.tree-box` 不再含 `max-height`；`ProjectFileTree` 含 `defineExpose` 与 `locate`；面包屑含 `split('/')` 与目录段路由跳转；目录视图调用 `/tree` 且不调用 `/file`；`BrowseView` 仍无 `function loadNode` / `function onNodeClick`
+- [x] 5.3 运行 `pnpm test:unit`，确认接线测试全绿
+- [x] 5.4 运行 `pnpm --filter @kb/web build`（含 `vue-tsc --noEmit`），确认模板类型检查通过
+- [x] 5.5 启动 dev 服务实测：长目录树只在树内滚动；直接访问文件 URL 树自动展开并高亮；直接访问目录 URL 渲染目录列表；点击面包屑 `src` / `router` 跳转目录视图并定位树；项目详情页只有一层滚动条

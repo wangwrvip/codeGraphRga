@@ -299,27 +299,27 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 - Consumes: Task 1—4 产生的全部 DOM、CSS、函数签名与状态名。
 - Produces: 可重复执行的接线断言与验收记录；不新增运行时代码。
 
-- [ ] **Step 1: 汇总并去重第 1—4 组断言**
+- [x] **Step 1: 汇总并去重第 1—4 组断言**
 
   检查 `project-browse-wiring.spec.ts`：保留并整理 Task 1 的 `.tree-scroll` / `.tree-box` 断言、Task 2 的 `defineExpose` / `locate` / `getNode` / `setCurrentKey` / `scrollIntoView` 断言、Task 3 的 `/tree` / `kind === 'dir'` / `.dir-list` / `loadSeq` / `loadFile` 三态断言、Task 4 的 `pathSegments` / `gotoDir` / 末段定位断言。删除已被替换的整串路径旧断言，不要保留重复用例。
 
   验证：`grep -n "tree-scroll\|defineExpose\|kind === 'dir'\|loadSeq\|pathSegments" apps/web/src/views/project-browse-wiring.spec.ts` 每组均命中。
 
-- [ ] **Step 2: 补齐保留项断言**
+- [x] **Step 2: 补齐保留项断言**
 
   确认以下既有断言仍存在且通过：`.pane` 含 `max-height: 70vh` 与 `overflow-y: auto`；`.file-head` 含 `position: sticky; top: 0`；`BrowseView` 无 `function loadNode` / `function onNodeClick`；`ProjectFileTree` 仍有 `/tree` 懒加载与 `/browse/${props.productSlug}/${props.projectSlug}/${data.path}` 跳转。若 Task 3/4 改动导致正则失配，只调整断言以匹配新实现，不放宽到无意义匹配。
 
   验证：`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts` 全部通过。
 
-- [ ] **Step 3: 运行全量单测**
+- [x] **Step 3: 运行全量单测**
 
   验证：`pnpm test:unit`，预期 0 失败。若出现与本变更无关的既有失败，记录用例名并在验收记录中区分；与本变更相关的失败必须修复。
 
-- [ ] **Step 4: 运行模板类型检查与构建**
+- [x] **Step 4: 运行模板类型检查与构建**
 
   验证：`pnpm --filter @kb/web build`，预期 `vue-tsc --noEmit` 与 `vite build` 均成功，无类型错误、无未使用导入告警导致的失败。
 
-- [ ] **Step 5: dev 服务手工验证六个场景**
+- [x] **Step 5: dev 服务手工验证六个场景**
 
   用 Node v24.18.0（`nvm use 24.18.0`）启动：`pnpm dev:pg && pnpm migrate`，另开两个终端分别运行 `pnpm dev:api`（端口取 `.env` 的 `KB_API_PORT`，默认 3100）与 `pnpm dev:web`（http://127.0.0.1:5173），逐项确认：
   1. 打开长目录 `/browse/router/fg100/src/router`：页面高度不变，滚轮只滚左侧树，过滤框保持可见。
@@ -331,7 +331,7 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 
   验证：六项全部符合；若任一项不符，回到对应 Task 修复后重跑 Step 3—4。
 
-- [ ] **Step 6: 提交测试收尾**
+- [x] **Step 6: 提交测试收尾**
 
   ```bash
   git add apps/web/src/views/project-browse-wiring.spec.ts
