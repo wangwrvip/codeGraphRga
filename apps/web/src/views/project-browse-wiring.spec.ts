@@ -158,7 +158,9 @@ describe('文件树定位能力', () => {
     // 懒加载 Node 实例没有 $el（element-plus 2.14.5）：滚动必须查真实 DOM 行（data-key = node-key 路径）
     expect(treeSrc).toContain('treeRef.value?.$el');
     expect(treeSrc).toMatch(/\[data-key\]/);
-    expect(treeSrc).toMatch(/scrollIntoView\(\{ block: 'nearest' \}\)/);
+    // 滚动动作本体：定位到滚动容器后直接设 scrollTop（scrollIntoView 的 nearest 会被钳到 0）
+    expect(treeSrc).toMatch(/function scrollRowIntoView\(/);
+    expect(treeSrc).toMatch(/scrollEl\.scrollTop = next/);
     expect(treeSrc).not.toMatch(/target\.\$el/);
     expect(treeSrc).toMatch(/defineExpose\(\{ locate \}\)/);
   });
@@ -172,6 +174,35 @@ describe('文件树定位能力', () => {
     expect(treeSrc).toMatch(/await waitForExpand\(node\)/);
     expect(treeSrc).toMatch(/await waitForExpand\(target\)/);
     expect(treeSrc).not.toMatch(/\.expand\(\(\) => resolve\(\)\)/);
+  });
+
+  /**
+   * 深层文件直达的滚动时机：el-tree 把子层包在 el-collapse-transition 里（动画期间用 inline
+   * max-height 撑高，.3s），动画没结束就滚，容器可滚动高度还没长出来 → scrollIntoView 被钳到 0，
+   * 目标行停在容器外（fg100 的 src/router 有 648 项，稳定复现）。因此 locate 必须先等
+   * 「展开动画结束 + 树层高度稳定」再滚，且等待必须有界。
+   */
+  it('定位等树层展开稳定后再滚动：等行渲染 + 等动画结束/高度稳定（均有界超时），滚动用 scrollTop', () => {
+    // ① 等目标行 DOM 出现（有界）
+    expect(treeSrc).toMatch(/const ROW_RENDER_TIMEOUT_MS = \d+/);
+    expect(treeSrc).toMatch(/function waitForRowRendered\(rootEl: HTMLElement, path: string\): Promise<boolean>/);
+    expect(treeSrc).toMatch(/await waitForRowRendered\(rootEl, path\)/);
+    // ② 等树层稳定：判据 = 祖先层无进行中的展开动画 + scrollHeight 与行位置连续两次采样不变
+    expect(treeSrc).toMatch(/const TREE_SETTLE_TIMEOUT_MS = \d+/);
+    expect(treeSrc).toMatch(/const POLL_INTERVAL_MS = \d+/);
+    expect(treeSrc).toMatch(/function waitForTreeSettled\(/);
+    expect(treeSrc).toMatch(/function hasRunningExpandTransition\(rowEl: HTMLElement, rootEl: HTMLElement\): boolean/);
+    expect(treeSrc).toMatch(/el-tree-node__children/);
+    expect(treeSrc).toMatch(/scrollEl\.scrollHeight/);
+    expect(treeSrc).toMatch(/stable >= 2/);
+    // ③ locate 的滚动前必须先等稳定（有界超时兜底，locate 绝不挂起）
+    expect(treeSrc).toMatch(/await waitForTreeSettled\(rootEl, scrollEl, path\)/);
+    // ④ 滚动动作：直接设容器 scrollTop（scrollIntoView 的 nearest 在高度未长出来时会被钳到 0）
+    expect(treeSrc).toMatch(/scrollRowIntoView\(rowEl, scrollEl\)/);
+    // ⑤ 所有新等待都有上限：不出现无界循环
+    const settleBlock = treeSrc.match(/async function waitForTreeSettled[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(settleBlock).toMatch(/deadline = Date\.now\(\) \+ TREE_SETTLE_TIMEOUT_MS/);
+    expect(settleBlock).toMatch(/while \(Date\.now\(\) < deadline\)/);
   });
 
   it('浏览页路由变化时调用树定位：treeRef 绑定 + locate(当前路径)', () => {

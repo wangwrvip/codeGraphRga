@@ -113,6 +113,21 @@ async function waitForNode(key: string): Promise<boolean> {
 /** 单次懒加载展开的最长等待（loadData 失败 reject 不回调、节点正 loading 时回调也可能不触发） */
 const EXPAND_TIMEOUT_MS = 3000;
 
+/** 目标行 DOM 出现的最长等待（毫秒）：行是 v-show 渲染，展开后还要等一次重渲染才挂上 */
+const ROW_RENDER_TIMEOUT_MS = 1000;
+
+/**
+ * 展开动画稳定等待的上限（毫秒）：el-collapse-transition 动画 .3s，超时按现状继续（不挂起）。
+ * 采样间隔（毫秒）比一帧（16ms）粗，能分辨「还在长」与「不再变化」。
+ */
+const TREE_SETTLE_TIMEOUT_MS = 3000;
+const POLL_INTERVAL_MS = 50;
+
+/** 睡眠助手：所有有界等待统一走它（不阻塞事件循环） */
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * 等待节点展开完成：expand 回调可能永不触发（/tree 请求失败或节点已在 loading），
  * 超时按完成处理，绝不让 locate 永久挂起；超时后由调用方继续用 getNode 判定成败。
@@ -133,6 +148,121 @@ function waitForExpand(node: TreeNodeInstance): Promise<void> {
       done();
     }
   });
+}
+
+/**
+ * 按 data-key（= node-key 路径）在树的 DOM 里找目标行：懒加载 Node 实例没有 $el
+ * （element-plus 2.14.5），只能查真实 DOM 行。
+ */
+function findRow(rootEl: HTMLElement | undefined, path: string): HTMLElement | null {
+  return (
+    Array.from(rootEl?.querySelectorAll<HTMLElement>('[data-key]') ?? []).find(
+      (el) => el.dataset.key === path,
+    ) ?? null
+  );
+}
+
+/**
+ * 等目标行 DOM 出现（有界）：行是渲染出来的，展开后还要等一次重渲染才挂上；
+ * 超时按「没找到」处理，locate 仍返回节点数据（调用方照样按 leaf 分流）。
+ */
+async function waitForRowRendered(rootEl: HTMLElement, path: string): Promise<boolean> {
+  const deadline = Date.now() + ROW_RENDER_TIMEOUT_MS;
+  for (;;) {
+    if (findRow(rootEl, path)) return true;
+    if (Date.now() >= deadline) return false;
+    await sleep(POLL_INTERVAL_MS);
+  }
+}
+
+/**
+ * 行的可见内容条（.el-tree-node__content）：data-key 落在 .el-tree-node 整棵子树上，
+ * 目录行的矩形包含整棵子树，拿它算滚动位置会滚到子树底部——量几何一律用内容条。
+ */
+function rowContentEl(rowEl: HTMLElement): HTMLElement {
+  return rowEl.querySelector<HTMLElement>(':scope > .el-tree-node__content') ?? rowEl;
+}
+
+/**
+ * 目标行的祖先层里是否有正在播放的展开动画：el-tree 的子层容器被 el-collapse-transition
+ * 用 inline max-height 撑高（动画期间带 inline max-height，结束后被清空）。
+ * 只看祖先链：无关分支的动画不该拖住本次定位。
+ */
+function hasRunningExpandTransition(rowEl: HTMLElement, rootEl: HTMLElement): boolean {
+  let el: HTMLElement | null = rowEl.parentElement;
+  while (el && el !== rootEl) {
+    if (el.classList.contains('el-tree-node__children') && el.style.maxHeight !== '') return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
+/** 目标行在滚动容器内容坐标系里的位置（容器无边框内边距，rect 差值即内容偏移） */
+function rowOffsetInScroll(rowEl: HTMLElement, scrollEl: HTMLElement): number {
+  const content = rowContentEl(rowEl);
+  return (
+    content.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top + scrollEl.scrollTop
+  );
+}
+
+/**
+ * 等树层展开稳定（有界，超时兜底）：
+ * el-tree 的子层容器在 el-collapse-transition 动画期间用 max-height 撑高（.3s），
+ * 动画没结束时容器可滚动高度还没长出来，此时滚动会被钳到 0（目标行滚不进视野）。
+ * 判据（同时满足才算稳）：祖先层没有正在播放的展开动画 + 容器 scrollHeight 与目标行位置
+ * 连续两次采样都不再变化。超时按现状继续（locate 绝不挂起）。
+ */
+async function waitForTreeSettled(
+  rootEl: HTMLElement,
+  scrollEl: HTMLElement,
+  path: string,
+): Promise<void> {
+  const deadline = Date.now() + TREE_SETTLE_TIMEOUT_MS;
+  let rowEl = findRow(rootEl, path);
+  if (!rowEl) return;
+  let lastHeight = scrollEl.scrollHeight;
+  let lastRowTop = rowOffsetInScroll(rowEl, scrollEl);
+  let stable = 0;
+  while (Date.now() < deadline) {
+    await sleep(POLL_INTERVAL_MS);
+    // 行节点理论上按 key 复用；真被重挂（isConnected=false）才重新查一次（不全树扫）
+    if (!rowEl.isConnected) {
+      rowEl = findRow(rootEl, path);
+      if (!rowEl) return;
+    }
+    const height = scrollEl.scrollHeight;
+    const rowTop = rowOffsetInScroll(rowEl, scrollEl);
+    if (height === lastHeight && rowTop === lastRowTop) {
+      stable += 1;
+      if (stable >= 2 && !hasRunningExpandTransition(rowEl, rootEl)) return;
+    } else {
+      stable = 0;
+      lastHeight = height;
+      lastRowTop = rowTop;
+    }
+  }
+}
+
+/**
+ * 把目标行滚进树容器的可视区：直接设容器 scrollTop（确定性，且不会连带滚动页面窗口）；
+ * 找不到滚动容器时退回 scrollIntoView。
+ */
+function scrollRowIntoView(rowEl: HTMLElement, scrollEl: HTMLElement | null): void {
+  if (!scrollEl) {
+    rowEl.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  const content = rowContentEl(rowEl);
+  const box = scrollEl.getBoundingClientRect();
+  const row = content.getBoundingClientRect();
+  const viewTop = scrollEl.scrollTop;
+  const viewBottom = viewTop + box.height;
+  const rowTop = row.top - box.top + viewTop;
+  const rowBottom = rowTop + row.height;
+  let next = viewTop;
+  if (rowBottom > viewBottom) next = rowBottom - box.height;
+  else if (rowTop < viewTop) next = rowTop;
+  scrollEl.scrollTop = next;
 }
 
 /**
@@ -171,12 +301,19 @@ async function locate(path: string): Promise<TreeNode | null> {
       }
     }
     treeRef.value?.setCurrentKey(path);
-    // 懒加载 Node 实例没有 $el：等本轮 DOM 更新后按 data-key（= node-key 路径）找行再滚动
+    // 懒加载 Node 实例没有 $el：等本轮 DOM 更新后按 data-key（= node-key 路径）找行
     await nextTick();
     const rootEl = treeRef.value?.$el;
-    const rowEl = Array.from(rootEl?.querySelectorAll<HTMLElement>('[data-key]') ?? [])
-      .find((el) => el.dataset.key === path);
-    rowEl?.scrollIntoView({ block: 'nearest' });
+    if (!rootEl) return target.data;
+    // 行还没挂上（展开动画/重渲染未完成）时再等一小段（有界），仍找不到就按「未渲染」处理
+    if (!(await waitForRowRendered(rootEl, path))) return target.data;
+    // 等展开动画结束、树层高度稳定后再滚：动画期间容器可滚动高度还没长出来，
+    // 此时滚会被钳到 0（深层文件行停在容器外，见 fix(web) 文件树定位等树层展开稳定后再滚动）
+    const scrollEl = rootEl.closest<HTMLElement>('.tree-scroll');
+    if (scrollEl) await waitForTreeSettled(rootEl, scrollEl, path);
+    // 动画期间 Vue 可能重挂行节点，滚动前再取一次当前行
+    const rowEl = findRow(rootEl, path);
+    if (rowEl) scrollRowIntoView(rowEl, scrollEl);
     return target.data;
   } catch {
     return null;
