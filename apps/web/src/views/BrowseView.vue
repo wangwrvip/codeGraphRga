@@ -29,7 +29,14 @@
         <el-alert v-if="fileErr" :title="fileErr" type="warning" show-icon :closable="false" />
         <template v-else-if="kind !== 'none'">
           <div class="file-head">
-            <b>{{ routePath() }}</b>
+            <span class="crumbs">
+              <template v-for="(s, i) in pathSegments" :key="s.path">
+                <span v-if="i > 0" class="crumb-sep">/</span>
+                <a v-if="!s.last" class="crumb" @click="gotoDir(s.path)">{{ s.name }}</a>
+                <!-- 末段是当前文件/目录：只让左侧树定位，不改变路由 -->
+                <b v-else class="crumb-current" @click="treeRef?.locate(s.path)">{{ s.name }}</b>
+              </template>
+            </span>
             <span class="loc" v-if="kind === 'file' && fileMeta">{{ fileMeta.size }} 字节 · {{ fileMeta.lineCount }} 行</span>
             <span class="loc" v-else-if="kind === 'dir' && !dirLoading && !dirErr">{{ dirEntries.length }} 项</span>
             <span class="spacer"></span>
@@ -61,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, type FileResp, type ProjectView, type TreeResp } from '../api';
 import { getHighlighter, langOf } from '../shiki';
@@ -94,6 +101,16 @@ let loadSeq = 0;
 const productSlug = () => String(route.params.productSlug);
 const projectSlug = () => String(route.params.projectSlug);
 const routePath = () => (typeof route.params.path === 'string' ? route.params.path : '');
+
+/** 文件头面包屑分段：每段带累计前缀；根级文件只有一段（last 恒真，不产生空目录链接） */
+const pathSegments = computed(() => {
+  const parts = routePath().split('/').filter(Boolean);
+  return parts.map((name, i) => ({
+    name,
+    path: parts.slice(0, i + 1).join('/'),
+    last: i === parts.length - 1,
+  }));
+});
 
 /** 清空右侧展示状态：切路由时先归零，避免上一文件的残留内容闪现在新路径下（不动 loadSeq） */
 function resetAll(): void {
@@ -222,6 +239,11 @@ function openEntry(e: TreeNode): void {
   void router.push({ path: `/browse/${productSlug()}/${projectSlug()}/${e.path}` });
 }
 
+/** 面包屑目录前缀跳转：只换路由前缀，右侧按文件/目录分流仍由 openFromRoute 负责 */
+function gotoDir(prefix: string): void {
+  void router.push({ path: `/browse/${productSlug()}/${projectSlug()}/${prefix}` });
+}
+
 /** 当前文件的提交历史：去历史页并带 path 过滤（后端按 changed_files 后缀反查） */
 function goHistory(): void {
   void router.push({ path: `/history/${productSlug()}/${projectSlug()}`, query: { path: routePath() } });
@@ -239,6 +261,12 @@ function goHistory(): void {
 .pane { flex: 1; min-width: 0; max-height: 70vh; overflow-y: auto; }
 .file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; position: sticky; top: 0;
   background: var(--kb-bg-card); z-index: 1; }
+/* 路径面包屑：非末段是目录链接（点击跳前缀目录），末段是当前文件/目录（点击只定位左侧树） */
+.crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; min-width: 0; }
+.crumb { color: var(--kb-link); text-decoration: none; cursor: pointer; }
+.crumb:hover { text-decoration: underline; }
+.crumb-sep { color: var(--kb-text-tertiary); }
+.crumb-current { cursor: pointer; }
 .code :deep(pre) { margin: 0; padding: 8px 0; overflow-x: auto; background: var(--kb-bg-card); border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); }
 .code :deep(.line) { display: inline-block; width: 100%; padding-left: 56px; position: relative; min-height: 1.4em; }
 .code :deep(.line::before) { content: attr(data-line); position: absolute; left: 0; width: 48px; text-align: right; color: var(--kb-text-tertiary); font-size: 12px; user-select: none; }

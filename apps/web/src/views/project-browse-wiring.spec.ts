@@ -57,9 +57,17 @@ describe('项目详情页 GitHub 化接线', () => {
     expect(browseSrc).toMatch(/query:\s*\{\s*path:\s*routePath\(\)\s*\}/);
   });
 
-  it('文件头显示文件路径本身：插值必须调用 routePath()（裸 {{ routePath }} 渲染的是函数源码）', () => {
-    // routePath 是普通箭头函数（非 computed/ref），模板插值不解包不调用，裸写渲染 toString()
-    expect(browseSrc).toMatch(/<b>\{\{ routePath\(\) \}\}<\/b>/);
+  it('文件头路径面包屑按 / 分段：前缀跳目录、末段只定位不改路由', () => {
+    // 分段来源是当前路由路径逐段（过滤空段，根级文件只有一段，不产生空目录链接）
+    expect(browseSrc).toMatch(/routePath\(\)\.split\('\/'\)\.filter\(Boolean\)/);
+    expect(browseSrc).toMatch(/pathSegments/);
+    expect(browseSrc).toMatch(/function gotoDir\(prefix: string\): void/);
+    // 模板按段渲染：非末段可点击跳前缀目录，末段只让左侧树定位
+    expect(browseSrc).toMatch(/v-for="\(s, i\) in pathSegments"/);
+    expect(browseSrc).toMatch(/@click="gotoDir\(s\.path\)"/);
+    expect(browseSrc).toMatch(/treeRef\?\.locate\(s\.path\)/);
+    // 旧的整串渲染已移除；裸 {{ routePath }} 渲染的是函数源码（routePath 是普通箭头函数）
+    expect(browseSrc).not.toMatch(/<b>\{\{ routePath\(\) \}\}<\/b>/);
     expect(browseSrc).not.toMatch(/\{\{ routePath \}\}/);
   });
 
