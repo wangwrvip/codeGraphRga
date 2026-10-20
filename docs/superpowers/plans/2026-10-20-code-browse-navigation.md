@@ -184,56 +184,56 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
   - 树行点击契约：`:expand-on-click-node="false"`，`onNodeClick` 对文件与目录都导航到 `/browse/...`。
   - 目录视图 DOM：`.file-head` 内的面包屑/计数/History 条件、`.dir-list`、`.dir-row`、`el-empty description="目录为空"`。
 
-- [ ] **Step 1: 先补目录视图断言（失败）**
+- [x] **Step 1: 先补目录视图断言（失败）**
 
   在 `project-browse-wiring.spec.ts` 新增「目录浏览视图」断言：`browseSrc` 匹配 `/tree` 请求且位于 `loadDir` 内并带 `params: { path }`；匹配 `kind === 'dir'`、`class="dir-list"`、`kind === 'dir'` 的条目渲染；History 按钮条件为 `v-if="kind === 'file'"`；匹配 `seq !== loadSeq`、`loadFile` 返回类型 `Promise<'ok' | 'missing' | 'error'>`、仅 `r === 'missing'` 才调用 `loadDir`；`treeSrc` 匹配 `:expand-on-click-node="false"`，且 `onNodeClick` 不再有 `if (data.leaf)` 守卫（目录行同样 push `/browse/...`）；`BrowseView` 仍不含 `function loadNode` 与 `function onNodeClick`。
 
   验证：`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`，预期新增用例失败。
 
-- [ ] **Step 2: 增加页面状态与重置函数**
+- [x] **Step 2: 增加页面状态与重置函数**
 
   在 `BrowseView.vue` 增加：`kind`、`dirEntries`、`dirLoading`、`dirErr`、`loadSeq`，并从 `api.ts` 增补 `type TreeResp` 导入。新增 `resetAll()`：清空 `html`、`fileMeta`、`fileErr`、`dirEntries`、`dirErr`，`kind = 'none'`，`dirLoading = false`；不要在这里递增 `loadSeq`（由 `openFromRoute` 负责）。
 
   验证：`grep -n "const kind\|dirEntries\|dirLoading\|dirErr\|loadSeq\|resetAll" apps/web/src/views/BrowseView.vue` 命中；`pnpm --filter @kb/web build` 通过。
 
-- [ ] **Step 3: 把 `loadFile` 改为三态返回**
+- [x] **Step 3: 把 `loadFile` 改为三态返回**
 
   将 `loadFile(path)` 返回类型改为 `Promise<'ok' | 'missing' | 'error'>`。函数入口记录 `const seq = loadSeq`；`/file` 响应返回后、Shiki 高亮完成后、以及写 `html/kind/fileErr` 之前都检查 `seq !== loadSeq`，过期请求直接返回 `'error'` 且不覆盖新状态（返回三态之外不加哨兵值；调用方的 `seq` 检查会阻止目录兜底）。成功时保留现有 Shiki 高亮、`markLines()`、`scrollToHashLine()`，设置 `kind = 'file'` 并返回 `'ok'`。捕获错误时保留现有 `fileErr` 文案来源（`reason`/`size`、403「路径越界」、404「文件不存在」、其它「文件加载失败」）；状态 404 返回 `'missing'`，其余（403/413/415/网络等）返回 `'error'`。不要把所有异常都当成目录兜底信号。
 
   验证：`grep -n "Promise<'ok' | 'missing' | 'error'>\|return 'ok'\|return 'missing'\|return 'error'" apps/web/src/views/BrowseView.vue` 命中。
 
-- [ ] **Step 4: 实现 `loadDir(path, seq)`**
+- [x] **Step 4: 实现 `loadDir(path, seq)`**
 
   新增 `loadDir(path, seq)`：进入时 `kind = 'dir'`、`dirLoading = true`、`fileErr = ''`（清掉兜底探测留下的「文件不存在」，并让骨架屏在请求期间可见）；`api.get<TreeResp>(\`/projects/${project.value!.id}/tree\`, { params: { path } })`；响应回来后若 `seq !== loadSeq` 直接返回；否则写 `dirEntries`，先目录后文件，路径用 `${path}/${name}` 拼接，文件项带 `size`。`catch` 中同样先判断过期；当前请求失败时保持 `kind = 'dir'`、`dirEntries = []`、`dirErr = '目录加载失败'`。`finally` 只在 `seq === loadSeq` 时把 `dirLoading` 置回 `false`。
 
   验证：`grep -n "async function loadDir\|params: { path }\|目录加载失败\|seq === loadSeq" apps/web/src/views/BrowseView.vue` 命中。
 
-- [ ] **Step 5: 重写 `openFromRoute` 分流**
+- [x] **Step 5: 重写 `openFromRoute` 分流**
 
   按以下顺序实现：`const p = routePath(); const seq = ++loadSeq; resetAll();`；项目为空或 `p` 为空时 `kind = 'none'` 并返回（不发请求）；`await nextTick()` 等树挂载；`const node = await treeRef.value?.locate(p)`；`seq !== loadSeq` 直接返回；`node && !node.leaf` 走 `loadDir(p, seq)`；`node && node.leaf` 走 `loadFile(p)`；`node` 为 `null` 时先 `const r = await loadFile(p)`，仅当 `r === 'missing' && seq === loadSeq` 才 `await loadDir(p, seq)`。保留 `watch(() => route.fullPath, () => void openFromRoute())`。
 
   验证：`grep -n "function openFromRoute\|r === 'missing'\|await loadDir\|await loadFile" apps/web/src/views/BrowseView.vue` 命中；`pnpm --filter @kb/web build` 通过。
 
-- [ ] **Step 6: 增加目录视图模板与条目点击**
+- [x] **Step 6: 增加目录视图模板与条目点击**
 
   调整 `.pane` 内容：`fileErr` 告警优先；无错误且 `kind !== 'none'` 时渲染统一的 `.file-head`（面包屑、目录项数或文件元信息、`spacer`、仅 `kind === 'file'` 显示 History）；`kind === 'dir'` 时依次渲染 `dirErr` 告警、`dirLoading` 骨架屏、空目录 `el-empty description="目录为空"`、否则 `ul.dir-list > li.dir-row`，每行 `TreeIcon :kind="e.leaf ? 'file' : 'dir'"`、名称、文件大小；`kind === 'none'` 且无错误时保持 `el-empty description="左侧选择文件"`。新增 `openEntry(e)` 统一 `router.push({ path: \`/browse/${productSlug()}/${projectSlug()}/${e.path}\` })`。目录分支不得调用 `loadFile`，也不得渲染 History。
 
   验证：`grep -n "dir-list\|目录为空\|openEntry\|v-if=\"kind === 'file'\"" apps/web/src/views/BrowseView.vue` 命中；`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts` 通过 Step 1 中 `browseSrc` 相关断言（`treeSrc` 的 `expand-on-click-node` 断言待 Step 7 实现后转绿）。
 
-- [ ] **Step 7: 树行点击改为文件与目录都导航**
+- [x] **Step 7: 树行点击改为文件与目录都导航**
 
   修改 `ProjectFileTree.vue`：`el-tree` 增加 `:expand-on-click-node="false"`，让行点击不再触发展开、展开箭头仍由 el-tree 自行处理；`onNodeClick(data)` 去掉 `if (data.leaf)` 守卫，文件与目录都 `router.push` 到 `/browse/${props.productSlug}/${props.projectSlug}/${data.path}`。这样项目详情页点击目录行也会进入浏览页的目录视图，两页行为一致。
 
   验证：`grep -n "expand-on-click-node\|function onNodeClick" -A 3 apps/web/src/components/ProjectFileTree.vue` 确认无 `data.leaf` 条件；`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts` 通过 Step 1 全部新增断言；`pnpm --filter @kb/web build` 通过。
 
-- [ ] **Step 8: 运行本任务验证**
+- [x] **Step 8: 运行本任务验证**
 
   验证：
   - `pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`
   - `pnpm test:unit`
   - `pnpm --filter @kb/web build`
 
-- [ ] **Step 9: 提交**
+- [x] **Step 9: 提交**
 
   ```bash
   git add apps/web/src/views/BrowseView.vue apps/web/src/components/ProjectFileTree.vue apps/web/src/views/project-browse-wiring.spec.ts

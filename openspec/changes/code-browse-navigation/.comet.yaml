@@ -8,7 +8,7 @@ subagent_dispatch: confirmed
 tdd_mode: direct
 review_mode: standard
 isolation: branch
-verify_mode: null
+verify_mode: full
 auto_transition: true
 base_ref: 8d44ccb2dbe90c136a4a9c74749816b9cc66dd57
 design_doc: docs/superpowers/specs/2026-10-20-code-browse-navigation-design.md

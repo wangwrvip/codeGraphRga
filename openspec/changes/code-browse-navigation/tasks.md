@@ -13,10 +13,10 @@
 
 ## 3. 目录浏览视图
 
-- [ ] 3.1 `BrowseView.vue` 的 `openFromRoute` 改为按 `locate` 返回节点分流：`leaf` 走文件视图，目录走目录视图；`locate` 返回 `null` 时回退 `/file` → 404 再试 `/tree`
-- [ ] 3.2 目录视图调用 `GET /projects/:id/tree?path=`，渲染目录在前、文件在后（带 `TreeIcon` 与文件大小）
-- [ ] 3.3 目录条目点击：子目录 `router.push` 到更深 path，文件 `router.push` 到文件 path；目录视图不请求 `/file`
-- [ ] 3.4 目录视图不渲染 History 按钮；空目录展示「目录为空」；加载失败给出告警；路由切换用递增 `seq` 丢弃过期响应
+- [x] 3.1 `BrowseView.vue` 的 `openFromRoute` 改为按 `locate` 返回节点分流：`leaf` 走文件视图，目录走目录视图；`locate` 返回 `null` 时回退 `/file` → 404 再试 `/tree`
+- [x] 3.2 目录视图调用 `GET /projects/:id/tree?path=`，渲染目录在前、文件在后（带 `TreeIcon` 与文件大小）
+- [x] 3.3 目录条目点击：子目录 `router.push` 到更深 path，文件 `router.push` 到文件 path；目录视图不请求 `/file`
+- [x] 3.4 目录视图不渲染 History 按钮；空目录展示「目录为空」；加载失败给出告警；路由切换用递增 `seq` 丢弃过期响应
 
 ## 4. 文件头路径面包屑
 
