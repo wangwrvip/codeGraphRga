@@ -12,7 +12,7 @@ import {
   type SvnSyncJobData,
 } from '@kb/shared';
 import type { SvnAuth, SvnClient } from '@kb/svn-client';
-import { SvnError } from '@kb/svn-client';
+import { SvnError, updateHasChanges } from '@kb/svn-client';
 import type { CodegraphClient } from '@kb/codegraph-client';
 import { parseCredBlob } from '@kb/kb-core';
 import { writeAudit } from './audit';
@@ -117,8 +117,9 @@ export class SvnSyncProcessor {
 
     // ② svn checkout | update（失败抛 SvnError → BullMQ 指数退避重试 3 次）
     const op = this.hasWorkingCopy(workdir) ? 'update' : 'checkout';
+    let svnOutput: string;
     try {
-      await this.runSvnOp(op, project, workdir, auth);
+      svnOutput = await this.runSvnOp(op, project, workdir, auth);
       await writeAudit(this.ds, project.id, 'svn', 'ok', { op, workdir });
     } catch (err) {
       await writeAudit(this.ds, project.id, 'svn', 'error', {
@@ -129,9 +130,17 @@ export class SvnSyncProcessor {
       throw err; // 交由 BullMQ 重试；重试耗尽由 worker.on('failed') 终态化
     }
 
+    // ②' svn 带回变更 → 记 dirty（索引与工作副本脱钩的时刻）。先落库再同步索引：sync 中途被杀
+    //     也不会丢「欠一次同步」，下一轮凭 index_dirty 补做。
+    const svnChanged = updateHasChanges(svnOutput);
+    if (svnChanged) {
+      await repo.update(project.id, { indexDirty: true });
+      project.indexDirty = true;
+    }
+
     // ③ 索引（失败不抛出——数据与索引解耦）
     try {
-      await this.stepIndex(project, workdir, job.data.mode ?? 'auto');
+      await this.stepIndex(project, workdir, job.data.mode ?? 'auto', svnChanged);
     } catch (err) {
       await repo.update(project.id, { indexStatus: 'error' });
       await writeAudit(this.ds, project.id, 'index', 'error', { message: String((err as Error).message).slice(0, 300) });
@@ -188,23 +197,27 @@ export class SvnSyncProcessor {
   }
 
   /** svn checkout|update，撞工作副本残锁（E155037/E155004：上次操作被中断/被杀留下）时
-   *  svn cleanup 后重试一次自愈。重试仍失败则原样上抛（交 BullMQ 重试），不反复 cleanup 轰炸。 */
+   *  svn cleanup 后重试一次自愈。重试仍失败则原样上抛（交 BullMQ 重试），不反复 cleanup 轰炸。
+   *  返回 svn 输出（checkout 无输出，返回空串）：供 updateHasChanges 判定索引是否需要增量同步。 */
   private async runSvnOp(
     op: 'update' | 'checkout',
     project: ProjectEntity,
     workdir: string,
     auth: SvnAuth | undefined,
-  ): Promise<void> {
-    const attempt = () =>
-      op === 'update' ? this.svn.update(workdir, auth) : this.svn.checkout(project.svnUrl, workdir, auth);
+  ): Promise<string> {
+    const attempt = async (): Promise<string> => {
+      if (op === 'update') return (await this.svn.update(workdir, auth)).output;
+      await this.svn.checkout(project.svnUrl, workdir, auth);
+      return '';
+    };
     try {
-      await attempt();
+      return await attempt();
     } catch (err) {
       if (!(err instanceof SvnError) || err.kind !== 'locked') throw err;
       logWarn('worker', `项目 ${project.id}（${project.slug}）工作副本被锁，svn cleanup 后重试一次：${err.message}`);
       await writeAudit(this.ds, project.id, 'svn', 'info', { phase: 'wc-cleanup', op, message: err.message.slice(0, 200) });
       await this.svn.cleanup(workdir);
-      await attempt();
+      return attempt();
     }
   }
 
@@ -232,8 +245,13 @@ export class SvnSyncProcessor {
     return auth;
   }
 
-  /** 健康索引跳过（FGV100 接管路径）；reindex 或缺失时 init+indexAll 重建 */
-  private async stepIndex(project: ProjectEntity, workdir: string, mode: 'auto' | 'reindex'): Promise<void> {
+  /** 健康索引跳过（FGV100 接管路径）；有变更或欠同步时走增量 sync；reindex 或缺失时 init+indexAll 重建 */
+  private async stepIndex(
+    project: ProjectEntity,
+    workdir: string,
+    mode: 'auto' | 'reindex',
+    svnChanged: boolean,
+  ): Promise<void> {
     const repo = this.ds.getRepository(ProjectEntity);
     if (mode === 'auto') {
       // 常规轮不得每轮跑 `codegraph status`（缺陷 E）：它要扫描整个工作副本算 pendingChanges
@@ -250,6 +268,9 @@ export class SvnSyncProcessor {
         }
       }
       if (healthy) {
+        // 空闲轮（svn 无变更且不欠同步）零成本：不跑 status、不跑 sync。fg100 上哪怕无变更
+        // 的 sync 也要 18.6s（216k 文件 stat 全树），不能每轮白付。
+        if (svnChanged || project.indexDirty) return this.syncIndex(project, workdir);
         await writeAudit(this.ds, project.id, 'index', 'info', { op: 'skip-healthy' });
         return;
       }
@@ -257,8 +278,29 @@ export class SvnSyncProcessor {
     await repo.update(project.id, { indexStatus: 'building' });
     await this.codegraph.init(workdir);
     await this.codegraph.indexAll(workdir, { force: mode === 'reindex' });
-    await repo.update(project.id, { indexStatus: 'ready' });
+    // 全量建完就不再欠增量同步：dirty 一并清零
+    await repo.update(project.id, { indexStatus: 'ready', indexDirty: false });
     await writeAudit(this.ds, project.id, 'index', 'ok', { op: mode === 'reindex' ? 'rebuild' : 'build' });
+  }
+
+  /**
+   * 让索引追上工作副本（`codegraph sync`，只处理上次索引之后的变更）。
+   *
+   * 失败**不抛、不改 index_status**：sync 失败只说明索引暂时落后，下一轮凭 index_dirty 重试即可。
+   * 若把 index_status 置 error，下一轮会退回 `status` 探针——fg100（216k 文件）上必然 60s 超时，
+   * 被误判为索引不健康而触发全量重建，重新变成 24 分钟一轮的死循环（缺陷 E 的回头路）。
+   */
+  private async syncIndex(project: ProjectEntity, workdir: string): Promise<void> {
+    const repo = this.ds.getRepository(ProjectEntity);
+    try {
+      await this.codegraph.sync(workdir);
+      await repo.update(project.id, { indexDirty: false });
+      await writeAudit(this.ds, project.id, 'index', 'ok', { op: 'sync' });
+    } catch (err) {
+      const message = String((err as Error).message).slice(0, 300);
+      await writeAudit(this.ds, project.id, 'index', 'error', { op: 'sync', message });
+      logWarn('worker', `项目 ${project.id}（${project.slug}）索引增量同步失败（保持 dirty，下轮重试）：${message}`);
+    }
   }
 
   private async productSlug(productId: number): Promise<string> {

@@ -28,6 +28,18 @@ function hang(pid: number): ChildProcess & { kill: ReturnType<typeof vi.fn> } {
   return p;
 }
 
+/** 以退出码 1 结束、stderr 带指定错误（模拟 codegraph 的锁冲突硬失败）。 */
+function fail(stderr: string): ChildProcess {
+  const p = new EventEmitter() as ChildProcess;
+  (p as unknown as { stdout: EventEmitter }).stdout = new EventEmitter();
+  (p as unknown as { stderr: EventEmitter }).stderr = new EventEmitter();
+  queueMicrotask(() => {
+    (p.stderr as EventEmitter).emit('data', Buffer.from(stderr));
+    p.emit('close', 1);
+  });
+  return p;
+}
+
 describe('CliCodegraphClient', () => {
   afterEach(() => {
     spawnMock.mockReset();
@@ -77,6 +89,31 @@ describe('CliCodegraphClient', () => {
     spawnMock.mockImplementation(() => ok('init ok'));
     await new CliCodegraphClient('codegraph').init('/x');
     expect(spawnMock.mock.calls[0][1]).toEqual(['init', '/x']);
+  });
+
+  it('sync：调用 codegraph sync -q <dir>（-q 面向钩子静默；只追变更，不重建）', async () => {
+    // 实测：fgv100 无变更 1.06s、fg100（216k 文件）18.63s，且持写者锁时在线查询仍 OK。
+    spawnMock.mockImplementation(() => ok(''));
+    await new CliCodegraphClient('codegraph').sync('/repo/x');
+    expect(spawnMock.mock.calls[0][1]).toEqual(['sync', '-q', '/repo/x']);
+  });
+
+  it('sync：撞上索引写者锁 → 退避后重试一次（实测 fgv100 上会短暂撞锁，直接失败会白欠一轮）', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    spawnMock.mockImplementation(() => (++n === 1
+      ? fail('Sync could not acquire the file lock; retry when the index is available. CodeGraph database is locked by another process (PID 4361).')
+      : ok('')));
+    const p = new CliCodegraphClient('codegraph').sync('/repo/x');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(p).resolves.toBeUndefined();
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('sync：非锁冲突的失败不重试（参数/初始化错误重试无意义）', async () => {
+    spawnMock.mockImplementation(() => fail('CodeGraph not initialized in /x'));
+    await expect(new CliCodegraphClient('codegraph').sync('/x')).rejects.toThrow(/not initialized/);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
   });
 
   it('status：解析 -j JSON 输出；healthy 判定 ok=true', async () => {

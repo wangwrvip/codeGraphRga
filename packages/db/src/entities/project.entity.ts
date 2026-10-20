@@ -34,6 +34,10 @@ export class ProjectEntity {
   @Column({ name: 'last_synced_rev', type: 'int', nullable: true }) lastSyncedRev!: number | null;
   @Column({ type: 'varchar', length: 16, default: 'creating' }) status!: ProjectStatus;
   @Column({ name: 'index_status', type: 'varchar', length: 16, default: 'pending' }) indexStatus!: IndexStatus;
+  // svn 更新带回过变更、而增量同步（codegraph sync）尚未成功时置位。与 index_status 正交：
+  // index_status 表达「索引是否可用」，本列表达「索引是否落后于工作副本」。sync 失败时保持
+  // ready + dirty（不回退 error，否则会触发 status 探针 → 60s 超时 → 全量重建的连锁）。
+  @Column({ name: 'index_dirty', type: 'boolean', default: false }) indexDirty!: boolean;
   @Column({ name: 'error_msg', type: 'text', nullable: true }) errorMsg!: string | null;
 
   // —— svn-commit-notify-review：提交监听 / 通知 / 评审 / AI 初审配置 ——

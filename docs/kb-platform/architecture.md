@@ -98,11 +98,24 @@ api（管理员 import/sync、历史回源、watch 链）
 worker 同步处理器：
   ① 解密凭据（如有）＋ cred 审计
   ② svn checkout（无副本）｜ svn update（有副本）——超时 600s，错误四分类
-  ③ codegraph indexAll（已有健康 .codegraph 则跳过＝「接管」，FGV100 即此路径）
+  ③ codegraph 索引维护：
+     - 空闲轮（svn 输出无变更、`index_dirty=false`、`index_status=ready` 且 db 在）→ 跳过，
+       零成本（不跑 status、不跑 sync）；
+     - 有变更（`updateHasChanges(svn 输出)`：`Updated to revision` / 状态行 / 冲突摘要 / Restored）
+       → 先置 `index_dirty=true` 再 `codegraph sync`（只追上次索引之后的变更，fg100 无变更实测
+       18.6s），成功清 dirty；
+     - `index_dirty=true` 而本轮无变更（上轮 sync 失败遗留）→ 同样补一次 sync；
+     - sync 失败**不置 index_status=error**（否则下一轮退回 status 探针 → 60s 超时 → 全量重建），
+       只保持 dirty 并在下一轮重试；
+     - 全量 build/reindex 成功同时清 dirty。
+     只有状态未知（首次接管 / 上次停在 building）才用 `codegraph status` 探测。**常规轮不得跑
+     status**：它会扫描整个工作副本，fg100（216k 文件）超过其 60s 超时会被误判为不健康而每轮
+     24 分钟全量重建
   ④ svn log last_synced_rev+1:HEAD → commits upsert → 游标推进
-  ⑤ projects.status / index_status 回写；每步写 sync_events
-失败语义：② 重试耗尽 → status=error＋error_msg；③ 失败 → index_status=error
-（svn 数据不回滚；索引可单独重建：POST /admin/projects/:id/reindex）
+  ⑤ projects.status / index_status / index_dirty 回写；每步写 sync_events
+失败语义：② 重试耗尽 → status=error＋error_msg；③ 全量索引失败 → index_status=error
+（svn 数据不回滚；索引可单独重建：POST /admin/projects/:id/reindex）；增量 sync 失败只记审计、
+保持 index_dirty，不阻断同步也不触发重建
 ```
 
 要点：游标 `projects.last_synced_rev` 是唯一事实源（3.2 的 watch 链复用同一游标去重）；
@@ -263,13 +276,14 @@ web /qa → POST /projects/:id/qa（SSE；body {sessionId, question}）
 
 ## 6. 队列与并发
 
-BullMQ 八条队列（`packages/shared/src/constants.ts`），**全部 concurrency=1**（串行化理由见各
+BullMQ 九条队列（`packages/shared/src/constants.ts`），**全部 concurrency=1**（串行化理由见各
 worker 服务的代码注释——同项目 svn 互抢带宽、codegraph 进程互抢索引库、批次内互抢唯一约束等）：
 
 | 队列 | 用途 | 生产者 → 消费者 |
 |---|---|---|
 | `svn-sync` | 同步管线（jobId 幂等，同项目单飞行） | api → worker sync |
 | `svn-watch` | 提交轮询（repeatable，每项目一个） | worker watch 自调度 → worker watch |
+| `svn-watch-scan` | 唤醒扫描 tick（每 `KB_WATCH_WAKE_TICK_SEC` 一次：消费 `kb:hook:wake:*` + 调度对账）。**独立队列**：项目轮被大仓库索引长期占住时，扫描仍必须准点跑 | worker watch 自调度 → worker watch |
 | `commit-impact` | 影响面计算 | worker watch → worker impact |
 | `commit-notify` | 批次聚合通知 | worker impact、api（评审结果回流 direct job）→ worker notify |
 | `commit-review` | 自动建评审＋路由指派 | worker impact → worker review |

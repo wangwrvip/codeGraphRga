@@ -116,6 +116,14 @@ d('同步管道全链路（集成：真实 PG + Redis + svnadmin 临时仓库）
     expect(proj.last_synced_rev).toBe(3);
     const n = await ds.query(`SELECT count(*)::int AS n FROM commits WHERE project_id=$1`, [projectRow.id]);
     expect(n[0].n).toBe(3);
+    // 真实 svn 输出（U 状态行 + Updated to revision）必须被闸门识别为「有变更」→ 走 codegraph sync
+    // 而不是 skip-healthy；sync 成功后 dirty 清零
+    const idx = await ds.query(
+      `SELECT status, detail FROM sync_events WHERE project_id=$1 AND kind='index' ORDER BY id`,
+      [projectRow.id],
+    );
+    expect(idx.some((e: { status: string; detail: { op?: string } }) => e.status === 'ok' && e.detail?.op === 'sync')).toBe(true);
+    expect(proj.index_dirty).toBe(false);
   }, 300_000);
 
   it('凭据项目：api 侧写入的密文经 worker 解密可用，DB 无明文', async () => {

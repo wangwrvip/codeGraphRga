@@ -15,7 +15,7 @@ const fakeProject = (over: Partial<ProjectEntity> = {}): ProjectEntity => ({
   id: 7, productId: 1, slug: 'p1', name: 'P1', svnUrl: 'https://svn.example/repo',
   credEnc: null, credIv: null, credTag: null, credUsernameMasked: null,
   hasCert: false, certEnc: null, certIv: null, certTag: null,
-  lastSyncedRev: 100, status: 'creating', indexStatus: 'pending', errorMsg: null,
+  lastSyncedRev: 100, status: 'creating', indexStatus: 'pending', errorMsg: null, indexDirty: false,
   createdAt: new Date(), updatedAt: new Date(), ...over,
 } as ProjectEntity);
 
@@ -40,8 +40,16 @@ const svn = {
 
 const cg = () => ({
   status: vi.fn(async () => ({ ok: true, exists: true })),
-  init: vi.fn(), indexAll: vi.fn(),
+  init: vi.fn(), indexAll: vi.fn(), sync: vi.fn(async () => undefined),
 });
+
+/** 已建好索引的工作副本根目录（index_status=ready 的快速路径要求 .codegraph/codegraph.db 存在） */
+function readyRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), 'kb-sync-'));
+  mkdirSync(join(root, 'surveillance', 'p1', '.codegraph'), { recursive: true });
+  writeFileSync(join(root, 'surveillance', 'p1', '.codegraph', 'codegraph.db'), 'x');
+  return root;
+}
 
 /** 队列路径执行权闸门用的 QueryRunner fake：默认拿得到咨询锁，lockOk=false 模拟在途同步持锁 */
 function makeRunner(lockOk: boolean) {
@@ -171,6 +179,84 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     expect(cgmock.indexAll).not.toHaveBeenCalled(); // status.ok=true → 接管
   });
 
+  // —— 增量索引（codegraph sync）：svn 输出闸门 + index_dirty
+  //    `codegraph sync` 按文件内容对比增量更新（实测 fgv100 1.06s / fg100 216k 文件 18.63s；
+  //    持写者锁期间在线查询仍正常）。常规轮只在 svn update 真的改了工作副本时才跑。
+  //    index_dirty 是「欠一次 sync」的持久标记：sync 失败**不能**置 index_status=error
+  //    （那会让下一轮回落到 status 探测，fg100 60s 超时后又触发全量重建），只能留着 dirty 下轮补。
+  it('svn 报告有变更 → 调 codegraph sync（不跑 status/indexAll），成功后清 index_dirty', async () => {
+    (svn.update as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      output: "Updating '.':\nU    src/a.c\nUpdated to revision 106.\n",
+    });
+    const cgmock = cg();
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'ready' })), null, svn as never, cgmock as never, readyRoot(), () => true,
+    );
+
+    await p.process(job());
+
+    expect(cgmock.sync).toHaveBeenCalledTimes(1);
+    expect(cgmock.status).not.toHaveBeenCalled();
+    expect(cgmock.indexAll).not.toHaveBeenCalled();
+    expect(projectUpdates.some((u) => u.indexDirty === true)).toBe(true);   // 先落地：sync 失败也不丢
+    expect(projectUpdates.some((u) => u.indexDirty === false)).toBe(true);  // sync 成功后清零
+    expect(events.some((e) => e.kind === 'index' && e.status === 'ok' && e.detail.includes('"sync"'))).toBe(true);
+  });
+
+  it('svn 无变更且 index_dirty=false → skip-healthy，不调 sync（空闲轮零成本）', async () => {
+    const cgmock = cg();
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'ready' })), null, svn as never, cgmock as never, readyRoot(), () => true,
+    );
+
+    await p.process(job());
+
+    expect(cgmock.sync).not.toHaveBeenCalled();
+    expect(cgmock.status).not.toHaveBeenCalled();
+  });
+
+  it('index_dirty=true（上轮 sync 失败遗留）→ 本轮无变更也补 sync', async () => {
+    const cgmock = cg();
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'ready', indexDirty: true })), null, svn as never, cgmock as never, readyRoot(), () => true,
+    );
+
+    await p.process(job());
+
+    expect(cgmock.sync).toHaveBeenCalledTimes(1);
+    expect(cgmock.indexAll).not.toHaveBeenCalled(); // 不因 dirty 退化成全量重建
+  });
+
+  it('sync 失败 → 不抛、不置 index_status=error、不清 dirty（下一轮自动重试）', async () => {
+    const cgmock = cg();
+    cgmock.sync.mockRejectedValueOnce(new Error('CodeGraph database is locked by another process (PID 4361)'));
+    (svn.update as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      output: "Updating '.':\nU    src/a.c\nUpdated to revision 106.\n",
+    });
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'ready' })), null, svn as never, cgmock as never, readyRoot(), () => true,
+    );
+
+    await expect(p.process(job())).resolves.toBeUndefined();
+
+    expect(projectUpdates.some((u) => u.indexStatus === 'error')).toBe(false);
+    expect(projectUpdates.filter((u) => u.indexDirty === false)).toHaveLength(0);
+    expect(events.some((e) => e.kind === 'index' && e.status === 'error' && e.detail.includes('sync'))).toBe(true);
+  });
+
+  it('全量 build 成功 → index_dirty 一并清零（重建后不再欠 sync）', async () => {
+    const cgmock = cg();
+    cgmock.status.mockResolvedValueOnce({ ok: false, exists: false });
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'error', indexDirty: true })), null, svn as never, cgmock as never, '/repo/products', () => true,
+    );
+
+    await p.process(job());
+
+    expect(cgmock.indexAll).toHaveBeenCalled();
+    expect(projectUpdates.some((u) => u.indexStatus === 'ready' && u.indexDirty === false)).toBe(true);
+  });
+
   it('commits upsert 后推进 last_synced_rev=105 且状态 ready', async () => {
     const ds = makeDs(fakeProject());
     const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
@@ -216,6 +302,7 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     await expect(p.process(job())).rejects.toThrow(/越过/);
     expect(svn.log).not.toHaveBeenCalled();
   });
+
   // —— 执行权闸门（pg 会话级咨询锁）：watch 首同步 checkout 可能长跑（大仓库 >10 分钟），
   //    期间队列路径（管理端 sync/import、历史页回源）不得对同一工作副本并发跑 svn
   //    （2026-10-16 项目 9 fg100 的 E155037 事故根因）——

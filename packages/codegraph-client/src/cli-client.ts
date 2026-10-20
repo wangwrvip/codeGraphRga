@@ -5,6 +5,7 @@ import { killTree } from './kill-tree';
 import type { CodegraphClient, CodegraphIndexOptions, CodegraphStatusResult } from './types';
 
 const DEFAULT_TIMEOUT_MS = 30 * 60_000; // 索引是长任务，给足时间（FGV100 实测 <30 分钟）
+const SYNC_LOCK_RETRY_DELAY_MS = 2_000;
 
 export class CliCodegraphClient implements CodegraphClient {
   constructor(private readonly binary = 'codegraph') {}
@@ -15,6 +16,24 @@ export class CliCodegraphClient implements CodegraphClient {
 
   async indexAll(dir: string, opts: CodegraphIndexOptions = {}): Promise<void> {
     await this.run(opts.force ? ['index', '-f', dir] : ['index', dir], DEFAULT_TIMEOUT_MS);
+  }
+
+  /**
+   * 增量同步：只追「上次索引之后的文件变更」。实测无变更时 fgv100（3k 文件）1.06s、
+   * fg100（216k 文件 / 16G）18.63s，不做全量重建。
+   *
+   * 与 init/index 不同，sync 要拿索引的**写者锁**：在线查询不受影响（WAL 读并发，实测 8 次
+   * 查询全部成功），但另一个写者（并发的 sync/index）会让它直接失败。锁冲突是短暂的，
+   * 退避后重试一次；其余失败（未初始化、参数错）重试无意义，原样上抛。
+   */
+  async sync(dir: string): Promise<void> {
+    try {
+      await this.run(['sync', '-q', dir], DEFAULT_TIMEOUT_MS);
+    } catch (err) {
+      if (!/database is locked|file lock/i.test(String((err as Error).message))) throw err;
+      await new Promise((r) => setTimeout(r, SYNC_LOCK_RETRY_DELAY_MS));
+      await this.run(['sync', '-q', dir], DEFAULT_TIMEOUT_MS);
+    }
   }
 
   /**

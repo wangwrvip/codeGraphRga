@@ -28,6 +28,10 @@
 - **project-disable 带 1 个迁移，升级必重跑**：迁移 `1760000000013-ProjectDisable`（`projects` 加
   `disabled_at` timestamptz，additive nullable，不新建表）——load 新镜像后**必须重跑 `pnpm migrate` 再 up**
   （服务器侧 typeorm 命令形态见 runbook §4）；漏跑的直接症状是 PATCH 停用报「column does not exist」。
+- **增量索引同步（2026-10-20）带 1 个迁移**：`1760000000014-ProjectIndexDirty`（`projects` 加
+  `index_dirty` boolean NOT NULL DEFAULT false，additive、存量行全 false）。漏跑的直接症状是 worker
+  每轮写 `index_dirty` 报「column does not exist」→ 同步轮失败。无新增 `KB_*` 变量；
+  `SVN_*` 超时/锁键仍为编译期常量，compose 白名单无需变更。
 - 备份：`docker compose --env-file .env -f ops/docker-compose.yml exec postgres pg_dump -U kb kb > backup.sql`。
 - 回滚：`git revert` 或删 `apps/ packages/ ops/` + `docker compose -f ops/docker-compose.yml down -v`；`products/` 数据区不受影响（平台只读原则，工作副本由 svn 管理）。
 - **项目凭据的存储形态（svn-mtls-cred 起）**：`projects.cred_*` 单 AES-256-GCM 三元组加密整个凭据 blob，
