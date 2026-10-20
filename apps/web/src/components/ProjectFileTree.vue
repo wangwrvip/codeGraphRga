@@ -2,7 +2,8 @@
   <div class="pft">
     <el-input v-model="filterKw" size="small" placeholder="过滤已加载节点" clearable class="filter" />
     <!-- 懒加载树（fgv100 有 1.5 万文件，必须按目录逐层拉 /tree，不能一次全量）；
-         目录行 el-tree 自带展开/收起，文件行点击由父路由接管（onNodeClick push /browse）。
+         行点击统一导航到 /browse（文件进文件视图、目录进目录视图），展开只走行首箭头
+         （expand-on-click-node=false，否则点目录行既导航又展开，两个页面行为不一致）。
          滚动容器只包树不包过滤框：限高放在组件内，页面层不再叠第二层滚动 -->
     <div class="tree-scroll">
       <el-tree
@@ -14,6 +15,7 @@
         node-key="path"
         highlight-current
         :filter-node-method="filterNode"
+        :expand-on-click-node="false"
         @node-click="onNodeClick"
       >
         <!-- 行首图标（GitHub 文件列表同款：蓝色文件夹 / 灰色文档），与另两处自绘树共用 TreeIcon -->
@@ -85,9 +87,10 @@ async function loadNode(node: { level: number; data?: TreeNode }, resolve: (chil
   ]);
 }
 
-/** 文件行点击 → /browse/<product>/<project>/<path>（目录行 el-tree 自行展开，不进这里的事件语义） */
+/** 行点击 → /browse/<product>/<project>/<path>：文件与目录都导航（目录由浏览页分流到目录视图，
+ *  项目详情页与浏览页行为一致）；目录的展开/收起只由行首展开箭头触发 */
 function onNodeClick(data: TreeNode): void {
-  if (data.leaf) void router.push({ path: `/browse/${props.productSlug}/${props.projectSlug}/${data.path}` });
+  void router.push({ path: `/browse/${props.productSlug}/${props.projectSlug}/${data.path}` });
 }
 
 /**

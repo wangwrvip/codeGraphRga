@@ -27,16 +27,31 @@
       </div>
       <div class="pane kb-card">
         <el-alert v-if="fileErr" :title="fileErr" type="warning" show-icon :closable="false" />
-        <template v-else-if="html">
+        <template v-else-if="kind !== 'none'">
           <div class="file-head">
             <b>{{ routePath() }}</b>
-            <span class="loc" v-if="fileMeta">{{ fileMeta.size }} 字节 · {{ fileMeta.lineCount }} 行</span>
+            <span class="loc" v-if="kind === 'file' && fileMeta">{{ fileMeta.size }} 字节 · {{ fileMeta.lineCount }} 行</span>
+            <span class="loc" v-else-if="kind === 'dir' && !dirLoading && !dirErr">{{ dirEntries.length }} 项</span>
             <span class="spacer"></span>
-            <!-- GitHub blob 页右上角同款：看这个文件的提交历史（带 path 过滤去历史页） -->
-            <el-button size="small" @click="goHistory">History</el-button>
+            <!-- GitHub blob 页右上角同款：看这个文件的提交历史（带 path 过滤去历史页）；目录没有历史入口 -->
+            <el-button v-if="kind === 'file'" size="small" @click="goHistory">History</el-button>
           </div>
+          <!-- 文件：Shiki 高亮后的整文件 -->
           <!-- eslint-disable-next-line vue/no-v-html：内容来自 Shiki 高亮器（对源码转义），非用户 HTML -->
-          <div class="code" ref="codeEl" v-html="html"></div>
+          <div v-if="kind === 'file'" class="code" ref="codeEl" v-html="html"></div>
+          <!-- 目录：一层子项（目录在前、文件带大小），点击继续下钻或打开文件 -->
+          <template v-else>
+            <el-alert v-if="dirErr" :title="dirErr" type="warning" show-icon :closable="false" />
+            <el-skeleton v-else-if="dirLoading" :rows="4" animated />
+            <el-empty v-else-if="!dirEntries.length" description="目录为空" />
+            <ul v-else class="dir-list">
+              <li v-for="e in dirEntries" :key="e.path" class="dir-row" @click="openEntry(e)">
+                <TreeIcon :kind="e.leaf ? 'file' : 'dir'" />
+                <span class="dir-name">{{ e.name }}</span>
+                <span class="loc" v-if="e.size !== undefined">{{ e.size }} 字节</span>
+              </li>
+            </ul>
+          </template>
         </template>
         <el-empty v-else description="左侧选择文件" />
       </div>
@@ -48,13 +63,14 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { api, type FileResp, type ProjectView } from '../api';
+import { api, type FileResp, type ProjectView, type TreeResp } from '../api';
 import { getHighlighter, langOf } from '../shiki';
 import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import type { TreeNode } from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import TreeIcon from '../components/TreeIcon.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -67,10 +83,28 @@ const codeEl = ref<HTMLElement>();
 const html = ref('');
 const fileErr = ref('');
 const fileMeta = ref<FileResp | null>(null);
+/** 右侧内容形态：none=未选择、file=文件、dir=目录列表 */
+const kind = ref<'none' | 'file' | 'dir'>('none');
+const dirEntries = ref<TreeNode[]>([]);
+const dirLoading = ref(false);
+const dirErr = ref('');
+/** 异步加载序号：路由快速切换时丢弃过期响应（与 CommitDiffView 同款竞态守卫）；只在 openFromRoute 递增 */
+let loadSeq = 0;
 
 const productSlug = () => String(route.params.productSlug);
 const projectSlug = () => String(route.params.projectSlug);
 const routePath = () => (typeof route.params.path === 'string' ? route.params.path : '');
+
+/** 清空右侧展示状态：切路由时先归零，避免上一文件的残留内容闪现在新路径下（不动 loadSeq） */
+function resetAll(): void {
+  html.value = '';
+  fileMeta.value = null;
+  fileErr.value = '';
+  dirEntries.value = [];
+  dirErr.value = '';
+  kind.value = 'none';
+  dirLoading.value = false;
+}
 
 onMounted(async () => {
   const list: ProjectView[] = (await api.get('/projects')).data;
@@ -81,29 +115,51 @@ onMounted(async () => {
 
 watch(() => route.fullPath, () => void openFromRoute());
 
-/** 打开路由所指文件并滚动到 #L 行 */
+/** 打开路由所指文件/目录：先让左侧树定位（返回节点供分流），再决定右侧形态 */
 async function openFromRoute(): Promise<void> {
   const p = routePath();
-  if (!project.value || !p) { html.value = ''; return; }
+  const seq = ++loadSeq;
+  resetAll();
+  if (!project.value || !p) { kind.value = 'none'; return; }
   // 懒加载树刚挂载时根层还没回来：等一帧再定位（locate 内部另有有限重试，失败不抛）
   await nextTick();
-  await treeRef.value?.locate(p);
-  await loadFile(p);
+  const node = await treeRef.value?.locate(p);
+  if (seq !== loadSeq) return;
+  if (node && !node.leaf) { await loadDir(p, seq); return; }
+  if (node && node.leaf) { await loadFile(p); return; }
+  // 树里没有该路径（例如文件刚被删/树请求失败）：先按文件探测，仅 404 才当目录兜底；
+  // 403/413/网络等错误必须留在错误态，不能把「读不到」误展示成空目录
+  const r = await loadFile(p);
+  if (r === 'missing' && seq === loadSeq) await loadDir(p, seq);
 }
 
-async function loadFile(path: string): Promise<void> {
+/**
+ * 打开文件（三态返回）：仅 404 回 'missing'（可能是目录，由调用方决定是否兜底），
+ * 403/413/415/网络等一律 'error'——不能把所有异常都当成目录信号。过期请求返回
+ * 'error' 且不覆盖新状态（调用方另有 seq 检查，不会触发目录兜底）。
+ */
+async function loadFile(path: string): Promise<'ok' | 'missing' | 'error'> {
+  const seq = loadSeq;
   fileErr.value = '';
   fileMeta.value = null;
   try {
     const r = await api.get<FileResp>(`/projects/${project.value!.id}/file`, { params: { path } });
-    fileMeta.value = r.data;
+    if (seq !== loadSeq) return 'error';
     const highlighter = await getHighlighter();
-    html.value = highlighter.codeToHtml(r.data.content, { lang: langOf(path), theme: 'github-light' });
+    if (seq !== loadSeq) return 'error';
+    const code = highlighter.codeToHtml(r.data.content, { lang: langOf(path), theme: 'github-light' });
+    if (seq !== loadSeq) return 'error';
+    fileMeta.value = r.data;
+    html.value = code;
+    kind.value = 'file';
     await nextTick();
     markLines();
     scrollToHashLine();
+    return 'ok';
   } catch (e) {
+    if (seq !== loadSeq) return 'error';
     html.value = '';
+    kind.value = 'none';
     const status = (e as { response?: { status?: number } }).response?.status;
     const reason = (e as { response?: { data?: { reason?: string } } }).response?.data?.reason;
     const size = (e as { response?: { data?: { size?: number } } }).response?.data?.size;
@@ -112,6 +168,33 @@ async function loadFile(path: string): Promise<void> {
       : status === 403 ? '路径越界'
       : status === 404 ? '文件不存在'
       : '文件加载失败';
+    if (status === 404) return 'missing';
+    return 'error';
+  }
+}
+
+/**
+ * 打开目录：只拉一层子项（/tree?path=，目录在前、文件带 size），绝不用目录路径去探 /file。
+ * seq 来自 openFromRoute；过期响应（含 finally 的 loading 复位）一律丢弃。
+ */
+async function loadDir(path: string, seq: number): Promise<void> {
+  kind.value = 'dir';
+  dirLoading.value = true;
+  // 清掉文件探测（node 为 null 时的兜底）留下的「文件不存在」，让骨架屏在请求期间可见
+  fileErr.value = '';
+  try {
+    const r = await api.get<TreeResp>(`/projects/${project.value!.id}/tree`, { params: { path } });
+    if (seq !== loadSeq) return;
+    dirEntries.value = [
+      ...r.data.dirs.map((d): TreeNode => ({ name: d, path: `${path}/${d}`, leaf: false })),
+      ...r.data.files.map((f): TreeNode => ({ name: f.name, path: `${path}/${f.name}`, leaf: true, size: f.size })),
+    ];
+  } catch {
+    if (seq !== loadSeq) return;
+    dirEntries.value = [];
+    dirErr.value = '目录加载失败';
+  } finally {
+    if (seq === loadSeq) dirLoading.value = false;
   }
 }
 
@@ -134,6 +217,11 @@ function scrollToHashLine(): void {
 
 /** el-tree 懒加载已抽到 ProjectFileTree 组件（项目详情页共用），本页只管右侧文件展示 */
 
+/** 目录条目点击：目录进入下一级目录视图、文件进入文件视图（分流统一由 openFromRoute 负责） */
+function openEntry(e: TreeNode): void {
+  void router.push({ path: `/browse/${productSlug()}/${projectSlug()}/${e.path}` });
+}
+
 /** 当前文件的提交历史：去历史页并带 path 过滤（后端按 changed_files 后缀反查） */
 function goHistory(): void {
   void router.push({ path: `/history/${productSlug()}/${projectSlug()}`, query: { path: routePath() } });
@@ -155,4 +243,9 @@ function goHistory(): void {
 .code :deep(.line) { display: inline-block; width: 100%; padding-left: 56px; position: relative; min-height: 1.4em; }
 .code :deep(.line::before) { content: attr(data-line); position: absolute; left: 0; width: 48px; text-align: right; color: var(--kb-text-tertiary); font-size: 12px; user-select: none; }
 .code :deep(.line-hl) { background: var(--kb-hl-bg); }
+.dir-list { list-style: none; margin: 0; padding: 0; }
+.dir-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--kb-radius-sm);
+  cursor: pointer; font-size: 14px; }
+.dir-row:hover { background: var(--kb-bg-subtle); }
+.dir-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

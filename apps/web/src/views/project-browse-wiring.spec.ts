@@ -392,3 +392,82 @@ describe('项目详情页 AI 初审设置与重跑链路', () => {
     expect(moduleSrc).toMatch(/providers: \[[\s\S]*AiReviewQueueService/);
   });
 });
+
+/**
+ * 目录浏览视图：/browse/:slugs/*path 既可能指向文件也可能指向目录。Task 2 的 locate
+ * 返回节点（TreeNode）供分流消费；目录右侧只列一层子项且必须走 /tree（拿目录路径去
+ * /file 探测只会得到 404/415 噪音）。文件与目录共用 .file-head，History 只对文件出现。
+ * 本组钉分流三态、取数端点、竞态守卫（loadSeq）与树行点击契约（目录行也导航）。
+ */
+describe('目录浏览视图', () => {
+  const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
+  const treeSrc = readFileSync(join(__dirname, '..', 'components', 'ProjectFileTree.vue'), 'utf8');
+
+  it('页面有 none/file/dir 三态与目录列表状态（resetAll 清空但不递增 loadSeq）', () => {
+    expect(browseSrc).toMatch(/const kind = ref<'none' \| 'file' \| 'dir'>\('none'\)/);
+    expect(browseSrc).toMatch(/const dirEntries = ref<TreeNode\[\]>\(\[\]\)/);
+    expect(browseSrc).toMatch(/const dirLoading = ref\(false\)/);
+    expect(browseSrc).toMatch(/const dirErr = ref\(''\)/);
+    expect(browseSrc).toMatch(/let loadSeq = 0/);
+    expect(browseSrc).toMatch(/function resetAll\(\): void/);
+    // 递增只发生在 openFromRoute（resetAll 里递增会让同轮 loadFile/loadDir 立刻过期）
+    const resetBlock = browseSrc.match(/function resetAll\(\): void \{[\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(resetBlock).not.toMatch(/loadSeq/);
+  });
+
+  it('目录取数走 /tree 且带 params.path：目录分支不得调 /file', () => {
+    expect(browseSrc).toMatch(/async function loadDir\(path: string, seq: number\): Promise<void>/);
+    const dirBlock = browseSrc.match(/async function loadDir[\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(dirBlock).toMatch(/\/tree`/);
+    expect(dirBlock).toMatch(/params:\s*\{\s*path\s*\}/);
+    expect(dirBlock).not.toMatch(/\/file`/);
+    // 先目录后文件、文件项带 size、路径按项目相对拼接
+    expect(dirBlock).toMatch(/\.\.\.r\.data\.dirs\.map/);
+    expect(dirBlock).toMatch(/\.\.\.r\.data\.files\.map/);
+    expect(dirBlock).toMatch(/size: f\.size/);
+  });
+
+  it('文件加载是三态返回：仅 404（missing）允许目录兜底，403/网络等不得落到目录视图', () => {
+    expect(browseSrc).toMatch(/async function loadFile\(path: string\): Promise<'ok' \| 'missing' \| 'error'>/);
+    expect(browseSrc).toMatch(/return 'ok'/);
+    expect(browseSrc).toMatch(/return 'missing'/);
+    expect(browseSrc).toMatch(/return 'error'/);
+    // 兜底条件必须同时满足 missing 与未过期（过期响应的 error 不能触发目录请求）
+    expect(browseSrc).toMatch(/r === 'missing' && seq === loadSeq/);
+    expect(browseSrc).toMatch(/await loadDir\(p, seq\)/);
+    // 过期响应丢弃：loadFile 入口记 seq，loadDir 收 seq 参数，finally 也只认当前 seq
+    expect(browseSrc).toMatch(/seq !== loadSeq/);
+    expect(browseSrc).toMatch(/finally \{\s*if \(seq === loadSeq\)/);
+  });
+
+  it('目录请求期间显示骨架屏，失败给「目录加载失败」，空目录给 el-empty', () => {
+    expect(browseSrc).toMatch(/v-else-if="dirLoading"/);
+    expect(browseSrc).toMatch(/dirErr\.value = '目录加载失败'/);
+    expect(browseSrc).toMatch(/description="目录为空"/);
+  });
+
+  it('目录视图渲染 .dir-list/.dir-row：图标按 leaf 分流、点击走 openEntry（各自 router.push）', () => {
+    expect(browseSrc).toMatch(/class="dir-list"/);
+    expect(browseSrc).toMatch(/v-for="e in dirEntries"/);
+    expect(browseSrc).toMatch(/class="dir-row"/);
+    expect(browseSrc).toMatch(/:kind="e\.leaf \? 'file' : 'dir'"/);
+    expect(browseSrc).toMatch(/@click="openEntry\(e\)"/);
+    expect(browseSrc).toMatch(/function openEntry\(e: TreeNode\): void/);
+    expect(browseSrc).toMatch(/router\.push\(\{ path: `\/browse\/\$\{productSlug\(\)\}\/\$\{projectSlug\(\)\}\/\$\{e\.path\}` \}\)/);
+  });
+
+  it('History 按钮只在文件形态出现（目录没有提交历史入口）', () => {
+    expect(browseSrc).toMatch(/<el-button v-if="kind === 'file'" size="small" @click="goHistory">History<\/el-button>/);
+  });
+
+  it('树行点击契约：行点击不再触发展开，目录行与文件行同样导航到 /browse', () => {
+    expect(treeSrc).toMatch(/:expand-on-click-node="false"/);
+    const clickBlock = treeSrc.match(/function onNodeClick\([\s\S]*?\n\}\n/)?.[0] ?? '';
+    expect(clickBlock).not.toMatch(/data\.leaf/);
+    expect(clickBlock).toMatch(/router\.push/);
+    expect(clickBlock).toMatch(/\/browse\/\$\{props\.productSlug\}\/\$\{props\.projectSlug\}\/\$\{data\.path\}/);
+    // 浏览页自身仍不重复实现树加载/点击（树逻辑只在组件里）
+    expect(browseSrc).not.toMatch(/function loadNode/);
+    expect(browseSrc).not.toMatch(/function onNodeClick/);
+  });
+});
