@@ -19,6 +19,7 @@
         <!-- project 加载完成后才挂树（组件靠 projectId 拉数据，null 期不渲染） -->
         <ProjectFileTree
           v-if="project"
+          ref="treeRef"
           :project-id="project.id"
           :product-slug="productSlug()"
           :project-slug="projectSlug()"
@@ -51,12 +52,15 @@ import { api, type FileResp, type ProjectView } from '../api';
 import { getHighlighter, langOf } from '../shiki';
 import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
+import type { TreeNode } from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 
 const route = useRoute();
 const router = useRouter();
 const project = ref<ProjectView | null>(null);
+/** 文件树组件实例（只取 defineExpose 的 locate；结构化类型比 InstanceType 更稳） */
+const treeRef = ref<{ locate(path: string): Promise<TreeNode | null> } | null>(null);
 /** 名单过滤后 find 不到（slug 对不上或不在名单）：渲染统一「项目不存在」空态，不渲染半空布局 */
 const notFound = ref(false);
 const codeEl = ref<HTMLElement>();
@@ -81,6 +85,9 @@ watch(() => route.fullPath, () => void openFromRoute());
 async function openFromRoute(): Promise<void> {
   const p = routePath();
   if (!project.value || !p) { html.value = ''; return; }
+  // 懒加载树刚挂载时根层还没回来：等一帧再定位（locate 内部另有有限重试，失败不抛）
+  await nextTick();
+  await treeRef.value?.locate(p);
   await loadFile(p);
 }
 

@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, type TreeResp } from '../api';
 import TreeIcon from './TreeIcon.vue';
@@ -45,10 +45,24 @@ const props = defineProps<{
   projectSlug: string;
 }>();
 
-interface TreeNode { name: string; path: string; leaf: boolean; size?: number }
+/** 树节点数据（节点类型即 el-tree 的 data；导出供浏览页定位返回值消费） */
+export interface TreeNode { name: string; path: string; leaf: boolean; size?: number }
+
+/** el-tree 节点实例的最小结构（不引 Element Plus 内部类型）：懒加载展开需要 loaded/expand */
+interface TreeNodeInstance {
+  loaded: boolean;
+  expanded: boolean;
+  data: TreeNode;
+  $el?: HTMLElement;
+  expand(callback?: () => void): void;
+}
 
 const router = useRouter();
-const treeRef = ref<{ filter: (kw: string) => void } | null>(null);
+const treeRef = ref<{
+  filter: (kw: string) => void;
+  getNode: (key: string) => TreeNodeInstance | null;
+  setCurrentKey: (key: string) => void;
+} | null>(null);
 const filterKw = ref('');
 
 /** 目录树关键字过滤——只作用于已加载节点（懒加载下未拉取的层不可见） */
@@ -73,6 +87,68 @@ async function loadNode(node: { level: number; data?: TreeNode }, resolve: (chil
 function onNodeClick(data: TreeNode): void {
   if (data.leaf) void router.push({ path: `/browse/${props.productSlug}/${props.projectSlug}/${data.path}` });
 }
+
+/**
+ * 等待根层出现目标节点：首轮 nextTick 后检查，未出现再约 10 次 × 50ms 短重试
+ * （根层 /tree 请求在飞时 locate 会被路由 watch 早于数据到达调用）。异常一律按未命中。
+ */
+async function waitForNode(key: string): Promise<boolean> {
+  try {
+    await nextTick();
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (attempt > 0) await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      if (treeRef.value?.getNode(key)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 按项目相对路径定位树节点（懒加载下逐级展开父目录，再选中并滚入视野）。
+ * 直达深层文件（/browse/:slugs/*path、History 跳转）时由浏览页调用；任何失败都返回
+ * null，不向调用方抛出。返回节点数据供调用方按 leaf 做文件/目录分流。
+ */
+async function locate(path: string): Promise<TreeNode | null> {
+  try {
+    if (!path) return null;
+    // 过滤会把不匹配节点 display:none 隐藏，定位前先清空（空串不触发 watch 也无需）
+    filterKw.value = '';
+    const segments = path.split('/').filter(Boolean);
+    if (!segments.length) return null;
+    // 根层节点要等 /tree 根请求回来
+    if (!(await waitForNode(segments[0]))) return null;
+    // 逐级展开目标之前的所有父目录（前缀累积；未加载的等 expand 回调，已加载的直接展开）
+    for (let i = 1; i < segments.length; i++) {
+      const prefix = segments.slice(0, i).join('/');
+      const node = treeRef.value?.getNode(prefix);
+      if (!node) return null;
+      if (!node.loaded) {
+        await new Promise<void>((resolve) => node.expand(() => resolve()));
+      } else if (!node.expanded) {
+        node.expand();
+      }
+    }
+    const target = treeRef.value?.getNode(path);
+    if (!target) return null;
+    // 目标本身是目录时也展开（Task 3 按 leaf 分流到目录视图）
+    if (!target.data.leaf && !target.expanded) {
+      if (!target.loaded) {
+        await new Promise<void>((resolve) => target.expand(() => resolve()));
+      } else {
+        target.expand();
+      }
+    }
+    treeRef.value?.setCurrentKey(path);
+    target.$el?.scrollIntoView({ block: 'nearest' });
+    return target.data;
+  } catch {
+    return null;
+  }
+}
+
+defineExpose({ locate });
 </script>
 
 <style scoped>

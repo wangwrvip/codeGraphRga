@@ -133,6 +133,31 @@ describe('文本展示面限高内滚', () => {
 });
 
 /**
+ * 文件树定位能力：/browse/:slugs/*path 直接进深层文件时，左侧懒加载树必须能沿路径逐级
+ * 展开并选中目标行（否则用户从 History/外链进来只看到根层目录，右侧有文件、左侧没定位）。
+ * 组件对外只暴露 locate(path)，内部用 el-tree 的 getNode/setCurrentKey 完成展开与高亮；
+ * 本组把「暴露契约 + 浏览页接线」钉住，返回值（TreeNode）留给目录/文件分流消费。
+ */
+describe('文件树定位能力', () => {
+  const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
+  const treeSrc = readFileSync(join(__dirname, '..', 'components', 'ProjectFileTree.vue'), 'utf8');
+
+  it('树组件暴露 locate(path)：getNode/setCurrentKey 逐级展开、选中并滚动，返回 TreeNode 或 null', () => {
+    expect(treeSrc).toMatch(/export interface TreeNode \{[^}]*\}/s);
+    expect(treeSrc).toMatch(/async function locate\(path: string\): Promise<TreeNode \| null>/);
+    expect(treeSrc).toMatch(/getNode\(/);
+    expect(treeSrc).toMatch(/setCurrentKey\(/);
+    expect(treeSrc).toMatch(/scrollIntoView\(\{ block: 'nearest' \}\)/);
+    expect(treeSrc).toMatch(/defineExpose\(\{ locate \}\)/);
+  });
+
+  it('浏览页路由变化时调用树定位：treeRef 绑定 + locate(当前路径)', () => {
+    expect(browseSrc).toMatch(/ref="treeRef"/);
+    expect(browseSrc).toMatch(/treeRef\.value\?\.locate\(/);
+  });
+});
+
+/**
  * 历史 diff 的按需落库接线（api 容器 svn 必败 E230001，「查看 diff/对比」实时拉永远 503）：
  * api 只读 commit_diffs，未命中入队 commit-diff（宿主 worker 代拉）并回 202——前端必须
  * 把 202 当「排队中」轮询，而不是当错误弹掉。取数逻辑已从历史列表页搬到 diff 详情页
