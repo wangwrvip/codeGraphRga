@@ -2,6 +2,7 @@
 change: code-browse-navigation
 design-doc: docs/superpowers/specs/2026-10-20-code-browse-navigation-design.md
 base-ref: 8d44ccb2dbe90c136a4a9c74749816b9cc66dd57
+archived-with: 2026-10-21-code-browse-navigation
 ---
 
 <!-- comet-task-authority: openspec/changes/code-browse-navigation/tasks.md -->

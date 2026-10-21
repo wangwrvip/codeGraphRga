@@ -2,6 +2,8 @@
 comet_change: code-browse-navigation
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-10-21-code-browse-navigation
+status: final
 ---
 
 # 代码浏览导航优化 Design Doc
