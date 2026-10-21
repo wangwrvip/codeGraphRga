@@ -2,5 +2,6 @@
   "openspec_proposal": "openspec/changes/browse-crumb-project-link/proposal.md",
   "openspec_design": "openspec/changes/browse-crumb-project-link/design.md",
   "openspec_tasks": "openspec/changes/browse-crumb-project-link/tasks.md",
-  "openspec_delta_spec": "openspec/changes/browse-crumb-project-link/specs/code-browse/spec.md"
+  "openspec_delta_spec": "openspec/changes/browse-crumb-project-link/specs/code-browse/spec.md",
+  "archive_directory": "openspec/changes/archive/2026-10-21-browse-crumb-project-link"
 }
