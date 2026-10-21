@@ -6,7 +6,7 @@ TBD - created by archiving change web-code-search-browse. Update Purpose after a
 ## Requirements
 
 ### Requirement: 目录树与文件浏览
-系统 SHALL 提供项目内目录树导航（支持折叠/过滤）与文件内容查看（语法高亮，按扩展名识别语言）；浏览 SHALL 严格只读——不提供任何编辑、保存、删除入口；文件读取 SHALL 限制在所属项目工作副本范围内（路径穿越防护）。
+系统 SHALL 提供项目内目录树导航（支持折叠/过滤）与文件内容查看（语法高亮，按扩展名识别语言）；浏览 SHALL 严格只读——不提供任何编辑、保存、删除入口；文件读取 SHALL 限制在所属项目工作副本范围内（路径穿越防护）。文件头（路径面包屑与元信息）SHALL 固定在内容滚动区之外并保持可见；右侧文件内容与目录列表 SHALL 在文件头下方的独立容器内滚动，任何滚动位置下 MUST NOT 被文件头覆盖。
 
 #### Scenario: 浏览文件
 - **WHEN** 用户在目录树中选择一个 .c 文件
@@ -19,6 +19,10 @@ TBD - created by archiving change web-code-search-browse. Update Purpose after a
 #### Scenario: 二进制与大文件
 - **WHEN** 用户选择二进制或超过大小阈值的文件
 - **THEN** 页面提示不可预览并给出文件大小信息，不渲染内容
+
+#### Scenario: 长内容滚动不被文件头遮挡
+- **WHEN** 用户在浏览页向下滚动超过面板高度的文件内容或目录列表
+- **THEN** 内容在文件头下方的独立滚动区内移动，滚动中的行或条目在文件头下沿被裁切，不会被文件头覆盖；文件头保持可见且不随内容滚动
 
 ### Requirement: 文件树独立滚动
 

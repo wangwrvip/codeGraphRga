@@ -1,5 +1,6 @@
 {
   "openspec_proposal": "openspec/changes/browse-scroll-header-occlusion/proposal.md",
   "openspec_design": "openspec/changes/browse-scroll-header-occlusion/design.md",
-  "openspec_tasks": "openspec/changes/browse-scroll-header-occlusion/tasks.md"
+  "openspec_tasks": "openspec/changes/browse-scroll-header-occlusion/tasks.md",
+  "archive_directory": "openspec/changes/archive/2026-10-21-browse-scroll-header-occlusion"
 }
