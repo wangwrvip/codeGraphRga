@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { queryAsOf } from '@kb/kb-core';
 import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DataSource } from 'typeorm';
@@ -9,13 +10,35 @@ import { assertRealpathInside, PathEscapeError, resolveInsideWorkdir, sniffBinar
 const FILE_MAX_BYTES = 1_048_576;   // 1MB（design doc 第 3 节）
 const SNIFF_BYTES = 8_192;
 
+export interface CommitBrief {
+  revision: number;
+  author: string;
+  date: string;      // ISO
+  message: string;   // 服务端截到 200 字符
+}
+
+export interface TreeResp {
+  dirs: string[];
+  files: Array<{ name: string; size: number; lastCommit: CommitBrief | null }>;
+  dirLastCommits: Record<string, CommitBrief>;
+  asOf: string | null;
+}
+
+interface IndexRow {
+  path: string;
+  revision: number;
+  author: string | null;
+  commit_date: Date | string;
+  message: string | null;
+}
+
 @Injectable()
 export class BrowseService {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
   /** 目录树懒加载：每层只回直接子项，目录在前、各自按名排序；.svn/.codegraph 等隐藏目录不进树。
    *  与 file 一样必须过物理收口：readdir 会跟随最终组件的符号链接，缺了它会列出 workdir 之外的目录。 */
-  async tree(projectId: number, rel: string): Promise<{ dirs: string[]; files: Array<{ name: string; size: number }> }> {
+  async tree(projectId: number, rel: string): Promise<TreeResp> {
     const row = await getProjectRow(this.ds, projectId);
     const workdir = workdirOf(row);
     const dir = this.safeAbs(workdir, rel ?? '');
@@ -37,7 +60,55 @@ export class BrowseService {
     const cmp = (a: string, b: string) => a.localeCompare(b, 'zh-Hans-CN');
     dirs.sort(cmp);
     files.sort((a, b) => cmp(a.name, b.name));
-    return { dirs, files };
+
+    const base = (rel ?? '')
+      .replaceAll('\\', '/')
+      .replace(/\/{2,}/g, '/')
+      .replace(/^\/+|\/+$/g, '');
+    const entryPath = (name: string) => (base ? `${base}/${name}` : name);
+    const entryPaths = [
+      ...dirs.map(entryPath),
+      ...files.map((f) => entryPath(f.name)),
+    ];
+
+    const [rows, asOf] = await Promise.all([
+      entryPaths.length
+        ? this.ds.query(
+            `SELECT f.path, f.revision, c.author, c.commit_date, LEFT(c.message, 200) AS message
+             FROM file_last_commits f
+             JOIN commits c ON c.project_id = f.project_id AND c.revision = f.revision
+             WHERE f.project_id = $1 AND f.path = ANY($2::text[])`,
+            [projectId, entryPaths],
+          ) as Promise<IndexRow[]>
+        : Promise.resolve([] as IndexRow[]),
+      queryAsOf(this.ds, projectId),
+    ]);
+
+    const briefs = new Map<string, CommitBrief>();
+    for (const row of rows) {
+      briefs.set(row.path, {
+        revision: row.revision,
+        author: row.author ?? '',
+        date: new Date(row.commit_date).toISOString(),
+        message: row.message ?? '',
+      });
+    }
+
+    const dirLastCommits: Record<string, CommitBrief> = {};
+    for (const dir of dirs) {
+      const brief = briefs.get(entryPath(dir));
+      if (brief) dirLastCommits[dir] = brief;
+    }
+
+    return {
+      dirs,
+      files: files.map((f) => ({
+        ...f,
+        lastCommit: briefs.get(entryPath(f.name)) ?? null,
+      })),
+      dirLastCommits,
+      asOf,
+    };
   }
 
   /** 文件内容：1MB 上限 413、NUL 嗅探 415，返回 { content, size, lineCount } */
