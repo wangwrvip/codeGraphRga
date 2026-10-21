@@ -29,8 +29,10 @@
         <!-- 文件头在滚动容器之外：内容只在自己的滚动区里移动，不会被头遮住 -->
         <div v-if="showHead" class="file-head">
           <span class="crumbs">
+            <!-- 首段是项目名（GitHub blob 页仓库名同款）：点击离开浏览页，进入项目详情 -->
+            <router-link v-if="project" :to="projectUrl" class="crumb">{{ project.slug }}</router-link>
             <template v-for="(s, i) in pathSegments" :key="s.path">
-              <span v-if="i > 0" class="crumb-sep">/</span>
+              <span class="crumb-sep">/</span>
               <a v-if="!s.last" class="crumb" @click="gotoDir(s.path)">{{ s.name }}</a>
               <!-- 末段是当前文件/目录：只让左侧树定位，不改变路由 -->
               <b v-else class="crumb-current" @click="treeRef?.locate(s.path)">{{ s.name }}</b>
@@ -124,6 +126,9 @@ const pathSegments = computed(() => {
 
 /** 文件头只在有内容可展示时出现：错误/骨架/空态没有路径语义，避免「空白头 + 提示」双层结构 */
 const showHead = computed(() => !fileErr.value && !loading.value && kind.value !== 'none');
+
+/** 项目详情页地址：文件头首段（项目名）的跳转目标；project 为 null 时整页已是 ProjectNotFound */
+const projectUrl = computed(() => (project.value ? `/projects/${project.value.id}` : ''));
 
 /** 清空右侧展示状态：切路由时先归零，避免上一文件的残留内容闪现在新路径下（不动 loadSeq） */
 function resetAll(): void {
@@ -308,11 +313,11 @@ function goHistory(): void {
 .back { color: var(--kb-link); text-decoration: none; font-size: 13px; }
 .layout { display: flex; gap: 16px; align-items: flex-start; }
 .tree-col { width: 320px; flex: none; }
-/* 文件内容限高内滚：几千行的大文件不限高会把整页撑到视口好几倍。70vh 与 diff 面板
+/* 文件内容限高内滚：几千行的大文件不限高会把整页撑到视口好几倍。80vh 与 diff 面板
    （DiffViewer）同口径。卡片本身不滚动：纵向 flex 让 file-head 固定在顶部，
    滚动只发生在 .pane-body —— 裁剪线贴着文件头下沿，内容不可能钻到头底下被盖住。
    #L 锚点滚动（scrollToHashLine）会自动落在最近的滚动祖先 .pane-body 内。 */
-.pane { flex: 1; min-width: 0; max-height: 70vh; display: flex; flex-direction: column; overflow: hidden; }
+.pane { flex: 1; min-width: 0; max-height: 80vh; display: flex; flex-direction: column; overflow: hidden; }
 /* 文件头在正常流里且不被压缩；下边框就是滚动区的裁剪边界 */
 .file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; flex: none;
   border-bottom: 1px solid var(--kb-border); }

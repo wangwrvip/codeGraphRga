@@ -91,6 +91,11 @@ describe('项目详情页 GitHub 化接线', () => {
     // 旧的整串渲染已移除；裸 {{ routePath }} 渲染的是函数源码（routePath 是普通箭头函数）
     expect(browseSrc).not.toMatch(/<b>\{\{ routePath\(\) \}\}<\/b>/);
     expect(browseSrc).not.toMatch(/\{\{ routePath \}\}/);
+    // 首段是项目名：点击离开浏览页进入项目详情（id 来自已加载的 project，不另发请求）
+    expect(browseSrc).toMatch(/<router-link v-if="project" :to="projectUrl" class="crumb">\{\{ project\.slug \}\}<\/router-link>/);
+    expect(browseSrc).toMatch(/\/projects\/\$\{project\.value\.id\}/);
+    // 项目段恒在，路径段前的 / 不再依赖 i > 0（否则会连成 fg100src/Makefile）
+    expect(browseSrc).not.toMatch(/v-if="i > 0" class="crumb-sep"/);
   });
 
   it('历史页真的消费 query.path：请求带 path 参数、标签可清除回全项目历史', () => {
@@ -124,7 +129,7 @@ describe('项目详情页 GitHub 化接线', () => {
 /**
  * 文本展示面的**限高内滚**：所有「点文件 → 出文本」的面（浏览页整文件、评审面板与
  * 历史 diff 页的 diff 文本）文本区可达数千行，不限高会把整页撑到视口好几倍，页面其余
- * 内容被推没。统一 70vh + 容器内滚动（与左右文件列表的限高同口径）。
+ * 内容被推没。统一 80vh + 容器内滚动（与左右文件列表的限高同口径）。
  */
 describe('文本展示面限高内滚', () => {
   const diffSrc = readFileSync(join(__dirname, '..', 'components', 'DiffViewer.vue'), 'utf8');
@@ -132,8 +137,8 @@ describe('文本展示面限高内滚', () => {
   const treeSrc = readFileSync(join(__dirname, '..', 'components', 'ProjectFileTree.vue'), 'utf8');
   const detailSrc = readFileSync(join(__dirname, 'ProjectDetailView.vue'), 'utf8');
 
-  it('DiffViewer（评审面板/历史 diff 页共用）限高 70vh 内滚，滚动中文件头 sticky 可见', () => {
-    expect(diffSrc).toMatch(/\.diff \{[^}]*max-height: 70vh;[^}]*overflow-y: auto/s);
+  it('DiffViewer（评审面板/历史 diff 页共用）限高 80vh 内滚，滚动中文件头 sticky 可见', () => {
+    expect(diffSrc).toMatch(/\.diff \{[^}]*max-height: 80vh;[^}]*overflow-y: auto/s);
     expect(diffSrc).toMatch(/\.file-head \{[^}]*position: sticky; top: 0/s);
   });
 
@@ -144,7 +149,7 @@ describe('文本展示面限高内滚', () => {
 
   it('浏览页滚动层是文件头下方的 .pane-body，卡片本身限高不滚动（内容不会钻到文件头底下）', () => {
     // 卡片只负责限高与纵向排布；滚动交给独立容器，裁剪线贴着 file-head 下沿
-    expect(browseSrc).toMatch(/\.pane \{[^}]*max-height: 70vh;[^}]*display: flex; flex-direction: column;[^}]*overflow: hidden/s);
+    expect(browseSrc).toMatch(/\.pane \{[^}]*max-height: 80vh;[^}]*display: flex; flex-direction: column;[^}]*overflow: hidden/s);
     expect(browseSrc).not.toMatch(/\.pane \{[^}]*overflow-y: auto/s);
     // 唯一滚动层
     expect(browseSrc).toMatch(/\.pane-body \{[^}]*overflow-y: auto/s);
@@ -155,11 +160,11 @@ describe('文本展示面限高内滚', () => {
     expect(browseSrc).toMatch(/<div v-if="showHead" class="file-head">[\s\S]*?<div class="pane-body">/);
   });
 
-  it('共享文件树自带 70vh 内滚容器（只包树不包过滤框），页面层不再叠第二层滚动', () => {
+  it('共享文件树自带 80vh 内滚容器（只包树不包过滤框），页面层不再叠第二层滚动', () => {
     // 组件滚动契约：.pft > .filter + .tree-scroll > .tree（Task 5 的定位/展开依赖这两个选择器）
     expect(treeSrc).toMatch(/<div class="tree-scroll">\s*<el-tree/s);
     const scrollRule = treeSrc.match(/\.tree-scroll \{[^}]*\}/s)?.[0] ?? '';
-    expect(scrollRule).toContain('max-height: 70vh;');
+    expect(scrollRule).toContain('max-height: 80vh;');
     expect(scrollRule).toContain('overflow-y: auto;');
     // 详情页 .tree-box 只负责边框/内边距/圆角；max-height/overflow 全交给组件内滚动（双层滚动会互相打架）
     const treeBoxRule = detailSrc.match(/\.tree-box \{[^}]*\}/s)?.[0] ?? '';
