@@ -47,7 +47,7 @@ const expandedAll = ref<Set<number>>(new Set());
 watch(() => props.files, (fs) => {
   collapsed.value = new Set(fs.map((_, i) => i).slice(1));
   expandedAll.value = new Set();
-  // 面板内滚动（本组件限高 70vh）：换文件后沿用上一个文件的滚动偏移会让人以为内容错了位，
+  // 面板内滚动（本组件限高 80vh）：换文件后沿用上一个文件的滚动偏移会让人以为内容错了位，
   // 回到顶才是「新的一份内容从第一行开始」的直觉
   rootEl.value?.scrollTo({ top: 0 });
 }, { immediate: true });
@@ -67,9 +67,9 @@ function expandAll(i: number): void {
 
 <style scoped>
 /* 限高内滚：diff 文本可达数千行（显示截断上限 2000 行也不小），不限高会把整页撑到
-   视口好几倍，页脚/操作按钮被推没。70vh 与左右文件列表的限高同口径——列表滚到
+   视口好几倍，页脚/操作按钮被推没。80vh 与左右文件列表的限高同口径——列表滚到
    某文件、内容区滚到同一高度，视线不用在两个滚动节奏间来回适应。 */
-.diff { max-height: 70vh; overflow-y: auto; border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); }
+.diff { max-height: 80vh; overflow-y: auto; border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); }
 .file { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); margin-bottom: 10px; overflow: hidden; }
 /* 长列表滚动中路径与 ±N 恒可见（sticky 不占额外布局，收起态也随文件头一起停在容器顶） */
 .file-head { padding: 6px 10px; background: var(--kb-bg-subtle); cursor: pointer; display: flex; gap: 10px;

@@ -376,7 +376,7 @@ defineExpose({ locate });
 <style scoped>
 .pft { min-width: 0; }
 .filter { margin-bottom: var(--kb-space-1); }
-/* 树自身限高内滚（与 .pane / DiffViewer 同口径 70vh）：目录展开只滚这一层，页面高度不随树增长 */
-.tree-scroll { max-height: 70vh; overflow-y: auto; }
+/* 树自身限高内滚（与 .pane / DiffViewer 同口径 80vh）：目录展开只滚这一层，页面高度不随树增长 */
+.tree-scroll { max-height: 80vh; overflow-y: auto; }
 .node-label { display: inline-flex; align-items: center; gap: 6px; }
 </style>

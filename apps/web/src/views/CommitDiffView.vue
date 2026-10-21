@@ -268,6 +268,6 @@ function browseUrl(path: string): string {
 /* 宽屏左右分栏（列表固定 320px、diff 占满余宽）；窄屏上下堆叠、列表 40vh 内滚动 */
 @media (min-width: 1100px) {
   .cdv-body { flex-direction: row; align-items: flex-start; }
-  .cdv-list { width: 320px; flex-shrink: 0; max-height: 70vh; }
+  .cdv-list { width: 320px; flex-shrink: 0; max-height: 80vh; }
 }
 </style>
