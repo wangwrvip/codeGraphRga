@@ -1,0 +1,16 @@
+{
+  "change": "browse-file-last-commit",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "task_hash_policy": "task-content-v1",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "6f9c2e79fec32a3abb3b03cd6508036d025987f999cc0a8bab1d47c4f9408ff7",
+  "files": [
+    { "path": "openspec/changes/browse-file-last-commit/proposal.md", "sha256": "cbb8f5941b3ec0678a94e33766cba8d2a90f86a4f92113fb2f02aa0106747a00" },
+    { "path": "openspec/changes/browse-file-last-commit/design.md", "sha256": "6a9263f5da4fd89c4c7671ce1189686681f8bba8b8b8ebef515ef2e92c2512de" },
+    { "path": "openspec/changes/browse-file-last-commit/tasks.md", "sha256": "2d7386922bfb1237618ccfcb4a008a567ebc1302c85d0fdd23c7fa6c8f21e469" },
+    { "path": "openspec/changes/browse-file-last-commit/.openspec.yaml", "sha256": "30cfdee007123f96b2ab27ca107e406084602caf445d6b7cd2130ab329668ed3" },
+    { "path": "openspec/changes/browse-file-last-commit/specs/code-browse/spec.md", "sha256": "9489276d1dacd2c5d108ed836224d8ed806ba91297a6152dc791c3be5279d901" }
+  ]
+}
