@@ -142,9 +142,17 @@ describe('文本展示面限高内滚', () => {
     expect(diffSrc).toMatch(/rootEl\.value\?\.scrollTo\(\{ top: 0 \}\)/);
   });
 
-  it('浏览页文件内容（.pane）限高 70vh 内滚，文件头 sticky（#L 锚点滚动照常工作）', () => {
-    expect(browseSrc).toMatch(/\.pane \{[^}]*max-height: 70vh;[^}]*overflow-y: auto/s);
-    expect(browseSrc).toMatch(/\.file-head \{[^}]*position: sticky; top: 0/s);
+  it('浏览页滚动层是文件头下方的 .pane-body，卡片本身限高不滚动（内容不会钻到文件头底下）', () => {
+    // 卡片只负责限高与纵向排布；滚动交给独立容器，裁剪线贴着 file-head 下沿
+    expect(browseSrc).toMatch(/\.pane \{[^}]*max-height: 70vh;[^}]*display: flex; flex-direction: column;[^}]*overflow: hidden/s);
+    expect(browseSrc).not.toMatch(/\.pane \{[^}]*overflow-y: auto/s);
+    // 唯一滚动层
+    expect(browseSrc).toMatch(/\.pane-body \{[^}]*overflow-y: auto/s);
+    // 文件头回到正常流：不再 sticky，且不被压缩
+    expect(browseSrc).toMatch(/\.file-head \{[^}]*flex: none/s);
+    expect(browseSrc).not.toMatch(/\.file-head \{[^}]*position: sticky/s);
+    // 模板：file-head 在 .pane-body 之前，说明滚动体不含文件头
+    expect(browseSrc).toMatch(/<div v-if="showHead" class="file-head">[\s\S]*?<div class="pane-body">/);
   });
 
   it('共享文件树自带 70vh 内滚容器（只包树不包过滤框），页面层不再叠第二层滚动', () => {

@@ -26,43 +26,46 @@
         />
       </div>
       <div class="pane kb-card">
-        <el-alert v-if="fileErr" :title="fileErr" type="warning" show-icon :closable="false" />
-        <!-- 有 path 但内容未就绪：先给骨架屏，不显示「左侧选择文件」（文案在语义上是撒谎） -->
-        <el-skeleton v-else-if="loading" :rows="6" animated />
-        <template v-else-if="kind !== 'none'">
-          <div class="file-head">
-            <span class="crumbs">
-              <template v-for="(s, i) in pathSegments" :key="s.path">
-                <span v-if="i > 0" class="crumb-sep">/</span>
-                <a v-if="!s.last" class="crumb" @click="gotoDir(s.path)">{{ s.name }}</a>
-                <!-- 末段是当前文件/目录：只让左侧树定位，不改变路由 -->
-                <b v-else class="crumb-current" @click="treeRef?.locate(s.path)">{{ s.name }}</b>
-              </template>
-            </span>
-            <span class="loc" v-if="kind === 'file' && fileMeta">{{ fileMeta.size }} 字节 · {{ fileMeta.lineCount }} 行</span>
-            <span class="loc" v-else-if="kind === 'dir' && !dirLoading && !dirErr">{{ dirEntries.length }} 项</span>
-            <span class="spacer"></span>
-            <!-- GitHub blob 页右上角同款：看这个文件的提交历史（带 path 过滤去历史页）；目录没有历史入口 -->
-            <el-button v-if="kind === 'file'" size="small" @click="goHistory">History</el-button>
-          </div>
-          <!-- 文件：Shiki 高亮后的整文件 -->
-          <!-- eslint-disable-next-line vue/no-v-html：内容来自 Shiki 高亮器（对源码转义），非用户 HTML -->
-          <div v-if="kind === 'file'" class="code" ref="codeEl" v-html="html"></div>
-          <!-- 目录：一层子项（目录在前、文件带大小），点击继续下钻或打开文件 -->
-          <template v-else>
-            <el-alert v-if="dirErr" :title="dirErr" type="warning" show-icon :closable="false" />
-            <el-skeleton v-else-if="dirLoading" :rows="4" animated />
-            <el-empty v-else-if="!dirEntries.length" description="目录为空" />
-            <ul v-else class="dir-list">
-              <li v-for="e in dirEntries" :key="e.path" class="dir-row" @click="openEntry(e)">
-                <TreeIcon :kind="e.leaf ? 'file' : 'dir'" />
-                <span class="dir-name">{{ e.name }}</span>
-                <span class="loc" v-if="e.size !== undefined">{{ e.size }} 字节</span>
-              </li>
-            </ul>
+        <!-- 文件头在滚动容器之外：内容只在自己的滚动区里移动，不会被头遮住 -->
+        <div v-if="showHead" class="file-head">
+          <span class="crumbs">
+            <template v-for="(s, i) in pathSegments" :key="s.path">
+              <span v-if="i > 0" class="crumb-sep">/</span>
+              <a v-if="!s.last" class="crumb" @click="gotoDir(s.path)">{{ s.name }}</a>
+              <!-- 末段是当前文件/目录：只让左侧树定位，不改变路由 -->
+              <b v-else class="crumb-current" @click="treeRef?.locate(s.path)">{{ s.name }}</b>
+            </template>
+          </span>
+          <span class="loc" v-if="kind === 'file' && fileMeta">{{ fileMeta.size }} 字节 · {{ fileMeta.lineCount }} 行</span>
+          <span class="loc" v-else-if="kind === 'dir' && !dirLoading && !dirErr">{{ dirEntries.length }} 项</span>
+          <span class="spacer"></span>
+          <!-- GitHub blob 页右上角同款：看这个文件的提交历史（带 path 过滤去历史页）；目录没有历史入口 -->
+          <el-button v-if="kind === 'file'" size="small" @click="goHistory">History</el-button>
+        </div>
+        <div class="pane-body">
+          <el-alert v-if="fileErr" :title="fileErr" type="warning" show-icon :closable="false" />
+          <!-- 有 path 但内容未就绪：先给骨架屏，不显示「左侧选择文件」（文案在语义上是撒谎） -->
+          <el-skeleton v-else-if="loading" :rows="6" animated />
+          <template v-else-if="kind !== 'none'">
+            <!-- 文件：Shiki 高亮后的整文件 -->
+            <!-- eslint-disable-next-line vue/no-v-html：内容来自 Shiki 高亮器（对源码转义），非用户 HTML -->
+            <div v-if="kind === 'file'" class="code" ref="codeEl" v-html="html"></div>
+            <!-- 目录：一层子项（目录在前、文件带大小），点击继续下钻或打开文件 -->
+            <template v-else>
+              <el-alert v-if="dirErr" :title="dirErr" type="warning" show-icon :closable="false" />
+              <el-skeleton v-else-if="dirLoading" :rows="4" animated />
+              <el-empty v-else-if="!dirEntries.length" description="目录为空" />
+              <ul v-else class="dir-list">
+                <li v-for="e in dirEntries" :key="e.path" class="dir-row" @click="openEntry(e)">
+                  <TreeIcon :kind="e.leaf ? 'file' : 'dir'" />
+                  <span class="dir-name">{{ e.name }}</span>
+                  <span class="loc" v-if="e.size !== undefined">{{ e.size }} 字节</span>
+                </li>
+              </ul>
+            </template>
           </template>
-        </template>
-        <el-empty v-else description="左侧选择文件" />
+          <el-empty v-else description="左侧选择文件" />
+        </div>
       </div>
     </div>
     </template>
@@ -118,6 +121,9 @@ const pathSegments = computed(() => {
     last: i === parts.length - 1,
   }));
 });
+
+/** 文件头只在有内容可展示时出现：错误/骨架/空态没有路径语义，避免「空白头 + 提示」双层结构 */
+const showHead = computed(() => !fileErr.value && !loading.value && kind.value !== 'none');
 
 /** 清空右侧展示状态：切路由时先归零，避免上一文件的残留内容闪现在新路径下（不动 loadSeq） */
 function resetAll(): void {
@@ -303,10 +309,15 @@ function goHistory(): void {
 .layout { display: flex; gap: 16px; align-items: flex-start; }
 .tree-col { width: 320px; flex: none; }
 /* 文件内容限高内滚：几千行的大文件不限高会把整页撑到视口好几倍。70vh 与 diff 面板
-   （DiffViewer）同口径；#L 锚点滚动（scrollToHashLine）在容器内照常工作。 */
-.pane { flex: 1; min-width: 0; max-height: 70vh; overflow-y: auto; }
-.file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; position: sticky; top: 0;
-  background: var(--kb-bg-card); z-index: 1; }
+   （DiffViewer）同口径。卡片本身不滚动：纵向 flex 让 file-head 固定在顶部，
+   滚动只发生在 .pane-body —— 裁剪线贴着文件头下沿，内容不可能钻到头底下被盖住。
+   #L 锚点滚动（scrollToHashLine）会自动落在最近的滚动祖先 .pane-body 内。 */
+.pane { flex: 1; min-width: 0; max-height: 70vh; display: flex; flex-direction: column; overflow: hidden; }
+/* 文件头在正常流里且不被压缩；下边框就是滚动区的裁剪边界 */
+.file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; flex: none;
+  border-bottom: 1px solid var(--kb-border); }
+/* 唯一滚动层：min-height: 0 是 flex 子项能收缩的前提，否则内容会撑高容器、overflow 失效 */
+.pane-body { flex: 1; min-height: 0; overflow-y: auto; }
 /* 路径面包屑：非末段是目录链接（点击跳前缀目录），末段是当前文件/目录（点击只定位左侧树） */
 .crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; min-width: 0; }
 .crumb { color: var(--kb-link); text-decoration: none; cursor: pointer; }
