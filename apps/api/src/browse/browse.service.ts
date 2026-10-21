@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { queryAsOf } from '@kb/kb-core';
 import { open, readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import type { DataSource } from 'typeorm';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { getProjectRow, workdirOf } from '../common/project-row';
@@ -61,10 +61,10 @@ export class BrowseService {
     dirs.sort(cmp);
     files.sort((a, b) => cmp(a.name, b.name));
 
-    const base = (rel ?? '')
-      .replaceAll('\\', '/')
-      .replace(/\/{2,}/g, '/')
-      .replace(/^\/+|\/+$/g, '');
+    // 项目相对路径的唯一事实源 = 实际读取的那个目录（已过 safeAbs 收口）
+    // 用 relative 反推，而不是手工归一 rel —— resolve 消解 . 与 ..，手工归一不消解，
+    // 两套坐标系会在 "sub/../x" 这类输入上分叉（实际读 /wc/x，索引却查 sub/../x/a.c）。
+    const base = relative(workdir, dir).replaceAll('\\', '/');
     const entryPath = (name: string) => (base ? `${base}/${name}` : name);
     const entryPaths = [
       ...dirs.map(entryPath),

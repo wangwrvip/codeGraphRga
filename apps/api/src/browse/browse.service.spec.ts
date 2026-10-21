@@ -112,4 +112,18 @@ describe('BrowseService.tree：最后提交信息', () => {
     const idx = callsOf(ds).find(([sql]) => sql.includes('FROM file_last_commits f'))!;
     expect(idx[1]).toEqual([7, ['sub/b.c']]);
   });
+
+  it('rel 含 .. ：索引路径与实际读取目录一致（消解 .. 后再查）', async () => {
+    fsMocks.readdir.mockResolvedValue([dirent('a.c', 'file')]);
+    fsMocks.stat.mockResolvedValue({ size: 1 });
+    const ds = makeDs([
+      { path: 'x/a.c', revision: 3, author: 'c', commit_date: '2026-10-20T08:00:00Z', message: 'm' },
+    ]);
+
+    const r = await new BrowseService(ds).tree(7, 'sub/../x');
+
+    expect(r.files[0].lastCommit).toMatchObject({ revision: 3 });
+    const idx = callsOf(ds).find(([sql]) => sql.includes('FROM file_last_commits f'))!;
+    expect(idx[1]).toEqual([7, ['x/a.c']]);   // 不是 'sub/../x/a.c'
+  });
 });
