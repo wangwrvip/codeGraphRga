@@ -165,4 +165,22 @@ describe('SvnClient 命令组装（mock spawn）', () => {
     expect(failure).toMatchObject({ kind: 'other' });
     expect(String((failure as Error).message)).toMatch(/超时/);
   });
+
+  it('info 解析 Repository Root（纯增量）', async () => {
+    spawnMock.mockImplementation(() => fakeProcess(0,
+      'Path: trunk\nURL: https://svn.example/repo/trunk\nRepository Root: https://svn.example/repo\nRevision: 42\n', ''));
+    const r = await new SvnClient().info('https://svn.example/repo/trunk');
+    expect(r).toEqual({
+      url: 'https://svn.example/repo/trunk',
+      revision: 42,
+      repositoryRoot: 'https://svn.example/repo',
+    });
+  });
+
+  it('info 无 Repository Root 行 → repositoryRoot 为 undefined', async () => {
+    spawnMock.mockImplementation(() => fakeProcess(0,
+      'URL: https://svn.example/repo/trunk\nRevision: 42\n', ''));
+    const r = await new SvnClient().info('https://svn.example/repo/trunk');
+    expect(r.repositoryRoot).toBeUndefined();
+  });
 });

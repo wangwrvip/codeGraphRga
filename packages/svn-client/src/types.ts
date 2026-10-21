@@ -19,7 +19,7 @@ export interface SvnAuth {
   clientCertPassword?: string;
 }
 
-export interface SvnInfoResult { url: string; revision: number }
+export interface SvnInfoResult { url: string; revision: number; repositoryRoot?: string }
 
 export interface SvnLogEntry {
   revision: number;

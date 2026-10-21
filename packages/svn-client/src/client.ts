@@ -17,7 +17,12 @@ export class SvnClient {
     const { stdout } = await this.run(['info', url, ...buildAuthArgs(auth), ...BASE_SVN_FLAGS], auth);
     const line = stdout.split('\n').find((l) => l.startsWith('URL:'));
     const revLine = stdout.split('\n').find((l) => l.startsWith('Revision:'));
-    return { url: line?.slice(4).trim() ?? url, revision: Number(revLine?.split(':')[1] ?? 0) };
+    const rootLine = stdout.split('\n').find((l) => l.startsWith('Repository Root:'));
+    return {
+      url: line?.slice(4).trim() ?? url,
+      revision: Number(revLine?.split(':')[1] ?? 0),
+      repositoryRoot: rootLine?.slice('Repository Root:'.length).trim() || undefined,
+    };
   }
 
   /** checkout 独立吃 2h 上限（SVN_CHECKOUT_TIMEOUT_MS）：大仓库全量检出跑几十分钟是常态，
