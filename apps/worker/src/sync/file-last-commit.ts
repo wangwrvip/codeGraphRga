@@ -16,7 +16,11 @@ function parseUrl(raw: string | undefined): URL | null {
 }
 
 function urlPathSegments(u: URL): string[] {
-  return decodeURIComponent(u.pathname).replace(/\/+$/, '').split('/').filter(Boolean);
+  try {
+    return decodeURIComponent(u.pathname).replace(/\/+$/, '').split('/').filter(Boolean);
+  } catch {
+    return [];   // 百分号编码损坏：退化为「无法判定」→ 走回退分支
+  }
 }
 
 /** 反斜杠→/、折叠连续 /、去掉首尾 /（不剥内部层级） */

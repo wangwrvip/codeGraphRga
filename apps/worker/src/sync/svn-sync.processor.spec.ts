@@ -10,6 +10,7 @@ import { SvnSyncProcessor } from './svn-sync.processor';
 
 const events: Array<{ kind: string; status: string; detail: string }> = [];
 const projectUpdates: Array<Record<string, unknown>> = [];
+const indexWrites: Array<{ sql: string; params: unknown[] }> = [];
 
 const fakeProject = (over: Partial<ProjectEntity> = {}): ProjectEntity => ({
   id: 7, productId: 1, slug: 'p1', name: 'P1', svnUrl: 'https://svn.example/repo',
@@ -65,7 +66,7 @@ function makeRunner(lockOk: boolean) {
 }
 let lastRunner: ReturnType<typeof makeRunner> | null = null;
 
-function makeDs(project: ProjectEntity, lockOk = true): DataSource {
+function makeDs(project: ProjectEntity, lockOk = true, indexFails = false): DataSource {
   const repo = {
     findOneByOrFail: vi.fn(async () => project),
     update: vi.fn(async (_id: number, patch: Record<string, unknown>) => { projectUpdates.push(patch); }),
@@ -81,6 +82,11 @@ function makeDs(project: ProjectEntity, lockOk = true): DataSource {
         events.push({ kind, status, detail });
         return [];
       }
+      if (sql.startsWith('INSERT INTO file_last_commits')) {
+        if (indexFails) throw new Error('index write boom');
+        indexWrites.push({ sql, params: params ?? [] });
+        return [];
+      }
       if (sql.startsWith('SELECT slug FROM products')) return [{ slug: 'surveillance' }];
       return [];
     }),
@@ -92,7 +98,7 @@ const job = (data: Record<string, unknown> = { projectId: 7, mode: 'auto' }) =>
 
 describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
   beforeEach(() => {
-    events.length = 0; projectUpdates.length = 0; lastRunner = null;
+    events.length = 0; projectUpdates.length = 0; indexWrites.length = 0; lastRunner = null;
     vi.clearAllMocks();
   });
 
@@ -360,5 +366,55 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     expect(svn.cleanup).toHaveBeenCalledTimes(1);
     expect(svn.update).toHaveBeenCalledTimes(2);
     expect(events.some((e) => e.kind === 'svn' && e.status === 'error')).toBe(true);
+  });
+
+  // —— 最后提交索引（file_last_commits）：随 commits 一并写入，失败不阻断同步
+  it('commits 写入后按 commit 写索引：项目外路径丢弃、祖先目录展开、每个 commit 一条 SQL', async () => {
+    (svn.info as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      url: 'https://svn.example/repo', revision: 110, repositoryRoot: 'https://svn.example',
+    });
+    (svn.log as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { revision: 101, author: 'a', date: '2026-01-01T00:00:00Z', message: 'm1',
+        changedFiles: ['/repo/src/a.c', '/other/b.c'] },
+      { revision: 105, author: 'b', date: '2026-01-02T00:00:00Z', message: 'm2',
+        changedFiles: ['/repo/src'] },
+    ]);
+    const p = new SvnSyncProcessor(makeDs(fakeProject()), null, svn as never, cg() as never, '/repo/products', () => true);
+
+    await p.process(job());
+
+    expect(indexWrites).toHaveLength(2);
+    expect(indexWrites[0].params).toEqual([7, 101, ['src', 'src/a.c']]);
+    expect(indexWrites[1].params).toEqual([7, 105, ['src']]);
+    expect(indexWrites[0].sql).toContain('WHERE file_last_commits.revision < EXCLUDED.revision');
+    expect(indexWrites[0].sql).toContain('unnest($3::text[])');
+  });
+
+  it('索引写入失败：同步仍成功、commits 照常写入、审计 phase=file-revisions-index', async () => {
+    // vitest 2.1.9 的 vi.clearAllMocks() 不会重置实现体与 mockResolvedValueOnce 队列
+    // （已实测），故本用例沿用文件顶部 svn.info / svn.log 的默认实现即可。
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject(), true, true), null, svn as never, cg() as never, '/repo/products', () => true,
+    );
+
+    await expect(p.process(job())).resolves.toBeUndefined();
+
+    expect(events.some((e) => e.kind === 'svn' && e.status === 'error'
+      && e.detail.includes('file-revisions-index'))).toBe(true);
+    expect(projectUpdates.some((u) => u.status === 'ready')).toBe(true);
+  });
+
+  it('changedFiles 归一后为空 → 该 commit 不发明语句（索引写入次数不增）', async () => {
+    (svn.info as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      url: 'https://svn.example/repo', revision: 110, repositoryRoot: 'https://svn.example',
+    });
+    (svn.log as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { revision: 106, author: 'c', date: '2026-01-03T00:00:00Z', message: 'm3', changedFiles: [] },
+    ]);
+    const p = new SvnSyncProcessor(makeDs(fakeProject()), null, svn as never, cg() as never, '/repo/products', () => true);
+
+    await p.process(job());
+
+    expect(indexWrites).toHaveLength(0);
   });
 });

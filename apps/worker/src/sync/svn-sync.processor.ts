@@ -16,6 +16,7 @@ import { SvnError, updateHasChanges } from '@kb/svn-client';
 import type { CodegraphClient } from '@kb/codegraph-client';
 import { parseCredBlob } from '@kb/kb-core';
 import { writeAudit } from './audit';
+import { collectIndexPaths, upsertFileLastCommits } from './file-last-commit';
 
 type FsProbe = (dir: string) => boolean;
 
@@ -156,7 +157,9 @@ export class SvnSyncProcessor {
     // 与「路径级 head」不是一回事（后者要用 `svn log --limit 1` 取路径末次变更）——
     // 判定 `-r N:HEAD` 是否合法需要的是仓库 youngest。
     const fromRev = (project.lastSyncedRev ?? 0) + 1;
-    const repoYoungest = (await this.svn.info(project.svnUrl, auth)).revision;
+    const info = await this.svn.info(project.svnUrl, auth);
+    const repoYoungest = info.revision;
+    const pathCtx = { svnUrl: project.svnUrl, repositoryRoot: info.repositoryRoot };
     // 只跳过「已追平」。游标**越过** youngest（仓库回滚 / svn_url 改指旧库，或 info 的 Revision
     // 解析回落 0）必须照旧抛错：静默 entries=[] 会让 status=ready、游标不推进、也没有任何错误审计，
     // 表现为「项目再也同步不到 commits，界面却一切正常」。
@@ -179,6 +182,21 @@ export class SvnSyncProcessor {
         // M-5：防御性截断——超长 author（>128 列宽）/message 会让整条同步永久失败
         [project.id, e.revision, e.author.slice(0, 128), e.date, e.message.slice(0, 20000), JSON.stringify(e.changedFiles)],
       );
+      const paths = collectIndexPaths(pathCtx, e.changedFiles ?? []);
+      try {
+        await upsertFileLastCommits(this.ds, project.id, e.revision, paths);
+      } catch (err) {
+        try {
+          await writeAudit(this.ds, project.id, 'svn', 'error', {
+            phase: 'file-revisions-index',
+            revision: e.revision,
+            message: String(err).slice(0, 300),
+          });
+        } catch {
+          /* 审计失败也不得覆盖原始异常 */
+        }
+        logWarn('worker', `项目 ${project.id} 最后提交索引写入失败（不阻断同步）：${String(err).slice(0, 300)}`);
+      }
     }
     const head = entries.reduce((m, e) => Math.max(m, e.revision), project.lastSyncedRev ?? 0);
 

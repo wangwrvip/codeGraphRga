@@ -44,6 +44,11 @@ describe('resolveProjectPath：项目边界与归一', () => {
     expect(resolveProjectPath(ctx('https://svn.example/repo/proj'), '/trunk/repo/proj/a.c')).toBe('a.c');
     expect(resolveProjectPath(ctx('/local/repo'), '/a/b.c')).toBe('a/b.c');
   });
+
+  it('svn_url 含损坏百分号编码：不抛错，回退既有语义', () => {
+    const c = ctx('https://svn.example/repo%zz/proj', 'https://svn.example/repo%zz');
+    expect(() => resolveProjectPath(c, '/a/b.c')).not.toThrow();
+  });
 });
 
 describe('expandAncestors / collectIndexPaths', () => {
