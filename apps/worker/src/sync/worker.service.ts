@@ -17,6 +17,7 @@ import { SvnClient } from '@kb/svn-client';
 import { createCodegraphClient } from '@kb/codegraph-client';
 import { DATA_SOURCE } from '@kb/db';
 import { SvnSyncProcessor } from './svn-sync.processor';
+import { runFileLastCommitBackfill } from './file-last-commit-backfill';
 import { writeAudit } from './audit';
 
 /**
@@ -71,7 +72,19 @@ export class SyncWorkerService implements OnModuleInit, OnModuleDestroy {
       }
     });
     this.worker.on('error', (err) => logError('worker', `worker 异常：${err.message}`));
+    // 存量回填：老项目在本次上线前累积的 commits 也要有 file_last_commits 行，否则要等下一次
+    // 提交才显示最后提交信息。`void` 异步触发——回填绝不阻塞 Worker 就绪/队列消费，也不新增队列或 job。
+    void this.backfillFileLastCommits(processor);
     logInfo('worker', `已连接 BullMQ 队列 ${QUEUE_SVN_SYNC}（concurrency=1，无 watch）`);
+  }
+
+  /** 启动期一次性回填最后提交索引：内部已按项目隔离失败，这里再兜一层，保证不影响同步。 */
+  private async backfillFileLastCommits(processor: SvnSyncProcessor): Promise<void> {
+    try {
+      await runFileLastCommitBackfill(this.ds, processor);
+    } catch (e) {
+      logWarn('worker', `最后提交索引回填失败（不影响同步）：${String(e).slice(0, 300)}`);
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

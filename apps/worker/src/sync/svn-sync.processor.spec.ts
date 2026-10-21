@@ -11,6 +11,7 @@ import { SvnSyncProcessor } from './svn-sync.processor';
 const events: Array<{ kind: string; status: string; detail: string }> = [];
 const projectUpdates: Array<Record<string, unknown>> = [];
 const indexWrites: Array<{ sql: string; params: unknown[] }> = [];
+const commitWrites: Array<{ sql: string; params: unknown[] }> = [];
 
 const fakeProject = (over: Partial<ProjectEntity> = {}): ProjectEntity => ({
   id: 7, productId: 1, slug: 'p1', name: 'P1', svnUrl: 'https://svn.example/repo',
@@ -82,6 +83,10 @@ function makeDs(project: ProjectEntity, lockOk = true, indexFails = false): Data
         events.push({ kind, status, detail });
         return [];
       }
+      if (sql.startsWith('INSERT INTO commits')) {
+        commitWrites.push({ sql, params: params ?? [] });
+        return [];
+      }
       if (sql.startsWith('INSERT INTO file_last_commits')) {
         if (indexFails) throw new Error('index write boom');
         indexWrites.push({ sql, params: params ?? [] });
@@ -98,7 +103,7 @@ const job = (data: Record<string, unknown> = { projectId: 7, mode: 'auto' }) =>
 
 describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
   beforeEach(() => {
-    events.length = 0; projectUpdates.length = 0; indexWrites.length = 0; lastRunner = null;
+    events.length = 0; projectUpdates.length = 0; indexWrites.length = 0; commitWrites.length = 0; lastRunner = null;
     vi.clearAllMocks();
   });
 
@@ -390,26 +395,37 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     expect(indexWrites[0].sql).toContain('unnest($3::text[])');
   });
 
-  it('索引写入失败：同步仍成功、commits 照常写入、审计 phase=file-revisions-index', async () => {
-    // vitest 2.1.9 的 vi.clearAllMocks() 不会重置实现体与 mockResolvedValueOnce 队列
-    // （已实测），故本用例沿用文件顶部 svn.info / svn.log 的默认实现即可。
+  it('索引写入失败：同步仍成功、commits 照常写入、游标照常推进、审计 phase=file-revisions-index', async () => {
+    // 本用例自带 info/log mock：不依赖前一条用例的残留实现（vitest 2.1.9 的
+    // vi.clearAllMocks() 不清实现体与 mockResolvedValueOnce 队列，依赖泄漏会变成隐式耦合）。
+    (svn.info as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      url: 'https://svn.example/repo', revision: 110, repositoryRoot: 'https://svn.example',
+    });
+    (svn.log as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { revision: 101, author: 'a', date: '2026-01-01T00:00:00Z', message: 'm1', changedFiles: ['/repo/x.c'] },
+      { revision: 105, author: 'b', date: '2026-01-02T00:00:00Z', message: 'm2', changedFiles: ['/repo/y.c'] },
+    ]);
     const p = new SvnSyncProcessor(
       makeDs(fakeProject(), true, true), null, svn as never, cg() as never, '/repo/products', () => true,
     );
 
     await expect(p.process(job())).resolves.toBeUndefined();
 
+    // 失败隔离的另一半：索引写失败**不得**牵连 commits 落库与游标推进
+    expect(commitWrites).toHaveLength(2);
+    expect(commitWrites.map((w) => (w.params as unknown[])[1])).toEqual([101, 105]);
+    expect(projectUpdates.some((u) => u.lastSyncedRev === 105)).toBe(true);
     expect(events.some((e) => e.kind === 'svn' && e.status === 'error'
       && e.detail.includes('file-revisions-index'))).toBe(true);
     expect(projectUpdates.some((u) => u.status === 'ready')).toBe(true);
   });
 
-  it('changedFiles 归一后为空 → 该 commit 不发明语句（索引写入次数不增）', async () => {
+  it('changedFiles 归一后为空（项目外路径全部被丢弃）→ 该 commit 不发明语句（索引写入次数不增）', async () => {
     (svn.info as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       url: 'https://svn.example/repo', revision: 110, repositoryRoot: 'https://svn.example',
     });
     (svn.log as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { revision: 106, author: 'c', date: '2026-01-03T00:00:00Z', message: 'm3', changedFiles: [] },
+      { revision: 106, author: 'c', date: '2026-01-03T00:00:00Z', message: 'm3', changedFiles: ['/other/x.c'] },
     ]);
     const p = new SvnSyncProcessor(makeDs(fakeProject()), null, svn as never, cg() as never, '/repo/products', () => true);
 

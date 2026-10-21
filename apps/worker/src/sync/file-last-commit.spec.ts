@@ -49,6 +49,19 @@ describe('resolveProjectPath：项目边界与归一', () => {
     const c = ctx('https://svn.example/repo%zz/proj', 'https://svn.example/repo%zz');
     expect(() => resolveProjectPath(c, '/a/b.c')).not.toThrow();
   });
+
+  // 解码失败必须返回「无法判定」而不是空数组：`rootSegs=[]` 在「仓库根=主机根」时是合法值，
+  // 两者混同会让 hasPrefix 恒真 → projectRepoPath 变成整条 svnUrl 路径 → 项目内路径被误判为
+  // 项目外而**静默丢弃**（不抛错、不阻断同步，只是索引缺行，表现为目录显示 —）。
+  it('repositoryRoot 编码损坏：不静默丢弃路径，走回退分支', () => {
+    const c = ctx('https://svn.example/repo/proj', 'https://svn.example/repo%zz');
+    expect(resolveProjectPath(c, '/proj/src/a.c')).not.toBeNull();
+  });
+
+  it('svnUrl 编码损坏：走回退分支，不抛错', () => {
+    const c = ctx('https://svn.example/repo%zz/proj', 'https://svn.example/repo');
+    expect(() => resolveProjectPath(c, '/proj/src/a.c')).not.toThrow();
+  });
 });
 
 describe('expandAncestors / collectIndexPaths', () => {

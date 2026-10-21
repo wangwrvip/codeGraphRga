@@ -33,4 +33,12 @@ describe('队列路径的游标声明（接线纪律）', () => {
     expect(src).toMatch(/\(job\)\s*=>\s*runQueueSyncJob\(processor,\s*job\)/);
     expect(src).not.toMatch(/processor\.process\(job\)/);
   });
+
+  // 存量回填：老项目在本次上线前累积的 commits 也要有 file_last_commits 行，
+  // 否则要等下一次提交才显示最后提交信息。回填必须 `void` 异步触发——
+  // 一旦 await，Worker 就绪会被全库回填（大库可达分钟级）阻塞，队列消费停摆。
+  it('启动时异步触发最后提交索引回填，不阻塞 Worker 就绪', () => {
+    expect(src).toMatch(/void this\.backfillFileLastCommits\(processor\)/);
+    expect(src).toMatch(/runFileLastCommitBackfill\(this\.ds, processor\)/);
+  });
 });

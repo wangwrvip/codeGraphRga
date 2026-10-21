@@ -15,11 +15,13 @@ function parseUrl(raw: string | undefined): URL | null {
   }
 }
 
-function urlPathSegments(u: URL): string[] {
+/** URL pathname 的解码后段；**解码失败返回 null**（「无法判定」，与合法的空数组 `[]` 区分：
+ *  `[]` 是「仓库根=主机根」的合法形态，混同会让前缀判定恒真、把项目内路径误判为项目外而静默丢弃）。 */
+function urlPathSegments(u: URL): string[] | null {
   try {
     return decodeURIComponent(u.pathname).replace(/\/+$/, '').split('/').filter(Boolean);
   } catch {
-    return [];   // 百分号编码损坏：退化为「无法判定」→ 走回退分支
+    return null;   // 百分号编码损坏：无法判定 → 走回退分支
   }
 }
 
@@ -51,14 +53,17 @@ export function resolveProjectPath(ctx: ProjectPathContext, raw: string): string
   if (url && root) {
     const urlSegs = urlPathSegments(url);
     const rootSegs = urlPathSegments(root);
-    const hasPrefix = urlSegs.length >= rootSegs.length
-      && rootSegs.every((seg, i) => urlSegs[i] === seg);
-    if (hasPrefix) {
-      const projectRepoPath = urlSegs.slice(rootSegs.length).join('/');
-      if (!projectRepoPath) return rel;
-      if (rel === projectRepoPath) return null;
-      if (rel.startsWith(`${projectRepoPath}/`)) return clean(rel.slice(projectRepoPath.length + 1));
-      return null;
+    // 任一侧解码损坏（null）→ 跳过精确判定，落到下面的 toProjectRelativePath 回退分支
+    if (urlSegs !== null && rootSegs !== null) {
+      const hasPrefix = urlSegs.length >= rootSegs.length
+        && rootSegs.every((seg, i) => urlSegs[i] === seg);
+      if (hasPrefix) {
+        const projectRepoPath = urlSegs.slice(rootSegs.length).join('/');
+        if (!projectRepoPath) return rel;
+        if (rel === projectRepoPath) return null;
+        if (rel.startsWith(`${projectRepoPath}/`)) return clean(rel.slice(projectRepoPath.length + 1));
+        return null;
+      }
     }
   }
 

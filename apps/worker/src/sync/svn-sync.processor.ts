@@ -239,6 +239,12 @@ export class SvnSyncProcessor {
     }
   }
 
+  /** 回填用：复用同步同款凭据，取仓库根（只调用一次 svn info） */
+  async repositoryRootOf(project: ProjectEntity): Promise<string | undefined> {
+    const auth = await this.resolveAuth(project);
+    return (await this.svn.info(project.svnUrl, auth)).repositoryRoot;
+  }
+
   /** api 加密的凭据 blob（mTLS 起单三元组收敛全部 5 字段）→ worker 解密组装 SvnAuth；匿名项目返回 undefined */
   private async resolveAuth(project: ProjectEntity): Promise<SvnAuth | undefined> {
     if (!project.credEnc) return undefined;
