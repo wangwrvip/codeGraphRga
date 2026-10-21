@@ -1,6 +1,6 @@
 workflow: full
 language: zh-CN
-phase: build
+phase: archive
 context_compression: off
 build_mode: subagent-driven-development
 build_pause: null
@@ -13,13 +13,13 @@ auto_transition: true
 base_ref: 8d44ccb2dbe90c136a4a9c74749816b9cc66dd57
 design_doc: docs/superpowers/specs/2026-10-20-code-browse-navigation-design.md
 plan: docs/superpowers/plans/2026-10-20-code-browse-navigation.md
-verify_result: pending
+verify_result: pass
 verify_failures: 0
-verification_report: null
+verification_report: docs/superpowers/reports/2026-10-20-code-browse-navigation-verify.md
 branch_status: pending
 created_at: 2026-10-20
-verified_at: null
-archive_confirmation: null
+verified_at: 2026-10-20
+archive_confirmation: confirmed
 archived: false
 bound_branch: feature/20261020/code-browse-navigation
 direct_override: null
@@ -28,3 +28,4 @@ handoff_hash: 57fed9ce17d9057053a1cc74a072c6e0a38ed5366f74b6248942e1863c21110d
 classic_profile: full
 classic_migration: 1
 run_id: b1b20707-ddf7-4393-a890-206844a0e252
+check_epoch: 3

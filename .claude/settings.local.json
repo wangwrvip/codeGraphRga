@@ -14,7 +14,14 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/home/wangwenrong/work/wangwrtest/codeGraphRga/.claude/skills/comet/scripts/comet-hook-router.mjs\" --platform \"claude\" --project-root \"/home/wangwenrong/work/wangwrtest/codeGraphRga\""
+            "command": "node",
+            "args": [
+              "/home/wangwenrong/work/wangwrtest/codeGraphRga/.claude/skills/comet/scripts/comet-hook-router.mjs",
+              "--platform",
+              "claude",
+              "--project-root",
+              "/home/wangwenrong/work/wangwrtest/codeGraphRga"
+            ]
           }
         ]
       }

@@ -2,5 +2,5 @@
   "schema": "comet.selection.v2",
   "workflow": "classic",
   "change": "code-browse-navigation",
-  "branch": "feature/20261016/project-disable"
+  "branch": "feature/20261020/code-browse-navigation"
 }
