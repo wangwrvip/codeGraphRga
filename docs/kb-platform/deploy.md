@@ -32,6 +32,14 @@
   `index_dirty` boolean NOT NULL DEFAULT false，additive、存量行全 false）。漏跑的直接症状是 worker
   每轮写 `index_dirty` 报「column does not exist」→ 同步轮失败。无新增 `KB_*` 变量；
   `SVN_*` 超时/锁键仍为编译期常量，compose 白名单无需变更。
+- **目录最后提交（2026-10-22）带 1 个迁移，升级必重跑**：迁移
+  `1760000000015-FileLastCommits`（新建 `file_last_commits` 表：`project_id` / `path` / `revision`，
+  主键 `(project_id, path)`，外键 `projects(id) ON DELETE CASCADE`）——load 新镜像后**必须重跑
+  `pnpm migrate` 再 up**；漏跑的直接症状是 `/projects/:id/tree` 报「relation
+  "file_last_commits" does not exist」→ 目录列表 500。
+  部署顺序：**迁移 → worker（启动后异步回填存量索引）→ api + web**；
+  回滚按逆序（先回滚 api/web、再回滚 worker，表可保留）。
+  无新增 `KB_*` 变量，compose 白名单无需变更。
 - 备份：`docker compose --env-file .env -f ops/docker-compose.yml exec postgres pg_dump -U kb kb > backup.sql`。
 - 回滚：`git revert` 或删 `apps/ packages/ ops/` + `docker compose -f ops/docker-compose.yml down -v`；`products/` 数据区不受影响（平台只读原则，工作副本由 svn 管理）。
 - **项目凭据的存储形态（svn-mtls-cred 起）**：`projects.cred_*` 单 AES-256-GCM 三元组加密整个凭据 blob，

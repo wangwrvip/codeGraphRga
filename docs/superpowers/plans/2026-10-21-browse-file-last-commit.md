@@ -6,7 +6,7 @@ base-ref: bf99da207b82cecff0fa6d94ceedeadcc3b5d675
 
 # 目录最后提交信息实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 为代码浏览页与项目详情页的目录列表增加「最后提交版本 / 日志首行 / 时间」，数据来自同步批次维护的物化索引 `file_last_commits`，读取路径不触发 SVN；点击提交信息跳转整修订 diff。
 
@@ -112,7 +112,7 @@ base-ref: bf99da207b82cecff0fa6d94ceedeadcc3b5d675
 - `down` 使用 `DROP TABLE IF EXISTS file_last_commits`，可重复执行。
 - 迁移编号必须是 `1760000000015`（现有最大为 `...014`）。
 
-- [ ] **任务 1 · Step 1: 先写失败测试**
+- [x] **任务 1 · Step 1: 先写失败测试**
 
 ```ts
 // packages/db/src/migrations/file-last-commits.migration.spec.ts
@@ -145,7 +145,7 @@ describe('迁移 1760000000015-FileLastCommits', () => {
 });
 ```
 
-- [ ] **任务 1 · Step 2: 运行测试确认 Red**
+- [x] **任务 1 · Step 2: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -154,7 +154,7 @@ pnpm exec vitest run packages/db/src/migrations/file-last-commits.migration.spec
 
 预期：FAIL，`Cannot find module './1760000000015-FileLastCommits'`。
 
-- [ ] **任务 1 · Step 3: 写最小实现**
+- [x] **任务 1 · Step 3: 写最小实现**
 
 ```ts
 // packages/db/src/migrations/1760000000015-FileLastCommits.ts
@@ -190,7 +190,7 @@ export const migrations = [
 ];
 ```
 
-- [ ] **任务 1 · Step 4: 运行测试确认 Green**
+- [x] **任务 1 · Step 4: 运行测试确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -200,7 +200,7 @@ pnpm --filter @kb/db build
 
 预期：单测 PASS，`tsc` 退出码 0。
 
-- [ ] **任务 1 · Step 5: 在 dev 库实际执行迁移与回滚**
+- [x] **任务 1 · Step 5: 在 dev 库实际执行迁移与回滚**
 
 前置：dev PostgreSQL 已启动（`pnpm dev:pg`）。验证 `up` 与 `down` 都能真实执行：
 
@@ -213,7 +213,7 @@ pnpm migrate
 
 预期：三步退出码均 0；最后 `file_last_commits` 表存在。
 
-- [ ] **任务 1 · Step 6: 提交本任务**
+- [x] **任务 1 · Step 6: 提交本任务**
 
 ```bash
 git add packages/db/src/migrations/1760000000015-FileLastCommits.ts \
@@ -266,7 +266,7 @@ git commit -m "feat(db): add file_last_commits index table"
 - `upsertFileLastCommits` 路径数组为空时直接返回；SQL 逐字按 Design §4.3，带 `WHERE file_last_commits.revision < EXCLUDED.revision`。
 - `info()` 解析 `Repository Root:`，缺失或空串时 `repositoryRoot: undefined`。
 
-- [ ] **任务 2 · Step 1: 先写纯函数失败测试**
+- [x] **任务 2 · Step 1: 先写纯函数失败测试**
 
 ```ts
 // apps/worker/src/sync/file-last-commit.spec.ts
@@ -332,7 +332,7 @@ describe('expandAncestors / collectIndexPaths', () => {
 });
 ```
 
-- [ ] **任务 2 · Step 2: 先写 `info()` 失败测试**
+- [x] **任务 2 · Step 2: 先写 `info()` 失败测试**
 
 在 `packages/svn-client/src/client.spec.ts` 内追加：
 
@@ -356,7 +356,7 @@ it('info 无 Repository Root 行 → repositoryRoot 为 undefined', async () => 
 });
 ```
 
-- [ ] **任务 2 · Step 3: 运行测试确认 Red**
+- [x] **任务 2 · Step 3: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -365,7 +365,7 @@ pnpm exec vitest run apps/worker/src/sync/file-last-commit.spec.ts packages/svn-
 
 预期：FAIL，`file-last-commit` 模块不存在；`repositoryRoot` 断言失败。
 
-- [ ] **任务 2 · Step 4: 写最小实现**
+- [x] **任务 2 · Step 4: 写最小实现**
 
 ```ts
 // apps/worker/src/sync/file-last-commit.ts
@@ -485,7 +485,7 @@ return {
 };
 ```
 
-- [ ] **任务 2 · Step 5: 运行测试确认 Green**
+- [x] **任务 2 · Step 5: 运行测试确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -494,7 +494,7 @@ pnpm exec vitest run apps/worker/src/sync/file-last-commit.spec.ts packages/svn-
 
 预期：两个 spec 全 PASS。
 
-- [ ] **任务 2 · Step 6: 提交本任务**
+- [x] **任务 2 · Step 6: 提交本任务**
 
 ```bash
 git add apps/worker/src/sync/file-last-commit.ts \
@@ -532,7 +532,7 @@ git commit -m "feat(worker): resolve project-relative svn paths for file index"
 - 索引写入的 `try/catch` 包在单个 commit 内；失败时嵌套 `try/catch` 写审计，审计失败也不覆盖原异常；随后 `logWarn`，继续下一条 commit 与游标推进。
 - 不改 `commits` upsert SQL、游标逻辑与终态回写。
 
-- [ ] **任务 3 · Step 1: 扩展测试 fake 并先写失败测试**
+- [x] **任务 3 · Step 1: 扩展测试 fake 并先写失败测试**
 
 在 `svn-sync.processor.spec.ts` 顶部增加记录数组：
 
@@ -592,6 +592,8 @@ it('commits 写入后按 commit 写索引：项目外路径丢弃、祖先目录
 });
 
 it('索引写入失败：同步仍成功、commits 照常写入、审计 phase=file-revisions-index', async () => {
+  // vitest 2.1.9 的 vi.clearAllMocks() 不会重置实现体与 mockResolvedValueOnce 队列
+  // （已实测），故本用例沿用文件顶部 svn.info / svn.log 的默认实现即可。
   const p = new SvnSyncProcessor(
     makeDs(fakeProject(), true, true), null, svn as never, cg() as never, '/repo/products', () => true,
   );
@@ -606,7 +608,7 @@ it('索引写入失败：同步仍成功、commits 照常写入、审计 phase=f
 
 > `projectUpdates` 由既有 `makeDs` 的 `repo.update` 记录，复用即可。
 
-- [ ] **任务 3 · Step 2: 运行测试确认 Red**
+- [x] **任务 3 · Step 2: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -615,7 +617,7 @@ pnpm exec vitest run apps/worker/src/sync/svn-sync.processor.spec.ts
 
 预期：FAIL，`indexWrites` 长度为 0。
 
-- [ ] **任务 3 · Step 3: 写最小实现**
+- [x] **任务 3 · Step 3: 写最小实现**
 
 在 `svn-sync.processor.ts` 顶部增加：
 
@@ -651,7 +653,7 @@ try {
 }
 ```
 
-- [ ] **任务 3 · Step 4: 运行测试确认 Green**
+- [x] **任务 3 · Step 4: 运行测试确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -660,7 +662,7 @@ pnpm exec vitest run apps/worker/src/sync/svn-sync.processor.spec.ts
 
 预期：既有用例与新增用例全 PASS。
 
-- [ ] **任务 3 · Step 5: 提交本任务**
+- [x] **任务 3 · Step 5: 提交本任务**
 
 ```bash
 git add apps/worker/src/sync/svn-sync.processor.ts apps/worker/src/sync/svn-sync.processor.spec.ts
@@ -710,7 +712,7 @@ git commit -m "feat(worker): index file last commits during svn sync"
 - 成功审计：`kind='svn'`、`status='info'`、`detail={ phase:'file-revisions-backfill', scanned, written }`（只放计数）。
 - 回填不阻塞队列：`onModuleInit` 中 `void` 调用，不新增队列/job。
 
-- [ ] **任务 4 · Step 1: 先写回填失败测试**
+- [x] **任务 4 · Step 1: 先写回填失败测试**
 
 ```ts
 // apps/worker/src/sync/file-last-commit-backfill.spec.ts
@@ -764,7 +766,7 @@ describe('runFileLastCommitBackfill', () => {
   it('缺口判定 SQL、1000/批分页与成功审计', async () => {
     const { ds, writes, audits } = makeDs({
       pages: [
-        [{ id: 11, revision: 1, changed_files: ['/repo/proj/a.c'] }],
+        [{ id: 11, revision: 1, changed_files: ['/proj/a.c'] }],
         [],
       ],
     });
@@ -794,7 +796,10 @@ describe('runFileLastCommitBackfill', () => {
       query: vi.fn(async (sql: string, params: unknown[] = []) => {
         if (sql.includes('FROM projects p')) return [{ id: 7 }];
         if (sql.startsWith('SELECT id, revision, changed_files')) {
-          return [{ id: 11, revision: 1, changed_files: ['/repo/proj/a.c'] }];
+          // 第二批（游标 11 之后）必须为空，否则回填循环不会终止
+          return Number(params[1]) === 0
+            ? [{ id: 11, revision: 1, changed_files: ['/proj/a.c'] }]
+            : [];
         }
         if (sql.startsWith('INSERT INTO file_last_commits')) {
           writes.push({ sql, params });
@@ -819,7 +824,7 @@ describe('runFileLastCommitBackfill', () => {
 
   it('svn info 失败：回退 toProjectRelativePath，仍完成回填', async () => {
     const { ds, writes } = makeDs({
-      pages: [[{ id: 11, revision: 1, changed_files: ['/trunk/repo/proj/a.c'] }], []],
+      pages: [[{ id: 11, revision: 1, changed_files: ['/proj/a.c'] }], []],
     });
     const resolver = { repositoryRootOf: vi.fn(async () => { throw new Error('svn down'); }) };
 
@@ -831,7 +836,7 @@ describe('runFileLastCommitBackfill', () => {
   it('单项目失败不影响下一个项目', async () => {
     const { ds, writes, audits } = makeDs({
       gapIds: [7, 8],
-      pages: [[{ id: 21, revision: 2, changed_files: ['/repo/proj/b.c'] }], []],
+      pages: [[{ id: 21, revision: 2, changed_files: ['/proj/b.c'] }], []],
       failProjectIds: [7],
     });
     const resolver = { repositoryRootOf: vi.fn(async () => 'https://svn.example/repo') };
@@ -845,7 +850,7 @@ describe('runFileLastCommitBackfill', () => {
 });
 ```
 
-- [ ] **任务 4 · Step 2: 先写 worker 启动接线断言**
+- [x] **任务 4 · Step 2: 先写 worker 启动接线断言**
 
 在 `apps/worker/src/sync/worker.service.spec.ts` 追加：
 
@@ -857,7 +862,7 @@ it('启动时异步触发最后提交索引回填，不阻塞 Worker 就绪', ()
 });
 ```
 
-- [ ] **任务 4 · Step 3: 运行测试确认 Red**
+- [x] **任务 4 · Step 3: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -866,7 +871,7 @@ pnpm exec vitest run apps/worker/src/sync/file-last-commit-backfill.spec.ts apps
 
 预期：FAIL，回填模块不存在；启动接线断言失败。
 
-- [ ] **任务 4 · Step 4: 写最小实现**
+- [x] **任务 4 · Step 4: 写最小实现**
 
 ```ts
 // apps/worker/src/sync/file-last-commit-backfill.ts
@@ -937,7 +942,6 @@ export async function runFileLastCommitBackfill(
           written += paths.length;
         }
         cursor = batch[batch.length - 1].id;
-        if (batch.length < 1000) break;
       }
       await writeAudit(ds, project.id, 'svn', 'info', {
         phase: 'file-revisions-backfill', scanned, written,
@@ -984,7 +988,7 @@ private async backfillFileLastCommits(processor: SvnSyncProcessor): Promise<void
 void this.backfillFileLastCommits(processor);
 ```
 
-- [ ] **任务 4 · Step 5: 运行测试确认 Green**
+- [x] **任务 4 · Step 5: 运行测试确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -993,7 +997,7 @@ pnpm exec vitest run apps/worker/src/sync/file-last-commit-backfill.spec.ts apps
 
 预期：全 PASS。
 
-- [ ] **任务 4 · Step 6: 提交本任务**
+- [x] **任务 4 · Step 6: 提交本任务**
 
 ```bash
 git add apps/worker/src/sync/file-last-commit-backfill.ts \
@@ -1043,7 +1047,7 @@ git commit -m "feat(worker): backfill file last commits on startup"
 - 空目录 / 全部未版本化仍返回 `{ dirs, files, dirLastCommits: {}, asOf }`，不报错。
 - `asOf` 复用 `@kb/kb-core` 的 `queryAsOf`（仓库实际包名），不取 `max(commit_date)`。
 
-- [ ] **任务 5 · Step 1: 先写失败测试**
+- [x] **任务 5 · Step 1: 先写失败测试**
 
 ```ts
 // apps/api/src/browse/browse.service.spec.ts
@@ -1164,7 +1168,7 @@ describe('BrowseService.tree：最后提交信息', () => {
 });
 ```
 
-- [ ] **任务 5 · Step 2: 运行测试确认 Red**
+- [x] **任务 5 · Step 2: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1173,7 +1177,7 @@ pnpm exec vitest run apps/api/src/browse/browse.service.spec.ts
 
 预期：FAIL，`r.files[0].lastCommit` 不存在 / 返回结构不含 `dirLastCommits`。
 
-- [ ] **任务 5 · Step 3: 写最小实现**
+- [x] **任务 5 · Step 3: 写最小实现**
 
 ```ts
 // apps/api/src/browse/browse.service.ts
@@ -1259,7 +1263,7 @@ async tree(projectId: number, rel: string): Promise<TreeResp> {
 }
 ```
 
-- [ ] **任务 5 · Step 4: 运行测试确认 Green**
+- [x] **任务 5 · Step 4: 运行测试确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1268,7 +1272,7 @@ pnpm exec vitest run apps/api/src/browse/browse.service.spec.ts
 
 预期：全 PASS。
 
-- [ ] **任务 5 · Step 5: 提交本任务**
+- [x] **任务 5 · Step 5: 提交本任务**
 
 ```bash
 git add apps/api/src/browse/browse.service.ts apps/api/src/browse/browse.service.spec.ts
@@ -1301,7 +1305,7 @@ git commit -m "feat(api): expose last commit info in tree response"
 - 新增 `dirLastCommits: Record<string, CommitBrief>` 与 `asOf: string | null`。
 - 不新增运行时请求函数。
 
-- [ ] **任务 6 · Step 1: 先写失败测试**
+- [x] **任务 6 · Step 1: 先写失败测试**
 
 ```ts
 // apps/web/src/api-tree-types.spec.ts
@@ -1325,7 +1329,7 @@ describe('web /tree 类型契约', () => {
 });
 ```
 
-- [ ] **任务 6 · Step 2: 运行测试确认 Red**
+- [x] **任务 6 · Step 2: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1334,7 +1338,7 @@ pnpm exec vitest run apps/web/src/api-tree-types.spec.ts
 
 预期：FAIL，`CommitBrief` 不存在。
 
-- [ ] **任务 6 · Step 3: 写最小实现**
+- [x] **任务 6 · Step 3: 写最小实现**
 
 把 `apps/web/src/api.ts` 第 20 行替换为：
 
@@ -1348,7 +1352,7 @@ export interface TreeResp {
 }
 ```
 
-- [ ] **任务 6 · Step 4: 运行测试与类型检查确认 Green**
+- [x] **任务 6 · Step 4: 运行测试与类型检查确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1358,7 +1362,7 @@ pnpm --filter @kb/web build
 
 预期：单测 PASS，`vue-tsc --noEmit` 与 vite build 退出码 0。
 
-- [ ] **任务 6 · Step 5: 提交本任务**
+- [x] **任务 6 · Step 5: 提交本任务**
 
 ```bash
 git add apps/web/src/api.ts apps/web/src/api-tree-types.spec.ts
@@ -1403,7 +1407,7 @@ git commit -m "feat(web): add tree last-commit response types"
 - 组件不 import `api`、不取数、不使用路由。
 - 使用 `<script lang="ts">` 导出 `DirectoryEntry`（`<script setup>` 不能包含 ES module export，先例见 `ProjectFileTree.vue` 的 `TreeNode`）。
 
-- [ ] **任务 7 · Step 1: 先写失败测试**
+- [x] **任务 7 · Step 1: 先写失败测试**
 
 ```ts
 // apps/web/src/components/directory-table.spec.ts
@@ -1449,7 +1453,7 @@ describe('DirectoryTable 纯展示契约', () => {
 });
 ```
 
-- [ ] **任务 7 · Step 2: 运行测试确认 Red**
+- [x] **任务 7 · Step 2: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1458,7 +1462,7 @@ pnpm exec vitest run apps/web/src/components/directory-table.spec.ts
 
 预期：FAIL，文件不存在（`readFileSync` 抛错）。
 
-- [ ] **任务 7 · Step 3: 写最小实现**
+- [x] **任务 7 · Step 3: 写最小实现**
 
 ```vue
 <!-- apps/web/src/components/DirectoryTable.vue -->
@@ -1567,7 +1571,7 @@ function fmtDate(iso: string): string {
 
 > `props` 在模板中直接使用 `entries` / `loading`，无需额外解构。
 
-- [ ] **任务 7 · Step 4: 运行测试确认 Green**
+- [x] **任务 7 · Step 4: 运行测试确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1577,7 +1581,7 @@ pnpm --filter @kb/web build
 
 预期：单测 PASS；组件尚未被页面引用时 `vue-tsc` 也通过。
 
-- [ ] **任务 7 · Step 5: 提交本任务**
+- [x] **任务 7 · Step 5: 提交本任务**
 
 ```bash
 git add apps/web/src/components/DirectoryTable.vue apps/web/src/components/directory-table.spec.ts
@@ -1612,7 +1616,7 @@ git commit -m "feat(web): add DirectoryTable presentation component"
 - 保留 `loadSeq` 竞态守卫（`loadDir` 仍为 2 处 `seq !== loadSeq` + 1 处 `seq === loadSeq`）、`dirErr`、`el-empty`、`dirLoading`。
 - 骨架屏由 `DirectoryTable` 的 `loading` prop 承担；浏览页模板改为 `:loading="dirLoading"`。
 
-- [ ] **任务 8 · Step 1: 先更新既有源码断言并新增预期**
+- [x] **任务 8 · Step 1: 先更新既有源码断言并新增预期**
 
 在 `project-browse-wiring.spec.ts` 的「目录浏览视图」组：
 
@@ -1664,7 +1668,7 @@ git commit -m "feat(web): add DirectoryTable presentation component"
    });
    ```
 
-- [ ] **任务 8 · Step 2: 运行测试确认 Red**
+- [x] **任务 8 · Step 2: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1673,7 +1677,7 @@ pnpm exec vitest run apps/web/src/views/project-browse-wiring.spec.ts
 
 预期：FAIL，`DirectoryEntry` / `DirectoryTable` / `openCommit` 尚不存在。
 
-- [ ] **任务 8 · Step 3: 写最小实现**
+- [x] **任务 8 · Step 3: 写最小实现**
 
 `BrowseView.vue` 模板目录分支替换为：
 
@@ -1744,7 +1748,7 @@ function openCommit(revision: number): void {
 
 删除样式 `.dir-list`、`.dir-row`、`.dir-name`，以及 `TreeIcon` import（浏览页文件/目录分流不再使用该图标；文件树组件内部仍使用）。
 
-- [ ] **任务 8 · Step 4: 运行测试与构建确认 Green**
+- [x] **任务 8 · Step 4: 运行测试与构建确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1754,7 +1758,7 @@ pnpm --filter @kb/web build
 
 预期：`project-browse-wiring.spec.ts` 全 PASS，`vue-tsc` 通过。
 
-- [ ] **任务 8 · Step 5: 提交本任务**
+- [x] **任务 8 · Step 5: 提交本任务**
 
 ```bash
 git add apps/web/src/views/BrowseView.vue apps/web/src/views/project-browse-wiring.spec.ts
@@ -1792,7 +1796,7 @@ git commit -m "feat(web): use DirectoryTable in browse view"
 - 删除 `.tree-box` 样式；新增 `.crumbs/.crumb/.crumb-sep/.dir-box/.tree-nav`，均不得出现 `max-height` 或 `overflow`（滚动仍只由 `ProjectFileTree` 的 `.tree-scroll` 承担）。
 - 保留最新提交行、管理卡、同步历史卡与 5s 轮询。
 
-- [ ] **任务 9 · Step 1: 先写失败测试**
+- [x] **任务 9 · Step 1: 先写失败测试**
 
 在 `project-browse-wiring.spec.ts` 追加：
 
@@ -1849,7 +1853,7 @@ expect(treeNavRule).toMatch(/padding:/);
 expect(treeNavRule).not.toMatch(/max-height|overflow/);
 ```
 
-- [ ] **任务 9 · Step 2: 运行测试确认 Red**
+- [x] **任务 9 · Step 2: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -1858,7 +1862,7 @@ pnpm exec vitest run apps/web/src/views/project-browse-wiring.spec.ts
 
 预期：FAIL，详情页无 `DirectoryTable` / `currentPath` / `tree-nav`。
 
-- [ ] **任务 9 · Step 3: 写最小实现**
+- [x] **任务 9 · Step 3: 写最小实现**
 
 模板主列：
 
@@ -2018,7 +2022,7 @@ function openCommit(revision: number): void {
 
 删除 `.tree-box` 及其注释。
 
-- [ ] **任务 9 · Step 4: 运行测试与构建确认 Green**
+- [x] **任务 9 · Step 4: 运行测试与构建确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -2028,7 +2032,7 @@ pnpm --filter @kb/web build
 
 预期：全 PASS，`vue-tsc` 通过。
 
-- [ ] **任务 9 · Step 5: 提交本任务**
+- [x] **任务 9 · Step 5: 提交本任务**
 
 ```bash
 git add apps/web/src/views/ProjectDetailView.vue apps/web/src/views/project-browse-wiring.spec.ts
@@ -2063,7 +2067,7 @@ git commit -m "feat(web): flat directory browsing on project detail"
 - 时间无提交时仍是 `—`，不可点击。
 - 两页的 `openCommit` 都只带 `rev`，不带 `path`；与 `HistoryView.goDiff` 的整修订模式一致（`diffQuery` 在无文件过滤时退化为 `{ rev }`）。
 
-- [ ] **任务 10 · Step 1: 先写失败测试**
+- [x] **任务 10 · Step 1: 先写失败测试**
 
 在 `directory-table.spec.ts` 追加：
 
@@ -2099,7 +2103,7 @@ describe('最后提交跳转口径统一', () => {
 });
 ```
 
-- [ ] **任务 10 · Step 2: 运行测试确认 Red**
+- [x] **任务 10 · Step 2: 运行测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -2108,7 +2112,7 @@ pnpm exec vitest run apps/web/src/components/directory-table.spec.ts apps/web/sr
 
 预期：FAIL，`emitCommit` 点击出现 2 次而非 3 次。
 
-- [ ] **任务 10 · Step 3: 写最小实现**
+- [x] **任务 10 · Step 3: 写最小实现**
 
 把时间列改为：
 
@@ -2126,7 +2130,7 @@ pnpm exec vitest run apps/web/src/components/directory-table.spec.ts apps/web/sr
 .dt-time-text:hover { color: var(--kb-link); text-decoration: underline; }
 ```
 
-- [ ] **任务 10 · Step 4: 运行测试确认 Green**
+- [x] **任务 10 · Step 4: 运行测试确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -2136,7 +2140,7 @@ pnpm --filter @kb/web build
 
 预期：全 PASS，构建通过。
 
-- [ ] **任务 10 · Step 5: 提交本任务**
+- [x] **任务 10 · Step 5: 提交本任务**
 
 ```bash
 git add apps/web/src/components/DirectoryTable.vue \
@@ -2168,7 +2172,7 @@ git commit -m "feat(web): unify commit-jump behavior for directory rows"
 - api 集成在 `beforeAll` 为 `it-browse-fixture` 种 `commits`、`file_last_commits`、`sync_events(kind='svn',status='ok')`；断言 `/tree` 的 `lastCommit` / `dirLastCommits` / `asOf`，并确认缺失行为 `null`、`dirs` 仍为字符串数组。
 - 不新增真实 `products/` 夹具；只使用测试自身创建的临时目录与既有 `products/it-products` 工作副本。
 
-- [ ] **任务 11 · Step 1: 先加 worker 集成断言（Red）**
+- [x] **任务 11 · Step 1: 先加 worker 集成断言（Red）**
 
 在 `sync-pipeline.int.spec.ts` 顶部增加：
 
@@ -2225,7 +2229,7 @@ it('存量回填：最大 revision 缺口可检出，补齐且重复执行幂等
 });
 ```
 
-- [ ] **任务 11 · Step 2: 先加 api 集成种子与断言（Red）**
+- [x] **任务 11 · Step 2: 先加 api 集成种子与断言（Red）**
 
 在 `apps/api/test/browse.int.spec.ts` 的 `beforeAll` 中，`fixturePid` 取到之后追加：
 
@@ -2248,6 +2252,12 @@ await ds.query(
 ```
 
 在「tree：根层只回直接子项…」用例之后追加：
+
+> **补一条「服务端 message 截断到 200 字符」的**值级**断言**（Task 5 审查 I-2 遗留）：
+> 单测层只断言了 SQL 文本含 `LEFT(c.message, 200)`，**没有值级断言**守着这个契约——
+> 将来有人把 SQL 改成 `c.message`，单测仍全绿，但前端会拿到 20000 字符塞进 `title` 与 DOM。
+> 截断发生在 **SQL 层**（PG 的 `LEFT`），单测的 mock 层测不到 → **必须放在本集成任务里**：
+> 种一条长度 300 的 `commits.message`，断言 `/tree` 返回的 `lastCommit.message.length === 200`。
 
 ```ts
 it('tree：返回 lastCommit / dirLastCommits / asOf，未版本化文件为 null', async () => {
@@ -2280,7 +2290,7 @@ it('tree：返回 lastCommit / dirLastCommits / asOf，未版本化文件为 nul
 });
 ```
 
-- [ ] **任务 11 · Step 3: 运行定向集成测试确认 Red**
+- [x] **任务 11 · Step 3: 运行定向集成测试确认 Red**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -2290,11 +2300,11 @@ KB_IT=1 pnpm exec vitest run apps/api/test/browse.int.spec.ts --no-file-parallel
 
 预期：worker 用例 FAIL（索引行缺失）；api 用例 FAIL（响应无新字段）。
 
-- [ ] **任务 11 · Step 4: 实现已由任务 1–10 完成，无需新增生产代码**
+- [x] **任务 11 · Step 4: 实现已由任务 1–10 完成，无需新增生产代码**
 
 本任务只补测试。若断言失败，按失败点回到对应任务修正实现，不在集成测试里绕过。
 
-- [ ] **任务 11 · Step 5: 运行定向集成测试确认 Green**
+- [x] **任务 11 · Step 5: 运行定向集成测试确认 Green**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -2304,7 +2314,7 @@ KB_IT=1 pnpm exec vitest run apps/api/test/browse.int.spec.ts --no-file-parallel
 
 预期：两个文件全 PASS。
 
-- [ ] **任务 11 · Step 6: 运行完整集成套件**
+- [x] **任务 11 · Step 6: 运行完整集成套件**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -2313,7 +2323,7 @@ KB_IT=1 pnpm test:int
 
 预期：全 PASS，退出码 0。
 
-- [ ] **任务 11 · Step 7: 提交本任务**
+- [x] **任务 11 · Step 7: 提交本任务**
 
 ```bash
 git add apps/worker/test/sync-pipeline.int.spec.ts apps/api/test/browse.int.spec.ts
@@ -2340,7 +2350,7 @@ git commit -m "test: cover file last commit index and tree response"
 - 先跑全量单测，再跑 web 构建；任一步失败都不得进入任务 13。
 - 若失败，先判断是否本 change 引入；既有基线失败需在验证报告中单独记录（不得修改无关测试来“变绿”）。
 
-- [ ] **任务 12 · Step 1: 运行全量单测**
+- [x] **任务 12 · Step 1: 运行全量单测**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -2349,7 +2359,7 @@ pnpm test:unit
 
 预期：所有非 `*.int.spec.ts` 用例 PASS，退出码 0。
 
-- [ ] **任务 12 · Step 2: 运行 web 构建（含 `vue-tsc --noEmit`）**
+- [x] **任务 12 · Step 2: 运行 web 构建（含 `vue-tsc --noEmit`）**
 
 ```bash
 export PATH=/tmp/openspec-new/node_modules/.bin:/usr/local/bin:$HOME/.nvm/versions/node/v24.18.0/bin:$PATH
@@ -2358,7 +2368,7 @@ pnpm --filter @kb/web build
 
 预期：`vue-tsc` 无错误，vite build 成功，退出码 0。
 
-- [ ] **任务 12 · Step 3: 记录结果**
+- [x] **任务 12 · Step 3: 记录结果**
 
 在任务 13 的验证报告中写入：
 - 两条命令的完整命令、退出码、通过用例数/构建产物路径。
@@ -2387,7 +2397,7 @@ pnpm --filter @kb/web build
 - 记录已知限制：缺口判定只比较最大 revision，不含最大 revision 的旧行缺口不会触发回填（详见「实现前需确认」第 3 条）。
 - 归档按 `/comet-archive` 流程执行；归档前完成最终确认。
 
-- [ ] **任务 13 · Step 1: 写验证报告**
+- [x] **任务 13 · Step 1: 写验证报告**
 
 ```markdown
 # browse-file-last-commit 验证报告
@@ -2417,11 +2427,11 @@ pnpm --filter @kb/web build
 - 缺口判定只比较 `max(revision)`；若缺失行不含项目最大 revision，本次启动不会触发回填。
 ```
 
-- [ ] **任务 13 · Step 2: 自检报告与 tasks.md 对应关系**
+- [x] **任务 13 · Step 2: 自检报告与 tasks.md 对应关系**
 
 确认报告覆盖：迁移、worker 写入、worker 回填、api 读路径、web 两页、集成测试、全量单测、构建、部署、回滚、监控。不要修改 `tasks.md` 的勾选状态；勾选由执行阶段负责。
 
-- [ ] **任务 13 · Step 3: 提交本任务**
+- [x] **任务 13 · Step 3: 提交本任务**
 
 ```bash
 git add docs/superpowers/reports/2026-10-21-browse-file-last-commit-verify.md
