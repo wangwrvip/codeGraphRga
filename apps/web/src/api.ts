@@ -17,7 +17,13 @@ api.interceptors.response.use(
 
 export interface ProjectView { id: number; productSlug: string; slug: string; name: string; status: string; indexStatus: string; svnUrl: string; hasCredentials: boolean; usernameMasked: string | null; hasCert: boolean; hasClientCert: boolean; lastSyncedRev: number | null; errorMsg: string | null; workdir: string; disabledAt: string | null }
 export interface HitItem { name: string; kind: string; path: string; line: number; url: string }
-export interface TreeResp { dirs: string[]; files: Array<{ name: string; size: number }> }
+export interface CommitBrief { revision: number; author: string; date: string; message: string }
+export interface TreeResp {
+  dirs: string[];
+  files: Array<{ name: string; size: number; lastCommit: CommitBrief | null }>;
+  dirLastCommits: Record<string, CommitBrief>;
+  asOf: string | null;
+}
 export interface FileResp { content: string; size: number; lineCount: number }
 export interface CommitItem { revision: number; author: string; date: string; message: string; changedCount: number; reviewId: number | null }
 export interface CommitsPage { total: number; page: number; pageSize: number; items: CommitItem[]; asOf: string | null; syncing: boolean }
