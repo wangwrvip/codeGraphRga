@@ -149,6 +149,17 @@ d('同步管道全链路（集成：真实 PG + Redis + svnadmin 临时仓库）
     await ds.query(`DELETE FROM file_last_commits WHERE project_id=$1 AND revision=3`, [projectRow.id]);
     expect((await indexRows()).some((r: { revision: number }) => r.revision === 3)).toBe(false);
 
+    // 补一笔 revision=4 的提交，其 changed_files 指向**项目外路径**
+    // （resolveProjectPath 返回 null ⇒ 不产生任何索引行）。
+    // 目的：让 max(commits.revision)=4 永久高于 max(file_last_commits.revision)=3，
+    // 项目两次都在缺口集合里 —— 否则第二次 run() 根本不执行，幂等断言会空转。
+    // raw path 不能含 `trunk` 段（项目仓库相对路径 = `trunk`），否则会被归一成项目内路径。
+    await ds.query(
+      `INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+       VALUES ($1, 4, 'a', '2026-01-04T00:00:00Z', 'outside change', $2)`,
+      [projectRow.id, JSON.stringify(['/other/outside.c'])],
+    );
+
     const processor = processorWith();
     const run = () => runFileLastCommitBackfill(ds, processor);
 
@@ -161,8 +172,20 @@ d('同步管道全链路（集成：真实 PG + Redis + svnadmin 临时仓库）
       { path: 'src/util.c', revision: 2 },
     ]);
 
+    // 审计计数：证明第二次 run() **确实执行了**（否则下面的幂等断言是空转的假保证）
+    const countBackfillAudits = async (): Promise<number> => {
+      const r = await ds.query(
+        `SELECT count(*)::int AS n FROM sync_events
+         WHERE project_id=$1 AND kind='svn' AND status='info'
+           AND detail->>'phase'='file-revisions-backfill'`,
+        [projectRow.id],
+      );
+      return r[0].n;
+    };
+    const auditsBefore = await countBackfillAudits();
     await run();
     expect(await indexRows()).toEqual(afterFirst);
+    expect(await countBackfillAudits()).toBe(auditsBefore + 1);
 
     const audit = await ds.query(
       `SELECT detail FROM sync_events
@@ -171,7 +194,7 @@ d('同步管道全链路（集成：真实 PG + Redis + svnadmin 临时仓库）
        ORDER BY id DESC LIMIT 1`,
       [projectRow.id],
     );
-    expect(audit[0].detail).toMatchObject({ phase: 'file-revisions-backfill', scanned: 3 });
+    expect(audit[0].detail).toMatchObject({ phase: 'file-revisions-backfill', scanned: 4 });
     expect(audit[0].detail.written).toBeGreaterThan(0);
   }, 300_000);
 
