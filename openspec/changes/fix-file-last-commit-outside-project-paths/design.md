@@ -336,3 +336,88 @@ fg100 的提交前缀分布
     /trunk/src/led/sys/Usage.txt 与项目相对路径 src/led/sys/Usage.txt 命中 → 显示 r2
   单次 upsert 吞吐 = 0.80ms（200 次实测）→ 14554 次 ≈ 12 秒全量回填
 ```
+
+## 9. 主控实测：分支创建点决定了「哪些路径永远查不到」（判据 B 盲区的根因）
+
+### 9.1 决定性数据
+
+fg100 的提交按前缀分段（主控实测，逐 revision 统计 `changed_files`）：
+
+```
+r490: n=1   branch=0  trunk=1
+r491: n=30  branch=0  trunk=30
+r492–r495:          全是 trunk 形态
+r496: n=1   branch=1  trunk=0     ← 分支创建提交（唯一一条 /branches_mt7620）
+r497: n=53  branch=53 trunk=0
+r498: n=4   branch=4  trunk=0
+r499: n=1   branch=1  trunk=0
+r500: n=3123 branch=3123 trunk=0
+```
+
+**r496 就是分支创建点**（SVN 记录分支时写的那一条 `/branches_mt7620`）。
+从 r497 起，提交路径全部是 branch 形态。
+
+由此得到两个关键量：
+
+| 量 | 值 |
+|---|---|
+| r497 **之前**（= 切出点之前）的 trunk 唯一路径 | **68019** |
+| 其中**纯 trunk 形态**（同笔提交内无任何 branches 路径） | **68019**（全部） |
+| r497 **之后**的 branch 形态唯一相对路径 | **265132** |
+| 全部 trunk 唯一路径 | 68150 |
+
+### 9.2 为什么判据 B 必然救不回
+
+**分支创建时继承的 trunk 文件快照，其内容从未在 branch 形态的提交里出现过**——
+所以任何以「branch 提交史」为基准的交叉验证都**看不到这 68019 条路径**。
+
+`src/led/sys/Usage.txt` 正是其中之一（主控实测：trunk 形态出现 1 次、branch 形态 **0** 次）。
+
+### 9.3 但这些文件在工作副本里真实存在
+
+fgv100（有真实工作副本）同构验证：
+
+```
+fgv100.svn_url = https://192.168.7.208/svn/hi_dvr/trunk/NVR_APP/branches/projectMixmultiple
+trunk 祖先路径数 = 17125
+索引里 trunk% 行数 = 0            ← 全被丢弃
+抽样 400 条 → 399 条存在于工作副本  ← 99.75% 真实存在
+```
+
+**结论：这批路径属于项目**（文件就在工作副本里），只是提交历史记录在 `/trunk/` 下。
+
+### 9.4 判据 C 的口径必须是「文件系统」，不能是「codegraph files 表」
+
+主控实测 `products/surveillance/fgv100/.codegraph/codegraph.db`：
+
+```
+files 表：3076 行，列 path/content_hash/language/size/...
+  样例：NVR_UI/nvr100/nvr_qt_ui/CustomSlider.cpp  (language=cpp)
+  SELECT count(*) FROM files WHERE path LIKE '%led/sys/Usage%'  →  0
+nodes 表：3074 个不同 file_path
+```
+
+codegraph **不索引 `.txt`/`.md` 等非代码文件** → `files` 表只有 3076 行，
+而项目工作副本有 1.7 万+ 文件。**以 codegraph files 表为准会漏掉用户报的那个文件**。
+
+→ **判据 C 必须以工作副本的文件系统 `readdir` 为准**。
+
+### 9.5 最终裁决（取代第 7.4 节的判据 B）
+
+**判据 C = 「`/trunk/` 去前缀后的相对路径，在项目工作副本里存在」**
+
+- 判据 B 保留但**降级为辅助**（它能救的 7299 条已在旧逻辑覆盖下，**增量 0**）——
+  实现者实测：判据 B 的索引覆盖面与旧逻辑**完全相同（多 0 条）**。
+  → **B 可以回退掉**（它带来 437ms SQL + 285ms JS 的查询成本，收益为 0）。
+- 判据 C 是**唯一**能解决原始症状的判据（实测「—」从 53522 降到 **790**，降 98.5%，
+  误收 0，现有 265420 条索引一行不丢）。
+
+**判据 C 的实现位置**：
+- **回填路径**：worker 拿得到工作副本（`products/<产品>/<项目>/`）→ 可用 readdir 递归收集
+  项目内相对路径集合，作为 `knownPaths` 传给 `collectIndexPaths`。
+  **注意**：工作副本是 `svn_url` 的检出（`branches_mt7620`），它的**相对路径集合**
+  正是「项目内路径」的定义——比任何提交史推导都准。
+- **实时同步路径**：同样可读工作副本（worker 已有工作副本路径），
+  但每个同步轮次递归 readdir 一个大工作副本（fg100 上万级文件）**成本高**。
+  → **允许降级**：实时同步不收 `/trunk/` 路径，留给回填补齐（回填是启动期一次性，
+  有全量视野 + 工作副本）。最终状态正确，实时性滞后。
