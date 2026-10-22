@@ -2,9 +2,14 @@
 
 ## 1. 修正项目边界判定
 
-- [ ] 1.1 `apps/worker/src/sync/file-last-commit.ts`：`resolveProjectPath` 增加**后缀回退**——精确前缀判定不命中时，若 raw path 的段数组末尾与「项目相对路径 + 一个 `trunk` 前缀段」逐段相等，则剥掉该前缀返回项目相对路径；否则仍返回 `null`（项目外丢弃）。精确前缀判定**保持优先且语义不变**（新判定是超集：只多收不丢）。回退返回的路径形态与精确命中**完全一致**（下游无需区分来源）
-- [ ] 1.2 同文件：单测覆盖——① 精确前缀命中仍走原路径（`branches_mt7620/src/a.c` → `src/a.c`）；② `trunk` 前缀回退命中（`trunk/src/led/sys/Usage.txt` → `src/led/sys/Usage.txt`）；③ 非 `trunk` 的兄弟分支前缀**不收**（`branches/other/src/a.c` → `null`）；④ 段数不足**不收**（`src/a.c` 本身 → `null`，避免把项目内路径误判成回退命中）；⑤ 逐段相等要求（`trunk/xxsrc/a.c` 不匹配 `src/a.c`）；⑥ 现有全部用例仍通过
-- [ ] 1.3 `apps/worker/src/sync/file-last-commit.spec.ts` 增加一条**端到端形态**用例：模拟 fg100 的 `svn_url`（`.../ramips_dd_app/branches_mt7620`）+ `repositoryRoot`（`.../ramips_dd_app`），断言 `/trunk/src/led/sys/Usage.txt` 归一为 `src/led/sys/Usage.txt`、且其祖先展开含 `src`、`src/led`、`src/led/sys`
+- [ ] 1.1 `apps/worker/src/sync/file-last-commit.ts`：`resolveProjectPath` 增加**跨提交交叉验证的回退**（design 第 7 节的最终裁决，取代第 2.2 节的旧裁决）。形态：`resolveProjectPath` 增加一个**可选的「项目内路径集合」参数**（`knownPaths?: Set<string>`）；精确前缀判定**保持优先且语义完全不变**（只多收不丢）；精确前缀不命中时，若 raw path 以 `trunk/` 开头、且**去掉 `trunk/` 后的相对路径 ∈ `knownPaths`**，则返回该相对路径；否则仍返回 `null`（项目外丢弃）。回退返回的路径形态与精确命中**完全一致**（下游无需区分来源）。
+      **`knownPaths` 的来源**：该项目的历史 `commits.changed_files` 里出现过的项目相对路径集合。
+      - **回填**（`file-last-commit-backfill.ts`）：全量扫描 `commits`，天然拿得到 → 收集该项目全部提交归一后的相对路径，传入 `collectIndexPaths`。
+      - **实时同步**（`svn-sync.processor.ts` 第 ④ 步）：需要查该项目的历史 `changed_files` 收集 `knownPaths`。**若查询成本不可接受**，允许降级为「本笔不收 `/trunk/` 路径，留给回填补齐」——最终状态仍正确，只是实时性滞后（与本 change「新鲜度跟随同步批次」的既有口径一致）。降级与否在报告里说明。
+      - **`knownPaths` 未提供时**（`knownPaths` 为 `undefined`）：`/trunk/` 回退**不生效**（保守，等回填补）。
+- [ ] 1.1b `apps/worker/src/sync/file-last-commit-backfill.ts`：回填时收集该项目的 `knownPaths`（该项目全部 `commits.changed_files` 归一后的项目相对路径集合），传给 `collectIndexPaths`；收集范围限于**该项目**（不跨项目），且只收**精确前缀命中**的路径（不含 `/trunk/` 回退结果，避免自举）
+- [ ] 1.2 同文件：单测覆盖——① 精确前缀命中仍走原路径（`branches_mt7620/src/a.c` → `src/a.c`）；② `trunk` 前缀 + `knownPaths` 命中时回退成功（`trunk/src/led/sys/Usage.txt` → `src/led/sys/Usage.txt`）；③ `trunk` 前缀但**不在 `knownPaths`** 里 → `null`（trunk 独有路径不收，这是防误收的关键用例）；④ 非 `trunk` 的兄弟分支前缀**不收**（`branches/other/src/a.c` → `null`）；⑤ `knownPaths` 未提供时回退**不生效**（`trunk/...` → `null`）；⑥ 现有全部用例仍通过
+- [ ] 1.3 `apps/worker/src/sync/file-last-commit.spec.ts` 增加一条**端到端形态**用例：模拟 fg100 的 `svn_url`（`.../ramips_dd_app/branches_mt7620`）+ `repositoryRoot`（`.../ramips_dd_app`），传入 `knownPaths`（含 `src/led/sys/Usage.txt`），断言 `/trunk/src/led/sys/Usage.txt` 归一为 `src/led/sys/Usage.txt`、且其祖先展开含 `src`、`src/led`、`src/led/sys`
 
 ## 2. 验证与数据修复
 

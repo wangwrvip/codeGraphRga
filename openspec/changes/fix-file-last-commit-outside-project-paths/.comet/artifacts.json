@@ -1,0 +1,6 @@
+{
+  "openspec_proposal": "openspec/changes/fix-file-last-commit-outside-project-paths/proposal.md",
+  "openspec_design": "openspec/changes/fix-file-last-commit-outside-project-paths/design.md",
+  "openspec_tasks": "openspec/changes/fix-file-last-commit-outside-project-paths/tasks.md",
+  "openspec_delta_spec": "openspec/changes/fix-file-last-commit-outside-project-paths/specs/code-browse/spec.md"
+}
