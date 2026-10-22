@@ -2,6 +2,7 @@
 change: browse-file-last-commit
 design-doc: docs/superpowers/specs/2026-10-21-browse-file-last-commit-design.md
 base-ref: bf99da207b82cecff0fa6d94ceedeadcc3b5d675
+archived-with: 2026-10-22-browse-file-last-commit
 ---
 
 # 目录最后提交信息实施计划

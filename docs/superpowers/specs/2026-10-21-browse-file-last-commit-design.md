@@ -2,6 +2,8 @@
 comet_change: browse-file-last-commit
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-10-22-browse-file-last-commit
+status: final
 ---
 
 # 目录最后提交信息：技术设计
