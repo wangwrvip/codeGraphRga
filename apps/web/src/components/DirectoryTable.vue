@@ -1,0 +1,101 @@
+<template>
+  <div class="directory-table">
+    <div class="dt-head">
+      <span class="dt-name">名称</span>
+      <span class="dt-commit">最后提交</span>
+      <span class="dt-time">时间</span>
+    </div>
+    <el-skeleton v-if="loading" :rows="4" animated />
+    <ul v-else class="dt-list">
+      <li v-for="e in entries" :key="`${e.kind}:${e.name}`" class="dt-row">
+        <span class="dt-name dt-name-cell" @click="open(e)">
+          <TreeIcon :kind="e.kind" />
+          <span class="dt-name-text">{{ e.name}}</span>
+          <span v-if="e.kind === 'file' && e.size !== undefined" class="dt-size">{{ e.size }} 字节</span>
+        </span>
+
+        <span class="dt-commit">
+          <template v-if="e.lastCommit">
+            <a class="dt-rev" @click="emitCommit(e)">r{{ e.lastCommit.revision }}</a>
+            <template v-if="firstLine(e.lastCommit.message)">
+              <span class="dt-dot">·</span>
+              <a class="dt-msg" :title="e.lastCommit.message" @click="emitCommit(e)">{{ firstLine(e.lastCommit.message) }}</a>
+            </template>
+          </template>
+          <span v-else class="dt-none">—</span>
+        </span>
+
+        <span class="dt-time">
+          <span v-if="e.lastCommit" class="dt-time-text">{{ fmtDate(e.lastCommit.date) }}</span>
+          <span v-else class="dt-none">—</span>
+        </span>
+      </li>
+    </ul>
+  </div>
+</template>
+
+<script lang="ts">
+import type { CommitBrief } from '../api';
+
+export interface DirectoryEntry {
+  name: string;
+  kind: 'dir' | 'file';
+  size?: number;
+  lastCommit: CommitBrief | null;
+}
+</script>
+
+<script setup lang="ts">
+import TreeIcon from './TreeIcon.vue';
+
+defineProps<{ entries: DirectoryEntry[]; loading?: boolean }>();
+const emit = defineEmits<{
+  openDir: [name: string];
+  openFile: [name: string];
+  openCommit: [revision: number];
+}>();
+
+function open(e: DirectoryEntry): void {
+  if (e.kind === 'dir') emit('openDir', e.name);
+  else emit('openFile', e.name);
+}
+
+function emitCommit(e: DirectoryEntry): void {
+  if (e.lastCommit) emit('openCommit', e.lastCommit.revision);
+}
+
+function firstLine(message: string): string {
+  return message.split('\n')[0] ?? '';
+}
+
+function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleString('zh-CN', { hour12: false });
+}
+</script>
+
+<style scoped>
+.directory-table { min-width: 0; }
+.dt-head, .dt-row {
+  display: flex; align-items: center; gap: 12px; padding: 6px 10px; min-width: 0;
+}
+.dt-head { border-bottom: 1px solid var(--kb-border); color: var(--kb-text-tertiary); font-size: 12px; }
+.dt-list { list-style: none; margin: 0; padding: 0; }
+.dt-row { border-radius: var(--kb-radius-sm); font-size: 14px; }
+.dt-row:hover { background: var(--kb-bg-subtle); }
+.dt-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.dt-name-cell { cursor: pointer; }
+.dt-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-size { color: var(--kb-text-tertiary); font-size: 12px; flex: none; }
+.dt-commit { flex: 1 1 45%; min-width: 0; display: flex; align-items: center; gap: 4px;
+  color: var(--kb-text-secondary); font-size: 13px; }
+.dt-rev { color: var(--kb-link); text-decoration: none; cursor: pointer; flex: none; }
+.dt-msg { color: var(--kb-text-secondary); text-decoration: none; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; min-width: 0; cursor: pointer; }
+.dt-rev:hover, .dt-msg:hover { text-decoration: underline; }
+.dt-time { flex: none; width: 150px; text-align: right; color: var(--kb-text-tertiary); font-size: 12px; }
+.dt-none { color: var(--kb-text-tertiary); }
+@media (max-width: 640px) {
+  .dt-time { display: none; }
+  .dt-commit { flex-basis: auto; }
+}
+</style>
