@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  ancestorPrefixes,
   collectIndexPaths,
   collectWorkingCopyPaths,
   expandAncestors,
@@ -124,6 +125,38 @@ describe('resolveProjectPath：/trunk/ 回退（工作副本存在性）', () =>
 
   it('⑦ 项目根本身仍不建索引行（精确判定的项目根语义不受回退影响）', () => {
     expect(resolveProjectPath(fg100, '/branches_mt7620', known)).toBeNull();
+  });
+});
+
+describe('resolveProjectPath：嵌套分支布局的祖先前缀回退', () => {
+  // 真实形态（fgv100）：^/trunk/NVR_APP/branches/projectMixmultiple
+  // → 祖先提交路径是 /trunk/NVR_APP/NVR_UI/...，工作副本根是分支检出，键是 NVR_UI/...
+  const fgv100 = ctx(
+    'https://svn.example/nvr/trunk/NVR_APP/branches/projectMixmultiple',
+    'https://svn.example/nvr',
+  );
+  const known = new Set(['NVR_UI', 'NVR_UI/nvr100/nvr_qt_ui/CustomSlider.cpp']);
+
+  it('ancestorPrefixes：取 branches/tags 段之前的各级前缀（最长优先），并保留 trunk', () => {
+    expect(ancestorPrefixes('trunk/NVR_APP/branches/projectMixmultiple')).toEqual(['trunk/NVR_APP', 'trunk']);
+    expect(ancestorPrefixes('trunk/NVR_APP/tags/v1.0')).toEqual(['trunk/NVR_APP', 'trunk']);
+    expect(ancestorPrefixes('branches_mt7620')).toEqual(['trunk']);
+    expect(ancestorPrefixes('branches/foo')).toEqual(['trunk']);   // marker 在首段：无更具体的祖先前缀
+  });
+
+  it('祖先提交路径 /trunk/NVR_APP/... 去前缀后命中工作副本 → 归一', () => {
+    expect(resolveProjectPath(fgv100, '/trunk/NVR_APP/NVR_UI/nvr100/nvr_qt_ui/CustomSlider.cpp', known))
+      .toBe('NVR_UI/nvr100/nvr_qt_ui/CustomSlider.cpp');
+  });
+
+  it('嵌套前缀但工作副本里没有 → null（防误收）', () => {
+    expect(resolveProjectPath(fgv100, '/trunk/NVR_APP/OTHER/x.cpp', known)).toBeNull();
+    expect(resolveProjectPath(fgv100, '/trunk/OTHER/NVR_UI/nvr100/nvr_qt_ui/CustomSlider.cpp', known)).toBeNull();
+  });
+
+  it('精确前缀仍优先：分支自身路径不受影响', () => {
+    expect(resolveProjectPath(fgv100, '/trunk/NVR_APP/branches/projectMixmultiple/NVR_UI/x.cpp', known))
+      .toBe('NVR_UI/x.cpp');
   });
 });
 

@@ -41,16 +41,24 @@ function clean(raw: string): string | null {
   return rel;
 }
 
-/** SVN 标准 trunk 目录名：分支共享 trunk 的祖先提交，其仓库路径前缀是 `trunk/`（design 第 7 节） */
-const TRUNK_PREFIX = 'trunk/';
+/** SVN 标准 trunk 目录名：分支共享 trunk 的祖先提交，其仓库路径在 `trunk/` 前缀下（design §9.5） */
+const TRUNK_PREFIX = 'trunk';
+/** SVN 约定的分支/标签容器段：其之前的路径是分支的祖先前缀（嵌套分支布局的候选来源） */
+const BRANCH_MARKERS = new Set(['branches', 'tags']);
+
+type ExactResolution =
+  | { kind: 'project'; projectRepoPath: string; relative: string }
+  | { kind: 'root'; projectRepoPath: string }
+  | { kind: 'outside'; projectRepoPath: string };
 
 /**
- * **精确前缀**判定（不含 trunk 回退），三态返回：
- * - `string`：命中，返回项目相对路径
- * - `null`：**已判定为项目外**（含项目根本身——项目根不建索引行）
+ * **精确前缀**判定（不含祖先前缀回退），返回：
+ * - `kind: 'project'`：命中，`relative` 为项目相对路径
+ * - `kind: 'root'`：项目根本身（项目根不建索引行）
+ * - `kind: 'outside'`：**已判定为项目外** → 调用方走祖先前缀回退
  * - `undefined`：**无法判定**（URL/root 解析失败或编码损坏）→ 调用方走既有回退语义
  */
-function resolveExactProjectPath(ctx: ProjectPathContext, rel: string): string | null | undefined {
+function resolveExactProjectPath(ctx: ProjectPathContext, rel: string): ExactResolution | undefined {
   const url = parseUrl(ctx.svnUrl);
   const root = parseUrl(ctx.repositoryRoot);
   if (!url || !root) return undefined;
@@ -64,14 +72,41 @@ function resolveExactProjectPath(ctx: ProjectPathContext, rel: string): string |
   if (!hasPrefix) return undefined;
 
   const projectRepoPath = urlSegs.slice(rootSegs.length).join('/');
-  if (!projectRepoPath) return rel;                       // 项目即仓库根：全部路径都是项目相对路径
-  if (rel === projectRepoPath) return null;                // 项目根不建索引行
-  if (rel.startsWith(`${projectRepoPath}/`)) return clean(rel.slice(projectRepoPath.length + 1));
-  return null;                                             // 项目外
+  if (!projectRepoPath) return { kind: 'project', projectRepoPath, relative: rel }; // 项目即仓库根
+  if (rel === projectRepoPath) return { kind: 'root', projectRepoPath };           // 项目根不建索引行
+  if (rel.startsWith(`${projectRepoPath}/`)) {
+    const relative = clean(rel.slice(projectRepoPath.length + 1));
+    return relative === null
+      ? { kind: 'outside', projectRepoPath }
+      : { kind: 'project', projectRepoPath, relative };
+  }
+  return { kind: 'outside', projectRepoPath };
 }
 
 /**
- * `/trunk/` 回退（design 第 9 节最终裁决）：raw path 去掉 `trunk/` 前缀后的相对路径
+ * 从项目仓库路径推导**祖先提交可能使用的前缀**（最长优先）。
+ *
+ * 分支的祖先提交与分支共享同一棵文件树，但仓库路径前缀不同：
+ * - `branches_mt7620`（分支直接挂在仓库根）→ `['trunk']`
+ * - `trunk/NVR_APP/branches/projectMixmultiple` → `['trunk/NVR_APP', 'trunk']`
+ *   （祖先提交路径形如 `/trunk/NVR_APP/NVR_UI/...`，去掉 `trunk/NVR_APP/` 才是工作副本相对路径）
+ *
+ * 只从 `branches`/`tags` 段之前派生候选，**不退化为任意后缀匹配**——后者会让兄弟分支
+ * 的同名路径被误收。最终仍以工作副本存在性为准（见 `resolveAncestorFallback`）。
+ */
+export function ancestorPrefixes(projectRepoPath: string): string[] {
+  const segs = projectRepoPath.split('/').filter(Boolean);
+  const marker = segs.findIndex((s) => BRANCH_MARKERS.has(s));
+  const out: string[] = [];
+  if (marker > 0) {
+    for (let i = marker; i >= 1; i -= 1) out.push(segs.slice(0, i).join('/'));
+  }
+  if (!out.includes(TRUNK_PREFIX)) out.push(TRUNK_PREFIX);
+  return out;
+}
+
+/**
+ * 祖先前缀回退（design §9.5 最终裁决）：raw path 去掉某个祖先前缀后的相对路径
  * **确实存在于项目工作副本里**才收。
  *
  * 判据 = **工作副本存在性**，不是提交史交叉验证：分支创建点（fg100 是 r496）之前的
@@ -81,21 +116,29 @@ function resolveExactProjectPath(ctx: ProjectPathContext, rel: string): string |
  * 也不能用 codegraph 的 `files` 表：codegraph 不索引 `.txt`/`.md` 等非代码文件
  * （fg100 的 files 表里没有 `src/led/sys/Usage.txt`，而它确实在工作副本里）→ 必须 readdir。
  */
-function resolveTrunkFallback(rel: string, knownPaths?: Set<string>): string | null {
+function resolveAncestorFallback(
+  rel: string,
+  projectRepoPath: string,
+  knownPaths?: Set<string>,
+): string | null {
   if (!knownPaths || knownPaths.size === 0) return null;
-  if (!rel.startsWith(TRUNK_PREFIX)) return null;
-  const stripped = rel.slice(TRUNK_PREFIX.length);
-  if (!stripped) return null;
-  return knownPaths.has(stripped) ? stripped : null;
+  for (const prefix of ancestorPrefixes(projectRepoPath)) {
+    if (!rel.startsWith(`${prefix}/`)) continue;
+    const stripped = rel.slice(prefix.length + 1);
+    if (!stripped) continue;
+    if (knownPaths.has(stripped)) return stripped;
+  }
+  return null;
 }
 
 /**
  * svn log -v 的仓库根锚定路径 → 项目相对路径。
  *
- * 判定顺序（design 第 7.4 节）：
- * ① **精确前缀**命中（语义完全不变、最严格、优先）：项目相对路径 / 项目根(null) / 项目外(null)
- * ② **`/trunk/` 回退**：精确判定为项目外时，若去掉 `trunk/` 后的相对路径 ∈ `knownPaths`
- *    （该项目的跨提交交叉验证集合）→ 收下并返回该相对路径（形态与①完全一致）
+ * 判定顺序（design §9.5）：
+ * ① **精确前缀**命中（语义完全不变、最严格、优先）：项目相对路径 / 项目根(null) / 项目外
+ * ② **祖先前缀回退**：精确判定为项目外时，按 `ancestorPrefixes`（最长优先）去前缀，
+ *    剩余相对路径 ∈ `knownPaths`（项目工作副本里的实际路径集合）→ 收下并返回该相对路径
+ *    （形态与①完全一致）
  * ③ 都不命中 → null（项目外，丢弃）
  *
  * `knownPaths` **未提供时回退不生效**（保守：留给有全量视野的回填补齐）。
@@ -110,12 +153,10 @@ export function resolveProjectPath(
   if (!rel) return null;
 
   const exact = resolveExactProjectPath(ctx, rel);
-  if (exact !== undefined) {
-    if (exact !== null) return exact;
-    return resolveTrunkFallback(rel, knownPaths);
-  }
-
-  return clean(toProjectRelativePath(ctx.svnUrl, rel));
+  if (exact === undefined) return clean(toProjectRelativePath(ctx.svnUrl, rel));
+  if (exact.kind === 'project') return exact.relative;
+  if (exact.kind === 'root') return null;
+  return resolveAncestorFallback(rel, exact.projectRepoPath, knownPaths);
 }
 
 /**

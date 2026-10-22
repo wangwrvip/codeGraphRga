@@ -16,7 +16,7 @@ import { SvnError, updateHasChanges } from '@kb/svn-client';
 import type { CodegraphClient } from '@kb/codegraph-client';
 import { parseCredBlob } from '@kb/kb-core';
 import { writeAudit } from './audit';
-import { collectIndexPaths, upsertFileLastCommits } from './file-last-commit';
+import { collectIndexPaths, collectWorkingCopyPaths, upsertFileLastCommits } from './file-last-commit';
 
 type FsProbe = (dir: string) => boolean;
 
@@ -174,13 +174,14 @@ export class SvnSyncProcessor {
     const entries =
       repoYoungest < fromRev ? [] : await this.svn.log(project.svnUrl, { fromRev }, auth);
 
-    // 实时同步**不提供** `knownPaths`（design 第 9.5 节 / tasks 1.1c）：
-    // `/trunk/` 回退的判据是「路径是否存在于项目工作副本」，而每个同步轮次递归 readdir
+    // 实时同步**常规轮次不提供** `knownPaths`（design §9.5 / tasks 1.1c）：
+    // 祖先前缀回退的判据是「路径是否存在于项目工作副本」，而每个同步轮次递归 readdir
     // 一个大工作副本成本高（实测 fg100 上 233948 文件 / 30716 目录 ≈ 492ms、堆 ~39MB），
     // 且实时轮次多为小批量、摊薄不了这次成本。
-    // → 实时轮次不收 `/trunk/` 路径，**留给启动期回填补齐**（回填是启动期一次性，
-    // 有全量视野 + 工作副本）。最终状态正确，实时性滞后——与本 change
-    // 「新鲜度跟随同步批次」的既有口径一致。
+    // **例外：首同步（全量导入，`fromRev === 1`）** 收入一次 `knownPaths`——这是整段历史的
+    // 唯一入口，错过它实时轮次已把索引 max 追平 commits，缺口查询看不见漏掉的祖先路径，
+    // 新项目会永久缺行（评审 Important-1）。一次性 readdir 换正确性。
+    const knownPaths = fromRev === 1 ? collectWorkingCopyPaths(workdir) : undefined;
     for (const e of entries) {
       await this.ds.query(
         `INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
@@ -190,7 +191,7 @@ export class SvnSyncProcessor {
         // M-5：防御性截断——超长 author（>128 列宽）/message 会让整条同步永久失败
         [project.id, e.revision, e.author.slice(0, 128), e.date, e.message.slice(0, 20000), JSON.stringify(e.changedFiles)],
       );
-      const paths = collectIndexPaths(pathCtx, e.changedFiles ?? []);
+      const paths = collectIndexPaths(pathCtx, e.changedFiles ?? [], knownPaths);
       try {
         await upsertFileLastCommits(this.ds, project.id, e.revision, paths);
       } catch (err) {

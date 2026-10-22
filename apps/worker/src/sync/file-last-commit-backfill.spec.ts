@@ -62,6 +62,9 @@ describe('runFileLastCommitBackfill', () => {
     const gapSql = String((ds.query as unknown as { mock: { calls: Array<[string]> } }).mock.calls[0][0]);
     expect(gapSql).toContain('LEFT JOIN');
     expect(gapSql).toContain('f.max_rev < c.max_rev');
+    // 判据版本标记：从未按当前判据回填过的项目也要重跑（新项目/旧部署自愈入口）
+    expect(gapSql).toContain("s.detail->>'criteriaVersion'");
+    expect(gapSql).toContain("s.detail->>'knownPathsAvailable'");
     const pageCalls = (ds.query as unknown as { mock: { calls: Array<[string, unknown[]]> } }).mock.calls
       .filter(([sql]) => sql.startsWith('SELECT id, revision, changed_files'));
     expect(pageCalls[0][0]).toContain('LIMIT 1000');
@@ -70,8 +73,56 @@ describe('runFileLastCommitBackfill', () => {
     expect(writes[0].params).toEqual([7, 1, ['a.c']]);
     expect(audits).toContainEqual({
       status: 'info',
-      detail: { phase: 'file-revisions-backfill', scanned: 1, written: 1 },
+      detail: {
+        phase: 'file-revisions-backfill',
+        criteriaVersion: 2,
+        knownPathsAvailable: false,
+        scanned: 1, written: 1,
+      },
     });
+  });
+
+  it('工作副本可用 → knownPathsAvailable=true 且 /trunk/ 路径按存在性收进索引', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'kb-bf-first-'));
+    try {
+      mkdirSync(join(root, 'a'), { recursive: true });
+      writeFileSync(join(root, 'a', 'b.c'), 'x');
+      const { ds, writes, audits } = makeDs({
+        pages: [[{ id: 11, revision: 1, changed_files: ['/trunk/a/b.c'] }], []],
+      });
+      const resolver = {
+        repositoryRootOf: vi.fn(async () => 'https://svn.example/repo'),
+        workingCopyOf: vi.fn(async () => root),
+      };
+
+      await runFileLastCommitBackfill(ds, resolver);
+
+      expect(writes[0].params).toEqual([7, 1, ['a', 'a/b.c']]);
+      expect(audits).toContainEqual({
+        status: 'info',
+        detail: {
+          phase: 'file-revisions-backfill',
+          criteriaVersion: 2,
+          knownPathsAvailable: true,
+          scanned: 1, written: 2,
+        },
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('repositoryRoot 不可用（无法判定项目边界）→ 不做全量 readdir，记 knownPathsAvailable=false', async () => {
+    const { ds, audits } = makeDs({
+      pages: [[{ id: 11, revision: 1, changed_files: ['/proj/a.c'] }], []],
+    });
+    const workingCopyOf = vi.fn(async () => '/never/read');
+    const resolver = { repositoryRootOf: vi.fn(async () => undefined), workingCopyOf };
+
+    await runFileLastCommitBackfill(ds, resolver);
+
+    expect(workingCopyOf).not.toHaveBeenCalled();
+    expect(audits.some((a) => a.detail.knownPathsAvailable === false)).toBe(true);
   });
 
   it('重复执行结果不变（单调 upsert）', async () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -470,6 +470,7 @@ describe('SvnSyncProcessor：实时轮次不收 /trunk/ 路径（留给回填补
     const ds = makeDs(fg100Project());
 
     const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
+    const workingCopySpy = vi.spyOn(p, 'workingCopyOf');
     await p.process(job());
 
     // 索引里只有精确命中的那条（及其祖先），/trunk/ 的那条不进索引
@@ -479,8 +480,30 @@ describe('SvnSyncProcessor：实时轮次不收 /trunk/ 路径（留给回填补
     expect(indexWrites).toHaveLength(1);
 
     // 既不查提交史（jsonb_array_elements_text），也不读工作副本
+    expect(workingCopySpy).not.toHaveBeenCalled();
     const calls = (ds.query as unknown as { mock: { calls: Array<[string]> } }).mock.calls;
     expect(calls.some(([sql]) => String(sql).includes('jsonb_array_elements_text'))).toBe(false);
+  });
+
+  it('首同步（游标为空）收入工作副本路径：/trunk/ 祖先路径直接进索引（不留缺口）', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'kb-sync-fg100-'));
+    try {
+      mkdirSync(join(root, 'surveillance', 'fg100', 'src', 'led', 'sys'), { recursive: true });
+      writeFileSync(join(root, 'surveillance', 'fg100', 'src', 'led', 'sys', 'Usage.txt'), 'x');
+      mockFg100Svn(['/trunk/src/led/sys/Usage.txt', '/branches_mt7620/src/other.c']);
+
+      const p = new SvnSyncProcessor(
+        makeDs({ ...fg100Project(), lastSyncedRev: null }),
+        null, svn as never, cg() as never, root, () => true,
+      );
+      await p.process(job());
+
+      const paths = indexWrites[0].params[2] as string[];
+      expect(paths).toContain('src/led/sys/Usage.txt');
+      expect(paths).toContain('src/other.c');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('workingCopyOf：返回项目工作副本路径（products/<产品>/<项目>/）', async () => {

@@ -38,13 +38,17 @@ describe('DirectoryTable 纯展示契约', () => {
     // flex 的 `flex: 1 1 auto` 让「名称」列按内容伸缩 → 每行「最后提交」列左缘漂移。
     // grid 的固定列模板让三列左缘逐行一致。
     expect(src).toMatch(/display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 45%\) 150px;/);
-    expect(src).not.toMatch(/\.dt-name \{ flex: 1 1 auto/);
-    expect(src).not.toMatch(/\.dt-commit \{ flex: 1 1 45%/);
+    expect(src).not.toMatch(/\.dt-name \{[^}]*flex:\s*1 1 auto/);
+    expect(src).not.toMatch(/\.dt-commit \{[^}]*flex:\s*1 1 45%/);
+  });
+
+  it('窄屏列模板同步收成两列（隐藏时间列不占列）', () => {
+    expect(src).toMatch(/@media \(max-width: 640px\)[\s\S]*?grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/);
   });
 
   it('时间列左对齐（与「最后提交」列统一左缘）', () => {
     expect(src).toMatch(/\.dt-time \{ text-align: left;/);
-    expect(src).not.toMatch(/\.dt-time \{[^}]*text-align: right/);
+    expect(src).not.toMatch(/\.dt-time \{[^}]*text-align:\s*right/);
   });
 
   it('组件不取数、不依赖路由', () => {
