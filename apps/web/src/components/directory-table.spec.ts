@@ -34,6 +34,19 @@ describe('DirectoryTable 纯展示契约', () => {
     expect(src).toMatch(/@media \(max-width: 640px\)[\s\S]*?\.dt-time \{ display: none; \}/);
   });
 
+  it('三列用 grid 统一列模板：列宽与行内内容长度无关（左右不参差）', () => {
+    // flex 的 `flex: 1 1 auto` 让「名称」列按内容伸缩 → 每行「最后提交」列左缘漂移。
+    // grid 的固定列模板让三列左缘逐行一致。
+    expect(src).toMatch(/display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 45%\) 150px;/);
+    expect(src).not.toMatch(/\.dt-name \{ flex: 1 1 auto/);
+    expect(src).not.toMatch(/\.dt-commit \{ flex: 1 1 45%/);
+  });
+
+  it('时间列左对齐（与「最后提交」列统一左缘）', () => {
+    expect(src).toMatch(/\.dt-time \{ text-align: left;/);
+    expect(src).not.toMatch(/\.dt-time \{[^}]*text-align: right/);
+  });
+
   it('组件不取数、不依赖路由', () => {
     expect(src).not.toMatch(/api\.|useRouter|useRoute/);
   });

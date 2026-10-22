@@ -75,29 +75,35 @@ function fmtDate(iso: string): string {
 
 <style scoped>
 .directory-table { min-width: 0; }
+/* 三列用 grid 统一列模板：列宽由容器宽度决定、与行内内容长度无关，
+   否则 flex 的 `flex: 1 1 auto` 会让每行「名称」列按内容伸缩，
+   「最后提交」列的左缘逐行漂移（左右参差）。 */
 .dt-head, .dt-row {
-  display: flex; align-items: center; gap: 12px; padding: 6px 10px; min-width: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 45%) 150px;
+  align-items: center; gap: 12px; padding: 6px 10px; min-width: 0;
 }
 .dt-head { border-bottom: 1px solid var(--kb-border); color: var(--kb-text-tertiary); font-size: 12px; }
 .dt-list { list-style: none; margin: 0; padding: 0; }
 .dt-row { border-radius: var(--kb-radius-sm); font-size: 14px; }
 .dt-row:hover { background: var(--kb-bg-subtle); }
-.dt-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.dt-name { min-width: 0; display: flex; align-items: center; gap: 8px; }
 .dt-name-cell { cursor: pointer; }
 .dt-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dt-size { color: var(--kb-text-tertiary); font-size: 12px; flex: none; }
-.dt-commit { flex: 1 1 45%; min-width: 0; display: flex; align-items: center; gap: 4px;
+.dt-commit { min-width: 0; display: flex; align-items: center; gap: 4px;
   color: var(--kb-text-secondary); font-size: 13px; }
 .dt-rev { color: var(--kb-link); text-decoration: none; cursor: pointer; flex: none; }
 .dt-msg { color: var(--kb-text-secondary); text-decoration: none; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; min-width: 0; cursor: pointer; }
 .dt-rev:hover, .dt-msg:hover { text-decoration: underline; }
-.dt-time { flex: none; width: 150px; text-align: right; color: var(--kb-text-tertiary); font-size: 12px; }
+/* 时间列左对齐：与「最后提交」列同起于各自列的左缘，三列统一左对齐 */
+.dt-time { text-align: left; color: var(--kb-text-tertiary); font-size: 12px; }
 .dt-time-text { color: var(--kb-text-tertiary); text-decoration: none; cursor: pointer; }
 .dt-time-text:hover { color: var(--kb-link); text-decoration: underline; }
 .dt-none { color: var(--kb-text-tertiary); }
 @media (max-width: 640px) {
+  /* 窄屏隐藏时间列 → 列模板同步收成两列（隐藏项不生成 grid 单元，不占列） */
+  .dt-head, .dt-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .dt-time { display: none; }
-  .dt-commit { flex-basis: auto; }
 }
 </style>
