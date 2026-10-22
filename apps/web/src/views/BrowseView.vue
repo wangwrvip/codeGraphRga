@@ -52,18 +52,18 @@
             <!-- 文件：Shiki 高亮后的整文件 -->
             <!-- eslint-disable-next-line vue/no-v-html：内容来自 Shiki 高亮器（对源码转义），非用户 HTML -->
             <div v-if="kind === 'file'" class="code" ref="codeEl" v-html="html"></div>
-            <!-- 目录：一层子项（目录在前、文件带大小），点击继续下钻或打开文件 -->
+            <!-- 目录：一层子项（目录在前、文件带大小）+ 每项最后提交（点击版本/日志跳整修订 diff） -->
             <template v-else>
               <el-alert v-if="dirErr" :title="dirErr" type="warning" show-icon :closable="false" />
-              <el-skeleton v-else-if="dirLoading" :rows="4" animated />
-              <el-empty v-else-if="!dirEntries.length" description="目录为空" />
-              <ul v-else class="dir-list">
-                <li v-for="e in dirEntries" :key="e.path" class="dir-row" @click="openEntry(e)">
-                  <TreeIcon :kind="e.leaf ? 'file' : 'dir'" />
-                  <span class="dir-name">{{ e.name }}</span>
-                  <span class="loc" v-if="e.size !== undefined">{{ e.size }} 字节</span>
-                </li>
-              </ul>
+              <el-empty v-else-if="!dirLoading && !dirEntries.length" description="目录为空" />
+              <DirectoryTable
+                v-else
+                :entries="dirEntries"
+                :loading="dirLoading"
+                @open-dir="openDir"
+                @open-file="openFile"
+                @open-commit="openCommit"
+              />
             </template>
           </template>
           <el-empty v-else description="左侧选择文件" />
@@ -80,12 +80,12 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, type FileResp, type ProjectView, type TreeResp } from '../api';
 import { getHighlighter, langOf } from '../shiki';
 import PageHeader from '../components/PageHeader.vue';
+import DirectoryTable, { type DirectoryEntry } from '../components/DirectoryTable.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
 import { normalizeProjectPath } from '../components/ProjectFileTree.vue';
 import type { TreeNode } from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
-import TreeIcon from '../components/TreeIcon.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -102,7 +102,7 @@ const fileMeta = ref<FileResp | null>(null);
 const kind = ref<'none' | 'file' | 'dir'>('none');
 /** 路由已指向某路径但内容还没就绪（定位/取数期间）：右侧用骨架屏占位，不显示空态 */
 const loading = ref(false);
-const dirEntries = ref<TreeNode[]>([]);
+const dirEntries = ref<DirectoryEntry[]>([]);
 const dirLoading = ref(false);
 const dirErr = ref('');
 /** 异步加载序号：路由快速切换时丢弃过期响应（与 CommitDiffView 同款竞态守卫）；只在 openFromRoute 递增 */
@@ -254,10 +254,19 @@ async function loadDir(path: string, seq: number): Promise<'ok' | 'notfound' | '
   try {
     const r = await api.get<TreeResp>(`/projects/${project.value!.id}/tree`, { params: { path } });
     if (seq !== loadSeq) return 'error';
-    // 规范化拼路径：path 已无首尾斜杠，条目路径不会出现 //
+    // 组装展示条目：目录在前、文件在后；每项带上最后提交（目录取 dirLastCommits，文件取自身 lastCommit）
     dirEntries.value = [
-      ...r.data.dirs.map((d): TreeNode => ({ name: d, path: normalizeProjectPath(`${path}/${d}`), leaf: false })),
-      ...r.data.files.map((f): TreeNode => ({ name: f.name, path: normalizeProjectPath(`${path}/${f.name}`), leaf: true, size: f.size })),
+      ...r.data.dirs.map((d): DirectoryEntry => ({
+        name: d,
+        kind: 'dir',
+        lastCommit: r.data.dirLastCommits?.[d] ?? null,
+      })),
+      ...r.data.files.map((f): DirectoryEntry => ({
+        name: f.name,
+        kind: 'file',
+        size: f.size,
+        lastCommit: f.lastCommit ?? null,
+      })),
     ];
     return 'ok';
   } catch (e) {
@@ -291,9 +300,24 @@ function scrollToHashLine(): void {
 
 /** el-tree 懒加载已抽到 ProjectFileTree 组件（项目详情页共用），本页只管右侧文件展示 */
 
-/** 目录条目点击：目录进入下一级目录视图、文件进入文件视图（分流统一由 openFromRoute 负责） */
-function openEntry(e: TreeNode): void {
-  void router.push({ path: `/browse/${productSlug()}/${projectSlug()}/${e.path}` });
+/** 目录条目点击：按名称拼当前目录的相对路径，再交给路由分流 */
+function openEntry(name: string): void {
+  const base = routePath();
+  const full = normalizeProjectPath(base ? `${base}/${name}` : name);
+  void router.push({ path: `/browse/${productSlug()}/${projectSlug()}/${full}` });
+}
+
+function openDir(name: string): void {
+  openEntry(name);
+}
+
+function openFile(name: string): void {
+  openEntry(name);
+}
+
+/** 提交信息列：整修订 diff，不带 path 过滤 */
+function openCommit(revision: number): void {
+  void router.push({ path: `/diff/${productSlug()}/${projectSlug()}`, query: { rev: revision } });
 }
 
 /** 面包屑目录前缀跳转：只换路由前缀，右侧按文件/目录分流仍由 openFromRoute 负责 */
@@ -333,9 +357,4 @@ function goHistory(): void {
 .code :deep(.line) { display: inline-block; width: 100%; padding-left: 56px; position: relative; min-height: 1.4em; }
 .code :deep(.line::before) { content: attr(data-line); position: absolute; left: 0; width: 48px; text-align: right; color: var(--kb-text-tertiary); font-size: 12px; user-select: none; }
 .code :deep(.line-hl) { background: var(--kb-hl-bg); }
-.dir-list { list-style: none; margin: 0; padding: 0; }
-.dir-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--kb-radius-sm);
-  cursor: pointer; font-size: 14px; }
-.dir-row:hover { background: var(--kb-bg-subtle); }
-.dir-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

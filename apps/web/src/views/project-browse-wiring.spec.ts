@@ -505,12 +505,13 @@ describe('项目详情页 AI 初审设置与重跑链路', () => {
 describe('目录浏览视图', () => {
   const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
   const treeSrc = readFileSync(join(__dirname, '..', 'components', 'ProjectFileTree.vue'), 'utf8');
+  const tableSrc = readFileSync(join(__dirname, '..', 'components', 'DirectoryTable.vue'), 'utf8');
 
   it('页面有 none/file/dir 三态、loading 占位与目录列表状态（resetAll 清空但不递增 loadSeq）', () => {
     expect(browseSrc).toMatch(/const kind = ref<'none' \| 'file' \| 'dir'>\('none'\)/);
     expect(browseSrc).toMatch(/const loading = ref\(false\)/);
     expect(browseSrc).toMatch(/v-else-if="loading"/);
-    expect(browseSrc).toMatch(/const dirEntries = ref<TreeNode\[\]>\(\[\]\)/);
+    expect(browseSrc).toMatch(/const dirEntries = ref<DirectoryEntry\[\]>\(\[\]\)/);
     expect(browseSrc).toMatch(/const dirLoading = ref\(false\)/);
     expect(browseSrc).toMatch(/const dirErr = ref\(''\)/);
     expect(browseSrc).toMatch(/let loadSeq = 0/);
@@ -539,11 +540,12 @@ describe('目录浏览视图', () => {
     expect(dirBlock).toMatch(/\/tree`/);
     expect(dirBlock).toMatch(/params:\s*\{\s*path\s*\}/);
     expect(dirBlock).not.toMatch(/\/file`/);
-    // 先目录后文件、文件项带 size、路径按项目相对拼接（规范化后不会出现 //）
+    // 先目录后文件、文件项带 size、每项带最后提交（目录取 dirLastCommits，文件取自身 lastCommit）
     expect(dirBlock).toMatch(/\.\.\.r\.data\.dirs\.map/);
     expect(dirBlock).toMatch(/\.\.\.r\.data\.files\.map/);
     expect(dirBlock).toMatch(/size: f\.size/);
-    expect(dirBlock).toMatch(/normalizeProjectPath\(/);
+    expect(dirBlock).toMatch(/lastCommit: r\.data\.dirLastCommits\?\.\[d\] \?\? null/);
+    expect(dirBlock).toMatch(/lastCommit: f\.lastCommit \?\? null/);
   });
 
   it('文件加载是三态返回：仅 404（missing）允许目录兜底，403/413/415/网络等不得落到目录视图', () => {
@@ -577,7 +579,9 @@ describe('目录浏览视图', () => {
   });
 
   it('目录请求期间显示骨架屏，失败给「目录加载失败」，空目录给 el-empty', () => {
-    expect(browseSrc).toMatch(/v-else-if="dirLoading"/);
+    // 骨架屏交给 DirectoryTable 的 loading prop（目录分支不再自绘 el-skeleton）
+    expect(browseSrc).toMatch(/<DirectoryTable[\s\S]*?:loading="dirLoading"/);
+    expect(tableSrc).toMatch(/v-if="loading"/);
     expect(browseSrc).toMatch(/dirErr\.value = '目录加载失败'/);
     expect(browseSrc).toMatch(/description="目录为空"/);
   });
@@ -596,20 +600,28 @@ describe('目录浏览视图', () => {
     expect(browseSrc).toMatch(/<el-empty v-else description="左侧选择文件" \/>/);
   });
 
-  it('目录视图渲染 .dir-list/.dir-row：图标按 leaf 分流、点击走 openEntry（各自 router.push）', () => {
-    expect(browseSrc).toMatch(/class="dir-list"/);
-    expect(browseSrc).toMatch(/v-for="e in dirEntries"/);
-    expect(browseSrc).toMatch(/class="dir-row"/);
-    expect(browseSrc).toMatch(/:kind="e\.leaf \? 'file' : 'dir'"/);
-    expect(browseSrc).toMatch(/@click="openEntry\(e\)"/);
-    expect(browseSrc).toMatch(/function openEntry\(e: TreeNode\): void/);
-    // 跳转口径按关键 token 组合断言（不逐字符耦合引号/空格）：/browse/<product>/<project>/<条目 path>
+  it('目录分支改用 DirectoryTable：三个 emit 接线，条目名称点击走 openEntry', () => {
+    expect(browseSrc).toMatch(/<DirectoryTable/);
+    expect(browseSrc).toMatch(/@open-dir="openDir"/);
+    expect(browseSrc).toMatch(/@open-file="openFile"/);
+    expect(browseSrc).toMatch(/@open-commit="openCommit"/);
+    expect(browseSrc).toMatch(/function openEntry\(name: string\): void/);
+    expect(browseSrc).toMatch(/function openDir\(name: string\): void/);
+    expect(browseSrc).toMatch(/function openFile\(name: string\): void/);
+    // 跳转口径：/browse/<product>/<project>/<name 规范化后的完整路径>
     const openEntryBlock = browseSrc.match(/function openEntry[\s\S]*?\n\}\n/)?.[0] ?? '';
     expect(openEntryBlock).toMatch(/router\.push/);
     expect(openEntryBlock).toMatch(/\/browse\//);
     expect(openEntryBlock).toMatch(/\$\{productSlug\(\)\}/);
     expect(openEntryBlock).toMatch(/\$\{projectSlug\(\)\}/);
-    expect(openEntryBlock).toMatch(/\$\{e\.path\}/);
+    expect(openEntryBlock).toMatch(/normalizeProjectPath/);
+  });
+
+  it('点击提交信息跳整修订 diff，不附加 path', () => {
+    const block = browseSrc.match(/function openCommit\(revision: number\): void \{[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(block).toMatch(/\/diff\/\$\{productSlug\(\)\}\/\$\{projectSlug\(\)\}/);
+    expect(block).toMatch(/query: \{ rev: revision \}/);
+    expect(block).not.toMatch(/query:\s*\{[^}]*path/);
   });
 
   it('History 按钮只在文件形态出现（目录没有提交历史入口）', () => {
