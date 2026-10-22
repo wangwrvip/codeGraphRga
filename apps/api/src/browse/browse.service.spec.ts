@@ -126,4 +126,30 @@ describe('BrowseService.tree：最后提交信息', () => {
     const idx = callsOf(ds).find(([sql]) => sql.includes('FROM file_last_commits f'))!;
     expect(idx[1]).toEqual([7, ['x/a.c']]);   // 不是 'sub/../x/a.c'
   });
+
+  // 目录名可能是 __proto__（SVN 里合法，非隐藏项）。若 dirLastCommits 用普通对象字面量装配，
+  // `obj['__proto__'] = brief` 会改写原型而不是建自有属性 → 该目录从 JSON 响应里消失，
+  // 且未命中的键会返回 truthy 的原型对象 → 前端 firstLine() 抛 TypeError 整页崩。
+  it('目录名为 __proto__ 时不被原型链吞掉（原型污染防护）', async () => {
+    fsMocks.readdir.mockResolvedValue([dirent('__proto__', 'dir'), dirent('a.c', 'file')]);
+    fsMocks.stat.mockResolvedValue({ size: 1 });
+    const ds = makeDs([
+      { path: '__proto__', revision: 5, author: 'x', commit_date: '2026-10-20T08:00:00Z', message: 'm' },
+    ]);
+
+    const r = await new BrowseService(ds).tree(7, '');
+
+    // 该目录的提交信息必须真的在响应里（自有属性，非原型继承）
+    expect(Object.prototype.hasOwnProperty.call(r.dirLastCommits, '__proto__')).toBe(true);
+    expect((r.dirLastCommits as Record<string, { revision: number }>)['__proto__']?.revision).toBe(5);
+    // 序列化后仍在（前端拿得到）
+    const wire = JSON.parse(JSON.stringify(r.dirLastCommits));
+    expect(Object.prototype.hasOwnProperty.call(wire, '__proto__')).toBe(true);
+    expect(wire['__proto__'].revision).toBe(5);
+    // 未命中的键必须是 undefined，不能返回被污染的原型对象（否则前端拿到 truthy 的假 lastCommit）
+    expect((r.dirLastCommits as Record<string, unknown>)['not-hit']).toBeUndefined();
+    // 修复前 __proto__ 被改成 brief → brief 的键（revision/message…）会被所有未命中键继承
+    expect((r.dirLastCommits as Record<string, unknown>)['revision']).toBeUndefined();
+    expect((r.dirLastCommits as Record<string, unknown>)['message']).toBeUndefined();
+  });
 });

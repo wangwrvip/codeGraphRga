@@ -94,7 +94,12 @@ export class BrowseService {
       });
     }
 
-    const dirLastCommits: Record<string, CommitBrief> = {};
+    // 目录名来自 readdir，可能是 __proto__（SVN 里合法，非隐藏项）。
+    // 用普通对象字面量时 `obj['__proto__'] = brief` 不会建自有属性，而是改写原型：
+    // 该目录从 JSON 响应里消失，且未命中的键会继承原型上的 revision/message（truthy），
+    // 前端 firstLine() 拿到假 lastCommit 会抛 TypeError 整页崩。
+    // Object.create(null) → 原型为 null，__proto__ 变成普通自有键，序列化与取值都正常。
+    const dirLastCommits: Record<string, CommitBrief> = Object.create(null);
     for (const dir of dirs) {
       const brief = briefs.get(entryPath(dir));
       if (brief) dirLastCommits[dir] = brief;
