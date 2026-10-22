@@ -18,6 +18,7 @@ import {
 import { SvnClient } from '@kb/svn-client';
 import { CliCodegraphClient } from '@kb/codegraph-client';
 import { SvnSyncProcessor } from '../src/sync/svn-sync.processor';
+import { runFileLastCommitBackfill } from '../src/sync/file-last-commit-backfill';
 
 const RUN = process.env.KB_IT === '1';
 const d = describe.skipIf(!RUN);
@@ -124,6 +125,54 @@ d('同步管道全链路（集成：真实 PG + Redis + svnadmin 临时仓库）
     );
     expect(idx.some((e: { status: string; detail: { op?: string } }) => e.status === 'ok' && e.detail?.op === 'sync')).toBe(true);
     expect(proj.index_dirty).toBe(false);
+  }, 300_000);
+
+  /** 索引行读取：按 path 升序（目录行与文件行同表同序，便于逐字比对） */
+  const indexRows = async (): Promise<Array<{ path: string; revision: number }>> =>
+    ds.query(
+      `SELECT path, revision FROM file_last_commits WHERE project_id=$1 ORDER BY path`,
+      [projectRow.id],
+    );
+
+  it('最后提交索引：写入文件与祖先目录，目录 revision 取子树最新', async () => {
+    expect(await indexRows()).toEqual([
+      { path: 'src', revision: 3 },
+      { path: 'src/main.c', revision: 1 },
+      { path: 'src/third.c', revision: 3 },
+      { path: 'src/util.c', revision: 2 },
+    ]);
+  });
+
+  it('存量回填：最大 revision 缺口可检出，补齐且重复执行幂等', async () => {
+    // 删除最高 revision 的索引行，制造 Design §5.1 能检出的「部分行缺口」
+    // （缺口判定只比较 max(file_last_commits.revision) 与 max(commits.revision)）
+    await ds.query(`DELETE FROM file_last_commits WHERE project_id=$1 AND revision=3`, [projectRow.id]);
+    expect((await indexRows()).some((r: { revision: number }) => r.revision === 3)).toBe(false);
+
+    const processor = processorWith();
+    const run = () => runFileLastCommitBackfill(ds, processor);
+
+    await run();
+    const afterFirst = await indexRows();
+    expect(afterFirst).toEqual([
+      { path: 'src', revision: 3 },
+      { path: 'src/main.c', revision: 1 },
+      { path: 'src/third.c', revision: 3 },
+      { path: 'src/util.c', revision: 2 },
+    ]);
+
+    await run();
+    expect(await indexRows()).toEqual(afterFirst);
+
+    const audit = await ds.query(
+      `SELECT detail FROM sync_events
+       WHERE project_id=$1 AND kind='svn' AND status='info'
+         AND detail->>'phase'='file-revisions-backfill'
+       ORDER BY id DESC LIMIT 1`,
+      [projectRow.id],
+    );
+    expect(audit[0].detail).toMatchObject({ phase: 'file-revisions-backfill', scanned: 3 });
+    expect(audit[0].detail.written).toBeGreaterThan(0);
   }, 300_000);
 
   it('凭据项目：api 侧写入的密文经 worker 解密可用，DB 无明文', async () => {

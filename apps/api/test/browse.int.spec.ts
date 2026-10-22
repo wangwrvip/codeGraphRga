@@ -59,6 +59,25 @@ d('浏览 REST（集成）：夹具边界 + FGV100 真实只读', () => {
       SELECT id, 'it-browse-fixture', 'x', 'https://svn.example/x', 'ready', 'ready' FROM products WHERE slug='it-browse'`);
     fixturePid = (await ds.query(`SELECT id FROM projects WHERE slug='it-browse-fixture'`))[0].id;
 
+    // 最后提交索引的读侧种子：commits（作者/时间/日志）+ file_last_commits（项目相对路径 → revision）
+    // + 一条 kind='svn' status='ok' 的同步事件（queryAsOf 只认这个组合）。
+    // 注意 changed_files 不参与 /tree 的读路径（只读 file_last_commits join commits）。
+    await ds.query(
+      `INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
+       VALUES ($1, 1, 'alice', '2026-10-01T10:00:00Z', $2, $3),
+              ($1, 2, 'bob',   '2026-10-02T10:00:00Z', 'dir change', $4)`,
+      [fixturePid, 'first line\nsecond line', JSON.stringify(['/x/hello.c']), JSON.stringify(['/x/sub'])],
+    );
+    await ds.query(
+      `INSERT INTO file_last_commits (project_id, path, revision)
+       VALUES ($1, 'hello.c', 1), ($1, 'sub', 2), ($1, 'sub/nested.c', 2)`,
+      [fixturePid],
+    );
+    await ds.query(
+      `INSERT INTO sync_events (project_id, kind, status, detail) VALUES ($1, 'svn', 'ok', '{}')`,
+      [fixturePid],
+    );
+
     await ds.query(`INSERT INTO products (slug, name) VALUES ('surveillance', '监控') ON CONFLICT DO NOTHING`);
     await ds.query(`INSERT INTO projects (product_id, slug, name, svn_url, status, index_status)
       SELECT id, 'fgv100', 'FGV100', 'https://svn.example/fgv100', 'ready', 'ready' FROM products WHERE slug='surveillance'
@@ -96,6 +115,35 @@ d('浏览 REST（集成）：夹具边界 + FGV100 真实只读', () => {
     expect(r.body.dirs).toEqual(['sub']);
     expect(r.body.files.map((f: { name: string }) => f.name)).toEqual(['big.txt', 'bin.dat', 'hello.c']);
     expect(r.body.files[0].size).toBe(1_048_577);
+  });
+
+  it('tree：返回 lastCommit / dirLastCommits / asOf，未版本化文件为 null', async () => {
+    const r = await request(app.getHttpServer())
+      .get(`/projects/${fixturePid}/tree`)
+      .set('Cookie', cookie);
+
+    expect(r.status).toBe(200);
+    expect(r.body.dirs).toEqual(['sub']);
+    expect(typeof r.body.dirs[0]).toBe('string');
+
+    const byName = Object.fromEntries(
+      (r.body.files as Array<{ name: string; lastCommit: unknown }>).map((f) => [f.name, f.lastCommit]),
+    );
+    expect(byName['hello.c']).toMatchObject({
+      revision: 1,
+      author: 'alice',
+      date: '2026-10-01T10:00:00.000Z',
+      message: 'first line\nsecond line',
+    });
+    expect(byName['big.txt']).toBeNull();
+    expect(r.body.dirLastCommits.sub).toMatchObject({
+      revision: 2,
+      author: 'bob',
+      date: '2026-10-02T10:00:00.000Z',
+      message: 'dir change',
+    });
+    expect(typeof r.body.asOf).toBe('string');
+    expect(Number.isNaN(Date.parse(r.body.asOf))).toBe(false);
   });
 
   it('file：文本返回 content/size/lineCount', async () => {
