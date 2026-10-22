@@ -37,4 +37,9 @@ describe('DirectoryTable 纯展示契约', () => {
   it('组件不取数、不依赖路由', () => {
     expect(src).not.toMatch(/api\.|useRouter|useRoute/);
   });
+
+  it('版本号、日志、时间三处点击都 emit 同一个 openCommit', () => {
+    const count = Array.from(src.matchAll(/@click="emitCommit\(e\)"/g)).length;
+    expect(count).toBe(3);
+  });
 });

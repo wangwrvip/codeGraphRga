@@ -26,7 +26,7 @@
         </span>
 
         <span class="dt-time">
-          <span v-if="e.lastCommit" class="dt-time-text">{{ fmtDate(e.lastCommit.date) }}</span>
+          <a v-if="e.lastCommit" class="dt-time-text" @click="emitCommit(e)">{{ fmtDate(e.lastCommit.date) }}</a>
           <span v-else class="dt-none">—</span>
         </span>
       </li>
@@ -93,6 +93,8 @@ function fmtDate(iso: string): string {
   text-overflow: ellipsis; white-space: nowrap; min-width: 0; cursor: pointer; }
 .dt-rev:hover, .dt-msg:hover { text-decoration: underline; }
 .dt-time { flex: none; width: 150px; text-align: right; color: var(--kb-text-tertiary); font-size: 12px; }
+.dt-time-text { color: var(--kb-text-tertiary); text-decoration: none; cursor: pointer; }
+.dt-time-text:hover { color: var(--kb-link); text-decoration: underline; }
 .dt-none { color: var(--kb-text-tertiary); }
 @media (max-width: 640px) {
   .dt-time { display: none; }

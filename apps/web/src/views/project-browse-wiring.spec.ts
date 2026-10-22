@@ -686,3 +686,30 @@ describe('项目详情页平铺目录与文件树导航', () => {
     expect(detailSrc).toMatch(/<ProjectFileTree\b[^>]*:project-id="p\.id"/s);
   });
 });
+
+/**
+ * 最后提交跳转口径统一：目录列表里的版本号/日志/时间三处都跳「整修订 diff」，
+ * 与历史页 HistoryView.goDiff 同口径——diffQuery 只在用户正看着某个文件时才附加
+ * path 过滤，否则退化为纯 { rev }。本组把两页 openCommit 与历史页 goDiff 的
+ * 口径钉成断言，防止哪天有人顺手加了 path 过滤导致跳到单文件 diff。
+ */
+describe('最后提交跳转口径统一', () => {
+  const browseSrc = readFileSync(join(__dirname, 'BrowseView.vue'), 'utf8');
+  const detailSrc = readFileSync(join(__dirname, 'ProjectDetailView.vue'), 'utf8');
+  const historySrc = readFileSync(join(__dirname, 'HistoryView.vue'), 'utf8');
+
+  it('两页 openCommit 都只带 rev，不带 path 过滤', () => {
+    for (const src of [browseSrc, detailSrc]) {
+      const block = src.match(/function openCommit\(revision: number\): void \{[\s\S]*?\n\}/)?.[0] ?? '';
+      expect(block).toMatch(/\/diff\//);
+      expect(block).toMatch(/query: \{ rev: revision \}/);
+      expect(block).not.toMatch(/query:\s*\{[^}]*path/);
+    }
+  });
+
+  it('与历史页 goDiff 同口径：整修订 diff（无文件过滤时 query 仅 rev）', () => {
+    const goDiff = historySrc.match(/function goDiff[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(goDiff).toMatch(/path: `\/diff\/\$\{productSlug\.value\}\/\$\{projectSlug\.value\}`/);
+    expect(goDiff).toMatch(/query: diffQuery\(\{ rev \}\)/);
+  });
+});
