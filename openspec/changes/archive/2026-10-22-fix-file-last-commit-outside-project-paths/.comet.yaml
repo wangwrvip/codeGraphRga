@@ -1,6 +1,6 @@
 workflow: tweak
 language: zh-CN
-phase: verify
+phase: archive
 context_compression: off
 build_mode: direct
 build_pause: null
@@ -13,14 +13,14 @@ auto_transition: true
 base_ref: 8d853db4b1e54ca4c457b6d5b6076c28324a0c01
 design_doc: null
 plan: null
-verify_result: pending
+verify_result: pass
 verify_failures: 0
-verification_report: null
-branch_status: pending
+verification_report: docs/superpowers/reports/2026-10-22-fix-file-last-commit-outside-project-paths-verify.md
+branch_status: handled
 created_at: 2026-10-22
-verified_at: null
-archive_confirmation: null
-archived: false
+verified_at: 2026-10-22
+archive_confirmation: confirmed
+archived: true
 bound_branch: tweak/20261022/fix-file-last-commit-outside-project-paths
 direct_override: null
 handoff_context: null
@@ -28,4 +28,4 @@ handoff_hash: null
 classic_profile: tweak
 classic_migration: 1
 run_id: e1e55e8c-5904-488c-80de-858c0864e86b
-check_epoch: 2
+check_epoch: 5
