@@ -14,3 +14,6 @@ dist/
 # 本地凭据（渠道脚本等的明文凭据，绝不入库）
 .secrets/
 *.local
+
+# Superpowers SDD 工作区（任务账本、brief、审查包，git-ignored 临时产物）
+.superpowers/
