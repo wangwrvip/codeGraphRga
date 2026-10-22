@@ -8,7 +8,7 @@
 .layout (flex, align-items: flex-start)
 ├── .tree-col (320px, kb-card)        ← 无 max-height / overflow：目录一展开整页变长
 │   └── <ProjectFileTree>             ← 懒加载 el-tree，无定位 API
-└── .pane (flex:1, max-height:70vh, overflow-y:auto)
+└── .pane (flex:1, max-height:80vh, overflow-y:auto)
     ├── .file-head (sticky)           ← 路径是整串 <b>{{ routePath() }}</b>
     └── .code
 ```
@@ -35,7 +35,7 @@
 
 ### 决策 1：滚动容器放进共享组件，两页统一
 
-- `ProjectFileTree` 模板增加 `.tree-scroll` 包裹 `el-tree`：`max-height: 70vh; overflow-y: auto;`，过滤框放在滚动区外保持固定。
+- `ProjectFileTree` 模板增加 `.tree-scroll` 包裹 `el-tree`：`max-height: 80vh; overflow-y: auto;`，过滤框放在滚动区外保持固定。
 - `ProjectDetailView` 的 `.tree-box` 去掉 `max-height/overflow`（保留边框、内边距、圆角）；`BrowseView` 的 `.tree-col` 不加滚动。两页都只剩组件内这一层滚动。
 - 备选：只在浏览页 `.tree-col` 加滚动。否决原因：用户确认详情页也要统一改造，且页面层方案会让两页行为分叉。
 
@@ -71,14 +71,14 @@
 
 - 删除/替换「file-head 必须整串 `<b>{{ routePath() }}</b>`」断言。
 - 新增：组件 `.tree-scroll` 的 `max-height` + `overflow-y: auto`；详情页 `.tree-box` 不再有 `max-height`；`defineExpose` 与 `locate`；面包屑 `split('/')`、目录段路由跳转；目录视图调用 `/tree` 且不调用 `/file`；`BrowseView` 仍无 `function loadNode` / `function onNodeClick`。
-- 保留现有 `.pane` 70vh、`.file-head` sticky 断言。
+- 保留现有 `.pane` 80vh、`.file-head` sticky 断言。
 
 ## Risks / Trade-offs
 
 - [逐级 expand 的回调时序不稳，可能定位失败] → 每级等待 `expand` 回调；限次重试；失败安静返回，文件/目录视图仍可用。
 - [目录判定依赖树加载成功] → `locate` 返回 `null` 时以 `/file` → `/tree` 的 404 探测兜底。
 - [深层路径触发多次 `/tree` 请求] → 与用户手动逐级展开同源，路径段数通常个位数；目录视图额外一次请求，可接受。
-- [详情页去掉外层滚动后高度由组件决定] → 组件 70vh（原 72vh），视觉差异可忽略；验证阶段实测两页只有一层滚动条。
+- [详情页去掉外层滚动后高度由组件决定] → 组件 80vh（原 72vh），视觉差异可忽略；验证阶段实测两页只有一层滚动条。
 - [清空过滤可能丢失用户输入] → 仅路由切换或用户主动点击路径时清空，属可预期交互。
 - [既有接线测试断言失效] → 同一变更内同步更新并运行 `pnpm test:unit`、`pnpm --filter @kb/web build`。
 

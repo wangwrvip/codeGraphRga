@@ -29,7 +29,7 @@ status: final
 
 **目标**
 
-1. 左侧树在两页都有独立的 70vh 内滚，页面高度不随目录展开增长，且只有一层滚动。
+1. 左侧树在两页都有独立的 80vh 内滚，页面高度不随目录展开增长，且只有一层滚动。
 2. 路由指向文件或目录时，树自动逐级展开祖先、高亮并滚动到目标；目录目标展开自身以显示子项。
 3. `file-head` 路径按 `/` 分段：非末段目录链接跳转目录视图；末段点击定位当前路径。
 4. 目录路径渲染目录浏览视图（复用 `/tree`），支持继续下钻与打开文件。
@@ -93,7 +93,7 @@ status: final
 ```css
 .pft { min-width: 0; }
 .filter { margin-bottom: var(--kb-space-1); }
-.tree-scroll { max-height: 70vh; overflow-y: auto; }
+.tree-scroll { max-height: 80vh; overflow-y: auto; }
 ```
 
 - 过滤框在滚动区外，固定可见；树体自滚。
@@ -321,10 +321,10 @@ function gotoDir(prefix: string): void {
 更新 `apps/web/src/views/project-browse-wiring.spec.ts`：
 
 1. 删除「file-head 必须整串 `<b>{{ routePath() }}</b>`」断言，改为分段渲染断言（`split('/')`、`pathSegments`、`gotoDir`）。
-2. 新增组件断言：`.tree-scroll` 含 `max-height: 70vh` + `overflow-y: auto`；`:expand-on-click-node="false"`；`defineExpose` 与 `async function locate`；`getNode`/`setCurrentKey`/`scrollIntoView`；`onNodeClick` 对目录也 push `/browse`。
+2. 新增组件断言：`.tree-scroll` 含 `max-height: 80vh` + `overflow-y: auto`；`:expand-on-click-node="false"`；`defineExpose` 与 `async function locate`；`getNode`/`setCurrentKey`/`scrollIntoView`；`onNodeClick` 对目录也 push `/browse`。
 3. 新增浏览页断言：目录视图调用 `/tree`（`loadDir` 内 `params: { path }`）；`kind === 'dir'` 分支渲染目录列表且 History 仅在 `kind === 'file'`；`loadSeq` 竞态守卫。
 4. 新增详情页断言：`.tree-box` 不再含 `max-height`。
-5. 保留：`.pane` 70vh 内滚、`.file-head` sticky、`BrowseView` 无 `function loadNode` / `function onNodeClick`。
+5. 保留：`.pane` 80vh 内滚、`.file-head` sticky、`BrowseView` 无 `function loadNode` / `function onNodeClick`。
 
 命令：
 
@@ -350,7 +350,7 @@ pnpm --filter @kb/web build      # 含 vue-tsc --noEmit
 | 依赖 `getNode`/`setCurrentKey` 公共 API 的版本行为 | 仅使用 Element Plus 公开实例方法，不碰 store/Node 内部 |
 | 目录列表与树各请求一次 `/tree` | 页面级低频操作，可接受；避免读取内部 `childNodes` 的脆弱性 |
 | 清空过滤丢失用户输入 | 仅在路由切换或主动点击路径时发生，属可预期交互 |
-| 详情页树高从 72vh 变 70vh | 与浏览页统一，视觉差异可忽略；验证阶段确认无布局跳动 |
+| 详情页树高从 72vh 变 80vh | 与浏览页统一，视觉差异可忽略；验证阶段确认无布局跳动 |
 | 既有测试断言失效导致 CI 红 | 同一变更内更新断言并运行 `pnpm test:unit` |
 
 ## 8. 实施顺序

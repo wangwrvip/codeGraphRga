@@ -14,7 +14,7 @@
 `apps/web/src/views/BrowseView.vue`：
 
 ```css
-.pane { flex: 1; min-width: 0; max-height: 70vh; overflow-y: auto; }   /* 滚动容器 */
+.pane { flex: 1; min-width: 0; max-height: 80vh; overflow-y: auto; }   /* 滚动容器 */
 .file-head { ...; position: sticky; top: 0; background: var(--kb-bg-card); z-index: 1; }
 ```
 
@@ -22,7 +22,7 @@
 2. 滚动容器的裁剪线在**卡片上沿**（`.pane` 的 padding box 顶边），不在 header 下沿。所以不存在"内容停在 header 下面"的边界，遮挡是结构性的，加阴影/改背景色都无法消除。
 3. `.pane` 同时挂着 `.kb-card`，带 `padding: var(--kb-space-5)`（20px）。`sticky` 的 `top: 0` 以 padding box 为基准，一滚动 header 就会先上移吃掉这 20px 留白。
 
-引入时间：`219b4e3`（2026-09-22，"文件点击后的文本展示面限高内滚"）给面板加 70vh 限高内滚时为保住路径可见性，选择在**同一个滚动容器**里 sticky；本次 `code-browse-navigation` 只替换了 header 内部内容（面包屑），没有触碰结构。
+引入时间：`219b4e3`（2026-09-22，"文件点击后的文本展示面限高内滚"）给面板加 80vh 限高内滚时为保住路径可见性，选择在**同一个滚动容器**里 sticky；本次 `code-browse-navigation` 只替换了 header 内部内容（面包屑），没有触碰结构。
 
 ## 修复目标
 

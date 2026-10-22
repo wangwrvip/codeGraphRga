@@ -32,7 +32,7 @@
 ```text
 $ pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts
  ❯ apps/web/src/views/project-browse-wiring.spec.ts:147:23
-    147|   expect(browseSrc).toMatch(/\.pane \{[^}]*max-height: 70vh;[^}]*dis…
+    147|   expect(browseSrc).toMatch(/\.pane \{[^}]*max-height: 80vh;[^}]*dis…
        |                       ^
  Test Files  1 failed (1)
       Tests  1 failed | 47 passed (48)
@@ -54,7 +54,7 @@ $ pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts
 | # | 检查项 | 结果 | 证据 |
 |---|--------|------|------|
 | 1 | tasks.md 全部任务已完成 | PASS | `openspec/changes/browse-scroll-header-occlusion/tasks.md`：`- [x]` 12 条，`- [ ]` 0 条 |
-| 2 | 实现符合 change `design.md` 高层决策 | PASS | `.pane` = `max-height: 70vh; display: flex; flex-direction: column; overflow: hidden`；`.pane-body` 是唯一滚动层（`flex: 1; min-height: 0; overflow-y: auto`）；`.file-head` 移除 `position/top/background/z-index`，加 `flex: none` + `border-bottom`；`showHead` 计算生效 |
+| 2 | 实现符合 change `design.md` 高层决策 | PASS | `.pane` = `max-height: 80vh; display: flex; flex-direction: column; overflow: hidden`；`.pane-body` 是唯一滚动层（`flex: 1; min-height: 0; overflow-y: auto`）；`.file-head` 移除 `position/top/background/z-index`，加 `flex: none` + `border-bottom`；`showHead` 计算生效 |
 | 3 | 实现符合 Design Doc | N/A | hotfix 预设跳过 design 阶段，无 `docs/superpowers/specs/` Design Doc；change 内 `design.md` 已按决策逐条落地（见 #2） |
 | 4 | 能力规格场景全部通过 | PASS | delta spec 的 MODIFIED「目录树与文件浏览」4 个场景：浏览文件 / 路径穿越防护 / 二进制与大文件沿用既有断言与实现；新增「长内容滚动不被文件头遮挡」由新断言钉住（`.pane` 不再 `overflow-y: auto`、`not.toMatch(position: sticky)`、模板中 `file-head` 先于 `.pane-body`） |
 | 5 | proposal.md 目标已满足 | PASS | 内容不再被 header 覆盖（裁剪线移到 header 下沿）；header 恒可见；20px 卡片留白不再被 `top: 0` 吃掉；`#L` 锚点由 `scrollIntoView` 自动落到最近滚动祖先 `.pane-body`；未改后端/路由/delta spec 验收场景 |

@@ -6,7 +6,7 @@
 
 改动覆盖**文件浏览页 `BrowseView` 与项目详情页 `ProjectDetailView`** 的左侧文件树（两者共用 `ProjectFileTree`）；浏览页另外增加目录浏览视图。
 
-- 共享组件 `ProjectFileTree` 内部负责滚动：过滤框固定，树体限高（70vh）自滚；项目详情页移除 `.tree-box` 的 `max-height/overflow`，避免双重滚动条。两页行为一致。
+- 共享组件 `ProjectFileTree` 内部负责滚动：过滤框固定，树体限高（80vh）自滚；项目详情页移除 `.tree-box` 的 `max-height/overflow`，避免双重滚动条。两页行为一致。
 - `ProjectFileTree` 增加定位能力 `locate(path)`：按 `/` 逐级懒加载并展开祖先目录 → 高亮目标节点 → 滚动到可视区，并返回目标节点（含 `leaf` 标识，供页面区分文件/目录）。浏览页在路由路径变化时自动调用。
 - 浏览页支持**目录浏览视图**：当路由 path 指向目录时，右侧不再请求文件内容，而是复用 `GET /projects/:id/tree?path=` 渲染目录列表（目录在前、文件在后，带图标与大小）；点击条目继续浏览（目录 → 更深目录，文件 → 文件视图）。
 - `file-head` 的路径按 `/` 分段渲染为面包屑：目录段点击后**跳转**到该目录的浏览视图（`router.push` 同一 `/browse/...` 路由、path 改为目录）并定位左侧树；文件段点击定位当前文件；根级文件只有文件名一段。

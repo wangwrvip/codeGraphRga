@@ -11,7 +11,7 @@ archived-with: 2026-10-21-code-browse-navigation
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**目标：** 让文件浏览页与项目详情页共享的文件树在 70vh 内独立滚动，并让 `/browse` 路由同时支持文件视图与目录视图、自动定位、分段面包屑导航，全程不改后端接口。
+**目标：** 让文件浏览页与项目详情页共享的文件树在 80vh 内独立滚动，并让 `/browse` 路由同时支持文件视图与目录视图、自动定位、分段面包屑导航，全程不改后端接口。
 
 **架构：** `ProjectFileTree.vue` 负责懒加载树、滚动容器与 `locate(path): Promise<TreeNode | null>` 定位能力；`BrowseView.vue` 在每次路由变化时先调用 `locate`，按返回节点的 `leaf` 分派到 `/file` 文件视图或显式 `/tree` 目录视图，并用 `loadSeq` 丢弃过期响应；`ProjectDetailView.vue` 只移除页面层滚动。`.vue` 不做渲染单测，行为接线由 `project-browse-wiring.spec.ts` 的源码断言把守。
 
@@ -26,7 +26,7 @@ archived-with: 2026-10-21-code-browse-navigation
 - 不做全量树加载、虚拟滚动、分页、服务端搜索；无 path 的 `/browse/<product>/<project>` 保持「左侧选择文件」空态且不发请求。
 - 大目录沿用「单次 `/tree` 返回一层、不分页」；路径含空格/中文不手工编码，树节点 `path` 保持原始名称，由 vue-router 在 `push` 时编码。
 - 浏览器前进/后退继续复用 `watch(() => route.fullPath)` → `openFromRoute()`，定位必须幂等；未改动路由文件。
-- 树滚动唯一口径：组件内 `.tree-scroll { max-height: 70vh; overflow-y: auto; }`，过滤框在滚动区外；页面层不得再产生第二层滚动。
+- 树滚动唯一口径：组件内 `.tree-scroll { max-height: 80vh; overflow-y: auto; }`，过滤框在滚动区外；页面层不得再产生第二层滚动。
 - 树行点击行为：文件与目录都 `router.push` 到 `/browse/<product>/<project>/<path>`；展开箭头只展开/收起，依靠 `:expand-on-click-node="false"` 实现。
 - `locate(path)` 必须返回 `Promise<TreeNode | null>`，任何失败都返回 `null`，不得抛异常。
 - 同一 `/browse` 路由分流文件/目录；目录列表显式请求 `/tree`，不读取 `el-tree` 内部 `childNodes`。
@@ -74,15 +74,15 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 
 - **Step 1: 先补滚动接线断言（失败）**
 
-  在 `project-browse-wiring.spec.ts` 的「文本展示面限高内滚」组内新增用例：读取 `treeSrc`，断言 `.tree-scroll` 规则同时包含 `max-height: 70vh;` 与 `overflow-y: auto;`；读取 `detailSrc`，断言 `.tree-box` 规则块匹配 `border`、`border-radius`、`padding`，且该规则块内不出现 `max-height`。同时保留现有 `.pane` 70vh 与 `.file-head` sticky 断言不动。
+  在 `project-browse-wiring.spec.ts` 的「文本展示面限高内滚」组内新增用例：读取 `treeSrc`，断言 `.tree-scroll` 规则同时包含 `max-height: 80vh;` 与 `overflow-y: auto;`；读取 `detailSrc`，断言 `.tree-box` 规则块匹配 `border`、`border-radius`、`padding`，且该规则块内不出现 `max-height`。同时保留现有 `.pane` 80vh 与 `.file-head` sticky 断言不动。
 
   验证：`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts`，预期新增用例失败（`ProjectFileTree.vue` 尚无 `.tree-scroll`，详情页仍有 `max-height: 72vh`）。
 
 - **Step 2: 给树加独立滚动容器**
 
-  修改 `ProjectFileTree.vue` 模板：`el-input.filter` 保持在外，新增 `<div class="tree-scroll">` 包裹 `<el-tree>`；滚动容器只包树，不包过滤框。样式新增 `.tree-scroll { max-height: 70vh; overflow-y: auto; }`，保留 `.pft { min-width: 0; }` 与 `.filter { margin-bottom: var(--kb-space-1); }`。不要给 `.pft` 或页面层加限高。
+  修改 `ProjectFileTree.vue` 模板：`el-input.filter` 保持在外，新增 `<div class="tree-scroll">` 包裹 `<el-tree>`；滚动容器只包树，不包过滤框。样式新增 `.tree-scroll { max-height: 80vh; overflow-y: auto; }`，保留 `.pft { min-width: 0; }` 与 `.filter { margin-bottom: var(--kb-space-1); }`。不要给 `.pft` 或页面层加限高。
 
-  验证：`grep -n "tree-scroll\|max-height: 70vh\|overflow-y: auto" apps/web/src/components/ProjectFileTree.vue` 命中新容器与两条声明。
+  验证：`grep -n "tree-scroll\|max-height: 80vh\|overflow-y: auto" apps/web/src/components/ProjectFileTree.vue` 命中新容器与两条声明。
 
 - **Step 3: 移除详情页第二层滚动**
 
@@ -92,7 +92,7 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 
 - **Step 4: 确认浏览页不需要页面层滚动改动**
 
-  检查 `BrowseView.vue` 的 `.tree-col { width: 320px; flex: none; }` 与 `.pane { max-height: 70vh; overflow-y: auto; }`，本任务不修改这两处；确认左栏高度由组件内 `.tree-scroll` 决定，页面高度不随目录展开增长。
+  检查 `BrowseView.vue` 的 `.tree-col { width: 320px; flex: none; }` 与 `.pane { max-height: 80vh; overflow-y: auto; }`，本任务不修改这两处；确认左栏高度由组件内 `.tree-scroll` 决定，页面高度不随目录展开增长。
 
   验证：`grep -n "\.tree-col\|\.pane" apps/web/src/views/BrowseView.vue` 确认两处规则未被改动。
 
@@ -107,7 +107,7 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 
   ```bash
   git add apps/web/src/components/ProjectFileTree.vue apps/web/src/views/ProjectDetailView.vue apps/web/src/views/project-browse-wiring.spec.ts
-  git commit -m "feat(web): 文件树滚动收敛到组件内 70vh" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+  git commit -m "feat(web): 文件树滚动收敛到组件内 80vh" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
   ```
 
 ---
@@ -349,7 +349,7 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 
 - **Step 2: 补齐保留项断言**
 
-  确认以下既有断言仍存在且通过：`.pane` 含 `max-height: 70vh` 与 `overflow-y: auto`；`.file-head` 含 `position: sticky; top: 0`；`BrowseView` 无 `function loadNode` / `function onNodeClick`；`ProjectFileTree` 仍有 `/tree` 懒加载与 `/browse/${props.productSlug}/${props.projectSlug}/${data.path}` 跳转。若 Task 3/4 改动导致正则失配，只调整断言以匹配新实现，不放宽到无意义匹配。
+  确认以下既有断言仍存在且通过：`.pane` 含 `max-height: 80vh` 与 `overflow-y: auto`；`.file-head` 含 `position: sticky; top: 0`；`BrowseView` 无 `function loadNode` / `function onNodeClick`；`ProjectFileTree` 仍有 `/tree` 懒加载与 `/browse/${props.productSlug}/${props.projectSlug}/${data.path}` 跳转。若 Task 3/4 改动导致正则失配，只调整断言以匹配新实现，不放宽到无意义匹配。
 
   验证：`pnpm vitest run apps/web/src/views/project-browse-wiring.spec.ts` 全部通过。
 
@@ -386,7 +386,7 @@ tasks.md 的第 1—4 组在实现前，先向 `project-browse-wiring.spec.ts` �
 
 - 四个文件的改动范围与 Design Doc §9 一致，无后端、路由、依赖改动。
 - `pnpm test:unit` 与 `pnpm --filter @kb/web build` 全绿。
-- 两页文件树都只有组件内一层 70vh 滚动；长目录展开不改变页面高度。
+- 两页文件树都只有组件内一层 80vh 滚动；长目录展开不改变页面高度。
 - 文件 URL 与目录 URL 都能直接访问：文件自动展开并高亮，目录渲染列表并展开自身。
 - 目录路径在树节点已知时只请求 `/tree`，不请求 `/file`；History 只在文件视图出现。
 - 面包屑目录段跳转目录视图，末段只定位；快速切换路由时过期响应不会覆盖新状态。

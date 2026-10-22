@@ -1013,7 +1013,7 @@ git commit -m "style(web): 评审详情左右分栏与子面板视觉统一"
 **必保断言：**
 - TreeIcon（project-browse-wiring）：`kind === 'dir'` 模板 + 两条 fill 规则（本任务**迁移断言**，见 Step 1）
 - ProjectFileTree（project-browse-wiring）：`/tree``、`/browse/${props.productSlug}/${props.projectSlug}/${data.path}`、`data.leaf ? 'file' : 'dir'`
-- BrowseView（project-browse-wiring）：`import ProjectFileTree from '../components/ProjectFileTree.vue'`、`<ProjectFileTree`、**不得出现** `function loadNode` / `function onNodeClick`、`>History</el-button>`、`function goHistory`、`query: { path: routePath() }`、`← 项目首页`、以及 CSS 钉死：`.pane` 规则内 `max-height: 70vh; …overflow-y: auto`（顺序不可倒）、`.file-head` 规则内 `position: sticky; top: 0`
+- BrowseView（project-browse-wiring）：`import ProjectFileTree from '../components/ProjectFileTree.vue'`、`<ProjectFileTree`、**不得出现** `function loadNode` / `function onNodeClick`、`>History</el-button>`、`function goHistory`、`query: { path: routePath() }`、`← 项目首页`、以及 CSS 钉死：`.pane` 规则内 `max-height: 80vh; …overflow-y: auto`（顺序不可倒）、`.file-head` 规则内 `position: sticky; top: 0`
 
 - [x] **Step 1: TreeIcon 色值令牌化 + 迁移断言**
 
@@ -1051,7 +1051,7 @@ git commit -m "style(web): 评审详情左右分栏与子面板视觉统一"
 </PageHeader>
 ```
 
-左树右文 `.layout` 保留，两栏各包 `.kb-card`；scoped 色值：`.loc` 的 `#888`→`var(--kb-text-tertiary)`、`.back` 的 `#0969da`→`var(--kb-link)`、文件头 `var(--el-bg-color, #fff)`→`var(--kb-bg-card)`（去掉 fallback 硬编码）、`.code :deep(pre)` 的 `#fff`/`#eee`→`var(--kb-bg-card)`/`var(--kb-border)`、行号 `#aaa`→`var(--kb-text-tertiary)`、`.line-hl` 的 `#fff8c5`→`var(--kb-hl-bg)`。**`.pane` 与 `.file-head` 两条规则只换色值不改属性与顺序**（断言钉住 `max-height: 70vh; … overflow-y: auto` 与 `position: sticky; top: 0` 的相对顺序）。
+左树右文 `.layout` 保留，两栏各包 `.kb-card`；scoped 色值：`.loc` 的 `#888`→`var(--kb-text-tertiary)`、`.back` 的 `#0969da`→`var(--kb-link)`、文件头 `var(--el-bg-color, #fff)`→`var(--kb-bg-card)`（去掉 fallback 硬编码）、`.code :deep(pre)` 的 `#fff`/`#eee`→`var(--kb-bg-card)`/`var(--kb-border)`、行号 `#aaa`→`var(--kb-text-tertiary)`、`.line-hl` 的 `#fff8c5`→`var(--kb-hl-bg)`。**`.pane` 与 `.file-head` 两条规则只换色值不改属性与顺序**（断言钉住 `max-height: 80vh; … overflow-y: auto` 与 `position: sticky; top: 0` 的相对顺序）。
 
 - [x] **Step 4: 验证（文件树与浏览页）**
 
@@ -1075,7 +1075,7 @@ git commit -m "style(web): 文件树与代码浏览页视觉统一；TreeIcon �
 **必保断言（project-browse-wiring）：**
 - HistoryView：`route.query.path`、`params.path = filePath.value`、`closable`、`function clearFilePath`、`← 项目首页`、`/diff/${productSlug.value}/${projectSlug.value}`、`function goDiff`、`function goCompare`
 - CommitDiffView：`<TreeIcon kind="dir" />`、`<TreeIcon kind="file" />` 逐字保留；文件清单缩进动态 `:style`（`paddingLeft: 8 + row.depth * 14 + 'px'`）保留 + 注释
-- DiffViewer CSS 钉死：`.diff` 规则内 `max-height: 70vh; …overflow-y: auto`（顺序不可倒）、`.file-head` 内 `position: sticky; top: 0`、`ref="rootEl"`、`rootEl.value?.scrollTo({ top: 0 })`
+- DiffViewer CSS 钉死：`.diff` 规则内 `max-height: 80vh; …overflow-y: auto`（顺序不可倒）、`.file-head` 内 `position: sticky; top: 0`、`ref="rootEl"`、`rootEl.value?.scrollTo({ top: 0 })`
 
 - [x] **Step 1: HistoryView**——`.head` 换 PageHeader（actions：产品/项目 tag、StatusBadge、`filePath` 的 closable tag、`← 项目首页` 链接）；`.filters` 换 `.kb-filters`（author `width:140px`、kw `width:220px` 迁 scoped `.f-author`/`.f-kw`；`<span style="flex: 1">` 删除）；表格包 `.kb-card`；asOf/syncing alert 的 `style="margin-top: 6px"` 迁 scoped；scoped 色值：`.loc` 的 `#888`→`var(--kb-text-tertiary)`、`.back` 的 `#0969da`→`var(--kb-link)`、`.review-link` 的 `#1a7f37`→`var(--kb-success-text)`。
 
@@ -1105,7 +1105,7 @@ Expected: PASS；build 成功。
 
 ```bash
 git add apps/web/src/views/HistoryView.vue apps/web/src/views/CommitDiffView.vue apps/web/src/components/DiffViewer.vue
-git commit -m "style(web): 历史/diff 页与对比区视觉统一（保留 70vh/sticky 钉死属性）"
+git commit -m "style(web): 历史/diff 页与对比区视觉统一（保留 80vh/sticky 钉死属性）"
 ```
 
 ### Task 13: 通用组件美化（tasks.md 4.4）

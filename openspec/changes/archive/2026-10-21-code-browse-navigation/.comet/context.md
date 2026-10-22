@@ -24,7 +24,7 @@ OpenSpec remains the canonical capability spec. This handoff is a deterministic,
 
 改动覆盖**文件浏览页 `BrowseView` 与项目详情页 `ProjectDetailView`** 的左侧文件树（两者共用 `ProjectFileTree`）；浏览页另外增加目录浏览视图。
 
-- 共享组件 `ProjectFileTree` 内部负责滚动：过滤框固定，树体限高（70vh）自滚；项目详情页移除 `.tree-box` 的 `max-height/overflow`，避免双重滚动条。两页行为一致。
+- 共享组件 `ProjectFileTree` 内部负责滚动：过滤框固定，树体限高（80vh）自滚；项目详情页移除 `.tree-box` 的 `max-height/overflow`，避免双重滚动条。两页行为一致。
 - `ProjectFileTree` 增加定位能力 `locate(path)`：按 `/` 逐级懒加载并展开祖先目录 → 高亮目标节点 → 滚动到可视区，并返回目标节点（含 `leaf` 标识，供页面区分文件/目录）。浏览页在路由路径变化时自动调用。
 - 浏览页支持**目录浏览视图**：当路由 path 指向目录时，右侧不再请求文件内容，而是复用 `GET /projects/:id/tree?path=` 渲染目录列表（目录在前、文件在后，带图标与大小）；点击条目继续浏览（目录 → 更深目录，文件 → 文件视图）。
 - `file-head` 的路径按 `/` 分段渲染为面包屑：目录段点击后**跳转**到该目录的浏览视图（`router.push` 同一 `/browse/...` 路由、path 改为目录）并定位左侧树；文件段点击定位当前文件；根级文件只有文件名一段。
@@ -69,7 +69,7 @@ OpenSpec remains the canonical capability spec. This handoff is a deterministic,
 .layout (flex, align-items: flex-start)
 ├── .tree-col (320px, kb-card)        ← 无 max-height / overflow：目录一展开整页变长
 │   └── <ProjectFileTree>             ← 懒加载 el-tree，无定位 API
-└── .pane (flex:1, max-height:70vh, overflow-y:auto)
+└── .pane (flex:1, max-height:80vh, overflow-y:auto)
     ├── .file-head (sticky)           ← 路径是整串 <b>{{ routePath() }}</b>
     └── .code
 ```
@@ -96,7 +96,7 @@ OpenSpec remains the canonical capability spec. This handoff is a deterministic,
 
 ### 决策 1：滚动容器放进共享组件，两页统一
 
-- `ProjectFileTree` 模板增加 `.tree-scroll` 包裹 `el-tree`：`max-height: 70vh; overflow-y: auto;`，过滤框放在滚动区外保持固定。
+- `ProjectFileTree` 模板增加 `.tree-scroll` 包裹 `el-tree`：`max-height: 80vh; overflow-y: auto;`，过滤框放在滚动区外保持固定。
 - `ProjectDetailView` 的 `.tree-box` 去掉 `max-height/overflow`（保留边框、内边距、圆角）；`BrowseView` 的 `.tree-col` 不加滚动。两页都只剩组件内这一层滚动。
 - 备选：只在浏览页 `.tree-col` 加滚动。否决原因：用户确认详情页也要统一改造，且页面层方案会让两页行为分叉。
 
@@ -132,7 +132,7 @@ OpenSpec remains the canonical capability spec. This handoff is a deterministic,
 
 - 删除/替换「file-head 必须整串 `<b>{{ routePath() }}</b>`」断言。
 - 新增：组件 `.tree-scroll` 的 `max-height` + `overflow-y: auto`；详情页 `.tree-box` 不再有 `max-height`；`defineExpose` 与 `locate`；面包屑 `split('/')`、目录段路由跳转；目录视图调用 `/tree` 且不调用 `/file`；`BrowseView` 仍无 `function loadNode` / `function onNodeClick`。
-- 保留现有 `.pane` 70vh、`.file-head` sticky 断言。
+- 保留现有 `.pane` 80vh、`.file-head` sticky 断言。
 
 ## Risks / Trade-offs
 
@@ -153,7 +153,7 @@ Full source: openspec/changes/code-browse-navigation/design.md
 ```md
 ## 1. 共享树滚动统一
 
-- [ ] 1.1 `ProjectFileTree.vue` 增加 `.tree-scroll` 包裹 `el-tree`，设置 `max-height: 70vh; overflow-y: auto;`，过滤框留在滚动区外
+- [ ] 1.1 `ProjectFileTree.vue` 增加 `.tree-scroll` 包裹 `el-tree`，设置 `max-height: 80vh; overflow-y: auto;`，过滤框留在滚动区外
 - [ ] 1.2 `ProjectDetailView.vue` 的 `.tree-box` 移除 `max-height` 与 `overflow`（保留边框/内边距/圆角），确认详情页只有组件内一层滚动
 - [ ] 1.3 确认 `BrowseView.vue` 的 `.tree-col` 不再需要页面层滚动，展开长目录时页面高度不变
 

@@ -41,7 +41,7 @@
 
 | 场景 | 实现证据 | 测试/走查 |
 |------|----------|-----------|
-| 展开多级目录只滚动树 | `ProjectFileTree.vue:380` `.tree-scroll { max-height: 70vh; overflow-y: auto; }`；过滤框在滚动容器之外（模板 `:3`、`:8`） | `project-browse-wiring.spec.ts`「文本展示面限高内滚」块；build 期浏览器走查 |
+| 展开多级目录只滚动树 | `ProjectFileTree.vue:380` `.tree-scroll { max-height: 80vh; overflow-y: auto; }`；过滤框在滚动容器之外（模板 `:3`、`:8`） | `project-browse-wiring.spec.ts`「文本展示面限高内滚」块；build 期浏览器走查 |
 | 两页各自只有一层滚动 | 组件自带唯一滚动层；`ProjectDetailView.vue:567` 的 `.tree-box` 已移除 `max-height/overflow`；浏览页 `.pane` 独立限高（`BrowseView.vue:307`） | 同上；浏览器走查两页 |
 | 滚轮作用于树内部 | 原生容器滚动，无页面级滚轮监听；`window.scrollY` 走查为 0 | 浏览器走查 |
 

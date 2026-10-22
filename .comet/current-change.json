@@ -1,6 +1,6 @@
 {
   "schema": "comet.selection.v2",
   "workflow": "classic",
-  "change": "code-browse-navigation",
-  "branch": "feature/20261020/code-browse-navigation"
+  "change": "fix-file-last-commit-outside-project-paths",
+  "branch": "tweak/20261022/fix-file-last-commit-outside-project-paths"
 }

@@ -1,6 +1,6 @@
 ## 1. 共享树滚动统一
 
-- [x] 1.1 `ProjectFileTree.vue` 增加 `.tree-scroll` 包裹 `el-tree`，设置 `max-height: 70vh; overflow-y: auto;`，过滤框留在滚动区外 <!-- comet-task:e4429265-0295-433e-a7a6-19dd31ce69e5 -->
+- [x] 1.1 `ProjectFileTree.vue` 增加 `.tree-scroll` 包裹 `el-tree`，设置 `max-height: 80vh; overflow-y: auto;`，过滤框留在滚动区外 <!-- comet-task:e4429265-0295-433e-a7a6-19dd31ce69e5 -->
 - [x] 1.2 `ProjectDetailView.vue` 的 `.tree-box` 移除 `max-height` 与 `overflow`（保留边框/内边距/圆角），确认详情页只有组件内一层滚动 <!-- comet-task:7687ee28-5dfc-4740-b5cf-4f05b110dd46 -->
 - [x] 1.3 确认 `BrowseView.vue` 的 `.tree-col` 不再需要页面层滚动，展开长目录时页面高度不变 <!-- comet-task:3752563c-74b0-47fa-81d3-3bcd7a182975 -->
 

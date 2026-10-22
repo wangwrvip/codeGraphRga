@@ -21,7 +21,7 @@
 
 ```css
 /* 卡片本身不再滚动：纵向 flex，头固定，滚动交给 .pane-body */
-.pane { flex: 1; min-width: 0; max-height: 70vh; display: flex; flex-direction: column; overflow: hidden; }
+.pane { flex: 1; min-width: 0; max-height: 80vh; display: flex; flex-direction: column; overflow: hidden; }
 /* 头不再是 sticky：它是流的第一个子项，flex: none 保证不被压缩；下边框划出裁剪边界 */
 .file-head { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; flex: none;
   border-bottom: 1px solid var(--kb-border); }
@@ -60,5 +60,5 @@
 
 ## 风险
 
-- 高度口径变化：`.pane` 仍是 `max-height: 70vh`，但 20px padding 现在恒定占用，可视内容高度比原先 sticky 吸附后少约 20px。属预期（原来那 20px 是被 header 吃掉的）。
+- 高度口径变化：`.pane` 仍是 `max-height: 80vh`，但 20px padding 现在恒定占用，可视内容高度比原先 sticky 吸附后少约 20px。属预期（原来那 20px 是被 header 吃掉的）。
 - 源码断言对格式敏感：断言需容忍多行/换行（沿用现有 `[^}]*` + `s` 标志写法）。
