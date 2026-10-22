@@ -42,7 +42,7 @@
           <!-- 当前目录的平铺列表：目录行只改 ?path= 留在本页，文件行跳 /browse -->
           <div class="dir-box">
             <el-alert v-if="dirErr" :title="dirErr" type="warning" show-icon :closable="false" />
-            <el-empty v-else-if="!dirLoading && dirEntries.length === 0" description="目录为空" />
+            <el-empty v-else-if="dirLoaded && !dirLoading && dirEntries.length === 0" description="目录为空" />
             <DirectoryTable
               v-else
               :entries="dirEntries"
@@ -254,6 +254,10 @@ const crumbs = computed(() => {
 
 const dirEntries = ref<DirectoryEntry[]>([]);
 const dirLoading = ref(false);
+/** 已成功加载过至少一次：区分「还没取到」与「确实是空目录」。
+ *  首次渲染时 dirLoading 初值 false、dirEntries 为空，若只用 !dirLoading 判空，
+ *  会在骨架屏出现前先闪一下「目录为空」（目录其实非空，只是还没取到）。 */
+const dirLoaded = ref(false);
 const dirErr = ref('');
 /** 异步加载序号：切目录/同步前进时丢弃过期响应（与 BrowseView 的 loadSeq 同款竞态守卫） */
 let dirSeq = 0;
@@ -283,6 +287,7 @@ async function loadDir(): Promise<void> {
         name: f.name, kind: 'file', size: f.size, lastCommit: f.lastCommit ?? null,
       })),
     ];
+    dirLoaded.value = true;   // 成功取回后才算「已加载」（失败分支走 el-alert，不进空态）
   } catch {
     if (seq !== dirSeq) return;
     dirEntries.value = [];
@@ -297,15 +302,18 @@ async function loadDir(): Promise<void> {
 watch(() => route.query.path, () => void loadDir());
 watch(() => p.value?.lastSyncedRev, () => void loadDir());
 
-/** 目录行：只改 ?path=（留在详情页），不跳走 */
+/** 目录行：只改 ?path=（留在详情页），不跳走。query **展开**而非覆盖——
+ *  将来详情页加了别的 query 参数（如 ?tab=review）不能被这一跳冲掉。 */
 function openDir(name: string): void {
   const next = normalizeProjectPath(currentPath.value ? `${currentPath.value}/${name}` : name);
-  void router.push({ path: route.path, query: { path: next } });
+  void router.push({ path: route.path, query: { ...route.query, path: next } });
 }
 
-/** 面包屑跳转：首段（项目名）传空串回根目录（清空 query，URL 更干净） */
+/** 面包屑跳转：首段（项目名）传空串回根目录（URL 更干净）。
+ *  回根目录只清 path 这一个键（path 写 undefined，vue-router 的 stringifyQuery 会剔除它），
+ *  其它 query 参数原样保留——不能整个 query 换掉。 */
 function gotoCrumb(path: string): void {
-  void router.push({ path: route.path, query: path ? { path } : {} });
+  void router.push({ path: route.path, query: { ...route.query, path: path || undefined } });
 }
 
 /** 文件行：跳浏览页看全文（浏览页路径是路由参数，与本页的 ?path= 是两套语义） */

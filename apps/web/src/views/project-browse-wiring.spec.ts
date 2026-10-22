@@ -665,10 +665,25 @@ describe('项目详情页平铺目录与文件树导航', () => {
 
   it('目录行只改 ?path= 留在详情页；文件行跳 /browse', () => {
     const dirBlock = detailSrc.match(/function openDir[\s\S]*?\n\}/)?.[0] ?? '';
-    expect(dirBlock).toMatch(/query: \{ path: next \}/);
+    // 语义断言（不是拼写断言）：query 对象里必须带 path: next
+    expect(dirBlock).toMatch(/query:\s*\{[^}]*path:\s*next[^}]*\}/);
+    // 展开而非覆盖：其它 query 参数（如未来的 ?tab=review）不能被冲掉
+    expect(dirBlock).toMatch(/\.\.\.route\.query/);
     expect(dirBlock).not.toMatch(/\/browse\//);
     const fileBlock = detailSrc.match(/function openFile[\s\S]*?\n\}/)?.[0] ?? '';
     expect(fileBlock).toMatch(/\/browse\/\$\{p\.value!\.productSlug\}\/\$\{p\.value!\.slug\}\/\$\{full\}/);
+  });
+
+  it('面包屑回根目录只清 path，不清空其它 query 参数（展开而非覆盖）', () => {
+    const crumbBlock = detailSrc.match(/function gotoCrumb[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(crumbBlock).toMatch(/\.\.\.route\.query/);
+    // path 为空时写 undefined（vue-router stringifyQuery 剔除 undefined），而不是把 query 整个换掉
+    expect(crumbBlock).toMatch(/path:\s*path\s*\|\|\s*undefined/);
+  });
+
+  it('首次加载未完成时不闪「目录为空」：空态要求已加载过', () => {
+    expect(detailSrc).toMatch(/dirLoaded/);
+    expect(detailSrc).toMatch(/v-else-if="dirLoaded && !dirLoading && dirEntries\.length === 0"/);
   });
 
   it('path 或 lastSyncedRev 变化才重拉当前目录', () => {
