@@ -3,8 +3,8 @@
 - change：`browse-file-last-commit`（workflow: classic / Classic full）
 - 日期：2026-10-22；产物语言：zh-CN
 - 分支：`feature/20261021/browse-file-last-commit`
-- HEAD（验证时）：`c23c19b`（`test: cover file last commit index and tree response`）
-- 验证基线：`bf99da2`（本 change 起点）；提交区间 48 文件 +5740/−70，其中实现/测试 30 文件 +1448/−70，其余 18 文件为 Comet/OpenSpec 计划与流程产物
+- HEAD（验证时）：`e7f0e6a`（`fix(api): dirLastCommits 用 Object.create(null) 防 __proto__ 原型污染`）
+- 验证基线：`bf99da2`（本 change 起点）；提交区间 49 文件 +6161/−70，其中实现/测试 30 文件 +1502/−70，其余 19 文件为 Comet/OpenSpec 计划与流程产物
 - 部署/回滚口径来源：Design Doc §10、`.superpowers/sdd/2026-10-21-browse-file-last-commit/task-12-13-context.md`
 
 ## 1. 结论
@@ -37,14 +37,19 @@ pnpm test:unit
 
 ```text
  Test Files  124 passed (124)
-      Tests  1322 passed (1322)
-   Duration  11.43s (transform 2.78s, setup 0ms, collect 19.60s, tests 14.09s, environment 24ms, prepare 7.27s)
+      Tests  1325 passed (1325)
+   Duration  12.06s (transform 2.93s, setup 0ms, collect 20.11s, tests 14.42s, environment 24ms, prepare 7.61s)
 ```
 
 - 命令：`pnpm test:unit`（= `vitest run --exclude "**/*.int.spec.ts"`）
 - 退出码：**0**
-- 结果：**124 files / 1322 tests passed**，无失败、无跳过
-- 耗时：11.43s
+- 结果：**124 files / 1325 tests passed**，无失败、无跳过
+- 耗时：12.06s
+
+> **口径说明**：本报告的验证在两个 HEAD 上各跑了一遍——
+> `c23c19b`（本任务开始时）→ **124 files / 1322 tests passed**；
+> `e7f0e6a`（并发合入 `fdcdba4` web 修复 + `e7f0e6a` api 原型污染修复之后）→ **124 files / 1325 tests passed**。
+> 两次均**全绿、退出码 0**；用例数 +3 来自 `e7f0e6a` 新增的原型污染回归用例。
 
 **与基线对比**（用例数增长是本 change 新增用例所致，不作为失败判据）：
 
@@ -52,7 +57,8 @@ pnpm test:unit
 |---|---|---|
 | 既有基线（`6b895a6`） | 118 / 1276 | 0 |
 | 任务 1 之后 | 119 / 1279 | 0 |
-| **本轮（`c23c19b`）** | **124 / 1322** | **0** |
+| `c23c19b`（Task 12 首跑） | 124 / 1322 | 0 |
+| **`e7f0e6a`（Task 12 复跑，最终 HEAD）** | **124 / 1325** | **0** |
 
 context 中点名的 **2 条 `project-browse-wiring.spec.ts` 限高断言**（`80e8649` 遗留、由 `6b895a6` 修复）在本轮**通过**——说明修复未被回退，无回归。
 
@@ -69,12 +75,12 @@ pnpm --filter @kb/web build
 > @kb/web@0.1.0 build /home/wangwenrong/work/wangwrtest/codeGraphRga/apps/web
 > vue-tsc --noEmit && vite build
 vite v5.4.21 building for production...
-✓ built in 6.76s
+✓ built in 6.93s
 ```
 
 - 命令：`pnpm --filter @kb/web build`（= `vue-tsc --noEmit && vite build`）
 - 退出码：**0**
-- 构建耗时：**6.76s**（基线 `6b895a6` 时为 8.07s）
+- 构建耗时：**6.93s**（`c23c19b` 时为 6.76s；基线 `6b895a6` 时为 8.07s）
 - 产物路径：`apps/web/dist/`（`index.html` + `assets/`）
 - `vue-tsc --noEmit` **无类型错误**——`CommitBrief` / `TreeResp` / `DirectoryEntry` 三处类型契约在 api ↔ web 两侧对齐
 - 仅有既有的 chunk 体积警告与 `node:crypto` / `node:fs` 等 Node 内建模块的 browser externalize 提示，**非本 change 引入**
@@ -154,9 +160,9 @@ KB_IT=1 pnpm test:int
 
 ## 5. 变更文件清单
 
-`git diff --stat bf99da2..HEAD`：**48 files changed, 5740 insertions(+), 70 deletions(-)**
+`git diff --stat bf99da2..HEAD`：**49 files changed, 6161 insertions(+), 70 deletions(-)**
 
-其中实现与测试 **30 文件 +1448/−70**：
+其中实现与测试 **30 文件 +1502/−70**：
 
 | 层 | 文件 |
 |---|---|
@@ -164,10 +170,10 @@ KB_IT=1 pnpm test:int
 | worker 写入 | `apps/worker/src/sync/file-last-commit.ts`（新建 106）、`apps/worker/src/sync/file-last-commit.spec.ts`（+78） |
 | worker 回填 | `apps/worker/src/sync/file-last-commit-backfill.ts`（新建 83）、`apps/worker/src/sync/file-last-commit-backfill.spec.ts`（+132） |
 | worker 接线 | `apps/worker/src/sync/svn-sync.processor.ts`（+26/−1）、`apps/worker/src/sync/worker.service.ts`（+13）、`apps/worker/src/sync/svn-sync.processor.spec.ts`（+76/−1）、`apps/worker/src/sync/worker.service.spec.ts`（+8） |
-| api 读路径 | `apps/api/src/browse/browse.service.ts`（+77/−1）、`apps/api/src/browse/browse.service.spec.ts`（+129） |
+| api 读路径 | `apps/api/src/browse/browse.service.ts`（+82/−1）、`apps/api/src/browse/browse.service.spec.ts`（+155） |
 | svn-client | `packages/svn-client/src/client.ts`（+7/−1，`svn info` 解析 `Repository Root:`）、`packages/svn-client/src/types.ts`（+2/−1，`SvnInfoResult.repositoryRoot?`）、`packages/svn-client/src/client.spec.ts`（+18） |
 | web 组件 | `apps/web/src/components/DirectoryTable.vue`（新建 103）、`apps/web/src/components/directory-table.spec.ts`（+45） |
-| web 两页 | `apps/web/src/views/BrowseView.vue`（+65/−1）、`apps/web/src/views/ProjectDetailView.vue`（+155/−1）、`apps/web/src/views/project-browse-wiring.spec.ts`（+126/−1） |
+| web 两页 | `apps/web/src/views/BrowseView.vue`（+65/−1）、`apps/web/src/views/ProjectDetailView.vue`（+163/−1）、`apps/web/src/views/project-browse-wiring.spec.ts`（+141/−1） |
 | web 类型 | `apps/web/src/api.ts`（+8/−1，`CommitBrief` / `TreeResp`）、`apps/web/src/api-tree-types.spec.ts`（+18） |
 | 联动修正 | `apps/web/src/components/DiffViewer.vue`（+6/−1）、`apps/web/src/components/ProjectFileTree.vue`（+4/−1）、`apps/web/src/components/ReviewFilesPanel.vue`（+2/−1）、`apps/web/src/views/CommitDiffView.vue`（+2/−1） |
 | 集成测试 | `apps/api/test/browse.int.spec.ts`（+48）、`apps/worker/test/sync-pipeline.int.spec.ts`（+49） |
@@ -360,8 +366,26 @@ KB_IT=1 pnpm test:int
 
 | 命令 | 退出码 | 结果 |
 |---|---|---|
-| `pnpm test:unit` | **0** | 124 files / **1322 tests passed**（无失败、无跳过），11.43s |
-| `pnpm --filter @kb/web build` | **0** | `vue-tsc --noEmit` 无错误 + `✓ built in 6.76s`，产物 `apps/web/dist/` |
+| `pnpm test:unit`（`c23c19b` 首跑） | **0** | 124 files / **1322 tests passed**（无失败、无跳过），11.43s |
+| `pnpm test:unit`（`e7f0e6a` 复跑，最终 HEAD） | **0** | 124 files / **1325 tests passed**（无失败、无跳过），12.06s |
+| `pnpm --filter @kb/web build` | **0** | `vue-tsc --noEmit` 无错误 + `✓ built in 6.93s`，产物 `apps/web/dist/` |
 | `KB_IT=1 pnpm test:int` | **1** | 8 files / 20 tests 失败（**全部既有基线**，与 Task 11 的 stash 对照逐条相同），**451 passed**；本 change 的 2 个 int spec 全绿 |
 | `git remote` | 0 | 输出为空（0 行）→ 归档推送结构性失败 |
 | `git status --porcelain products/` | 0 | 输出为空（干净） |
+
+## 13. 验证期间的并发提交说明
+
+本报告的验证窗口内，工作区由**其他执行者**并发合入了两个提交（均在本 change 的分支上）：
+
+| 提交 | 内容 | 对本报告的影响 |
+|---|---|---|
+| `fdcdba4` | `fix(web): 平铺目录跳转保留 query 参数、空目录态不再闪现` | 属 web 侧行为修正；已包含在 §3.1/§3.2 的复跑中，**单测与构建仍全绿** |
+| `e7f0e6a` | `fix(api): dirLastCommits 用 Object.create(null) 防 __proto__ 原型污染` | **改了生产代码**（`browse.service.ts` 的 `dirLastCommits` 装配方式）+ 新增 1 条回归用例；用例数 1322 → 1325 |
+
+**处理方式**：两个提交合入后**重跑了 `pnpm test:unit` 与 `pnpm --filter @kb/web build`**，两者仍**退出码 0、全绿**（124 / 1325），
+本报告 §3.1 / §3.2 / §5 / §12 已按最终 HEAD `e7f0e6a` 更新。
+
+**未复跑 `pnpm test:int`**：该套件退出码为 1（既有基线失败，见 §4.1），
+且 `e7f0e6a` 只改 `dirLastCommits` 的对象装配方式（`Object.create(null)`）、
+新增的回归用例在**单测**层（`browse.service.spec.ts`）已覆盖并通过。
+**归档前建议主控补跑一次 `KB_IT=1 pnpm test:int`**，确认 20 条基线失败没有变化。
