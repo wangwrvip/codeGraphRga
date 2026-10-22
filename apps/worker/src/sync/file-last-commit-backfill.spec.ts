@@ -15,6 +15,8 @@ function makeDs(opts: {
   audits?: Array<{ status: string; detail: Record<string, unknown> }>;
   writes?: Write[];
   failProjectIds?: number[];
+  knownRows?: Array<{ raw: string }>;
+  knownFails?: boolean;
 } = {}) {
   const writes = opts.writes ?? [];
   const audits = opts.audits ?? [];
@@ -26,6 +28,10 @@ function makeDs(opts: {
       if (sql.startsWith('SELECT id, revision, changed_files')) {
         if ((opts.failProjectIds ?? []).includes(Number(params[0]))) throw new Error('commit scan boom');
         return pages.shift() ?? [];
+      }
+      if (sql.includes('jsonb_array_elements_text')) {
+        if (opts.knownFails) throw new Error('known paths boom');
+        return opts.knownRows ?? [];
       }
       if (sql.startsWith('INSERT INTO file_last_commits')) {
         writes.push({ sql, params });
@@ -128,5 +134,89 @@ describe('runFileLastCommitBackfill', () => {
     expect(audits.some((a) => a.status === 'error'
       && a.detail.phase === 'file-revisions-backfill')).toBe(true);
     expect(writes.some((w) => Number(w.params[0]) === 8)).toBe(true);
+  });
+});
+
+/**
+ * `/trunk/` 回退的交叉验证集合（design 第 7.4 节）：回填是**全量扫描**，天然拿得到
+ * 「项目已知路径集合」——该项目 commits.changed_files 里**精确前缀命中**的项目相对路径。
+ * 集合只含精确命中 → 不自举 → trunk 独有路径不会被误收。
+ */
+describe('runFileLastCommitBackfill：/trunk/ 回退的 knownPaths 交叉验证', () => {
+  const fg100 = {
+    id: 9, svnUrl: 'https://svn.example/ramips_dd_app/branches_mt7620',
+  } as ProjectEntity;
+
+  const makeFg100Ds = (opts: {
+    knownRows?: Array<{ raw: string }>;
+    knownFails?: boolean;
+    pages?: Array<Array<{ id: number; revision: number; changed_files: string[] }>>;
+  } = {}) => {
+    const writes: Write[] = [];
+    const pages = [...(opts.pages ?? [])];
+    const ds = {
+      query: vi.fn(async (sql: string, params: unknown[] = []) => {
+        if (sql.includes('FROM projects p')) return [{ id: 9 }];
+        if (sql.startsWith('SELECT id, revision, changed_files')) return pages.shift() ?? [];
+        if (sql.includes('jsonb_array_elements_text')) {
+          if (opts.knownFails) throw new Error('known paths boom');
+          return opts.knownRows ?? [];
+        }
+        if (sql.startsWith('INSERT INTO file_last_commits')) {
+          writes.push({ sql, params });
+          return [];
+        }
+        return [];
+      }),
+      getRepository: vi.fn(() => ({
+        findOneByOrFail: vi.fn(async () => fg100),
+      })),
+    } as unknown as DataSource;
+    return { ds, writes };
+  };
+
+  it('knownPaths 命中 → /trunk/ 路径收进索引；不在集合里 → 丢弃', async () => {
+    const { ds, writes } = makeFg100Ds({
+      // 已知路径集合：只含精确前缀命中（/branches_mt7620/...）的结果
+      knownRows: [{ raw: '/branches_mt7620/src/led/sys/Usage.txt' }],
+      pages: [[{
+        id: 1,
+        revision: 2,
+        changed_files: [
+          '/trunk/src/led/sys/Usage.txt',      // ∈ knownPaths → 收
+          '/trunk/kernel.src/openswan',        // trunk 独有 → 丢弃
+          '/branches_mt7620/src/led/sys/Usage.txt',  // 精确命中 → 收
+        ],
+      }], []],
+    });
+    const resolver = { repositoryRootOf: vi.fn(async () => 'https://svn.example/ramips_dd_app') };
+
+    await runFileLastCommitBackfill(ds, resolver);
+
+    const paths = writes[0].params[2] as string[];
+    expect(paths).toContain('src/led/sys/Usage.txt');
+    expect(paths).toContain('src');
+    expect(paths).toContain('src/led');
+    expect(paths).toContain('src/led/sys');
+    expect(paths).not.toContain('kernel.src/openswan');
+    expect(paths).not.toContain('kernel.src');
+  });
+
+  it('knownPaths 查询失败：回填仍完成（精确命中路径照常写，/trunk/ 路径本轮不收）', async () => {
+    const { ds, writes } = makeFg100Ds({
+      knownFails: true,
+      pages: [[{
+        id: 1,
+        revision: 2,
+        changed_files: ['/trunk/src/led/sys/Usage.txt', '/branches_mt7620/src/led/sys/Usage.txt'],
+      }], []],
+    });
+    const resolver = { repositoryRootOf: vi.fn(async () => 'https://svn.example/ramips_dd_app') };
+
+    await runFileLastCommitBackfill(ds, resolver);
+
+    const paths = writes[0].params[2] as string[];
+    expect(paths).toContain('src/led/sys/Usage.txt');
+    expect(writes[0].params[0]).toBe(9);
   });
 });

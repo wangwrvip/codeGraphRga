@@ -16,7 +16,7 @@ import { SvnError, updateHasChanges } from '@kb/svn-client';
 import type { CodegraphClient } from '@kb/codegraph-client';
 import { parseCredBlob } from '@kb/kb-core';
 import { writeAudit } from './audit';
-import { collectIndexPaths, upsertFileLastCommits } from './file-last-commit';
+import { collectExactProjectPaths, collectIndexPaths, collectKnownProjectPaths, hasTrunkFallbackCandidate, upsertFileLastCommits } from './file-last-commit';
 
 type FsProbe = (dir: string) => boolean;
 
@@ -173,6 +173,26 @@ export class SvnSyncProcessor {
     }
     const entries =
       repoYoungest < fromRev ? [] : await this.svn.log(project.svnUrl, { fromRev }, auth);
+
+    // `/trunk/` 回退所需的「项目已知路径集合」（跨提交交叉验证依据，design 第 7.4 节）。
+    // **按需**加载：只有本批确有「精确判定为项目外、但形如 trunk/ 前缀」的路径时才查历史，
+    // 否则不付这次查询的代价（多数项目/批次没有 trunk 祖先提交）。
+    // 并入本批**精确前缀命中**的路径：同一笔提交里同时含两种前缀时（实测 fg100 有 85 笔）
+    // 也能当场交叉验证。集合只含精确命中 → 不自举、不会误收 trunk 独有路径。
+    // 查失败 → knownPaths 保持 undefined → 本批不收 /trunk/ 路径（留给有全量视野的回填补齐），
+    // 精确前缀命中的路径不受影响。
+    let knownPaths: Set<string> | undefined;
+    const allChangedFiles = entries.flatMap((e) => e.changedFiles ?? []);
+    if (hasTrunkFallbackCandidate(pathCtx, allChangedFiles)) {
+      try {
+        knownPaths = await collectKnownProjectPaths(this.ds, project.id, pathCtx);
+        for (const p of collectExactProjectPaths(pathCtx, allChangedFiles)) knownPaths.add(p);
+      } catch (err) {
+        knownPaths = undefined;
+        logWarn('worker', `项目 ${project.id} 收集已知路径失败，本批不收 /trunk/ 路径（留给回填补齐）：${String(err).slice(0, 300)}`);
+      }
+    }
+
     for (const e of entries) {
       await this.ds.query(
         `INSERT INTO commits (project_id, revision, author, commit_date, message, changed_files)
@@ -182,7 +202,7 @@ export class SvnSyncProcessor {
         // M-5：防御性截断——超长 author（>128 列宽）/message 会让整条同步永久失败
         [project.id, e.revision, e.author.slice(0, 128), e.date, e.message.slice(0, 20000), JSON.stringify(e.changedFiles)],
       );
-      const paths = collectIndexPaths(pathCtx, e.changedFiles ?? []);
+      const paths = collectIndexPaths(pathCtx, e.changedFiles ?? [], knownPaths);
       try {
         await upsertFileLastCommits(this.ds, project.id, e.revision, paths);
       } catch (err) {
