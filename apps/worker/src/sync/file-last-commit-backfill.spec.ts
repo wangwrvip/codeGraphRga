@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { DataSource } from 'typeorm';
 import type { ProjectEntity } from '@kb/db';
@@ -15,8 +18,6 @@ function makeDs(opts: {
   audits?: Array<{ status: string; detail: Record<string, unknown> }>;
   writes?: Write[];
   failProjectIds?: number[];
-  knownRows?: Array<{ raw: string }>;
-  knownFails?: boolean;
 } = {}) {
   const writes = opts.writes ?? [];
   const audits = opts.audits ?? [];
@@ -28,10 +29,6 @@ function makeDs(opts: {
       if (sql.startsWith('SELECT id, revision, changed_files')) {
         if ((opts.failProjectIds ?? []).includes(Number(params[0]))) throw new Error('commit scan boom');
         return pages.shift() ?? [];
-      }
-      if (sql.includes('jsonb_array_elements_text')) {
-        if (opts.knownFails) throw new Error('known paths boom');
-        return opts.knownRows ?? [];
       }
       if (sql.startsWith('INSERT INTO file_last_commits')) {
         writes.push({ sql, params });
@@ -138,18 +135,17 @@ describe('runFileLastCommitBackfill', () => {
 });
 
 /**
- * `/trunk/` 回退的交叉验证集合（design 第 7.4 节）：回填是**全量扫描**，天然拿得到
- * 「项目已知路径集合」——该项目 commits.changed_files 里**精确前缀命中**的项目相对路径。
- * 集合只含精确命中 → 不自举 → trunk 独有路径不会被误收。
+ * `/trunk/` 回退的判据集合（design 第 9.5 节）：**项目工作副本里实际存在的相对路径**。
+ *
+ * 工作副本的相对路径集合正是「项目内路径」的定义——比任何提交史推导都准
+ * （分支创建点之前的纯祖先文件从未在 branch 形态提交里出现过 → 提交史交叉验证增量 0）。
  */
-describe('runFileLastCommitBackfill：/trunk/ 回退的 knownPaths 交叉验证', () => {
+describe('runFileLastCommitBackfill：/trunk/ 回退的工作副本存在性判据', () => {
   const fg100 = {
     id: 9, svnUrl: 'https://svn.example/ramips_dd_app/branches_mt7620',
   } as ProjectEntity;
 
   const makeFg100Ds = (opts: {
-    knownRows?: Array<{ raw: string }>;
-    knownFails?: boolean;
     pages?: Array<Array<{ id: number; revision: number; changed_files: string[] }>>;
   } = {}) => {
     const writes: Write[] = [];
@@ -158,10 +154,6 @@ describe('runFileLastCommitBackfill：/trunk/ 回退的 knownPaths 交叉验证'
       query: vi.fn(async (sql: string, params: unknown[] = []) => {
         if (sql.includes('FROM projects p')) return [{ id: 9 }];
         if (sql.startsWith('SELECT id, revision, changed_files')) return pages.shift() ?? [];
-        if (sql.includes('jsonb_array_elements_text')) {
-          if (opts.knownFails) throw new Error('known paths boom');
-          return opts.knownRows ?? [];
-        }
         if (sql.startsWith('INSERT INTO file_last_commits')) {
           writes.push({ sql, params });
           return [];
@@ -175,48 +167,78 @@ describe('runFileLastCommitBackfill：/trunk/ 回退的 knownPaths 交叉验证'
     return { ds, writes };
   };
 
-  it('knownPaths 命中 → /trunk/ 路径收进索引；不在集合里 → 丢弃', async () => {
-    const { ds, writes } = makeFg100Ds({
-      // 已知路径集合：只含精确前缀命中（/branches_mt7620/...）的结果
-      knownRows: [{ raw: '/branches_mt7620/src/led/sys/Usage.txt' }],
-      pages: [[{
-        id: 1,
-        revision: 2,
-        changed_files: [
-          '/trunk/src/led/sys/Usage.txt',      // ∈ knownPaths → 收
-          '/trunk/kernel.src/openswan',        // trunk 独有 → 丢弃
-          '/branches_mt7620/src/led/sys/Usage.txt',  // 精确命中 → 收
-        ],
-      }], []],
-    });
-    const resolver = { repositoryRootOf: vi.fn(async () => 'https://svn.example/ramips_dd_app') };
+  it('工作副本里有 → /trunk/ 路径收进索引；工作副本里没有 → 丢弃', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'kb-bf-wc-'));
+    try {
+      mkdirSync(join(root, 'src', 'led', 'sys'), { recursive: true });
+      writeFileSync(join(root, 'src', 'led', 'sys', 'Usage.txt'), 'x');
 
-    await runFileLastCommitBackfill(ds, resolver);
+      const { ds, writes } = makeFg100Ds({
+        pages: [[{
+          id: 1,
+          revision: 2,
+          changed_files: [
+            '/trunk/src/led/sys/Usage.txt',            // 工作副本里有 → 收
+            '/trunk/kernel.src/openswan',              // 工作副本里没有 → 丢弃
+            '/branches_mt7620/src/led/sys/Usage.txt',  // 精确命中 → 收
+          ],
+        }], []],
+      });
+      const resolver = {
+        repositoryRootOf: vi.fn(async () => 'https://svn.example/ramips_dd_app'),
+        workingCopyOf: vi.fn(async () => root),
+      };
 
-    const paths = writes[0].params[2] as string[];
-    expect(paths).toContain('src/led/sys/Usage.txt');
-    expect(paths).toContain('src');
-    expect(paths).toContain('src/led');
-    expect(paths).toContain('src/led/sys');
-    expect(paths).not.toContain('kernel.src/openswan');
-    expect(paths).not.toContain('kernel.src');
+      await runFileLastCommitBackfill(ds, resolver);
+
+      const paths = writes[0].params[2] as string[];
+      expect(paths).toContain('src/led/sys/Usage.txt');
+      expect(paths).toContain('src');
+      expect(paths).toContain('src/led');
+      expect(paths).toContain('src/led/sys');
+      expect(paths).not.toContain('kernel.src/openswan');
+      expect(paths).not.toContain('kernel.src');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
-  it('knownPaths 查询失败：回填仍完成（精确命中路径照常写，/trunk/ 路径本轮不收）', async () => {
+  it('工作副本不可用（目录不存在）→ 回退不生效，回填仍完成（精确命中路径照常写）', async () => {
     const { ds, writes } = makeFg100Ds({
-      knownFails: true,
       pages: [[{
         id: 1,
         revision: 2,
         changed_files: ['/trunk/src/led/sys/Usage.txt', '/branches_mt7620/src/led/sys/Usage.txt'],
       }], []],
     });
-    const resolver = { repositoryRootOf: vi.fn(async () => 'https://svn.example/ramips_dd_app') };
+    const resolver = {
+      repositoryRootOf: vi.fn(async () => 'https://svn.example/ramips_dd_app'),
+      workingCopyOf: vi.fn(async () => join(tmpdir(), 'kb-bf-missing-xyz')),
+    };
 
     await runFileLastCommitBackfill(ds, resolver);
 
     const paths = writes[0].params[2] as string[];
+    // 精确命中的那条照常进索引（精确前缀判定不受回退影响）
     expect(paths).toContain('src/led/sys/Usage.txt');
     expect(writes[0].params[0]).toBe(9);
+  });
+
+  it('resolver 未提供 workingCopyOf → 回退不生效，回填仍完成', async () => {
+    const { ds, writes } = makeFg100Ds({
+      pages: [[{
+        id: 1,
+        revision: 2,
+        changed_files: ['/trunk/src/led/sys/Usage.txt', '/branches_mt7620/src/a.c'],
+      }], []],
+    });
+    const resolver = { repositoryRootOf: vi.fn(async () => 'https://svn.example/ramips_dd_app') };
+
+    await runFileLastCommitBackfill(ds, resolver);
+
+    // /trunk/ 那条不收；精确命中的那条照常进索引
+    const paths = writes[0].params[2] as string[];
+    expect(paths).toContain('src/a.c');
+    expect(paths).not.toContain('src/led/sys/Usage.txt');
   });
 });

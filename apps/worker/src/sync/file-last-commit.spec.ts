@@ -1,6 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   collectIndexPaths,
+  collectWorkingCopyPaths,
   expandAncestors,
   resolveProjectPath,
   type ProjectPathContext,
@@ -65,29 +69,34 @@ describe('resolveProjectPath：项目边界与归一', () => {
 });
 
 /**
- * `/trunk/` 回退（design 第 7 节最终裁决）：SVN 分支共享 trunk 的祖先提交，
- * 其仓库路径前缀是 `/trunk/` 而非项目 `svn_url` 指向的分支名 → 精确前缀判定不命中。
+ * `/trunk/` 回退（design 第 9 节最终裁决，取代第 2.2 / 7.4 节的旧裁决）：
+ * SVN 分支共享 trunk 的祖先提交，其仓库路径前缀是 `/trunk/` 而非项目 `svn_url`
+ * 指向的分支名 → 精确前缀判定不命中。
  *
- * 判据不是「形状像不像项目内路径」，而是**跨提交历史交叉验证**：
- * 去掉 `trunk/` 后的相对路径必须**确实出现在项目的已知路径集合 `knownPaths` 里**
- * （该集合来自该项目 commits.changed_files 的精确前缀命中结果）。
- * 少了这一步会把 trunk 独有的路径（工作副本里根本不存在）也收进索引。
+ * 判据 = **工作副本存在性**：`knownPaths` 是「项目工作副本里实际存在的相对路径集合」，
+ * 去掉 `trunk/` 后的相对路径 ∈ 该集合才收。
+ *
+ * 为什么不用提交史交叉验证（design 第 9.1/9.2 节）：分支创建点（fg100 是 r496）之前
+ * 的纯祖先文件**从未在 branch 形态提交里出现过** → 任何以 branch 提交史为基准的
+ * 交叉验证都看不到它们 → 索引增量实测为 0。
  */
-describe('resolveProjectPath：/trunk/ 回退（跨提交交叉验证）', () => {
+describe('resolveProjectPath：/trunk/ 回退（工作副本存在性）', () => {
   const fg100 = ctx('https://svn.example/ramips_dd_app/branches_mt7620', 'https://svn.example/ramips_dd_app');
-  const known = new Set(['src/led/sys/Usage.txt', 'src/router/remote_manager/main.c', 'Makefile']);
+  // 工作副本（branches_mt7620 的检出）里实际存在的相对路径
+  const known = new Set(['src/led/sys/Usage.txt', 'src/cy_conf.h', 'src/router/pppd.new/include', 'Makefile']);
 
   it('① 精确前缀命中仍走原路径，语义不变', () => {
     expect(resolveProjectPath(fg100, '/branches_mt7620/src/a.c')).toBe('src/a.c');
     expect(resolveProjectPath(fg100, '/branches_mt7620/src/led/sys/Usage.txt')).toBe('src/led/sys/Usage.txt');
   });
 
-  it('② trunk 前缀 + 相对路径 ∈ knownPaths → 回退命中，返回形态与精确命中一致', () => {
+  it('② trunk 前缀 + 相对路径 ∈ knownPaths（工作副本里有）→ 回退命中，返回形态与精确命中一致', () => {
     expect(resolveProjectPath(fg100, '/trunk/src/led/sys/Usage.txt', known)).toBe('src/led/sys/Usage.txt');
+    expect(resolveProjectPath(fg100, '/trunk/src/cy_conf.h', known)).toBe('src/cy_conf.h');
     expect(resolveProjectPath(fg100, '/trunk/Makefile', known)).toBe('Makefile');
   });
 
-  it('③ trunk 前缀但不在 knownPaths 里 → null（trunk 独有路径不收，防误收的关键用例）', () => {
+  it('③ trunk 前缀但工作副本里没有 → null（trunk 独有路径不收，防误收的关键用例）', () => {
     expect(resolveProjectPath(fg100, '/trunk/kernel.src/openswan', known)).toBeNull();
     expect(resolveProjectPath(fg100, '/trunk/fs.src/bin', known)).toBeNull();
   });
@@ -143,5 +152,57 @@ describe('expandAncestors / collectIndexPaths', () => {
     const fg100 = ctx('https://svn.example/ramips_dd_app/branches_mt7620', 'https://svn.example/ramips_dd_app');
     const known = new Set(['src/led/sys/Usage.txt']);
     expect(collectIndexPaths(fg100, ['/trunk/kernel.src/openswan'], known)).toEqual([]);
+  });
+});
+
+/**
+ * 工作副本路径集合的收集（design 第 9.4/9.5 节）：
+ * `knownPaths` 必须是**文件系统 readdir** 的结果，**不能**用 codegraph 的 `files` 表
+ * （codegraph 不索引 `.txt`/`.md` 等非代码文件 → 会漏掉用户报的那个文件）。
+ */
+describe('collectWorkingCopyPaths：工作副本路径集合', () => {
+  it('递归收集文件与目录的相对路径（跳过隐藏项）', () => {
+    const root = mkdtempSync(join(tmpdir(), 'kb-wc-'));
+    try {
+      mkdirSync(join(root, 'src', 'led', 'sys'), { recursive: true });
+      writeFileSync(join(root, 'src', 'led', 'sys', 'Usage.txt'), 'x');
+      writeFileSync(join(root, 'Makefile'), 'x');
+      mkdirSync(join(root, '.codegraph'), { recursive: true });
+      writeFileSync(join(root, '.codegraph', 'codegraph.db'), 'x');
+
+      const paths = collectWorkingCopyPaths(root);
+      expect(paths.has('src/led/sys/Usage.txt')).toBe(true);
+      expect(paths.has('src/led/sys')).toBe(true);
+      expect(paths.has('src/led')).toBe(true);
+      expect(paths.has('src')).toBe(true);
+      expect(paths.has('Makefile')).toBe(true);
+      // 隐藏目录不进（browse 的 readdir 也跳过隐藏项）
+      expect([...paths].some((p) => p.includes('.codegraph'))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('工作副本不存在 → 返回 undefined（安全降级：回退不生效，行为退回旧逻辑）', () => {
+    expect(collectWorkingCopyPaths(join(tmpdir(), 'kb-wc-missing-xyz'))).toBeUndefined();
+  });
+
+  it('符号链接按「文件」记入且不递归（避免 .git 之类目录环导致遍历爆炸）', () => {
+    const root = mkdtempSync(join(tmpdir(), 'kb-wc-link-'));
+    try {
+      mkdirSync(join(root, 'real'), { recursive: true });
+      writeFileSync(join(root, 'real', 'a.c'), 'x');
+      symlinkSync(join(root, 'real'), join(root, 'link-to-dir'));
+      symlinkSync(join(root, 'real', 'a.c'), join(root, 'link-to-file.c'));
+
+      const paths = collectWorkingCopyPaths(root);
+      expect(paths.has('real/a.c')).toBe(true);
+      expect(paths.has('link-to-file.c')).toBe(true);
+      // 指向目录的符号链接只作为条目记入，不递归进去
+      expect(paths.has('link-to-dir')).toBe(true);
+      expect(paths.has('link-to-dir/a.c')).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

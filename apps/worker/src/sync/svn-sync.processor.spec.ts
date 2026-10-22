@@ -436,11 +436,12 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
 });
 
 /**
- * 实时同步的 `/trunk/` 回退（design 第 7.4 节）：
- * 跨提交交叉验证需要「项目已知路径集合」——**按需**加载：
- * 只有本批确有「精确判定为项目外、但形如 trunk/ 前缀」的路径时才查历史。
+ * 实时同步的 `/trunk/` 回退（design 第 9.5 节 / tasks 1.1c）：
+ * **实时轮次默认不提供 `knownPaths`** —— 判据是「路径是否存在于项目工作副本」，
+ * 而每个同步轮次递归 readdir 一个大工作副本成本高（fg100 实测 ≈492ms、堆 ~39MB）。
+ * → 实时轮次不收 `/trunk/` 路径，**留给启动期回填补齐**（回填有全量视野 + 工作副本）。
  */
-describe('SvnSyncProcessor：/trunk/ 回退的 knownPaths 按需加载', () => {
+describe('SvnSyncProcessor：实时轮次不收 /trunk/ 路径（留给回填补齐）', () => {
   // 项目 id 保持 7：makeDs 的 sync_events 断言写死了 projectId=7
   const fg100Project = (): ProjectEntity => fakeProject({
     slug: 'fg100', svnUrl: 'https://svn.example/ramips_dd_app/branches_mt7620',
@@ -450,16 +451,6 @@ describe('SvnSyncProcessor：/trunk/ 回退的 knownPaths 按需加载', () => {
   beforeEach(() => {
     events.length = 0; projectUpdates.length = 0; indexWrites.length = 0; commitWrites.length = 0;
   });
-
-  /** 在 makeDs 的默认 query 之上叠加 knownPaths 查询（jsonb_array_elements_text） */
-  const withKnownPaths = (ds: DataSource, knownRows: Array<{ raw: string }>): DataSource => {
-    const orig = ds.query.bind(ds) as (sql: string, params?: unknown[]) => Promise<unknown>;
-    vi.spyOn(ds, 'query').mockImplementation(async (sql: string, params?: unknown[]) => {
-      if (sql.includes('jsonb_array_elements_text')) return knownRows;
-      return orig(sql, params);
-    });
-    return ds;
-  };
 
   const mockFg100Svn = (changedFiles: string[]) => {
     (svn.info as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -471,33 +462,36 @@ describe('SvnSyncProcessor：/trunk/ 回退的 knownPaths 按需加载', () => {
     ]);
   };
 
-  const queriedKnownPaths = (ds: DataSource): boolean =>
-    (ds.query as unknown as { mock: { calls: Array<[string]> } }).mock.calls
-      .some(([sql]) => String(sql).includes('jsonb_array_elements_text'));
-  it('本批无 trunk 前缀路径 → 不查已知路径集合（不付历史查询代价）', async () => {
-    mockFg100Svn(['/branches_mt7620/src/a.c']);
-    const ds = withKnownPaths(makeDs(fg100Project()), []);
-
-    const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
-    await p.process(job());
-
-    expect(queriedKnownPaths(ds)).toBe(false);
-    expect(indexWrites[0].params).toEqual([7, 101, ['src', 'src/a.c']]);
-  });
-
-  it('本批有 trunk 前缀路径 → 查已知路径集合，命中则收、不命中则丢弃', async () => {
-    mockFg100Svn(['/trunk/src/led/sys/Usage.txt', '/trunk/kernel.src/openswan']);
-    const ds = withKnownPaths(makeDs(fg100Project()), [
-      { raw: '/branches_mt7620/src/led/sys/Usage.txt' },
+  it('实时轮次不读工作副本、不查提交史：/trunk/ 路径本轮不收（精确命中的照常收）', async () => {
+    mockFg100Svn([
+      '/trunk/src/led/sys/Usage.txt',          // /trunk/ 路径 → 本轮不收
+      '/branches_mt7620/src/led/sys/Usage.txt', // 精确命中 → 收
     ]);
+    const ds = makeDs(fg100Project());
 
     const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
     await p.process(job());
 
-    expect(queriedKnownPaths(ds)).toBe(true);
+    // 索引里只有精确命中的那条（及其祖先），/trunk/ 的那条不进索引
     const paths = indexWrites[0].params[2] as string[];
     expect(paths).toContain('src/led/sys/Usage.txt');
     expect(paths).toContain('src');
-    expect(paths).not.toContain('kernel.src/openswan');
+    expect(indexWrites).toHaveLength(1);
+
+    // 既不查提交史（jsonb_array_elements_text），也不读工作副本
+    const calls = (ds.query as unknown as { mock: { calls: Array<[string]> } }).mock.calls;
+    expect(calls.some(([sql]) => String(sql).includes('jsonb_array_elements_text'))).toBe(false);
+  });
+
+  it('workingCopyOf：返回项目工作副本路径（products/<产品>/<项目>/）', async () => {
+    const ds = makeDs(fakeProject({ productId: 3, slug: 'fg100' }));
+    (ds.query as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT slug FROM products')) return [{ slug: 'router' }];
+      return [];
+    });
+    const p = new SvnSyncProcessor(ds, null, svn as never, cg() as never, '/repo/products', () => true);
+
+    expect(await p.workingCopyOf(fakeProject({ productId: 3, slug: 'fg100' })))
+      .toBe('/repo/products/router/fg100');
   });
 });

@@ -2,10 +2,12 @@ import type { DataSource } from 'typeorm';
 import { ProjectEntity } from '@kb/db';
 import { logWarn } from '@kb/shared';
 import { writeAudit } from './audit';
-import { collectIndexPaths, collectKnownProjectPaths, upsertFileLastCommits } from './file-last-commit';
+import { collectIndexPaths, collectWorkingCopyPaths, upsertFileLastCommits } from './file-last-commit';
 
 export interface RepositoryRootResolver {
   repositoryRootOf(project: ProjectEntity): Promise<string | undefined>;
+  /** 回填用：项目工作副本路径（`products/<产品>/<项目>/`，即 svn_url 的检出） */
+  workingCopyOf?(project: ProjectEntity): Promise<string | undefined>;
 }
 
 const GAP_SQL = `SELECT p.id
@@ -21,10 +23,15 @@ WHERE f.max_rev IS NULL OR f.max_rev < c.max_rev`;
  * 每个欠回填项目做一次 svn info 取 Repository Root（失败则回退既有归一）；
  * 按 commits.id 升序 1000/批，重复执行由单调 upsert 保证幂等。
  *
- * `/trunk/` 回退（design 第 7.4 节）需要「项目已知路径集合」做跨提交交叉验证——
- * 回填是**全量扫描**，天然拿得到：先扫一遍该项目 commits 的 changed_files，
- * 收集**精确前缀命中**的项目相对路径，作为 `knownPaths` 传给 collectIndexPaths。
- * （只收精确命中、不含回退结果，避免集合自举 → trunk 独有路径被误收。）
+ * `/trunk/` 回退（design 第 9.5 节）的判据是**工作副本存在性**：递归 readdir 项目工作副本
+ * 收集项目相对路径集合，作为 `knownPaths` 传给 collectIndexPaths。
+ *
+ * 为什么不是提交史交叉验证（design 第 9.1/9.2 节）：分支创建点（fg100 是 r496）之前的
+ * 纯祖先文件**从未在 branch 形态提交里出现过** → 任何以 branch 提交史为基准的交叉验证
+ * 都看不见它们 → 实测索引增量 **0**（却要付 437ms SQL + 285ms JS 的查询成本）。
+ *
+ * 工作副本不可用（目录不存在/读不到）→ `knownPaths` 为 undefined → 回退不生效，
+ * 行为安全退回旧逻辑。
  */
 export async function runFileLastCommitBackfill(
   ds: DataSource,
@@ -53,13 +60,15 @@ export async function runFileLastCommitBackfill(
     let scanned = 0;
     let written = 0;
     try {
-      // 已知路径集合（`/trunk/` 回退的交叉验证依据）：全量扫描、天然拿得到。
-      // 取失败不阻断回填——没有它只是 `/trunk/` 路径本轮不收（精确前缀命中不受影响）。
+      // `/trunk/` 回退的判据集合：项目工作副本里实际存在的相对路径（design 第 9.5 节）。
+      // 工作副本不可用时为 undefined → 回退不生效 → 行为退回旧逻辑（安全降级）。
       let knownPaths: Set<string> | undefined;
       try {
-        knownPaths = await collectKnownProjectPaths(ds, project.id, ctx);
+        const workdir = await resolver.workingCopyOf?.(project);
+        knownPaths = workdir ? collectWorkingCopyPaths(workdir) : undefined;
       } catch (e) {
-        logWarn('worker', `项目 ${project.id} 回填收集已知路径失败，本轮不收 /trunk/ 路径：${String(e).slice(0, 300)}`);
+        knownPaths = undefined;
+        logWarn('worker', `项目 ${project.id} 回填收集工作副本路径失败，本轮不收 /trunk/ 路径：${String(e).slice(0, 300)}`);
       }
 
       for (;;) {

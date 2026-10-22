@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { DataSource } from 'typeorm';
 import { toProjectRelativePath } from '@kb/shared';
 
@@ -69,12 +71,15 @@ function resolveExactProjectPath(ctx: ProjectPathContext, rel: string): string |
 }
 
 /**
- * `/trunk/` 回退（design 第 7 节最终裁决）：raw path 去掉 `trunk/` 前缀后的相对路径
- * **确实出现在项目已知路径集合 `knownPaths` 里**才收。
+ * `/trunk/` 回退（design 第 9 节最终裁决）：raw path 去掉 `trunk/` 前缀后的相对路径
+ * **确实存在于项目工作副本里**才收。
  *
- * 关键：**不能**只看「去前缀后像不像项目内路径」——fg100 的 `/trunk/` 提交里
- * 去前缀后的唯一路径共 68033 条，其中只有 7299 条真属于项目（跨提交交叉验证命中），
- * 其余 60734 条是 trunk 独有（工作副本里根本不存在）。无差别收下会让索引虚增。
+ * 判据 = **工作副本存在性**，不是提交史交叉验证：分支创建点（fg100 是 r496）之前的
+ * 纯祖先文件**从未在 branch 形态的提交里出现过** → 任何以 branch 提交史为基准的
+ * 交叉验证都看不见它们（实测索引增量 0）。
+ *
+ * 也不能用 codegraph 的 `files` 表：codegraph 不索引 `.txt`/`.md` 等非代码文件
+ * （fg100 的 files 表里没有 `src/led/sys/Usage.txt`，而它确实在工作副本里）→ 必须 readdir。
  */
 function resolveTrunkFallback(rel: string, knownPaths?: Set<string>): string | null {
   if (!knownPaths || knownPaths.size === 0) return null;
@@ -114,62 +119,49 @@ export function resolveProjectPath(
 }
 
 /**
- * 收集项目的**已知相对路径集合**（`/trunk/` 回退的交叉验证依据）：
- * 该项目 `commits.changed_files` 归一后的**精确前缀命中**结果。
+ * 收集项目工作副本里的**实际相对路径集合**（`/trunk/` 回退的判据来源）。
  *
- * 只收精确命中、**不含 `/trunk/` 回退结果**——否则集合会自举（回退结果自己证明自己），
- * 「trunk 独有」的路径就会被误收。
- */
-export async function collectKnownProjectPaths(
-  ds: DataSource,
-  projectId: number,
-  ctx: ProjectPathContext,
-): Promise<Set<string>> {
-  const rows = await ds.query(
-    `SELECT DISTINCT e AS raw FROM commits c, jsonb_array_elements_text(c.changed_files) e
-     WHERE c.project_id = $1`,
-    [projectId],
-  );
-  const known = new Set<string>();
-  for (const row of rows as Array<{ raw: string }>) {
-    const rel = clean(row.raw);
-    if (!rel) continue;
-    const exact = resolveExactProjectPath(ctx, rel);
-    if (exact) known.add(exact);
-  }
-  return known;
-}
-
-/**
- * 该批路径里是否存在「需要 `/trunk/` 回退才能归一」的路径：
- * 即**精确判定为项目外**、但形如 `trunk/` 前缀的路径。
+ * 工作副本是 `svn_url` 的检出，它的相对路径集合**正是「项目内路径」的定义**——
+ * 比任何提交史推导都准（design 第 9.3/9.5 节）。
  *
- * 实时同步用它在**按需**加载已知路径集合：大多数项目/批次没有 trunk 祖先提交，
- * 不该为它们每轮都付一次历史查询的代价。
+ * - **必须用文件系统 readdir**，不能用 codegraph 的 `files` 表：codegraph 不索引
+ *   `.txt`/`.md` 等非代码文件（fg100 的 files 表里没有 `src/led/sys/Usage.txt`，
+ *   而它确实在工作副本里）。
+ * - **符号链接只记为条目、不递归**：工作副本里有 600+ 符号链接（其中指向 `.git` 目录的
+ *   会把遍历拖进一张巨大的图 → 实测 OOM 2.1GB）。
+ * - **跳过隐藏项**（`.` 开头）：与 browse 的 readdir 口径一致（`.svn`/`.codegraph` 不进树）。
+ * - 工作副本不存在/读不到 → 返回 `undefined`（安全降级：回退不生效，行为退回旧逻辑）。
  */
-export function hasTrunkFallbackCandidate(ctx: ProjectPathContext, rawPaths: string[]): boolean {
-  for (const raw of rawPaths) {
-    const rel = clean(raw);
-    if (!rel) continue;
-    if (resolveExactProjectPath(ctx, rel) === null && rel.startsWith(TRUNK_PREFIX)) return true;
+export function collectWorkingCopyPaths(root: string): Set<string> | undefined {
+  const paths = new Set<string>();
+  let rootEntries;
+  try {
+    rootEntries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return undefined;   // 工作副本不可用 → 降级
   }
-  return false;
-}
-
-/**
- * 该批路径里**精确前缀命中**的项目相对路径（确认属项目内，可并入已知路径集合）。
- *
- * 与 `collectKnownProjectPaths` 同口径（只收精确命中），所以并入集合不会造成自举。
- */
-export function collectExactProjectPaths(ctx: ProjectPathContext, rawPaths: string[]): string[] {
-  const out = new Set<string>();
-  for (const raw of rawPaths) {
-    const rel = clean(raw);
-    if (!rel) continue;
-    const exact = resolveExactProjectPath(ctx, rel);
-    if (exact) out.add(exact);
+  const walk = (dir: string, base: string): void => {
+    let items;
+    try {
+      items = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of items) {
+      if (item.name.startsWith('.')) continue;
+      const rel = base ? `${base}/${item.name}` : item.name;
+      paths.add(rel);
+      // 符号链接不递归（目录环风险）；其余按目录递归
+      if (item.isDirectory()) walk(join(dir, item.name), rel);
+    }
+  };
+  for (const item of rootEntries) {
+    if (item.name.startsWith('.')) continue;
+    const rel = item.name;
+    paths.add(rel);
+    if (item.isDirectory()) walk(join(root, item.name), rel);
   }
-  return [...out];
+  return paths;
 }
 
 /** a/b/c.c → [a, a/b, a/b/c.c]；根不生成 '' */
