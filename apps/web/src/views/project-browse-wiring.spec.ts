@@ -52,7 +52,7 @@ describe('项目详情页 GitHub 化接线', () => {
     expect(detailSrc).toMatch(/\/history\/\$\{p\.value\?\.productSlug/);
   });
 
-  it('详情页左侧挂文件树、右侧是项目资料栏：ProjectFileTree 拿到本项目的 id 与 slugs', () => {
+  it('详情页挂文件树（右侧可折叠导航）、右侧是项目资料栏：ProjectFileTree 拿到本项目的 id 与 slugs', () => {
     expect(detailSrc).toMatch(/import\s+ProjectFileTree\s+from\s+'\.\.\/components\/ProjectFileTree\.vue'/);
     expect(detailSrc).toMatch(/<ProjectFileTree\b[^>]*:project-id="p\.id"/s);
     expect(detailSrc).toMatch(/svnUrl/);
@@ -166,12 +166,12 @@ describe('文本展示面限高内滚', () => {
     const scrollRule = treeSrc.match(/\.tree-scroll \{[^}]*\}/s)?.[0] ?? '';
     expect(scrollRule).toContain('max-height: 80vh;');
     expect(scrollRule).toContain('overflow-y: auto;');
-    // 详情页 .tree-box 只负责边框/内边距/圆角；max-height/overflow 全交给组件内滚动（双层滚动会互相打架）
-    const treeBoxRule = detailSrc.match(/\.tree-box \{[^}]*\}/s)?.[0] ?? '';
-    expect(treeBoxRule).toMatch(/border:/);
-    expect(treeBoxRule).toMatch(/border-radius:/);
-    expect(treeBoxRule).toMatch(/padding:/);
-    expect(treeBoxRule).not.toMatch(/max-height|overflow/);
+    // 详情页 .tree-nav 只负责边框/内边距/圆角；max-height/overflow 全交给组件内滚动（双层滚动会互相打架）
+    const treeNavRule = detailSrc.match(/\.tree-nav \{[^}]*\}/s)?.[0] ?? '';
+    expect(treeNavRule).toMatch(/border:/);
+    expect(treeNavRule).toMatch(/border-radius:/);
+    expect(treeNavRule).toMatch(/padding:/);
+    expect(treeNavRule).not.toMatch(/max-height|overflow/);
   });
 });
 
@@ -637,5 +637,52 @@ describe('目录浏览视图', () => {
     // 浏览页自身仍不重复实现树加载/点击（树逻辑只在组件里）
     expect(browseSrc).not.toMatch(/function loadNode/);
     expect(browseSrc).not.toMatch(/function onNodeClick/);
+  });
+});
+
+/**
+ * 项目详情页平铺目录（GitHub 仓库首页同款）：主区显示**当前目录**的条目列表，当前目录由
+ * `?path=` 查询参数维护（与浏览页的路由路径参数是两套语义，但共用同一「项目相对路径」
+ * 坐标系 normalizeProjectPath）；原文件树移入右栏可折叠导航卡（默认收起、展开才挂载）。
+ * 本组把「主列接线 / 面包屑 / 目录与文件分流 / 重拉守卫 / 折叠卡」五件事钉成断言。
+ */
+describe('项目详情页平铺目录与文件树导航', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ProjectDetailView.vue'), 'utf8');
+
+  it('主列接入 DirectoryTable，当前目录由 ?path= 维护', () => {
+    expect(detailSrc).toMatch(/<DirectoryTable/);
+    expect(detailSrc).toMatch(/:entries="dirEntries"/);
+    expect(detailSrc).toMatch(/:loading="dirLoading"/);
+    expect(detailSrc).toMatch(/const currentPath = computed\(\(\) => normalizeProjectPath\(String\(route\.query\.path \?\? ''\)\)\)/);
+  });
+
+  it('面包屑首段项目名回根目录，后续段逐级可点', () => {
+    expect(detailSrc).toMatch(/class="crumbs"/);
+    expect(detailSrc).toMatch(/gotoCrumb\(''\)/);
+    expect(detailSrc).toMatch(/v-for="c in crumbs"/);
+    expect(detailSrc).toMatch(/@click="gotoCrumb\(c\.path\)"/);
+  });
+
+  it('目录行只改 ?path= 留在详情页；文件行跳 /browse', () => {
+    const dirBlock = detailSrc.match(/function openDir[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(dirBlock).toMatch(/query: \{ path: next \}/);
+    expect(dirBlock).not.toMatch(/\/browse\//);
+    const fileBlock = detailSrc.match(/function openFile[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(fileBlock).toMatch(/\/browse\/\$\{p\.value!\.productSlug\}\/\$\{p\.value!\.slug\}\/\$\{full\}/);
+  });
+
+  it('path 或 lastSyncedRev 变化才重拉当前目录', () => {
+    expect(detailSrc).toMatch(/watch\(\(\) => route\.query\.path, \(\) => void loadDir\(\)\)/);
+    expect(detailSrc).toMatch(/watch\(\(\) => p\.value\?\.lastSyncedRev, \(\) => void loadDir\(\)\)/);
+    expect(detailSrc).toMatch(/if \(path === loadedPath && rev === loadedRev\) return;/);
+    expect(detailSrc).toMatch(/seq !== dirSeq/);
+  });
+
+  it('文件树导航在右栏折叠卡，默认收起、展开才挂载', () => {
+    expect(detailSrc).toMatch(/<div class="kb-card tree-nav">/);
+    expect(detailSrc).toMatch(/文件树导航/);
+    expect(detailSrc).toMatch(/v-model="treeNavActive"/);
+    expect(detailSrc).toMatch(/v-if="treeNavOpen"/);
+    expect(detailSrc).toMatch(/<ProjectFileTree\b[^>]*:project-id="p\.id"/s);
   });
 });

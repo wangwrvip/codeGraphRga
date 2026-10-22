@@ -18,7 +18,7 @@
     />
 
     <div class="repo-layout">
-      <!-- 左主列：最新提交行 + 文件树（GitHub 仓库首页同款结构），整列一张卡（去内边距让拼块贴边成整卡） -->
+      <!-- 左主列：最新提交行 + 面包屑 + 平铺目录列表（GitHub 仓库首页同款结构），整列一张卡（去内边距让拼块贴边成整卡） -->
       <div class="repo-main">
         <div class="kb-card repo-card">
           <div class="latest-commit">
@@ -31,15 +31,46 @@
             <span class="spacer"></span>
             <router-link :to="historyUrl" class="commits-link">{{ commitTotal }} 个提交 →</router-link>
           </div>
-          <div class="tree-box">
-            <ProjectFileTree :project-id="p.id" :product-slug="p.productSlug" :project-slug="p.slug" />
+          <!-- 面包屑：首段是项目名（点击回根目录），后续是当前目录的逐级前缀（目录导航，每段都可点） -->
+          <div class="crumbs">
+            <a class="crumb" @click="gotoCrumb('')">{{ p.name }}</a>
+            <template v-for="c in crumbs" :key="c.path">
+              <span class="crumb-sep">/</span>
+              <a class="crumb" @click="gotoCrumb(c.path)">{{ c.name }}</a>
+            </template>
+          </div>
+          <!-- 当前目录的平铺列表：目录行只改 ?path= 留在本页，文件行跳 /browse -->
+          <div class="dir-box">
+            <el-alert v-if="dirErr" :title="dirErr" type="warning" show-icon :closable="false" />
+            <el-empty v-else-if="!dirLoading && dirEntries.length === 0" description="目录为空" />
+            <DirectoryTable
+              v-else
+              :entries="dirEntries"
+              :loading="dirLoading"
+              @open-dir="openDir"
+              @open-file="openFile"
+              @open-commit="openCommit"
+            />
           </div>
         </div>
       </div>
 
-      <!-- 右侧栏：项目资料 / 管理操作 / 同步历史 三张卡（卡间距走 .gap） -->
+      <!-- 右侧栏：文件树导航 / 项目资料 / 管理操作 / 同步历史 四张卡（卡间距走 .gap） -->
       <aside class="repo-side">
-        <div class="kb-card">
+        <!-- 文件树导航：折叠卡，默认收起（收起时不挂载树，省掉一次请求）；展开后按需挂载 -->
+        <div class="kb-card tree-nav">
+          <el-collapse v-model="treeNavActive">
+            <el-collapse-item title="文件树导航" name="tree">
+              <ProjectFileTree
+                v-if="treeNavOpen"
+                :project-id="p.id"
+                :product-slug="p.productSlug"
+                :project-slug="p.slug"
+              />
+            </el-collapse-item>
+          </el-collapse>
+        </div>
+        <div class="kb-card gap">
           <h3 class="side-title">项目资料</h3>
           <el-descriptions :column="1" border size="small">
             <el-descriptions-item label="SVN 地址">{{ p.svnUrl }}</el-descriptions-item>
@@ -176,17 +207,20 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { useRoute } from 'vue-router';
-import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, setProjectDisabled, updateProjectAiConfig, updateProjectDefaultReviewers, updateProjectReviewConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem } from '../api';
+import { useRoute, useRouter } from 'vue-router';
+import { api, getProjectAccess, getReviewRoutes, putProjectAccess, putReviewRoutes, searchAccessUsers, setProjectDisabled, updateProjectAiConfig, updateProjectDefaultReviewers, updateProjectReviewConfig, type AccessUserOption, type AiEngineName, type CommitItem, type CommitsPage, type ProjectAccessItem, type TreeResp } from '../api';
 import type { ProjectViewDto, SyncEventViewDto } from '@kb/shared';
 import CredentialsUpdateDialog from '../components/CredentialsUpdateDialog.vue';
+import DirectoryTable, { type DirectoryEntry } from '../components/DirectoryTable.vue';
 import PageHeader from '../components/PageHeader.vue';
 import ProjectFileTree from '../components/ProjectFileTree.vue';
+import { normalizeProjectPath } from '../components/ProjectFileTree.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import SyncEventTimeline from '../components/SyncEventTimeline.vue';
 
 const route = useRoute();
+const router = useRouter();
 const id = route.params.id as string;
 const p = ref<ProjectViewDto>();
 /** 项目不存在/无权访问（服务端 404 同形）：置态渲染统一空态并停 5s 轮询 */
@@ -203,6 +237,95 @@ let timer: ReturnType<typeof setInterval> | undefined;
 
 /** 历史页按 slugs 寻址（与 /browse 同坐标系）；slugs 来自 ProjectViewDto，不另行推导 */
 const historyUrl = computed(() => `/history/${p.value?.productSlug ?? ''}/${p.value?.slug ?? ''}`);
+
+// —— 平铺目录（GitHub 仓库首页同款）：当前目录由 ?path= 查询参数维护 ——
+// 路径坐标系与浏览页的路由路径参数不同（那边是路由参数、这边是 query），但都归一到
+// 「项目相对路径」这一唯一坐标系（normalizeProjectPath），/tree 的 path 参数同形。
+/** 当前目录（项目相对路径，规范形）：缺省 = 根目录 */
+const currentPath = computed(() => normalizeProjectPath(String(route.query.path ?? '')));
+/** 面包屑分段：每段带累计前缀；根目录只有首段（项目名），不产生空目录链接 */
+const crumbs = computed(() => {
+  const parts = currentPath.value.split('/').filter(Boolean);
+  return parts.map((name, i) => ({
+    name,
+    path: parts.slice(0, i + 1).join('/'),
+  }));
+});
+
+const dirEntries = ref<DirectoryEntry[]>([]);
+const dirLoading = ref(false);
+const dirErr = ref('');
+/** 异步加载序号：切目录/同步前进时丢弃过期响应（与 BrowseView 的 loadSeq 同款竞态守卫） */
+let dirSeq = 0;
+/** 已加载的 (目录, 同步修订) 组合：两者都没变就不重复请求（5s 轮询期间 /tree 静默） */
+let loadedPath: string | null = null;
+let loadedRev: number | null = null;
+
+/** 拉取当前目录条目：path 或 lastSyncedRev 变化才重拉，其余直接返回（不发请求） */
+async function loadDir(): Promise<void> {
+  const path = currentPath.value;
+  const rev = p.value?.lastSyncedRev ?? null;
+  if (path === loadedPath && rev === loadedRev) return;
+  loadedPath = path;
+  loadedRev = rev;
+
+  const seq = ++dirSeq;
+  dirLoading.value = true;
+  dirErr.value = '';
+  try {
+    const r = await api.get<TreeResp>(`/projects/${id}/tree`, { params: { path } });
+    if (seq !== dirSeq) return;
+    dirEntries.value = [
+      ...r.data.dirs.map((d): DirectoryEntry => ({
+        name: d, kind: 'dir', lastCommit: r.data.dirLastCommits?.[d] ?? null,
+      })),
+      ...r.data.files.map((f): DirectoryEntry => ({
+        name: f.name, kind: 'file', size: f.size, lastCommit: f.lastCommit ?? null,
+      })),
+    ];
+  } catch {
+    if (seq !== dirSeq) return;
+    dirEntries.value = [];
+    dirErr.value = '目录加载失败';
+  } finally {
+    if (seq === dirSeq) dirLoading.value = false;
+  }
+}
+
+// 目录的两个重拉触发源：切目录（?path= 变）与同步前进（lastSyncedRev 变）。
+// 两者都进 loadDir()，其内部的 loadedPath/loadedRev 比对挡住重复请求。
+watch(() => route.query.path, () => void loadDir());
+watch(() => p.value?.lastSyncedRev, () => void loadDir());
+
+/** 目录行：只改 ?path=（留在详情页），不跳走 */
+function openDir(name: string): void {
+  const next = normalizeProjectPath(currentPath.value ? `${currentPath.value}/${name}` : name);
+  void router.push({ path: route.path, query: { path: next } });
+}
+
+/** 面包屑跳转：首段（项目名）传空串回根目录（清空 query，URL 更干净） */
+function gotoCrumb(path: string): void {
+  void router.push({ path: route.path, query: path ? { path } : {} });
+}
+
+/** 文件行：跳浏览页看全文（浏览页路径是路由参数，与本页的 ?path= 是两套语义） */
+function openFile(name: string): void {
+  const full = normalizeProjectPath(currentPath.value ? `${currentPath.value}/${name}` : name);
+  void router.push({ path: `/browse/${p.value!.productSlug}/${p.value!.slug}/${full}` });
+}
+
+/** 点击提交信息跳整修订 diff，不附加 path 过滤（与浏览页 openCommit 同口径） */
+function openCommit(revision: number): void {
+  void router.push({ path: `/diff/${p.value!.productSlug}/${p.value!.slug}`, query: { rev: revision } });
+}
+
+/** 文件树导航卡：折叠项集合（element-plus 非 accordion 模式下 v-model 是数组） */
+const treeNavActive = ref<string[]>([]);
+/** 是否已展开过：展开后才挂载树组件（收起态不发树请求） */
+const treeNavOpen = ref(false);
+watch(treeNavActive, (v) => {
+  if (v.includes('tree')) treeNavOpen.value = true;
+});
 
 async function refresh() {
   try {
@@ -224,6 +347,8 @@ async function refresh() {
   const page = (await api.get<CommitsPage>(`/projects/${id}/commits`, { params: { page: 1, pageSize: 1 } })).data;
   commitTotal.value = page.total;
   latest.value = page.items[0] ?? null;
+  // 当前目录条目：随轮询一起刷新（loadDir 内部按 path + lastSyncedRev 比对，没变就不发请求）
+  await loadDir();
 }
 
 /** 消息只显示首行（svn log 多行消息在 latest 行里占不下，完整内容在历史页/详情里看） */
@@ -562,9 +687,19 @@ onUnmounted(() => clearInterval(timer));
 .ai-settings .loc { color: var(--kb-text-tertiary); font-size: 12px; }
 .ai-settings-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ai-settings-hint { margin-top: 6px; }
-/* 文件树接在 latest 行下面，圆角与横条拼成一块（GitHub 文件列表区同款视觉）；
-   限高内滚已收敛到 ProjectFileTree 的 .tree-scroll，这里只负责边框/内边距/圆角 */
-.tree-box { border: 1px solid var(--kb-border); border-radius: 0 0 var(--kb-radius-lg) var(--kb-radius-lg); padding: 8px; }
+/* 面包屑：横条拼块（与 latest 行、目录列表同宽），段间用 / 分隔 */
+.crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding: 6px 12px;
+  border-left: 1px solid var(--kb-border); border-right: 1px solid var(--kb-border);
+  border-bottom: 1px solid var(--kb-border); font-size: 13px; }
+.crumb { color: var(--kb-link); text-decoration: none; cursor: pointer; }
+.crumb:hover { text-decoration: underline; }
+.crumb-sep { color: var(--kb-text-tertiary); }
+/* 目录列表区：贴底圆角（与上方两块拼成整卡）；不加限高/内滚（滚动只在树的 .tree-scroll） */
+.dir-box { border-left: 1px solid var(--kb-border); border-right: 1px solid var(--kb-border);
+  border-bottom: 1px solid var(--kb-border); border-radius: 0 0 var(--kb-radius-lg) var(--kb-radius-lg); padding: 8px; }
+/* 右栏文件树导航卡：独立成卡（完整圆角），只负责边框/内边距/圆角；
+   max-height/overflow 全交给组件内 .tree-scroll，避免嵌套滚动 */
+.tree-nav { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-lg); padding: 8px; }
 /* 窄屏：右栏折到下面，避免横向滚动 */
 @media (max-width: 1100px) {
   .repo-layout { flex-direction: column; }
