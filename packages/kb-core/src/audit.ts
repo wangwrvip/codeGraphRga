@@ -28,7 +28,12 @@ export type AuditKind =
   // {action:'disable'|'restore', actor:{id,username,role}[, reason]}——绝不含凭据材料。
   // 与平台级 'user-admin'（projectId=null）对称：本 kind 带项目归属，时间线按项目聚合。
   // ⚠ sync_events.kind 是 VARCHAR(16) 且无 CHECK：新成员免迁移，但长度必须 ≤16（本值 13），勿加长。
-  | 'project-admin';
+  | 'project-admin'
+  // 'customization'：定制台账写操作（create/update/delete/import/revision-add/revision-remove）。
+  // detail 白名单 {action, actor:{id,username,role}, customId[, models, customDate, changed, revisions,
+  // total, insertedCount, skippedCount, failedCount, failed:[{line,reason}]]}——无敏感材料。
+  // ⚠ sync_events.kind 是 VARCHAR(16) 且无 CHECK：本值 13 字符，勿加长。
+  | 'customization';
 
 /** sync_events：全程审计单一事实源。detail 一律不落明文密码/完整证书。 */
 export async function writeAudit(

@@ -53,6 +53,22 @@ export class HistoryService {
       )) as Array<{ revision: number; id: number }>)
       : [];
     const reviewIds = new Map(reviewRows.map((r) => [r.revision, r.id]));
+    // 定制反查（customization-ledger 扩展）：历史页「定制」列的数据源。与 reviewIds 同款
+    // 有界批查（≤pageSize 个 revision）走 ix_customization_revisions_project_rev。
+    const customRows = items.length > 0
+      ? ((await this.ds.query(
+        `SELECT r.revision, c.id, c.custom_id, c.models, to_char(c.custom_date,'YYYY-MM-DD') AS custom_date
+         FROM customization_revisions r JOIN customizations c ON c.id = r.customization_id
+         WHERE r.project_id = $1 AND r.revision = ANY($2) ORDER BY r.revision DESC, c.id`,
+        [projectId, items.map((r) => r.revision)],
+      )) as Array<{ revision: number; id: number; custom_id: string; models: string[]; custom_date: string }>)
+      : [];
+    const customsByRev = new Map<number, Array<{ id: number; customId: string; models: string[]; customDate: string }>>();
+    for (const cr of customRows) {
+      const list = customsByRev.get(cr.revision) ?? [];
+      list.push({ id: cr.id, customId: cr.custom_id, models: cr.models ?? [], customDate: cr.custom_date });
+      customsByRev.set(cr.revision, list);
+    }
     const page: CommitItem[] = items.map((r) => ({
       revision: r.revision,
       author: r.author,
@@ -60,6 +76,7 @@ export class HistoryService {
       message: r.message,
       changedCount: r.changedCount,
       reviewId: reviewIds.get(r.revision) ?? null,
+      customizations: customsByRev.get(r.revision) ?? [],
     }));
 
     // 滞后判定 → 回源入队（复用既有管道第④步补 commits）；本次仍返回缓存数据 + asOf（design doc 第 4 节）

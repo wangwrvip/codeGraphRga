@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { AiBatchSummary, CommitImpact } from '@kb/shared';
+import type { AiBatchSummary, CommitImpact, CustomizationStatus } from '@kb/shared';
 import type { QaCitation, QaDegradedHit, QaSseEvent } from '@kb/shared';
 // 唯一 SSE 拆包器（views/qa-view-model.ts）：askQuestion 的流式读取消费它，
 // 禁止在 api 层再写第二份拆包实现（两份实现必然漂移）。
@@ -25,7 +25,9 @@ export interface TreeResp {
   asOf: string | null;
 }
 export interface FileResp { content: string; size: number; lineCount: number }
-export interface CommitItem { revision: number; author: string; date: string; message: string; changedCount: number; reviewId: number | null }
+/** 历史行反查到的定制摘要（customization-ledger 扩展） */
+export interface CommitCustomization { id: number; customId: string; models: string[]; customDate: string }
+export interface CommitItem { revision: number; author: string; date: string; message: string; changedCount: number; reviewId: number | null; customizations: CommitCustomization[] }
 export interface CommitsPage { total: number; page: number; pageSize: number; items: CommitItem[]; asOf: string | null; syncing: boolean }
 export interface DiffLineDto { t: '+' | '-' | ' '; s: string }
 export interface DiffHunkDto { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: DiffLineDto[] }
@@ -485,4 +487,108 @@ export function updateProjectReviewConfig(
   body: { autoReview?: boolean; reviewTimeoutHours?: number | null; reviewEscalateHours?: number | null },
 ): Promise<unknown> {
   return api.patch(`/admin/projects/${projectId}`, body).then((r) => r.data);
+}
+
+// ---------------------------------------------------------------------------
+// 定制台账（平台侧可写）：条目 CRUD + CSV 行导入 + 修订关联。
+// 权限同评审人设置口径（admin + 名单内项目管理员）；代码关联点按跳 /diff?rev=N。
+// ---------------------------------------------------------------------------
+
+/** 与服务端 CustomizationsService 的视图同形；status 三值来自 @kb/shared（不手工镜像） */
+export interface CustomizationDocLink { ref: string; note: string | null }
+export interface CustomizationRevisionView {
+  id: number;
+  revision: number;
+  /** null = 该修订尚未同步进知识库（灰标不可点） */
+  commit: { author: string; date: string; message: string } | null;
+}
+export interface CustomizationView {
+  id: number;
+  customId: string;
+  models: string[];
+  customDate: string;
+  summary: string | null;
+  category: string | null;
+  customer: string | null;
+  status: CustomizationStatus;
+  releaseConfirmBy: string | null;
+  releasePublishBy: string | null;
+  releaseFirmware: string | null;
+  releaseDate: string | null;
+  docLinks: CustomizationDocLink[];
+  createdAt: string;
+  updatedAt: string;
+  revisions: CustomizationRevisionView[];
+}
+
+/** 新建/编辑提交体：三元组三项必填，其余可空后补 */
+export interface CustomizationPayload {
+  customId: string;
+  models: string[];
+  customDate: string;
+  summary?: string | null;
+  category?: string | null;
+  customer?: string | null;
+  status?: string;
+  releaseConfirmBy?: string | null;
+  releasePublishBy?: string | null;
+  releaseFirmware?: string | null;
+  releaseDate?: string | null;
+  docLinks?: CustomizationDocLink[];
+}
+
+/** CSV 导入行：字段为**原样字符串**（空串=未填），归一与校验收口在服务端（逐行结果报告） */
+export interface CustomizationImportRow {
+  line: number;
+  customId: string;
+  models: string[];
+  customDate: string;
+  category: string;
+  customer: string;
+  summary: string;
+  status: string;
+  releaseConfirmBy: string;
+  releasePublishBy: string;
+  releaseFirmware: string;
+  releaseDate: string;
+  revisions: string[];
+  /** CSV 第 13 列「定制文档关联」：分号多值的项目相对路径/URL（服务端词法校验） */
+  docLinks: string[];
+}
+
+export interface CustomizationImportOutcome {
+  total: number;
+  /** 新建条目的展示键「号｜型号/型号｜日期」 */
+  inserted: string[];
+  skipped: Array<{ entry: string; reason: 'exists' | 'duplicate-in-file' }>;
+  failed: Array<{ line: number; customId: string | null; reason: string }>;
+  warnings: Array<{ entry: string; reason: string }>;
+}
+
+export function fetchCustomizations(projectId: number): Promise<CustomizationView[]> {
+  return api.get<CustomizationView[]>(`/admin/projects/${projectId}/customizations`).then((r) => r.data);
+}
+
+export function createCustomization(projectId: number, body: CustomizationPayload): Promise<CustomizationView> {
+  return api.post<CustomizationView>(`/admin/projects/${projectId}/customizations`, body).then((r) => r.data);
+}
+
+export function updateCustomization(projectId: number, cid: number, body: CustomizationPayload): Promise<CustomizationView> {
+  return api.put<CustomizationView>(`/admin/projects/${projectId}/customizations/${cid}`, body).then((r) => r.data);
+}
+
+export function deleteCustomization(projectId: number, cid: number): Promise<void> {
+  return api.delete(`/admin/projects/${projectId}/customizations/${cid}`).then(() => undefined);
+}
+
+export function importCustomizations(projectId: number, rows: CustomizationImportRow[]): Promise<CustomizationImportOutcome> {
+  return api.post<CustomizationImportOutcome>(`/admin/projects/${projectId}/customizations/import`, { rows }).then((r) => r.data);
+}
+
+export function addCustomizationRevision(projectId: number, cid: number, revision: number): Promise<CustomizationView> {
+  return api.post<CustomizationView>(`/admin/projects/${projectId}/customizations/${cid}/revisions`, { revision }).then((r) => r.data);
+}
+
+export function removeCustomizationRevision(projectId: number, cid: number, revision: number): Promise<CustomizationView> {
+  return api.delete<CustomizationView>(`/admin/projects/${projectId}/customizations/${cid}/revisions/${revision}`).then((r) => r.data);
 }

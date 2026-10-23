@@ -1,6 +1,6 @@
 {
   "schema": "comet.selection.v2",
   "workflow": "classic",
-  "change": "fix-file-last-commit-outside-project-paths",
-  "branch": "tweak/20261022/fix-file-last-commit-outside-project-paths"
+  "change": "customization-ledger",
+  "branch": "feature/20261023/customization-ledger"
 }

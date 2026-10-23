@@ -1,0 +1,715 @@
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import type { DataSource } from 'typeorm';
+import { writeAudit } from '@kb/kb-core';
+import type { CustomizationStatus } from '@kb/shared';
+import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import type { SessionUser } from '../auth/sessions.guard';
+
+/** 文档关联条目：ref 是 http(s) 链接或 svn 路径（记录性展示，平台不读文档树内容） */
+export interface CustomizationDocLink {
+  ref: string;
+  note: string | null;
+}
+
+export interface CustomizationRevisionView {
+  id: number;
+  revision: number;
+  /** null = 该修订尚未同步进 commits（读取时 LEFT JOIN 不上）；前端渲染灰标不可点 */
+  commit: { author: string; date: string; message: string } | null;
+}
+
+export interface CustomizationView {
+  id: number;
+  customId: string;
+  models: string[];
+  customDate: string;
+  summary: string | null;
+  category: string | null;
+  customer: string | null;
+  status: CustomizationStatus;
+  releaseConfirmBy: string | null;
+  releasePublishBy: string | null;
+  releaseFirmware: string | null;
+  releaseDate: string | null;
+  docLinks: CustomizationDocLink[];
+  createdAt: string;
+  updatedAt: string;
+  revisions: CustomizationRevisionView[];
+}
+
+export interface ImportOutcome {
+  total: number;
+  /** 新建条目的展示键「号｜型号/型号｜日期」 */
+  inserted: string[];
+  skipped: Array<{ entry: string; reason: 'exists' | 'duplicate-in-file' }>;
+  failed: Array<{ line: number; customId: string | null; reason: string }>;
+  /** 条目已建但修订关联被跳过等（不阻塞、不回滚条目） */
+  warnings: Array<{ entry: string; reason: string }>;
+}
+
+/** 三元组三项的统一上限（DTO 形状闸同源） */
+const MAX_MODELS = 20;
+const MAX_REVISIONS_PER_ENTRY = 100;
+const MAX_DOC_LINKS = 50;
+
+/** 状态词映射：CSV 中文词与 enum 值都收；只在 service 一处，避免 web/api 两套字典漂移 */
+const STATUS_WORDS: Record<string, CustomizationStatus> = {
+  进行中: 'in_progress',
+  已发布: 'released',
+  已关闭: 'closed',
+  in_progress: 'in_progress',
+  released: 'released',
+  closed: 'closed',
+};
+
+interface EntryPayload {
+  customId: string;
+  models: string[];
+  customDate: string;
+  summary: string | null;
+  category: string | null;
+  customer: string | null;
+  status: CustomizationStatus;
+  releaseConfirmBy: string | null;
+  releasePublishBy: string | null;
+  releaseFirmware: string | null;
+  releaseDate: string | null;
+  docLinks: CustomizationDocLink[];
+}
+
+interface EntryDbRow {
+  id: number;
+  custom_id: string;
+  models: string[];
+  custom_date: string;
+  summary: string | null;
+  category: string | null;
+  customer: string | null;
+  status: CustomizationStatus;
+  release_confirm_by: string | null;
+  release_publish_by: string | null;
+  release_firmware: string | null;
+  release_date: string | null;
+  doc_links: CustomizationDocLink[];
+  created_at: Date;
+  updated_at: Date;
+}
+
+const SELECT_ENTRY = `SELECT c.id, c.custom_id, c.models, to_char(c.custom_date,'YYYY-MM-DD') AS custom_date,
+  c.summary, c.category, c.customer, c.status,
+  c.release_confirm_by, c.release_publish_by, c.release_firmware,
+  to_char(c.release_date,'YYYY-MM-DD') AS release_date,
+  c.doc_links, c.created_at, c.updated_at
+  FROM customizations c`;
+
+const SELECT_REVS = `SELECT r.id, r.customization_id, r.revision, cm.author AS commit_author,
+  cm.commit_date AS commit_date, cm.message AS commit_message
+  FROM customization_revisions r
+  LEFT JOIN commits cm ON cm.project_id = r.project_id AND cm.revision = r.revision`;
+
+function isUniqueViolation(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as { code?: string }).code === '23505';
+}
+
+function actorBrief(actor: SessionUser): { id: number; username: string; role: string } {
+  return { id: actor.id, username: actor.username, role: actor.role };
+}
+
+/** 三元组展示键：同号可多行，单靠号无法消歧 */
+function entryLabel(customId: string, models: string[], customDate: string): string {
+  return `${customId}｜${models.join('/')}｜${customDate}`;
+}
+
+function tripleKey(customId: string, models: string[], customDate: string): string {
+  return JSON.stringify([customId, models, customDate]);
+}
+
+/**
+ * 定制台账读写面（平台侧可写；扫描管线方案的平台渲染半边由此取代）。
+ *
+ * 语义要点（design 定稿，实现不得走样）：
+ * - 条目唯一键是三元组 (project_id, custom_id, models, custom_date)：同号允许多行；
+ *   models 一律归一（trim/去空/去重/排序）后落库与比较（PG 数组相等按元素与顺序）。
+ * - 导入「只新增跳过」是**整行跳过**：已存在条目连关联版本列也不追认，绝不 UPDATE。
+ * - 修订合法性只在写入时校验（不 FK commits）：单条添加未同步 → 400 拒绝（防死链与错号）；
+ *   导入时未同步 → 条目照建、该关联跳过进 warnings（建档主体价值优先）。
+ * - 已停用项目：所有写方法前置 409（同 sync.controller 的 assertEnabled 句式）；读不闸。
+ * - 原生 SQL UPDATE 不触发 @UpdateDateColumn：所有 UPDATE 显式 updated_at = now()。
+ * - DATE 列出口一律 to_char（node-pg 把 DATE 解析成本地零点 Date，直接回传有时区漂移）。
+ */
+@Injectable()
+export class CustomizationsService {
+  constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
+
+  async list(projectId: number): Promise<CustomizationView[]> {
+    await this.requireProject(projectId);
+    const entries = (await this.ds.query(`${SELECT_ENTRY} WHERE c.project_id=$1 ORDER BY c.id`, [projectId])) as EntryDbRow[];
+    const revs = (await this.ds.query(`${SELECT_REVS} WHERE r.project_id=$1 ORDER BY r.revision`, [projectId])) as Array<{
+      id: number; customization_id: number; revision: number;
+      commit_author: string | null; commit_date: Date | null; commit_message: string | null;
+    }>;
+    return this.groupViews(entries, revs);
+  }
+
+  async create(projectId: number, body: unknown, actor: SessionUser): Promise<CustomizationView> {
+    await this.assertWritable(projectId);
+    const p = this.parsePayload(body);
+    await this.assertTripleFree(projectId, p, null);
+    try {
+      await this.ds.transaction(async (mgr) => {
+        await this.insertEntry(mgr, projectId, p);
+        await writeAudit(mgr, projectId, 'customization', 'ok', {
+          action: 'create',
+          actor: actorBrief(actor),
+          customId: p.customId,
+          models: p.models,
+          customDate: p.customDate,
+        });
+      });
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException('相同定制号、型号、日期的条目已存在');
+      throw e;
+    }
+    const [view] = await this.loadViews(projectId, p);
+    return view;
+  }
+
+  async update(projectId: number, cid: number, body: unknown, actor: SessionUser): Promise<CustomizationView> {
+    await this.assertWritable(projectId);
+    const current = await this.requireEntry(projectId, cid);
+    const p = this.parsePayload(body);
+    const tripleChanged =
+      current.custom_id !== p.customId ||
+      current.custom_date !== p.customDate ||
+      JSON.stringify(current.models) !== JSON.stringify(p.models);
+    if (tripleChanged) await this.assertTripleFree(projectId, p, cid);
+
+    const changed = this.diffEntry(current, p);
+    try {
+      await this.ds.transaction(async (mgr) => {
+        await mgr.query(
+          `UPDATE customizations SET custom_id=$1, models=$2, custom_date=$3, summary=$4, category=$5,
+           customer=$6, status=$7, release_confirm_by=$8, release_publish_by=$9, release_firmware=$10,
+           release_date=$11, doc_links=$12, updated_at=now() WHERE id=$13 AND project_id=$14`,
+          [
+            p.customId, p.models, p.customDate, p.summary, p.category, p.customer, p.status,
+            p.releaseConfirmBy, p.releasePublishBy, p.releaseFirmware,
+            p.releaseDate ? p.releaseDate : null,
+            JSON.stringify(p.docLinks), cid, projectId,
+          ],
+        );
+        await writeAudit(mgr, projectId, 'customization', 'ok', {
+          action: 'update',
+          actor: actorBrief(actor),
+          customId: p.customId,
+          changed,
+        });
+      });
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException('相同定制号、型号、日期的条目已存在');
+      throw e;
+    }
+    const [view] = await this.loadViews(projectId, p);
+    return view;
+  }
+
+  async remove(projectId: number, cid: number, actor: SessionUser): Promise<void> {
+    await this.assertWritable(projectId);
+    const entry = await this.requireEntry(projectId, cid);
+    const revRows = (await this.ds.query(
+      `SELECT count(*)::int AS n FROM customization_revisions WHERE customization_id=$1`,
+      [cid],
+    )) as Array<{ n: number }>;
+    await this.ds.transaction(async (mgr) => {
+      await mgr.query(`DELETE FROM customizations WHERE id=$1 AND project_id=$2`, [cid, projectId]);
+      await writeAudit(mgr, projectId, 'customization', 'ok', {
+        action: 'delete',
+        actor: actorBrief(actor),
+        customId: entry.custom_id,
+        models: entry.models,
+        customDate: entry.custom_date,
+        revisions: revRows[0]?.n ?? 0,
+      });
+    });
+  }
+
+  async addRevision(projectId: number, cid: number, revision: number, actor: SessionUser): Promise<CustomizationView> {
+    await this.assertWritable(projectId);
+    const entry = await this.requireEntry(projectId, cid);
+    const hit = (await this.ds.query(`SELECT 1 FROM commits WHERE project_id=$1 AND revision=$2`, [
+      projectId,
+      revision,
+    ])) as unknown[];
+    if (!hit[0]) {
+      throw new BadRequestException(
+        `修订 r${revision} 尚未同步进知识库，无法关联；请确认修订号或稍等同步完成`,
+      );
+    }
+    const cnt = (await this.ds.query(
+      `SELECT count(*)::int AS n FROM customization_revisions WHERE customization_id=$1`,
+      [cid],
+    )) as Array<{ n: number }>;
+    if ((cnt[0]?.n ?? 0) >= MAX_REVISIONS_PER_ENTRY) {
+      throw new BadRequestException(`每个定制条目最多关联 ${MAX_REVISIONS_PER_ENTRY} 个修订`);
+    }
+    try {
+      await this.ds.transaction(async (mgr) => {
+        await mgr.query(
+          `INSERT INTO customization_revisions (customization_id, project_id, revision) VALUES ($1,$2,$3)`,
+          [cid, projectId, revision],
+        );
+        await writeAudit(mgr, projectId, 'customization', 'ok', {
+          action: 'revision-add',
+          actor: actorBrief(actor),
+          customId: entry.custom_id,
+          revision,
+        });
+      });
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException(`修订 r${revision} 已关联到本条目`);
+      throw e;
+    }
+    const [view] = await this.loadViewById(projectId, cid);
+    return view;
+  }
+
+  async removeRevision(projectId: number, cid: number, revision: number, actor: SessionUser): Promise<CustomizationView> {
+    await this.assertWritable(projectId);
+    const entry = await this.requireEntry(projectId, cid);
+    await this.ds.transaction(async (mgr) => {
+      const rows = (await mgr.query(
+        `DELETE FROM customization_revisions WHERE customization_id=$1 AND revision=$2 RETURNING id`,
+        [cid, revision],
+      )) as Array<{ id: number }>;
+      if (!rows[0]) throw new NotFoundException('修订关联不存在');
+      await writeAudit(mgr, projectId, 'customization', 'ok', {
+        action: 'revision-remove',
+        actor: actorBrief(actor),
+        customId: entry.custom_id,
+        revision,
+      });
+    });
+    const [view] = await this.loadViewById(projectId, cid);
+    return view;
+  }
+
+  /**
+   * CSV 行导入（只新增跳过）：逐行独立事务（行失败只回滚该行，不阻塞其余行）；
+   * 校验与归一全在本方法（web 只做解码/切分/表头映射，字段原样字符串传递）。
+   */
+  async importRows(projectId: number, rows: unknown[], actor: SessionUser): Promise<ImportOutcome> {
+    await this.assertWritable(projectId);
+    const result: ImportOutcome = { total: rows.length, inserted: [], skipped: [], failed: [], warnings: [] };
+    const seenInFile = new Set<string>();
+    const existing = await this.loadTripleKeys(projectId);
+
+    for (let idx = 0; idx < rows.length; idx++) {
+      const raw = rows[idx];
+      const line = typeof (raw as { line?: unknown })?.line === 'number' ? (raw as { line: number }).line : idx + 1;
+      try {
+        const p = this.parseImportRow(raw, `第 ${line} 行`);
+        const label = entryLabel(p.customId, p.models, p.customDate);
+        const key = tripleKey(p.customId, p.models, p.customDate);
+        if (seenInFile.has(key)) {
+          result.skipped.push({ entry: label, reason: 'duplicate-in-file' });
+          continue;
+        }
+        seenInFile.add(key);
+        if (existing.has(key)) {
+          result.skipped.push({ entry: label, reason: 'exists' });
+          continue;
+        }
+
+        // 修订同步校验：未同步的不是行失败——条目照建、该关联跳过进 warnings
+        let synced: number[] = [];
+        if (p.revisions.length > 0) {
+          const found = (await this.ds.query(
+            `SELECT revision FROM commits WHERE project_id=$1 AND revision = ANY($2)`,
+            [projectId, p.revisions],
+          )) as Array<{ revision: number }>;
+          synced = found.map((r) => r.revision);
+        }
+
+        await this.ds.transaction(async (mgr) => {
+          const rows2 = (await this.insertEntry(mgr, projectId, p)) as Array<{ id: number }>;
+          for (const rv of synced) {
+            await mgr.query(
+              `INSERT INTO customization_revisions (customization_id, project_id, revision) VALUES ($1,$2,$3)`,
+              [rows2[0].id, projectId, rv],
+            );
+          }
+        });
+        existing.add(key);
+        result.inserted.push(label);
+        for (const rv of p.revisions) {
+          if (!synced.includes(rv)) {
+            result.warnings.push({ entry: label, reason: `修订 r${rv} 尚未同步进知识库，未挂关联` });
+          }
+        }
+      } catch (e) {
+        if (e instanceof BadRequestException) {
+          result.failed.push({ line, customId: safeCustomId(raw), reason: e.message });
+          continue;
+        }
+        if (isUniqueViolation(e)) {
+          // 并发导入同三元组：unique 兜底，按已存在跳过报告
+          result.skipped.push({ entry: safeEntryLabel(raw), reason: 'exists' });
+          continue;
+        }
+        throw e;
+      }
+    }
+
+    await writeAudit(this.ds, projectId, 'customization', 'ok', {
+      action: 'import',
+      actor: actorBrief(actor),
+      total: result.total,
+      insertedCount: result.inserted.length,
+      skippedCount: result.skipped.length,
+      failedCount: result.failed.length,
+      // 有界性：failed 明细截前 50 条（计数仍准确），防 detail 无界膨胀
+      failed: result.failed.slice(0, 50).map((f) => ({ line: f.line, reason: f.reason })),
+    });
+    return result;
+  }
+
+  // ---------- 内部：查询与装配 ----------
+
+  private groupViews(
+    entries: EntryDbRow[],
+    revs: Array<{
+      id: number; customization_id: number; revision: number;
+      commit_author: string | null; commit_date: Date | null; commit_message: string | null;
+    }>,
+  ): CustomizationView[] {
+    const byEntry = new Map<number, CustomizationRevisionView[]>();
+    for (const r of revs) {
+      const list = byEntry.get(r.customization_id) ?? [];
+      list.push({
+        id: r.id,
+        revision: r.revision,
+        commit: r.commit_author !== null && r.commit_date !== null
+          ? {
+              author: r.commit_author,
+              date: new Date(r.commit_date).toISOString(),
+              message: r.commit_message ?? '',
+            }
+          : null,
+      });
+      byEntry.set(r.customization_id, list);
+    }
+    return entries.map((e) => ({
+      id: e.id,
+      customId: e.custom_id,
+      models: e.models ?? [],
+      customDate: e.custom_date,
+      summary: e.summary,
+      category: e.category,
+      customer: e.customer,
+      status: e.status,
+      releaseConfirmBy: e.release_confirm_by,
+      releasePublishBy: e.release_publish_by,
+      releaseFirmware: e.release_firmware,
+      releaseDate: e.release_date,
+      docLinks: e.doc_links ?? [],
+      createdAt: new Date(e.created_at).toISOString(),
+      updatedAt: new Date(e.updated_at).toISOString(),
+      revisions: byEntry.get(e.id) ?? [],
+    }));
+  }
+
+  private async loadViews(projectId: number, p: EntryPayload): Promise<CustomizationView[]> {
+    const entries = (await this.ds.query(
+      `${SELECT_ENTRY} WHERE c.project_id=$1 AND c.custom_id=$2 AND c.models=$3 AND c.custom_date=$4`,
+      [projectId, p.customId, p.models, p.customDate],
+    )) as EntryDbRow[];
+    if (!entries[0]) throw new NotFoundException('定制条目不存在');
+    const revs = (await this.ds.query(`${SELECT_REVS} WHERE r.project_id=$1 AND r.customization_id=$2 ORDER BY r.revision`, [
+      projectId,
+      entries[0].id,
+    ])) as Array<{
+      id: number; customization_id: number; revision: number;
+      commit_author: string | null; commit_date: Date | null; commit_message: string | null;
+    }>;
+    return this.groupViews(entries, revs);
+  }
+
+  private async loadViewById(projectId: number, cid: number): Promise<CustomizationView[]> {
+    const entries = (await this.ds.query(`${SELECT_ENTRY} WHERE c.project_id=$1 AND c.id=$2`, [
+      projectId,
+      cid,
+    ])) as EntryDbRow[];
+    if (!entries[0]) throw new NotFoundException('定制条目不存在');
+    const revs = (await this.ds.query(`${SELECT_REVS} WHERE r.project_id=$1 AND r.customization_id=$2 ORDER BY r.revision`, [
+      projectId,
+      cid,
+    ])) as Array<{
+      id: number; customization_id: number; revision: number;
+      commit_author: string | null; commit_date: Date | null; commit_message: string | null;
+    }>;
+    return this.groupViews(entries, revs);
+  }
+
+  private async loadTripleKeys(projectId: number): Promise<Set<string>> {
+    const rows = (await this.ds.query(
+      `SELECT custom_id, models, to_char(custom_date,'YYYY-MM-DD') AS custom_date FROM customizations WHERE project_id=$1`,
+      [projectId],
+    )) as EntryDbRow[];
+    return new Set(rows.map((r) => tripleKey(r.custom_id, r.models ?? [], r.custom_date)));
+  }
+
+  private async insertEntry(mgr: { query: DataSource['query'] }, projectId: number, p: EntryPayload): Promise<unknown> {
+    return mgr.query(
+      `INSERT INTO customizations (project_id, custom_id, models, custom_date, summary, category, customer,
+       status, release_confirm_by, release_publish_by, release_firmware, release_date, doc_links)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [
+        projectId, p.customId, p.models, p.customDate, p.summary, p.category, p.customer, p.status,
+        p.releaseConfirmBy, p.releasePublishBy, p.releaseFirmware, p.releaseDate, JSON.stringify(p.docLinks),
+      ],
+    );
+  }
+
+  private async requireProject(projectId: number): Promise<void> {
+    const rows = (await this.ds.query(`SELECT id FROM projects WHERE id=$1`, [projectId])) as Array<{ id: number }>;
+    if (!rows[0]) throw new NotFoundException('项目不存在');
+  }
+
+  /** 写路径专用：项目不存在 404；已停用 409（同 sync.controller assertEnabled 句式） */
+  private async assertWritable(projectId: number): Promise<void> {
+    const rows = (await this.ds.query(`SELECT id, disabled_at FROM projects WHERE id=$1`, [
+      projectId,
+    ])) as Array<{ id: number; disabled_at: Date | null }>;
+    if (!rows[0]) throw new NotFoundException('项目不存在');
+    if (rows[0].disabled_at) {
+      throw new ConflictException('项目已停用，无法维护定制台账；请先恢复');
+    }
+  }
+
+  private async requireEntry(projectId: number, cid: number): Promise<EntryDbRow> {
+    const rows = (await this.ds.query(`${SELECT_ENTRY} WHERE c.project_id=$1 AND c.id=$2`, [
+      projectId,
+      cid,
+    ])) as EntryDbRow[];
+    if (!rows[0]) throw new NotFoundException('定制条目不存在');
+    return rows[0];
+  }
+
+  private async assertTripleFree(projectId: number, p: EntryPayload, excludeId: number | null): Promise<void> {
+    const sql = `SELECT 1 FROM customizations WHERE project_id=$1 AND custom_id=$2 AND models=$3 AND custom_date=$4${
+      excludeId !== null ? ' AND id<>$5' : ''
+    }`;
+    const params = excludeId !== null ? [projectId, p.customId, p.models, p.customDate, excludeId] : [projectId, p.customId, p.models, p.customDate];
+    const rows = (await this.ds.query(sql, params)) as unknown[];
+    if (rows[0]) throw new ConflictException('相同定制号、型号、日期的条目已存在');
+  }
+
+  // ---------- 内部：解析与归一 ----------
+
+  private parsePayload(body: unknown): EntryPayload {
+    if (typeof body !== 'object' || body === null) throw new BadRequestException('定制条目必须是对象');
+    const r = body as Record<string, unknown>;
+    const at = '定制条目';
+    return {
+      customId: normalizeCustomId(r.customId, at),
+      models: normalizeModels(r.models, at),
+      customDate: normalizeDate(r.customDate, at, '定制日期'),
+      summary: normalizeText(r.summary, at, '摘要', 2000),
+      category: normalizeText(r.category, at, '类别', 64),
+      customer: normalizeText(r.customer, at, '客户名', 128),
+      status: normalizeStatus(r.status, at),
+      releaseConfirmBy: normalizeText(r.releaseConfirmBy, at, '研发确认人', 64),
+      releasePublishBy: normalizeText(r.releasePublishBy, at, '测试发布人', 64),
+      releaseFirmware: normalizeText(r.releaseFirmware, at, '固件版本', 128),
+      releaseDate: r.releaseDate === undefined || r.releaseDate === null || r.releaseDate === ''
+        ? null
+        : normalizeDate(r.releaseDate, at, '发布日期'),
+      docLinks: normalizeDocLinks(r.docLinks, at),
+    };
+  }
+
+  /** 导入行解析：web 传来的字段是原样字符串（空串=未填），归一与校验只在此处 */
+  private parseImportRow(raw: unknown, at: string): EntryPayload & { revisions: number[] } {
+    if (typeof raw !== 'object' || raw === null) throw new BadRequestException(`${at}：必须是对象`);
+    const r = raw as Record<string, unknown>;
+    // CSV 第 13 列「定制文档关联」：分号多值的路径/URL 字符串 → {ref, note:null}（词法校验共用）
+    const docRefsRaw = r.docLinks === undefined || r.docLinks === null ? [] : r.docLinks;
+    if (!Array.isArray(docRefsRaw)) throw new BadRequestException(`${at}：文档关联必须是数组`);
+    if (docRefsRaw.length > MAX_DOC_LINKS) throw new BadRequestException(`${at}：文档关联最多 ${MAX_DOC_LINKS} 条`);
+    const importDocLinks = docRefsRaw.map((ref) => ({
+      ref: normalizeDocRef(typeof ref === 'string' ? ref : '', at),
+      note: null,
+    }));
+    const revisionsRaw = r.revisions === undefined || r.revisions === null ? [] : r.revisions;
+    if (!Array.isArray(revisionsRaw)) throw new BadRequestException(`${at}：关联版本必须是数组`);
+    const revisions: number[] = [];
+    for (const tok of revisionsRaw) {
+      if (typeof tok !== 'string') throw new BadRequestException(`${at}：关联版本每项必须是字符串`);
+      const n = parseRevisionToken(tok);
+      if (n === null) throw new BadRequestException(`${at}：关联版本含非法修订号「${tok}」（应为正整数，可带 r 前缀）`);
+      revisions.push(n);
+    }
+    const uniqRevs = [...new Set(revisions)];
+    if (uniqRevs.length > MAX_REVISIONS_PER_ENTRY) {
+      throw new BadRequestException(`${at}：关联版本最多 ${MAX_REVISIONS_PER_ENTRY} 个`);
+    }
+    return {
+      customId: normalizeCustomId(r.customId, at),
+      models: normalizeModels(r.models, at),
+      customDate: normalizeDate(r.customDate, at, '定制日期'),
+      summary: normalizeText(r.summary, at, '摘要', 2000),
+      category: normalizeText(r.category, at, '类别', 64),
+      customer: normalizeText(r.customer, at, '客户名', 128),
+      status: normalizeStatus(r.status, at),
+      releaseConfirmBy: normalizeText(r.releaseConfirmBy, at, '研发确认人', 64),
+      releasePublishBy: normalizeText(r.releasePublishBy, at, '测试发布人', 64),
+      releaseFirmware: normalizeText(r.releaseFirmware, at, '固件版本', 128),
+      releaseDate: r.releaseDate === undefined || r.releaseDate === null || r.releaseDate === ''
+        ? null
+        : normalizeDate(r.releaseDate, at, '发布日期'),
+      docLinks: importDocLinks,
+      revisions: uniqRevs,
+    };
+  }
+
+  /** 审计用行级 diff：仅变化字段进 changed（from/to 均字符串化） */
+  private diffEntry(current: EntryDbRow, p: EntryPayload): Array<{ field: string; from: string; to: string }> {
+    const pairs: Array<[string, string, string]> = [
+      ['customId', current.custom_id, p.customId],
+      ['models', (current.models ?? []).join(' / '), p.models.join(' / ')],
+      ['customDate', current.custom_date, p.customDate],
+      ['summary', current.summary ?? '', p.summary ?? ''],
+      ['category', current.category ?? '', p.category ?? ''],
+      ['customer', current.customer ?? '', p.customer ?? ''],
+      ['status', current.status, p.status],
+      ['releaseConfirmBy', current.release_confirm_by ?? '', p.releaseConfirmBy ?? ''],
+      ['releasePublishBy', current.release_publish_by ?? '', p.releasePublishBy ?? ''],
+      ['releaseFirmware', current.release_firmware ?? '', p.releaseFirmware ?? ''],
+      ['releaseDate', current.release_date ?? '', p.releaseDate ?? ''],
+      ['docLinks', JSON.stringify(current.doc_links ?? []), JSON.stringify(p.docLinks)],
+    ];
+    return pairs.filter(([, from, to]) => from !== to).map(([field, from, to]) => ({ field, from, to }));
+  }
+}
+
+// ---------- 模块级纯函数：归一（service 私有用，导出仅为单测方便时再提） ----------
+
+function normalizeCustomId(raw: unknown, at: string): string {
+  if (typeof raw !== 'string') throw new BadRequestException(`${at}：定制号必须是字符串`);
+  const v = raw.trim();
+  if (!v) throw new BadRequestException(`${at}：定制号不能为空`);
+  if (v.length > 64) throw new BadRequestException(`${at}：定制号长度不能超过 64 字符`);
+  return v;
+}
+
+function normalizeModels(raw: unknown, at: string): string[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new BadRequestException(`${at}：型号不能为空（至少 1 项）`);
+  if (raw.length > MAX_MODELS) throw new BadRequestException(`${at}：型号最多 ${MAX_MODELS} 项`);
+  const cleaned: string[] = [];
+  for (const m of raw) {
+    if (typeof m !== 'string') throw new BadRequestException(`${at}：型号每项必须是字符串`);
+    const v = m.trim();
+    if (!v) continue;
+    if (v.length > 64) throw new BadRequestException(`${at}：型号每项长度不能超过 64 字符`);
+    cleaned.push(v);
+  }
+  const uniq = [...new Set(cleaned)].sort();
+  if (uniq.length === 0) throw new BadRequestException(`${at}：型号不能为空（至少 1 项）`);
+  return uniq;
+}
+
+/** 日期归一：YYYY-MM-DD 与 YYYY/M/D（Excel 直接输日期的常见产物）都收，其余拒绝 */
+function normalizeDate(raw: unknown, at: string, label: string): string {
+  if (typeof raw !== 'string') throw new BadRequestException(`${at}：${label}必须是字符串`);
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(raw.trim());
+  if (!m) throw new BadRequestException(`${at}：${label}格式应为 YYYY-MM-DD`);
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+    throw new BadRequestException(`${at}：${label}不是有效日期`);
+  }
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function normalizeStatus(raw: unknown, at: string): CustomizationStatus {
+  if (raw === undefined || raw === null || raw === '') return 'in_progress';
+  if (typeof raw !== 'string') throw new BadRequestException(`${at}：状态必须是字符串`);
+  // hasOwn 守卫：'__proto__'/'toString' 等键会命中原型链上的 truthy 值，被当状态返回后
+  // 撞 DB CHECK 变 500（导入路径还会打破行级事务与审计红线）——必须挡在归一层
+  const key = raw.trim();
+  const hit = Object.hasOwn(STATUS_WORDS, key) ? STATUS_WORDS[key] : undefined;
+  if (!hit) throw new BadRequestException(`${at}：状态只能是 进行中 / 已发布 / 已关闭`);
+  return hit;
+}
+
+function normalizeText(raw: unknown, at: string, label: string, max: number): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') throw new BadRequestException(`${at}：${label}必须是字符串`);
+  const v = raw.trim();
+  if (!v) return null;
+  if (v.length > max) throw new BadRequestException(`${at}：${label}长度不能超过 ${max} 字符`);
+  return v;
+}
+
+function normalizeDocLinks(raw: unknown, at: string): CustomizationDocLink[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new BadRequestException(`${at}：文档关联必须是数组`);
+  if (raw.length > MAX_DOC_LINKS) throw new BadRequestException(`${at}：文档关联最多 ${MAX_DOC_LINKS} 条`);
+  const out: CustomizationDocLink[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) throw new BadRequestException(`${at}：文档关联每条必须是对象`);
+    const r = item as Record<string, unknown>;
+    const ref = normalizeDocRef(typeof r.ref === 'string' ? r.ref : '', at);
+    const note = normalizeText(r.note, at, '文档关联备注', 200);
+    out.push({ ref, note });
+  }
+  return out;
+}
+
+/** 单个 ref 词法校验（表单与 CSV 导入共用）：
+ *  - http(s) URL：外链形态，原样保留；
+ *  - 其余一律视为**项目相对路径**（工作副本内，如 doc/定制/FF.../需求.doc）：
+ *    拒绝前导 /（绝对 svn 路径/根锚定）、.. 段（穿越）、空段（//）、反斜杠——
+ *    存在性不校验（目录树是同步快照，未同步会误拒；/browse 页自有不存在态）。 */
+function normalizeDocRef(raw: string, at: string): string {
+  const ref = raw.trim();
+  if (!ref) throw new BadRequestException(`${at}：文档关联的路径或链接不能为空`);
+  if (ref.length > 512) throw new BadRequestException(`${at}：文档关联的路径或链接长度不能超过 512 字符`);
+  if (/^https?:\/\//i.test(ref)) return ref;
+  if (ref.startsWith('/')) {
+    throw new BadRequestException(`${at}：文档关联请填项目相对路径（如 doc/定制/…/需求.doc），不要以 / 开头`);
+  }
+  if (ref.includes('\\')) {
+    throw new BadRequestException(`${at}：文档关联路径请使用 / 分隔`);
+  }
+  const segs = ref.split('/');
+  if (segs.some((seg) => seg === '' || seg === '.' || seg === '..')) {
+    throw new BadRequestException(`${at}：文档关联路径非法（不得含 .. 空段）`);
+  }
+  return ref;
+}
+
+/** 修订号解析：剥 r/R 前缀后的严格正整数；非法返回 null */
+function parseRevisionToken(tok: string): number | null {
+  const v = tok.trim().replace(/^[rR]/, '');
+  if (!/^\d+$/.test(v)) return null;
+  const n = Number(v);
+  return n > 0 ? n : null;
+}
+
+function safeCustomId(raw: unknown): string | null {
+  const v = (raw as { customId?: unknown } | null)?.customId;
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, 64) : null;
+}
+
+function safeEntryLabel(raw: unknown): string {
+  const r = raw as { customId?: unknown; models?: unknown; customDate?: unknown } | null;
+  const customId = typeof r?.customId === 'string' ? r.customId.trim() : '?';
+  const models = Array.isArray(r?.models)
+    ? (r!.models as unknown[]).filter((m): m is string => typeof m === 'string' && m.trim() !== '').map((m) => m.trim()).join('/')
+    : '?';
+  const customDate = typeof r?.customDate === 'string' ? r.customDate.trim() : '?';
+  return `${customId}｜${models}｜${customDate}`;
+}

@@ -80,6 +80,14 @@
           </el-descriptions>
           <el-alert v-if="p.errorMsg" type="error" :title="p.errorMsg" class="gap" :closable="false" />
         </div>
+        <!-- 定制台账入口：所有能读到本项目的用户都可见（读不闸停用；写权限在台账页内收口） -->
+        <div class="kb-card gap ledger-entry">
+          <h3 class="side-title">定制台账</h3>
+          <div class="ledger-entry-row">
+            <span class="loc">定制条目 · 代码关联修订</span>
+            <el-button size="small" @click="openLedger">打开台账</el-button>
+          </div>
+        </div>
         <!-- 管理卡（canManage 门控）：同步/重建索引 + AI 初审 + 可访问用户 + 评审人设置 -->
         <div v-if="canManage" class="kb-card gap">
           <!-- project-disable：维护状态（**仅 admin**）。项目管理员不得停用（后端 INFRA_FIELDS 403） -->
@@ -325,6 +333,11 @@ function openFile(name: string): void {
 /** 点击提交信息跳整修订 diff，不附加 path 过滤（与浏览页 openCommit 同口径） */
 function openCommit(revision: number): void {
   void router.push({ path: `/diff/${p.value!.productSlug}/${p.value!.slug}`, query: { rev: revision } });
+}
+
+/** 定制台账：项目维度的可写台账（条目 CRUD + CSV 导入 + 修订关联） */
+function openLedger(): void {
+  void router.push(`/projects/${p.value!.id}/customizations`);
 }
 
 /** 文件树导航卡：折叠项集合（element-plus 非 accordion 模式下 v-model 是数组） */
@@ -663,6 +676,9 @@ onUnmounted(() => clearInterval(timer));
 .repo-main { flex: 1; min-width: 0; }
 .repo-side { width: 340px; flex: none; }
 .side-title { margin: 0 0 8px; font-size: 14px; }
+.ledger-entry-row { display: flex; align-items: center; gap: 8px; }
+.ledger-entry-row .loc { color: var(--kb-text-tertiary); font-size: 12px; flex: 1 1 0; }
+.ledger-entry-row .el-button { flex: none; }
 /* 左列仓库卡去内边距：latest 行与文件树拼块贴边成整卡（溢出裁出圆角） */
 .kb-card.repo-card { padding: 0; overflow: hidden; }
 /* 分区间距（原内联 margin-top:12px 迁移） */

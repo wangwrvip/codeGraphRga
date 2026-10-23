@@ -1,5 +1,7 @@
 import { CommitDiffEntity } from './commit-diff.entity';
 import { CommitEntity } from './commit.entity';
+import { CustomizationEntity } from './customization.entity';
+import { CustomizationRevisionEntity } from './customization-revision.entity';
 import { NotificationChannelEntity } from './notification-channel.entity';
 import { NotificationEntity } from './notification.entity';
 import { PersonalAccessTokenEntity } from './personal-access-token.entity';
@@ -23,6 +25,8 @@ import { UserEntity } from './user.entity';
 export const entities = [
   UserEntity,
   CommitDiffEntity,
+  CustomizationEntity,
+  CustomizationRevisionEntity,
   ProductEntity,
   ProjectEntity,
   SyncEventEntity,
@@ -46,6 +50,8 @@ export const entities = [
 export {
   CommitDiffEntity,
   CommitEntity,
+  CustomizationEntity,
+  CustomizationRevisionEntity,
   NotificationChannelEntity,
   NotificationEntity,
   PersonalAccessTokenEntity,

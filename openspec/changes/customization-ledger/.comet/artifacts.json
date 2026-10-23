@@ -1,0 +1,9 @@
+{
+  "openspec_proposal": "openspec/changes/customization-ledger/proposal.md",
+  "openspec_design": "openspec/changes/customization-ledger/design.md",
+  "openspec_tasks": "openspec/changes/customization-ledger/tasks.md",
+  "openspec_delta_spec": "openspec/changes/customization-ledger/specs/customization-ledger/spec.md",
+  "build_tasks_complete": "openspec/changes/customization-ledger/tasks.md",
+  "handoff_context": "openspec/changes/customization-ledger/.comet/handoff/design-context.json",
+  "handoff_markdown": "openspec/changes/customization-ledger/.comet/handoff/design-context.md"
+}

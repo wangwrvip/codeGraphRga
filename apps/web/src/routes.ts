@@ -8,6 +8,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/products', component: () => import('./views/ProductManageView.vue'), meta: { admin: true } },
   { path: '/users', component: () => import('./views/UserManageView.vue'), meta: { admin: true } },
   { path: '/projects/:id', component: () => import('./views/ProjectDetailView.vue') },
+  // 定制台账（平台侧可写）：静态段 customizations 使其不受 /browse 通配影响（scorer 静态段优先，
+  // 与 /diff 同理）；菜单归一由 nav.ts 的 ['/projects','/'] 前缀天然覆盖「项目」项，零额外登记。
+  { path: '/projects/:id/customizations', component: () => import('./views/CustomizationLedgerView.vue') },
   { path: '/search', component: () => import('./views/SearchView.vue') },
   // 评审页（T15）。放在这里是为了与其它具名页聚在一起——**不是**因为「必须排在 /browse 之前」：
   // 实测（vue-router 4.6.4）把这两条挪到 `/browse/:productSlug/:projectSlug/:path(.*)?` **之后**，

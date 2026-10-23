@@ -176,4 +176,12 @@ describe('个人设置页路由匹配', () => {
     expect(r.params.productSlug).toBeUndefined();
     expect(r.params.projectSlug).toBeUndefined();
   });
+  it('/projects/:id/customizations 命中 CustomizationLedgerView 且不被 /browse 通配解释', () => {
+    const r = router.resolve('/projects/5/customizations');
+    expect(r.matched).toHaveLength(1);
+    expect(r.matched[0].path).toBe('/projects/:id/customizations');
+    expect(r.params).toMatchObject({ id: '5' });
+    expect(String(r.matched[0].components?.default)).toContain('CustomizationLedgerView');
+  });
 });
+

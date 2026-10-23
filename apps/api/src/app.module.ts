@@ -23,6 +23,7 @@ import { ReviewsModule } from './reviews/reviews.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TokensModule } from './tokens/tokens.module';
 import { UsersModule } from './users/users.module';
+import { CustomizationsModule } from './customizations/customizations.module';
 
 @Injectable()
 export class BootstrapLifeCycle implements OnApplicationBootstrap {
@@ -38,7 +39,7 @@ export class BootstrapLifeCycle implements OnApplicationBootstrap {
 }
 
 @Module({
-  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule, HooksModule, ImpactModule, NotificationsModule, QaModule, SubscriptionsModule, ReviewsModule, TokensModule, UsersModule],
+  imports: [DbModule, AuthModule, ProductsModule, ProjectsModule, SyncModule, SearchModule, BrowseModule, HistoryModule, HooksModule, ImpactModule, NotificationsModule, QaModule, SubscriptionsModule, ReviewsModule, TokensModule, UsersModule, CustomizationsModule],
   providers: [
     BootstrapLifeCycle,
     { provide: APP_GUARD, useClass: SessionsGuard },   // 未登录/停用/删号 401（必须先于 RolesGuard：见下）

@@ -39,6 +39,17 @@
           <template #default="{ row }">{{ new Date(row.date).toLocaleString() }}</template>
         </el-table-column>
         <el-table-column prop="message" label="说明" show-overflow-tooltip />
+        <el-table-column label="定制" width="150">
+          <template #default="{ row }">
+            <template v-if="row.customizations?.length">
+              <!-- customization-ledger 扩展：该修订关联到的定制（可多个）；点按跳台账定位条目 -->
+              <el-tag v-for="c in row.customizations" :key="c.id" size="small" class="cust-tag"
+                :title="`${c.customId}｜${c.models.join('/')}｜${c.customDate}`"
+                @click.stop="gotoCustomization(c.id)">{{ c.customId }}</el-tag>
+            </template>
+            <span v-else class="cust-none">—</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="changedCount" label="改动文件数" width="110" />
         <el-table-column label="操作" width="180">
           <template #default="{ row }">
@@ -120,6 +131,12 @@ watch(() => route.fullPath, async () => {
 
 function stopPolling(): void {
   if (timer) { clearInterval(timer); timer = null; }
+}
+
+/** 点「定制」标签：跳台账页并 ?focus 定位该条目（customization-ledger 扩展） */
+function gotoCustomization(id: number): void {
+  if (!project.value) return;
+  void router.push(`/projects/${project.value.id}/customizations?focus=${id}`);
 }
 
 async function load(): Promise<void> {
@@ -213,4 +230,6 @@ function markReviewed(rev: number, reviewId: number): void {
 .loc { color: var(--kb-text-tertiary); font-size: 12px; }
 .back { color: var(--kb-link); text-decoration: none; font-size: 13px; }
 .review-link { color: var(--kb-success-text); font-size: 12px; margin-left: 8px; }
+.cust-tag { margin: 1px 4px 1px 0; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.cust-none { color: var(--kb-text-tertiary); }
 </style>

@@ -1,0 +1,16 @@
+{
+  "change": "customization-ledger",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "task_hash_policy": "task-content-v1",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "7423e1c14f9ee21ccc850b68f704965dd521235fa6dd18265f1e2ce766962c5b",
+  "files": [
+    { "path": "openspec/changes/customization-ledger/proposal.md", "sha256": "88af08594940dc61a8171827abdcb7b07873f8cfe2f212647ea36284c70a71ee" },
+    { "path": "openspec/changes/customization-ledger/design.md", "sha256": "a0ea528a613224260def31e6f6258ca0c9618051550032dcdb110bc362efb5e2" },
+    { "path": "openspec/changes/customization-ledger/tasks.md", "sha256": "524dec2a2385162070a05b3db6e7c85c9aefb84ac4a5e8aee89fef8d62f7c2cb" },
+    { "path": "openspec/changes/customization-ledger/.openspec.yaml", "sha256": "54c2a6955b514abf783374521da3b6364c1d6b221970ad9faa7124a7e1124528" },
+    { "path": "openspec/changes/customization-ledger/specs/customization-ledger/spec.md", "sha256": "7a4e7143afcae097229586e8ad6c1049fe221b03776ff50ba6b623548435a46b" }
+  ]
+}
