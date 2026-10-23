@@ -2,6 +2,8 @@
 comet_change: customization-ledger
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-10-23-customization-ledger
+status: final
 ---
 
 # 定制台账（平台侧可写）技术设计

@@ -2,6 +2,7 @@
 change: customization-ledger
 design-doc: docs/superpowers/specs/2026-10-23-customization-ledger-design.md
 base-ref: 77004afa92d7faeb26b78636cd2b58a9af9d4d82
+archived-with: 2026-10-23-customization-ledger
 ---
 
 # 定制台账（平台侧可写）实施计划（补挂记录）
