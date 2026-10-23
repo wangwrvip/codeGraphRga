@@ -82,7 +82,10 @@ function fmtDate(iso: string): string {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 45%) 150px;
   align-items: center; gap: 12px; padding: 6px 10px; min-width: 0;
 }
-.dt-head { border-bottom: 1px solid var(--kb-border); color: var(--kb-text-tertiary); font-size: 12px; }
+/* 表头吸顶：目录列表在 .dir-box / 浏览页滚动容器内滚动时，三列表头保持在顶部。
+   底色必须不透明（卡片白），否则滚动中的行会从表头下面透出来。 */
+.dt-head { position: sticky; top: 0; z-index: 1; background: var(--kb-bg-card);
+  border-bottom: 1px solid var(--kb-border); color: var(--kb-text-tertiary); font-size: 12px; }
 .dt-list { list-style: none; margin: 0; padding: 0; }
 .dt-row { border-radius: var(--kb-radius-sm); font-size: 14px; }
 .dt-row:hover { background: var(--kb-bg-subtle); }

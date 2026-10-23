@@ -656,6 +656,14 @@ describe('项目详情页平铺目录与文件树导航', () => {
     expect(detailSrc).toMatch(/const currentPath = computed\(\(\) => normalizeProjectPath\(String\(route\.query\.path \?\? ''\)\)\)/);
   });
 
+  it('目录列表限高 80vh 并在框内滚动（条目多时不把整页撑出屏幕）', () => {
+    const dirBox = detailSrc.match(/\.dir-box \{[^}]*\}/)?.[0] ?? '';
+    expect(dirBox).toMatch(/max-height:\s*80vh/);
+    expect(dirBox).toMatch(/overflow-y:\s*auto/);
+    // 顶部不留内边距：否则吸顶表头上方会露出滚过去的行（crumbs 与表头之间「缝隙透行」）
+    expect(dirBox).toMatch(/padding:\s*0\s+8px\s+8px/);
+  });
+
   it('面包屑首段项目名回根目录，后续段逐级可点', () => {
     expect(detailSrc).toMatch(/class="crumbs"/);
     expect(detailSrc).toMatch(/gotoCrumb\(''\)/);

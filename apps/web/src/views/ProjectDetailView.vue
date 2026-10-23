@@ -702,9 +702,14 @@ onUnmounted(() => clearInterval(timer));
 .crumb { color: var(--kb-link); text-decoration: none; cursor: pointer; }
 .crumb:hover { text-decoration: underline; }
 .crumb-sep { color: var(--kb-text-tertiary); }
-/* 目录列表区：贴底圆角（与上方两块拼成整卡）；不加限高/内滚（滚动只在树的 .tree-scroll） */
+/* 目录列表区：贴底圆角（与上方两块拼成整卡）；限高 80vh 并内滚——
+   条目多时目录列表自己在框内滚动，不把整页撑出屏幕（与浏览页 .pane 的 80vh 同口径）。
+   **顶部不留内边距**：滚动容器有顶部 padding 时，吸顶表头只能贴到 padding 内沿，
+   上方那条 padding 会露出从下面滚过去的行（crumbs 与表头之间「缝隙透行」）。 */
 .dir-box { border-left: 1px solid var(--kb-border); border-right: 1px solid var(--kb-border);
-  border-bottom: 1px solid var(--kb-border); border-radius: 0 0 var(--kb-radius-lg) var(--kb-radius-lg); padding: 8px; }
+  border-bottom: 1px solid var(--kb-border); border-radius: 0 0 var(--kb-radius-lg) var(--kb-radius-lg);
+  padding: 0 8px 8px;
+  max-height: 80vh; overflow-y: auto; overscroll-behavior: contain; }
 /* 右栏文件树导航卡：独立成卡（完整圆角），只负责边框/内边距/圆角；
    max-height/overflow 全交给组件内 .tree-scroll，避免嵌套滚动 */
 .tree-nav { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-lg); padding: 8px; }

@@ -46,6 +46,13 @@ describe('DirectoryTable 纯展示契约', () => {
     expect(src).toMatch(/@media \(max-width: 640px\)[\s\S]*?grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/);
   });
 
+  it('表头在滚动容器内吸顶（sticky + 不透明底色，滚动行不从下面透出）', () => {
+    const head = src.match(/\.dt-head \{[^}]*\}/)?.[0] ?? '';
+    expect(head).toMatch(/position:\s*sticky/);
+    expect(head).toMatch(/top:\s*0/);
+    expect(head).toMatch(/background:\s*var\(--kb-bg-card\)/);
+  });
+
   it('时间列左对齐（与「最后提交」列统一左缘）', () => {
     expect(src).toMatch(/\.dt-time \{ text-align: left;/);
     expect(src).not.toMatch(/\.dt-time \{[^}]*text-align:\s*right/);
