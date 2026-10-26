@@ -2,6 +2,7 @@
 change: customization-entry
 design-doc: docs/superpowers/specs/2026-10-26-customization-entry-design.md
 base-ref: 94972ada45f6263efb0c601a540d22e7ed143f84
+archived-with: 2026-10-26-customization-entry
 ---
 
 # 定制录入员（customization-entry）实施计划

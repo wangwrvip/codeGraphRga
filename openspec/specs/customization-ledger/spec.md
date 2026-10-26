@@ -6,7 +6,7 @@ TBD - created by archiving change customization-ledger. Update Purpose after arc
 ## Requirements
 
 ### Requirement: 定制条目数据模型与三元组唯一性
-条目 SHALL 以三元组（定制号 + 型号集合 + 定制日期）在项目内唯一；同一定制号 MUST 允许多行（型号或日期不同即独立条目）。型号集合 MUST 由服务端统一 trim/去空/去重/排序后落库与比较。定制号、型号（≥1 项）、定制日期三项 MUST 必填；号只做非空与长度（≤64 字符）宽松校验（史前定制可为目录名）。
+条目 SHALL 以三元组（定制号 + 型号集合 + 定制日期）在项目内唯一；同一定制号 MUST 允许多行（型号或日期不同即独立条目）。型号集合 MUST 由服务端统一 trim/去空/去重/排序后落库与比较。定制号、型号（≥1 项）、定制日期三项 MUST 必填；号只做非空与长度（≤64 字符）宽松校验（史前定制可为目录名）。条目 SHALL 新增 `created_by`（可空引用 users；存量行 NULL=项目侧维护、仅项目侧可编辑；全局面创建时写当前用户，构成录入员的唯一可见与可编辑边界）。
 
 #### Scenario: 归一后落库
 - **WHEN** 新建条目提交型号 `[" V9 ","V8","V9"]` 与日期 `2024/3/9`
@@ -19,6 +19,10 @@ TBD - created by archiving change customization-ledger. Update Purpose after arc
 #### Scenario: 同号多行
 - **WHEN** 以同一定制号、不同型号再次创建
 - **THEN** 创建成功，台账中同号各成一行
+
+#### Scenario: 归属写入
+- **WHEN** 全局面（/customizations）创建条目
+- **THEN** created_by=当前用户；项目侧（/admin/projects/...）创建的条目 created_by 保持 NULL
 
 ### Requirement: 权限、停用闸与审计
 读写面 MUST 与评审人设置同口径：平台管理员与名单内项目管理员可写，名单外 404 同形「项目不存在」，未登录 401。已停用项目全部写接口 MUST 返回 409，读接口不闸。全部写操作 MUST 写审计 `sync_events.kind='customization'`，detail 白名单含 actor 三件套，绝不落敏感材料。

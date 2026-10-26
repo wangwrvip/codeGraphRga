@@ -2,5 +2,5 @@
   "schema": "comet.selection.v2",
   "workflow": "classic",
   "change": "customization-entry",
-  "branch": "feature/20261023/customization-ledger"
+  "branch": "feature/20261026/customization-entry"
 }
