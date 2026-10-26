@@ -17,8 +17,9 @@ import { ProjectDisable1760000000013 } from './migrations/1760000000013-ProjectD
 import { ProjectIndexDirty1760000000014 } from './migrations/1760000000014-ProjectIndexDirty';
 import { FileLastCommits1760000000015 } from './migrations/1760000000015-FileLastCommits';
 import { CustomizationLedger1760000000016 } from './migrations/1760000000016-CustomizationLedger';
+import { CustomizationEntry1760000000017 } from './migrations/1760000000017-CustomizationEntry';
 
-export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001, CommitNotifyReview1760000000002, AiQaMcp1760000000003, SvnMtlsCred1760000000004, ReviewFiles1760000000005, CommitDiffs1760000000006, CommitDiffPath1760000000007, UserAdmin1760000000008, ProjectUserAccess1760000000009, ReviewerConsensus1760000000010, AiReviewBatch1760000000012, ProjectDisable1760000000013, ProjectIndexDirty1760000000014, FileLastCommits1760000000015, CustomizationLedger1760000000016];
+export const migrations = [InitFoundation1760000000000, ProjectsSlugComposite1760000000001, CommitNotifyReview1760000000002, AiQaMcp1760000000003, SvnMtlsCred1760000000004, ReviewFiles1760000000005, CommitDiffs1760000000006, CommitDiffPath1760000000007, UserAdmin1760000000008, ProjectUserAccess1760000000009, ReviewerConsensus1760000000010, AiReviewBatch1760000000012, ProjectDisable1760000000013, ProjectIndexDirty1760000000014, FileLastCommits1760000000015, CustomizationLedger1760000000016, CustomizationEntry1760000000017];
 
 export function createDataSource(
   pg: PlatformConfig['pg'],

@@ -46,6 +46,9 @@ export class ProjectEntity {
   // —— project-disable：停用时刻（NULL = 启用中）。与 status 正交：status 归同步管道独占写，
   //     本列只表达「不再维护」。用时间戳而非布尔列 —— 同时给出「是否停用」（非空判定）与「何时停用」。
   @Column({ name: 'disabled_at', type: 'timestamptz', nullable: true }) disabledAt!: Date | null;
+  // —— customization-entry：登记的设备型号清单；空数组=未登记（该项目型号不出现在录入页下拉）。
+  //     登记入口只有「型号配置」页（/customization-models，admin-only），项目详情卡不放型号段。
+  @Column({ type: 'text', array: true, default: '{}' }) models!: string[];
   // Webhook 令牌密文三元组（AES-256-GCM base64），掩码列供回显
   @Column({ name: 'hook_token_enc', type: 'text', nullable: true }) hookTokenEnc!: string | null;
   @Column({ name: 'hook_token_iv', type: 'varchar', length: 24, nullable: true }) hookTokenIv!: string | null;
