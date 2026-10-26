@@ -19,6 +19,7 @@ import { toProjectView } from './projects.view';
 import { sameIdSet, syncReviewerSubscriptionsSafe } from './reviewer-subscriptions';
 import { clampWatchIntervalSec, type CreateProjectDto, type SvnCredentialsDto, type UpdateProjectDto } from './dto';
 import type { SessionUser } from '../auth/sessions.guard';
+import { normalizeModels } from '../customizations/customizations.service';
 
 /** update 路径读回的既有凭据存储（含旧存储形态的独立证书三元组） */
 interface ExistingCredRow {
@@ -41,7 +42,7 @@ interface PreparedCred {
  * **向前兼容规则**：未来 PATCH 新增管理字段默认进本清单，显式委托才移出——
  * 防止新字段自动向项目管理员开放。
  */
-export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken', 'disabled', 'disabledReason'] as const;
+export const INFRA_FIELDS = ['name', 'svnUrl', 'credentials', 'hookToken', 'disabled', 'disabledReason', 'models'] as const;
 
 @Injectable()
 export class ProjectsService {
@@ -233,6 +234,11 @@ export class ProjectsService {
     const push = (v: unknown, col: string) => { params.push(v); sets.push(`${col}=$${params.length}`); };
 
     if (dto.name !== undefined) push(dto.name, 'name');
+    // —— customization-entry：设备型号登记（admin-only；INFRA_FIELDS 前置闸已拦非 admin）——
+    // 空数组 = 清空登记（回到「未登记」，型号不再出现在录入页下拉）；非空走台账同款归一（≤50 项）
+    if (dto.models !== undefined) {
+      push(dto.models.length === 0 ? [] : normalizeModels(dto.models, '项目型号', 50), 'models');
+    }
     if (dto.svnUrl !== undefined) push(dto.svnUrl, 'svn_url');
 
     let cred: PreparedCred | null = null;
@@ -355,6 +361,7 @@ export class ProjectsService {
       // —— 项目级配置（T22） ——
       watchIntervalSec: r.watch_interval_sec ?? null,
       disabledAt: (r.disabled_at ?? null) as Date | null,   // snake→camel 手工映射：漏了这行 p.disabledAt 恒为 undefined
+      models: (r.models ?? []) as string[],   // customization-entry：登记的设备型号（空数组=未登记）
       quietHours: (r.quiet_hours ?? null) as ProjectEntity['quietHours'],
       autoReview: r.auto_review,
       defaultReviewerIds: (r.default_reviewer_ids ?? null) as number[] | null,

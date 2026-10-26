@@ -33,5 +33,6 @@ export function toProjectView(p: ProjectEntity, productSlug: string, productsRoo
     hookTokenMasked: p.hookTokenMasked ?? null,
     // project-disable：唯一「停用与否」的读侧事实源；凭据仍不出 API（本函数即收口）
     disabledAt: p.disabledAt ? new Date(p.disabledAt).toISOString() : null,
+    models: p.models ?? [],   // customization-entry：登记的设备型号（空数组=未登记）
   };
 }

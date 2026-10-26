@@ -33,6 +33,8 @@ export interface ProjectViewDto {
   hookTokenMasked: string | null;
   /** project-disable：停用时刻（ISO 或 null）。非 null 即「已停用」，读侧只标注不拦截。 */
   disabledAt: string | null;
+  /** 已登记的设备型号（customization-entry；空数组=未登记）。型号配置页与录入页下拉的数据源。 */
+  models: string[];
 }
 export interface SyncEventViewDto { id: number; kind: string; status: string; detail: unknown; createdAt: string }
 export interface SyncJobDto { jobId: string }

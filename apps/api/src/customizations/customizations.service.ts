@@ -602,9 +602,9 @@ function normalizeCustomId(raw: unknown, at: string): string {
   return v;
 }
 
-function normalizeModels(raw: unknown, at: string): string[] {
+export function normalizeModels(raw: unknown, at: string, maxItems: number = MAX_MODELS): string[] {
   if (!Array.isArray(raw) || raw.length === 0) throw new BadRequestException(`${at}：型号不能为空（至少 1 项）`);
-  if (raw.length > MAX_MODELS) throw new BadRequestException(`${at}：型号最多 ${MAX_MODELS} 项`);
+  if (raw.length > maxItems) throw new BadRequestException(`${at}：型号最多 ${maxItems} 项`);
   const cleaned: string[] = [];
   for (const m of raw) {
     if (typeof m !== 'string') throw new BadRequestException(`${at}：型号每项必须是字符串`);

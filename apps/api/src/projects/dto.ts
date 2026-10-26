@@ -1,7 +1,19 @@
 import { Type } from 'class-transformer';
 import {
-  IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsTimeZone, Matches, MaxLength, Min, MinLength,
-  ValidateIf, ValidateNested,
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsTimeZone,
+  Matches,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { AI_ENGINES, SLUG_PATTERN, WATCH_MIN_INTERVAL_SEC } from '@kb/shared';
 
@@ -91,6 +103,9 @@ const present = (_o: unknown, v: unknown): boolean => v !== undefined;
 export const DISABLED_REASON_MAX = 200;
 
 export class UpdateProjectDto {
+  /** 设备型号登记（customization-entry）：admin-only（INFRA_FIELDS）；归一（trim/去空/去重/排序）在 service */
+  @IsOptional() @IsArray({ message: 'models 必须是数组' }) @ArrayMaxSize(50, { message: '型号最多 50 项' })
+  @IsString({ each: true, message: '型号每项必须是字符串' }) models?: string[];
   @IsOptional() @IsString() @MinLength(1) @MaxLength(128) name?: string;
   @IsOptional() @Matches(/^https?:\/\//, { message: 'svnUrl 必须是 http(s) 地址' }) @MaxLength(512) svnUrl?: string;
   /** 补填/更换凭据传对象；清除凭据传 null（回匿名） */

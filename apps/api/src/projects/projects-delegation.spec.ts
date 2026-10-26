@@ -40,8 +40,8 @@ function makeService(readBackRow: Record<string, unknown> = { ...VIEW_ROW }) {
 }
 
 describe('INFRA_FIELDS 常量（向前兼容规则的锚点）', () => {
-  it('恰为六个基础设施字段', () => {
-    expect([...INFRA_FIELDS]).toEqual(['name', 'svnUrl', 'credentials', 'hookToken', 'disabled', 'disabledReason']);
+  it('恰为七个基础设施字段（customization-entry 增 models 设备型号登记）', () => {
+    expect([...INFRA_FIELDS]).toEqual(['name', 'svnUrl', 'credentials', 'hookToken', 'disabled', 'disabledReason', 'models']);
   });
 });
 
