@@ -77,7 +77,7 @@ interface EntryPayload {
   docLinks: CustomizationDocLink[];
 }
 
-interface EntryDbRow {
+export interface EntryDbRow {
   id: number;
   custom_id: string;
   models: string[];
@@ -93,6 +93,12 @@ interface EntryDbRow {
   doc_links: CustomizationDocLink[];
   created_at: Date;
   updated_at: Date;
+}
+
+/** 修订行（LEFT JOIN commits 的装配形状；customization-entry 的 mine 复用） */
+export interface RevDbRow {
+  id: number; customization_id: number; revision: number;
+  commit_author: string | null; commit_date: Date | null; commit_message: string | null;
 }
 
 const SELECT_ENTRY = `SELECT c.id, c.custom_id, c.models, to_char(c.custom_date,'YYYY-MM-DD') AS custom_date,
@@ -152,14 +158,29 @@ export class CustomizationsService {
   }
 
   async create(projectId: number, body: unknown, actor: SessionUser): Promise<CustomizationView> {
+    return this.doCreate(projectId, body, actor, { createdBy: null });
+  }
+
+  /** customization-entry：全局面创建——写 created_by，审计 detail 标 via:'entry'（design §4） */
+  async createAs(projectId: number, body: unknown, actor: SessionUser): Promise<CustomizationView> {
+    return this.doCreate(projectId, body, actor, { createdBy: actor.id, via: 'entry' });
+  }
+
+  private async doCreate(
+    projectId: number,
+    body: unknown,
+    actor: SessionUser,
+    opts: { createdBy: number | null; via?: 'entry' },
+  ): Promise<CustomizationView> {
     await this.assertWritable(projectId);
     const p = this.parsePayload(body);
     await this.assertTripleFree(projectId, p, null);
     try {
       await this.ds.transaction(async (mgr) => {
-        await this.insertEntry(mgr, projectId, p);
+        await this.insertEntry(mgr, projectId, p, opts.createdBy);
         await writeAudit(mgr, projectId, 'customization', 'ok', {
           action: 'create',
+          ...(opts.via ? { via: opts.via } : {}),
           actor: actorBrief(actor),
           customId: p.customId,
           models: p.models,
@@ -174,7 +195,7 @@ export class CustomizationsService {
     return view;
   }
 
-  async update(projectId: number, cid: number, body: unknown, actor: SessionUser): Promise<CustomizationView> {
+  async update(projectId: number, cid: number, body: unknown, actor: SessionUser, via?: 'entry'): Promise<CustomizationView> {
     await this.assertWritable(projectId);
     const current = await this.requireEntry(projectId, cid);
     const p = this.parsePayload(body);
@@ -200,6 +221,7 @@ export class CustomizationsService {
         );
         await writeAudit(mgr, projectId, 'customization', 'ok', {
           action: 'update',
+          ...(via ? { via } : {}),
           actor: actorBrief(actor),
           customId: p.customId,
           changed,
@@ -375,47 +397,8 @@ export class CustomizationsService {
 
   // ---------- 内部：查询与装配 ----------
 
-  private groupViews(
-    entries: EntryDbRow[],
-    revs: Array<{
-      id: number; customization_id: number; revision: number;
-      commit_author: string | null; commit_date: Date | null; commit_message: string | null;
-    }>,
-  ): CustomizationView[] {
-    const byEntry = new Map<number, CustomizationRevisionView[]>();
-    for (const r of revs) {
-      const list = byEntry.get(r.customization_id) ?? [];
-      list.push({
-        id: r.id,
-        revision: r.revision,
-        commit: r.commit_author !== null && r.commit_date !== null
-          ? {
-              author: r.commit_author,
-              date: new Date(r.commit_date).toISOString(),
-              message: r.commit_message ?? '',
-            }
-          : null,
-      });
-      byEntry.set(r.customization_id, list);
-    }
-    return entries.map((e) => ({
-      id: e.id,
-      customId: e.custom_id,
-      models: e.models ?? [],
-      customDate: e.custom_date,
-      summary: e.summary,
-      category: e.category,
-      customer: e.customer,
-      status: e.status,
-      releaseConfirmBy: e.release_confirm_by,
-      releasePublishBy: e.release_publish_by,
-      releaseFirmware: e.release_firmware,
-      releaseDate: e.release_date,
-      docLinks: e.doc_links ?? [],
-      createdAt: new Date(e.created_at).toISOString(),
-      updatedAt: new Date(e.updated_at).toISOString(),
-      revisions: byEntry.get(e.id) ?? [],
-    }));
+  private groupViews(entries: EntryDbRow[], revs: RevDbRow[]): CustomizationView[] {
+    return groupCustomizationViews(entries, revs);
   }
 
   private async loadViews(projectId: number, p: EntryPayload): Promise<CustomizationView[]> {
@@ -458,14 +441,19 @@ export class CustomizationsService {
     return new Set(rows.map((r) => tripleKey(r.custom_id, r.models ?? [], r.custom_date)));
   }
 
-  private async insertEntry(mgr: { query: DataSource['query'] }, projectId: number, p: EntryPayload): Promise<unknown> {
+  private async insertEntry(
+    mgr: { query: DataSource['query'] },
+    projectId: number,
+    p: EntryPayload,
+    createdBy: number | null = null,
+  ): Promise<unknown> {
     return mgr.query(
       `INSERT INTO customizations (project_id, custom_id, models, custom_date, summary, category, customer,
-       status, release_confirm_by, release_publish_by, release_firmware, release_date, doc_links)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+       status, release_confirm_by, release_publish_by, release_firmware, release_date, doc_links, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
       [
         projectId, p.customId, p.models, p.customDate, p.summary, p.category, p.customer, p.status,
-        p.releaseConfirmBy, p.releasePublishBy, p.releaseFirmware, p.releaseDate, JSON.stringify(p.docLinks),
+        p.releaseConfirmBy, p.releasePublishBy, p.releaseFirmware, p.releaseDate, JSON.stringify(p.docLinks), createdBy,
       ],
     );
   }
@@ -712,4 +700,42 @@ function safeEntryLabel(raw: unknown): string {
     : '?';
   const customDate = typeof r?.customDate === 'string' ? r.customDate.trim() : '?';
   return `${customId}｜${models}｜${customDate}`;
+}
+
+/** 视图装配（模块级导出：customization-entry 的 mine 复用同一分组逻辑，design 决策 4） */
+export function groupCustomizationViews(entries: EntryDbRow[], revs: RevDbRow[]): CustomizationView[] {
+    const byEntry = new Map<number, CustomizationRevisionView[]>();
+    for (const r of revs) {
+      const list = byEntry.get(r.customization_id) ?? [];
+      list.push({
+        id: r.id,
+        revision: r.revision,
+        commit: r.commit_author !== null && r.commit_date !== null
+          ? {
+              author: r.commit_author,
+              date: new Date(r.commit_date).toISOString(),
+              message: r.commit_message ?? '',
+            }
+          : null,
+      });
+      byEntry.set(r.customization_id, list);
+    }
+    return entries.map((e) => ({
+      id: e.id,
+      customId: e.custom_id,
+      models: e.models ?? [],
+      customDate: e.custom_date,
+      summary: e.summary,
+      category: e.category,
+      customer: e.customer,
+      status: e.status,
+      releaseConfirmBy: e.release_confirm_by,
+      releasePublishBy: e.release_publish_by,
+      releaseFirmware: e.release_firmware,
+      releaseDate: e.release_date,
+      docLinks: e.doc_links ?? [],
+      createdAt: new Date(e.created_at).toISOString(),
+      updatedAt: new Date(e.updated_at).toISOString(),
+      revisions: byEntry.get(e.id) ?? [],
+    }));
 }

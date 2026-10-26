@@ -8,5 +8,6 @@ import { CustomizationsService } from './customizations.service';
   imports: [DbModule],
   controllers: [CustomizationsController],
   providers: [CustomizationsService],
+  exports: [CustomizationsService],   // customization-entry 跨模块注入（design 决策 4：委托而非复制）
 })
 export class CustomizationsModule {}

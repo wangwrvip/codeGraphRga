@@ -19,10 +19,12 @@ function makeDs(opts: { commits?: number[]; disabled?: boolean; forceUnique?: bo
   const revs: FakeRev[] = [];
   const audits: Array<Record<string, unknown>> = [];
   const statements: string[] = [];
+  const queries: Array<{ sql: string; params: unknown[] }> = [];   // customization-entry：断言 INSERT 参数序（created_by）用
   let nextEntryId = 1;
   let nextRevId = 1;
   const exec = async (sql: string, params: unknown[] = []): Promise<unknown> => {
     statements.push(sql);
+    queries.push({ sql, params });
     if (sql.includes('INSERT INTO sync_events')) {
       audits.push({ project_id: params[0], kind: params[1], status: params[2], detail: JSON.parse(String(params[3])) });
       return;
@@ -161,7 +163,7 @@ function makeDs(opts: { commits?: number[]; disabled?: boolean; forceUnique?: bo
     throw new Error(`fake 未路由的 SQL：${sql.slice(0, 80)}`);
   };
   return {
-    entries, revs, audits, statements,
+    entries, revs, audits, statements, queries,
     query: exec,
     transaction: async <T>(fn: (m: { query: typeof exec }) => Promise<T>): Promise<T> => fn({ query: exec }),
   } as never;
@@ -227,6 +229,38 @@ describe('CustomizationsService.create', () => {
   it('已停用项目 → 409「项目已停用」', async () => {
     const d = makeDs({ disabled: true });
     await expect(makeSvc(d).create(1, basePayload, actor)).rejects.toMatchObject({ message: expect.stringContaining('项目已停用') });
+  });
+});
+
+describe('CustomizationsService.createAs / via（customization-entry）', () => {
+  const base = { customId: 'C-1', models: ['V8'], customDate: '2024-03-09' };
+
+  it('createAs：INSERT 带 created_by=actor.id，审计 detail 带 via:entry', async () => {
+    const d = makeDs();
+    await makeSvc(d).createAs(1, base, actor);
+    const insert = d.queries.find((q) => q.sql.startsWith('INSERT INTO customizations'));
+    expect(insert?.params[13]).toBe(2);   // $14 = created_by（actor.id=2）
+    expect(d.audits[0].detail).toMatchObject({ action: 'create', via: 'entry' });
+  });
+
+  it('create（项目侧）：created_by 保持 NULL 且审计 detail 无 via 键', async () => {
+    const d = makeDs();
+    await makeSvc(d).create(1, base, actor);
+    const insert = d.queries.find((q) => q.sql.startsWith('INSERT INTO customizations'));
+    expect(insert?.params[13]).toBeNull();
+    expect(JSON.stringify(d.audits[0].detail)).not.toContain('"via"');
+  });
+
+  it('update 带 via：审计 detail 带 via:entry；不带则无 via 键', async () => {
+    const d = makeDs();
+    const svc = makeSvc(d);
+    await svc.create(1, base, actor);
+    await svc.update(1, d.entries[0].id, { ...base, summary: '改' }, actor, 'entry');
+    const updAudit = d.audits[d.audits.length - 1].detail as Record<string, unknown>;
+    expect(updAudit).toMatchObject({ action: 'update', via: 'entry' });
+    await svc.update(1, d.entries[0].id, { ...base, summary: '再改' }, actor);
+    const updAudit2 = d.audits[d.audits.length - 1].detail as Record<string, unknown>;
+    expect(JSON.stringify(updAudit2)).not.toContain('"via"');
   });
 });
 
