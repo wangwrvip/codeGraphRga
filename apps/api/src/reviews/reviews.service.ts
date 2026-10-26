@@ -177,7 +177,7 @@ export class ReviewsService {
 
     // group-project-access：user 按可见项目集过滤（design §4.2）；可见集空 → 免查库直接空页
     let visible: number[] | null = null;
-    if (input.viewer && input.viewer.role === 'user') {
+    if (input.viewer && input.viewer.role !== 'admin') {
       visible = await visibleProjectIds(this.ds, input.viewer);
       if (visible !== null && visible.length === 0) {
         return { total: 0, page, pageSize, items: [] };

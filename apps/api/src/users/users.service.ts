@@ -67,6 +67,7 @@ export class UsersService {
     return (await this.ds.query(
       `SELECT u.id, u.username FROM users u
         WHERE ($1 = '' OR u.username ILIKE '%' || $1 || '%')
+          AND u.role <> 'customizer'   -- customization-entry：录入员不进项目白名单选人器
         ORDER BY u.id
         LIMIT ${LIMIT}`,
       [keyword],

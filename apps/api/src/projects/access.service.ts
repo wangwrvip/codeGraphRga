@@ -113,13 +113,21 @@ export class AccessService {
     if (!rows[0]) throw new NotFoundException('项目不存在');
   }
 
-  /** userId 必须真实存在 → 404 且指明缺失 id（design §5.1；停用/admin 用户放行） */
+  /** userId 必须真实存在 → 404 且指明缺失 id（design §5.1；停用/admin 用户放行）。
+   *  customization-entry：customizer 是专职录入角色，进白名单会静默击穿「录入员无项目权限」
+   *  不变量（canAccess 放行后只读面全开）——在写入口直接 400 拒绝，而不是靠管理纪律。 */
   private async requireUsers(ids: number[]): Promise<void> {
     if (ids.length === 0) return;
-    const rows = (await this.ds.query(`SELECT id FROM users WHERE id = ANY($1)`, [ids])) as Array<{ id: number }>;
+    const rows = (await this.ds.query(
+      `SELECT id, username, role FROM users WHERE id = ANY($1)`, [ids],
+    )) as Array<{ id: number; username: string; role: string }>;
     const found = new Set(rows.map((r) => Number(r.id)));
     const missing = ids.filter((id) => !found.has(id));
     if (missing.length > 0) throw new NotFoundException(`用户不存在：${missing.join(', ')}`);
+    const customizers = rows.filter((r) => r.role === 'customizer');
+    if (customizers.length > 0) {
+      throw new BadRequestException(`定制录入员不可加入项目白名单：${customizers.map((r) => r.username).join(', ')}`);
+    }
   }
 
   /** id → username（审计 detail 用；查不到给空串——存在性已由 requireUsers 保证，此处只兜底） */

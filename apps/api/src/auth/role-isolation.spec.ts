@@ -55,6 +55,45 @@ describe('角色隔离矩阵（customizer 零既有能力）', () => {
     expect(await canAccess(ds, { id: 9, role: 'admin' }, 1)).toBe(true);   // admin 短路不查库
   });
 
+  it('列表路由（无 :id 无 @Roles）对 customizer 走过滤分支：项目清单空且查询走白名单 JOIN（评审 Critical#1 回归）', async () => {
+    const { ProjectsService } = await import('../projects/projects.service');
+    const queries: string[] = [];
+    const ds = {
+      query: vi.fn(async (sql: string) => {
+        queries.push(sql);
+        return [];
+      }),
+    } as unknown as DataSource;
+    const out = await new ProjectsService(ds).list({ id: 9, role: 'customizer' });
+    expect(out).toEqual([]);
+    expect(queries[0]).toContain('project_user_access');   // 过滤分支（而非 admin 全量分支）
+  });
+
+  it('订阅写入：customizer 对任意项目 add → canAccess 拒绝 → 404（评审 Critical#1 回归）', async () => {
+    const { SubscriptionsService } = await import('../subscriptions/subscriptions.service');
+    const ds = {
+      query: vi.fn(async (sql: string) => {
+        if (/FROM project_user_access/.test(sql)) return [];   // 白名单空
+        return [];
+      }),
+    } as unknown as DataSource;
+    await expect(new SubscriptionsService(ds).add(9, 3, undefined)).rejects.toThrow('项目不存在');
+  });
+
+  it('项目白名单写入拒绝 customizer（评审 Important#2 回归）', async () => {
+    const { AccessService } = await import('../projects/access.service');
+    const ds = {
+      query: vi.fn(async (sql: string) => {
+        if (/SELECT id FROM projects WHERE id/.test(sql)) return [{ id: 1 }];
+        if (/SELECT id, username, role FROM users WHERE id = ANY/.test(sql)) return [{ id: 9, username: 'op', role: 'customizer' }];
+        return [];
+      }),
+    } as unknown as DataSource;
+    const svc = new AccessService(ds);
+    await expect(svc.replace(1, [9], { id: 1, username: 'admin', role: 'admin' } as never))
+      .rejects.toThrow('定制录入员不可加入项目白名单');
+  });
+
   it('顶层 /customizations：类级 @Roles(admin,customizer)——user 403、customizer/admin 放行', () => {
     expect(rolesOf(CustomizationEntryController)).toEqual(['admin', 'customizer']);
     expect(() => guardFor(['admin', 'customizer']).canActivate(ctxFor('user'))).toThrow(HttpException);

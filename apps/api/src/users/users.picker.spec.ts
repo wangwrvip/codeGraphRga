@@ -22,7 +22,9 @@ describe('listForPicker：受限选人的字段收敛', () => {
     await service.listForPicker('w');
     expect(calls[0].sql).toContain('SELECT u.id, u.username FROM users');
     expect(calls[0].sql).not.toContain('SELECT *');
-    for (const col of ['email', 'disabled', 'password_hash', ' u.role', ',role']) {
+    // customization-entry：WHERE 里的 u.role <> 'customizer' 是过滤条件（录入员不进选人器），
+    // 不改变 SELECT 列收敛——输出仍只有 id/username
+    for (const col of ['email', 'disabled', 'password_hash', ',role', ' u.role,']) {
       expect(calls[0].sql).not.toContain(col);
     }
   });

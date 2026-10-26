@@ -61,7 +61,7 @@ export class SubscriptionsService {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
   async listMine(userId: number, viewer?: Viewer): Promise<SubscriptionView[]> {
-    const rows = (await (viewer && viewer.role === 'user'
+    const rows = (await (viewer && viewer.role !== 'admin'
       ? this.ds.query(
         `SELECT s.id, s.project_id, s.path_pattern,
                 p.slug AS project_slug, p.name AS project_name, pr.slug AS product_slug
@@ -118,7 +118,7 @@ export class SubscriptionsService {
     await this.assertProject(projectId);
 
     // group-project-access：项目不可见与不存在同形 404（硬约束 2）
-    if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, projectId))) {
+    if (viewer && viewer.role !== 'admin' && !(await canAccess(this.ds, viewer, projectId))) {
       throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
     }
 

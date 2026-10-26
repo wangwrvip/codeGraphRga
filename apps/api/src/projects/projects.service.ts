@@ -176,7 +176,7 @@ export class ProjectsService {
   /** group-project-access：viewer 为 user 时只回名单命中项目（design §4.2）；
    *  不传或 admin 恒全量（admin 控制器调用处不传）。 */
   async list(viewer?: Viewer): Promise<ProjectViewDto[]> {
-    const rows = viewer && viewer.role === 'user'
+    const rows = viewer && viewer.role !== 'admin'
       ? await this.ds.query(
         `SELECT p.*, pr.slug AS product_slug FROM projects p
          JOIN products pr ON pr.id = p.product_id

@@ -26,7 +26,7 @@ export interface ProjectMeta {
  * 不传或 admin 时既有全量 SQL（既有调用方零破坏）。
  */
 export async function listProjectMetas(ds: DataSource, viewer?: Viewer): Promise<ProjectMeta[]> {
-  const rows = viewer && viewer.role === 'user'
+  const rows = viewer && viewer.role !== 'admin'
     ? await ds.query(
       `SELECT pr.id AS product_id, pr.slug AS product_slug, p.id AS project_id, p.slug AS project_slug,
               p.name AS project_name, p.index_status, p.last_synced_rev, p.disabled_at

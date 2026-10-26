@@ -7,12 +7,13 @@
           <el-menu-item index="/">项目</el-menu-item>
         </el-menu-item-group>
         <el-menu-item-group title="知识库">
-          <el-menu-item index="/search">检索</el-menu-item>
-          <el-menu-item index="/qa">问答</el-menu-item>
+          <!-- customization-entry：customizer 的项目数据面在服务端被过滤为空，菜单不再宣传这些入口 -->
+          <el-menu-item v-if="!isCustomizer" index="/search">检索</el-menu-item>
+          <el-menu-item v-if="!isCustomizer" index="/qa">问答</el-menu-item>
         </el-menu-item-group>
         <el-menu-item-group title="协作">
           <el-menu-item v-if="canEntry" index="/customization-entry">定制录入</el-menu-item>
-          <el-menu-item index="/reviews">评审</el-menu-item>
+          <el-menu-item v-if="!isCustomizer" index="/reviews">评审</el-menu-item>
           <el-menu-item index="/notifications">
             <span class="kb-menu__label">通知</span>
             <!-- 未读角标：与通知中心列表同源（服务端 unread 是全量未读数，不随 unreadOnly 筛选变） -->
@@ -70,6 +71,8 @@ const username = ref('');
 const unread = ref(0);
 /** 录入页菜单可见性（与路由守卫同一判定源，entry-view-model 单一来源） */
 const canEntry = computed(() => canUseEntry(role.value));
+/** 定制录入员：项目数据面（检索/问答/评审）在服务端被过滤为空，菜单隐藏 */
+const isCustomizer = computed(() => role.value === 'customizer');
 /** 菜单当前项：动态路由归一到入口菜单（nav.ts 纯函数，单测见 nav.spec.ts）；EP menu 对 default-active 响应式更新 */
 const activeMenu = computed(() => resolveActiveMenu(route.path));
 

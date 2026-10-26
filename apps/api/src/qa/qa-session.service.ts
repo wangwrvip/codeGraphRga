@@ -58,7 +58,7 @@ export class QaSessionService {
       if (e instanceof ProjectNotFoundError) throw new NotFoundException('项目不存在');
       throw e;
     }
-    if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, projectId))) {
+    if (viewer && viewer.role !== 'admin' && !(await canAccess(this.ds, viewer, projectId))) {
       throw new NotFoundException('项目不存在');
     }
     const saved = await this.sessions.insert({ userId, projectId, title: '新会话' });
@@ -68,7 +68,7 @@ export class QaSessionService {
   /** 本人会话列表（projectId 可选过滤），id 倒序；user 追加可见项目集过滤 */
   async list(userId: number, projectId: number | undefined, viewer?: Viewer): Promise<QaSessionSummary[]> {
     let visible: number[] | null = null;
-    if (viewer && viewer.role === 'user') {
+    if (viewer && viewer.role !== 'admin') {
       visible = await visibleProjectIds(this.ds, viewer);
       if (visible !== null) {
         if (visible.length === 0) return [];
@@ -88,7 +88,7 @@ export class QaSessionService {
   async getWithMessages(userId: number, sessionId: number, viewer?: Viewer): Promise<{ session: QaSessionSummary; messages: QaMessageView[] }> {
     const session = await this.sessions.findOne({ where: { id: sessionId, userId } });
     if (!session) throw new NotFoundException('会话不存在');
-    if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, session.projectId))) {
+    if (viewer && viewer.role !== 'admin' && !(await canAccess(this.ds, viewer, session.projectId))) {
       throw new NotFoundException('项目不存在');
     }
     const rows = await this.messages.find({ where: { sessionId }, order: { id: 'ASC' } });
@@ -99,7 +99,7 @@ export class QaSessionService {
   async remove(userId: number, sessionId: number, viewer?: Viewer): Promise<void> {
     const session = await this.sessions.findOne({ where: { id: sessionId, userId } });
     if (!session) throw new NotFoundException('会话不存在');
-    if (viewer && viewer.role === 'user' && !(await canAccess(this.ds, viewer, session.projectId))) {
+    if (viewer && viewer.role !== 'admin' && !(await canAccess(this.ds, viewer, session.projectId))) {
       throw new NotFoundException('项目不存在');
     }
     const result = await this.sessions.delete({ id: sessionId, userId });
