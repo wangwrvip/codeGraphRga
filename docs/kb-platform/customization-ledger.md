@@ -68,6 +68,16 @@
 
 `customizations`（三元组唯一 `ux_customizations_entry`、status CHECK、models 非空数组 CHECK、doc_links jsonb）与 `customization_revisions`（`(customization_id, revision)` 唯一、冗余 project_id 便于 join/反查），迁移 `1760000000016-CustomizationLedger`。注意：service 走原生 SQL，UPDATE 语句显式 `updated_at = now()`；DATE 列出口一律 `to_char(...,'YYYY-MM-DD')`。
 
+## 录入员面（customization-entry）
+
+给**不接触任何项目**的专职定制录入员用的轻量入口（2026-10-26 追加）：
+
+- **角色**：`customizer`（第三档，用户管理页建号）。该角色对平台一切项目侧/管理侧接口 403/404 同形，零项目白名单。
+- **型号配置页** `/customization-models`（「管理」组，admin-only）：为各项目登记设备型号（如 fgv100 ↔ f9164-v200v2 / f9164-v200 / NVR120），支持单个添加、删除、批量粘贴、清空；归一 trim/去空/去重/排序，上限 50 项，空数组=清空。
+- **录入页** `/customization-entry`（「协作」组，admin/customizer）：设备型号下拉（同名型号带项目名消歧）+ 定制号 + 日期必填，属性与文档关联可空后补；下方「我的条目」仅显示并仅允许编辑**自己创建**的条目（他人/存量条目 404 同形）。无修订关联、无 CSV、无全局浏览。
+- **API**（顶层 `/customizations`，`@Roles('admin','customizer')`）：`GET models`（下拉数据，排除停用项目）/ `POST`（型号→项目解析：未登记 400、多命中须 projectId、命中停用 409；写 `created_by`）/ `GET mine` / `PUT :cid`（仅自己）。
+- **归属语义**：条目新增 `created_by`（迁移 0017）；NULL=项目侧维护。admin 用录入面同样只看自己创建的（全量视图走项目侧台账页）。审计 detail 带 `via:'entry'` 区分操作来源。
+
 ## FAQ
 
 - **Excel 打开模板乱码**：模板已带 BOM；自己新建文件请用「CSV UTF-8」另存。
