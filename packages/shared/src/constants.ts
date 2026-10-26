@@ -20,7 +20,7 @@ export const SYNC_EVENT_KINDS = ['svn', 'index', 'cred'] as const;
 export type SyncEventKind = (typeof SYNC_EVENT_KINDS)[number];
 export const SYNC_EVENT_STATUS = ['ok', 'error', 'info'] as const;
 export type SyncEventStatus = (typeof SYNC_EVENT_STATUS)[number];
-export const USER_ROLES = ['admin', 'user'] as const;
+export const USER_ROLES = ['admin', 'user', 'customizer'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 // —— svn-commit-notify-review：提交监听 / 影响面 / 通知 / 评审 / AI 初审 ——

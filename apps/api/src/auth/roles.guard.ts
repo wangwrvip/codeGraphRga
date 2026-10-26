@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { UserRole } from '@kb/shared';
 import { ROLES_KEY } from './roles.decorator';
 import type { SessionUser } from './sessions.guard';
 
@@ -13,7 +14,7 @@ export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(ctx: ExecutionContext): boolean {
-    const required = this.reflector.getAllAndOverride<Array<'admin' | 'user'>>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
+    const required = this.reflector.getAllAndOverride<UserRole[]>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (!required?.length) return true;
     const req = ctx.switchToHttp().getRequest();
     const user = req.user as SessionUser | undefined;

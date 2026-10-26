@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm';
+import type { UserRole } from '@kb/shared';
 
 /**
  * 项目可见性判定核心（design §3.2，group-project-access）。
@@ -7,7 +8,7 @@ import type { DataSource } from 'typeorm';
  */
 export interface Viewer {
   id: number;
-  role: 'admin' | 'user';
+  role: UserRole;
 }
 
 /**

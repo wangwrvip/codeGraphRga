@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { UserRole } from '@kb/shared';
-import { isValidEmail, isValidPassword, isValidUsername, USERNAME_MAX, USERNAME_MIN } from '@kb/shared';
+import { USER_ROLES, isValidEmail, isValidPassword, isValidUsername, USERNAME_MAX, USERNAME_MIN } from '@kb/shared';
 
 /**
  * 管理端用户写接口的入参校验（design §4.1/§4.2）：形状规则来自 @kb/shared 的 user-rules
@@ -30,6 +30,8 @@ export function assertEmail(value: unknown): string {
 
 export function assertRole(value: unknown): UserRole {
   if (value === undefined) return 'user';   // 缺省 user
-  if (value !== 'admin' && value !== 'user') throw new BadRequestException("role 仅支持 'admin' 或 'user'");
-  return value;
+  if (!USER_ROLES.includes(value as UserRole)) {
+    throw new BadRequestException("role 仅支持 'admin' / 'user' / 'customizer'");
+  }
+  return value as UserRole;
 }

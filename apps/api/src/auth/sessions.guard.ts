@@ -3,12 +3,13 @@ import { Reflector } from '@nestjs/core';
 import type { DataSource } from 'typeorm';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import type { UserRole } from '@kb/shared';
 
 /** SessionsGuard 查库后挂到 req.user 的用户行（RolesGuard 与控制器只读它，不再二次查库） */
 export interface SessionUser {
   id: number;
   username: string;
-  role: 'admin' | 'user';
+  role: UserRole;
 }
 
 /**

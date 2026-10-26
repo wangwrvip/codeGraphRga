@@ -2,13 +2,14 @@ import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import type { DataSource } from 'typeorm';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import type { UserRole } from '@kb/shared';
 
 @Injectable()
 export class AuthService {
   constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
 
-  async verify(username: string, password: string): Promise<{ id: number; username: string; role: 'admin' | 'user' }> {
-    const rows: Array<{ id: number; username: string; role: 'admin' | 'user'; password_hash: string; disabled: boolean }> =
+  async verify(username: string, password: string): Promise<{ id: number; username: string; role: UserRole }> {
+    const rows: Array<{ id: number; username: string; role: UserRole; password_hash: string; disabled: boolean }> =
       await this.ds.query('SELECT id, username, role, password_hash, disabled FROM users WHERE username=$1', [username]);
     const user = rows[0];
     // 统一 401，不区分“用户不存在/密码错误”，避免用户名枚举
@@ -21,8 +22,8 @@ export class AuthService {
   }
 
   /** /auth/me：按 session 中的 userId 取当前用户（不依赖 @Roles 路由才填充的 req.user） */
-  async me(userId: number): Promise<{ id: number; username: string; role: 'admin' | 'user' }> {
-    const rows: Array<{ id: number; username: string; role: 'admin' | 'user'; disabled: boolean }> = await this.ds.query(
+  async me(userId: number): Promise<{ id: number; username: string; role: UserRole }> {
+    const rows: Array<{ id: number; username: string; role: UserRole; disabled: boolean }> = await this.ds.query(
       'SELECT id, username, role, disabled FROM users WHERE id=$1',
       [userId],
     );
