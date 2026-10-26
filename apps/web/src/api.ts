@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { AiBatchSummary, CommitImpact, CustomizationStatus } from '@kb/shared';
+import type { AiBatchSummary, CommitImpact, CustomizationStatus, UserRole } from '@kb/shared';
 import type { QaCitation, QaDegradedHit, QaSseEvent } from '@kb/shared';
 // 唯一 SSE 拆包器（views/qa-view-model.ts）：askQuestion 的流式读取消费它，
 // 禁止在 api 层再写第二份拆包实现（两份实现必然漂移）。
@@ -15,7 +15,7 @@ api.interceptors.response.use(
   },
 );
 
-export interface ProjectView { id: number; productSlug: string; slug: string; name: string; status: string; indexStatus: string; svnUrl: string; hasCredentials: boolean; usernameMasked: string | null; hasCert: boolean; hasClientCert: boolean; lastSyncedRev: number | null; errorMsg: string | null; workdir: string; disabledAt: string | null }
+export interface ProjectView { id: number; productSlug: string; slug: string; name: string; status: string; indexStatus: string; svnUrl: string; hasCredentials: boolean; usernameMasked: string | null; hasCert: boolean; hasClientCert: boolean; lastSyncedRev: number | null; errorMsg: string | null; workdir: string; disabledAt: string | null; models: string[] }
 export interface HitItem { name: string; kind: string; path: string; line: number; url: string }
 export interface CommitBrief { revision: number; author: string; date: string; message: string }
 export interface TreeResp {
@@ -405,7 +405,7 @@ export async function askQuestion(
 
 /** 管理端用户列表项：GET /admin/users 返回形状（服务端 UserAdminItem 的 web 镜像，字段同源） */
 export interface UserAdminItem {
-  id: number; username: string; role: 'admin' | 'user';
+  id: number; username: string; role: UserRole;
   /** 投递邮箱（user_notify_prefs kind='email'）；未配置 → null */
   email: string | null;
   /** 停用位：true = 登录与既有会话都被 401 */
@@ -591,4 +591,56 @@ export function addCustomizationRevision(projectId: number, cid: number, revisio
 
 export function removeCustomizationRevision(projectId: number, cid: number, revision: number): Promise<CustomizationView> {
   return api.delete<CustomizationView>(`/admin/projects/${projectId}/customizations/${cid}/revisions/${revision}`).then((r) => r.data);
+}
+
+// ---------------------------------------------------------------------------
+// 定制录入员面（customization-entry）：顶层 /customizations 端点族，@Roles('admin','customizer')。
+// 型号→项目解析在服务端；录入员认知里只有设备型号（带项目名消歧）。
+// ---------------------------------------------------------------------------
+export interface EntryModelOption { model: string; projectId: number; projectName: string }
+
+/** 我的条目：台账视图 + 所属项目（项目名是系统解析出的展示项） */
+export interface MyCustomizationView extends CustomizationView { projectId: number; projectName: string }
+
+export interface EntryCustomizationPayload {
+  customId: string;
+  model: string;
+  customDate: string;
+  /** 同名型号登记在多个项目时必填（消歧） */
+  projectId?: number;
+  summary?: string | null;
+  category?: string | null;
+  customer?: string | null;
+  status?: string;
+  releaseConfirmBy?: string | null;
+  releasePublishBy?: string | null;
+  releaseFirmware?: string | null;
+  releaseDate?: string | null;
+  docLinks?: CustomizationDocLink[];
+}
+
+export function fetchEntryModels(): Promise<EntryModelOption[]> {
+  return api.get<EntryModelOption[]>('/customizations/models').then((r) => r.data);
+}
+
+export function createEntryCustomization(body: EntryCustomizationPayload): Promise<MyCustomizationView> {
+  return api.post<MyCustomizationView>('/customizations', body).then((r) => r.data);
+}
+
+export function fetchMyCustomizations(): Promise<MyCustomizationView[]> {
+  return api.get<MyCustomizationView[]>('/customizations/mine').then((r) => r.data);
+}
+
+export function updateEntryCustomization(cid: number, body: EntryCustomizationPayload): Promise<MyCustomizationView> {
+  return api.put<MyCustomizationView>(`/customizations/${cid}`, body).then((r) => r.data);
+}
+
+/** 型号配置页：登记/清空项目设备型号（PATCH /admin/projects/:id 的 models 字段，admin-only INFRA_FIELDS） */
+export function updateProjectModels(projectId: number, models: string[]): Promise<ProjectView> {
+  return api.patch<ProjectView>(`/admin/projects/${projectId}`, { models }).then((r) => r.data);
+}
+
+/** 型号配置页数据源：admin 项目全量列表（GET /admin/projects） */
+export function fetchAdminProjects(): Promise<ProjectView[]> {
+  return api.get<ProjectView[]>('/admin/projects').then((r) => r.data);
 }
