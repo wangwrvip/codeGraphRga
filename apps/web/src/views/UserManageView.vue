@@ -52,6 +52,7 @@
           <el-select v-model="form.role" class="f-role">
             <el-option label="用户" value="user" />
             <el-option label="管理员" value="admin" />
+            <el-option label="定制录入员" value="customizer" />
           </el-select>
         </el-form-item>
       </el-form>

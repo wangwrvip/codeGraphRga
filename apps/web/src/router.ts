@@ -26,6 +26,12 @@ router.beforeEach(async (to) => {
     await ensureAuthState();      // M-7：非 admin 访问管理页直接回列表，避免 403 空页
     if (authState.role !== 'admin') return '/';
   }
+  // customization-entry：录入页准入 admin/customizer（普通 user 回列表，同 meta.admin 口径）
+  const allowedRoles = to.meta.roles as string[] | undefined;
+  if (allowedRoles) {
+    await ensureAuthState();
+    if (!allowedRoles.includes(authState.role)) return '/';
+  }
   return true;
 });
 

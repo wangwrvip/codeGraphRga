@@ -183,5 +183,20 @@ describe('个人设置页路由匹配', () => {
     expect(r.params).toMatchObject({ id: '5' });
     expect(String(r.matched[0].components?.default)).toContain('CustomizationLedgerView');
   });
+  it('/customization-entry 命中 CustomizationEntryView 且 meta.roles=admin/customizer（录入页准入）', () => {
+    const r = router.resolve('/customization-entry');
+    expect(r.matched).toHaveLength(1);
+    expect(r.matched[0].path).toBe('/customization-entry');
+    expect(r.meta.roles).toEqual(['admin', 'customizer']);
+    expect(String(r.matched[0].components?.default)).toContain('CustomizationEntryView');
+  });
+
+  it('/customization-models 命中 ModelConfigView 且 meta.admin（型号配置 admin-only）', () => {
+    const r = router.resolve('/customization-models');
+    expect(r.matched).toHaveLength(1);
+    expect(r.meta.admin).toBe(true);
+    expect(String(r.matched[0].components?.default)).toContain('ModelConfigView');
+  });
 });
+
 

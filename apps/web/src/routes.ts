@@ -28,6 +28,10 @@ export const routes: RouteRecordRaw[] = [
   { path: '/notifications', component: () => import('./views/NotificationsView.vue') },
   // 问答（T10）：SSE 流式对话。同为静态段，无通配歧义（机制见上一条注释）
   { path: '/qa', component: () => import('./views/QaView.vue') },
+  // 定制录入（customization-entry）：协作组菜单；准入 admin/customizer（router.beforeEach 的 meta.roles 闸）
+  { path: '/customization-entry', component: () => import('./views/CustomizationEntryView.vue'), meta: { roles: ['admin', 'customizer'] } },
+  // 型号配置（customization-entry）：管理组菜单；admin-only（复用既有 meta.admin 闸）
+  { path: '/customization-models', component: () => import('./views/ModelConfigView.vue'), meta: { admin: true } },
   // 必须是具名 + 可选的 `:path(.*)?`：vue-router 4 里裸 `*` 编译出的模式不匹配任何路径
   // （matched 为空 → 整页空白），而 `:path(.*)*` 会得到数组参数、BrowseView 的 routePath() 会渲染出空路径。
   { path: '/browse/:productSlug/:projectSlug/:path(.*)?', component: () => import('./views/BrowseView.vue') },

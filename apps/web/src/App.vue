@@ -11,6 +11,7 @@
           <el-menu-item index="/qa">问答</el-menu-item>
         </el-menu-item-group>
         <el-menu-item-group title="协作">
+          <el-menu-item v-if="canEntry" index="/customization-entry">定制录入</el-menu-item>
           <el-menu-item index="/reviews">评审</el-menu-item>
           <el-menu-item index="/notifications">
             <span class="kb-menu__label">通知</span>
@@ -25,12 +26,13 @@
         <el-menu-item-group v-if="isAdmin" title="管理">
           <el-menu-item index="/products">产品管理</el-menu-item>
           <el-menu-item index="/users">用户管理</el-menu-item>
+          <el-menu-item index="/customization-models">型号配置</el-menu-item>
         </el-menu-item-group>
       </el-menu>
       <div class="kb-aside-footer">
         <span class="kb-aside-footer__user">
           {{ username }}
-          <el-tag size="small" :type="isAdmin ? 'danger' : 'info'">{{ isAdmin ? '管理员' : '用户' }}</el-tag>
+          <el-tag size="small" :type="isAdmin ? 'danger' : 'info'">{{ roleLabel(role) }}</el-tag>
         </span>
         <el-button link @click="logout">退出</el-button>
       </div>
@@ -56,20 +58,25 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, fetchNotifications } from './api';
 import { authState, ensureAuthState } from './auth-state';
 import { resolveActiveMenu } from './nav';
+import { canUseEntry, roleLabel } from './views/entry-view-model';
 
 const route = useRoute();
 const router = useRouter();
 /** 登录页脱离壳层：整个侧栏不渲染（原 showNav 的语义扩展，web-nav-shell spec「登录页无导航」） */
 const showShell = computed(() => route.path !== '/login');
 const isAdmin = ref(false);
+const role = ref('');
 const username = ref('');
 const unread = ref(0);
+/** 录入页菜单可见性（与路由守卫同一判定源，entry-view-model 单一来源） */
+const canEntry = computed(() => canUseEntry(role.value));
 /** 菜单当前项：动态路由归一到入口菜单（nav.ts 纯函数，单测见 nav.spec.ts）；EP menu 对 default-active 响应式更新 */
 const activeMenu = computed(() => resolveActiveMenu(route.path));
 
 watchEffect(() => {
   if (route.path !== '/login') void ensureAuthState().then(() => {
     isAdmin.value = authState.role === 'admin';
+    role.value = authState.role;
     username.value = authState.username;
   });
 });
