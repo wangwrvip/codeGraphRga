@@ -56,7 +56,7 @@
 import { computed, ref, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, fetchNotifications } from './api';
-import { authState, ensureAuthState } from './auth-state';
+import { authState, ensureAuthState, resetAuthState } from './auth-state';
 import { resolveActiveMenu } from './nav';
 import { canUseEntry, roleLabel } from './views/entry-view-model';
 
@@ -96,6 +96,9 @@ watchEffect(() => {
 
 async function logout() {
   await api.post('/auth/logout');
+  // 重置登录态缓存：否则换账号登录后 ensureAuthState 短路（loaded=true），
+  // 菜单/角色标签仍显示上一个账号的角色（customization-entry 走查暴露的既有缺口）
+  resetAuthState();
   router.push('/login');
 }
 </script>
