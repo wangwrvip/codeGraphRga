@@ -4,7 +4,7 @@ import type { DataSource, EntityManager } from 'typeorm';
 import { writeAudit } from '@kb/kb-core';
 import type { CustomizationStatus } from '@kb/shared';
 import { DOC_EXT_WHITELIST, DOC_MAX_FILE_BYTES, DOCS_PER_ENTRY, type CustomizationDocView } from '@kb/shared';
-import { DocStorageService } from './doc-storage.service';
+import { DocStorageService, type SweepReport } from './doc-storage.service';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import type { SessionUser } from '../auth/sessions.guard';
 
@@ -605,6 +605,16 @@ export class CustomizationsService {
     await this.storage.discard(this.storage.absOf(key)).catch((e) => {
       this.logger.warn(`docDelete 物理文件删除失败（清扫兜底）key=${key}：${(e as Error).message}`);
     });
+  }
+
+  // ---------- customization-docs：孤儿清扫（design §7）----------
+
+  /** 孤儿清扫编排：全量 storage_key → DocStorage.sweep。启动惰性扫（CustomizationsModule
+   *  onApplicationBootstrap）与 admin 手动端点共用；不写审计（design §7——盘无行才删，行无盘
+   *  绝不动库，下载 410 已显式暴露）。 */
+  async sweepOrphanDocs(): Promise<SweepReport> {
+    const rows = (await this.ds.query('SELECT storage_key FROM customization_docs')) as Array<{ storage_key: string }>;
+    return this.storage.sweep(rows.map((r) => r.storage_key));
   }
 
   // ---------- 内部：查询与装配 ----------

@@ -59,6 +59,10 @@ function makeDs(opts: { entries?: FakeEntry[]; docs?: FakeDoc[]; disabled?: bool
       const i = docs.findIndex((d) => d.id === params[0] && d.customization_id === params[1]);
       return i < 0 ? [] : [docs.splice(i, 1)[0]].map((d) => ({ filename: d.filename, size_bytes: d.size_bytes, storage_key: d.storage_key }));
     }
+    if (sql.includes('SELECT storage_key FROM customization_docs')) {
+      // sweepOrphanDocs 全量键集合（无参）
+      return docs.map((d) => ({ storage_key: d.storage_key }));
+    }
     if (sql.includes('FROM customization_docs d LEFT JOIN users')) {
       // 列表：$1=cid(params[0])；uploaded_by_name 由 knowUsers 决定命中与否
       return docs.filter((d) => d.customization_id === params[0])
@@ -238,5 +242,29 @@ describe('docList / docDownload / docDelete（design §4/§5）', () => {
   it('contentDispositionValue：RFC 5987，ASCII 段兜底', () => {
     expect(contentDispositionValue('定制需求文档.doc'))
       .toBe(`attachment; filename="download"; filename*=UTF-8''${encodeURIComponent('定制需求文档.doc')}`);
+  });
+});
+
+describe('sweepOrphanDocs（design §7：全量 storage_key → sweep；不写审计）', () => {
+  it('库行键保护盘上文件、孤儿删、行在盘丢不动库、零审计', async () => {
+    // 清掉早前用例在共用 root 下的残留（sweep 扫整棵 customizations/ 子树）
+    rmSync(join(root, 'customizations'), { recursive: true, force: true });
+    const docs = [
+      { id: 7, customization_id: 42, filename: 'keep.pdf', storage_key: 'customizations/3/42/keep.pdf',
+        size_bytes: 1, content_type: null, sha256: 'a'.repeat(64), uploaded_by: 9, created_at: new Date() },
+      { id: 8, customization_id: 42, filename: 'ghost.pdf', storage_key: 'customizations/3/42/ghost.pdf',
+        size_bytes: 1, content_type: null, sha256: 'b'.repeat(64), uploaded_by: 9, created_at: new Date() },   // 行在盘丢
+    ];
+    const d = makeDs({ docs });
+    mkdirSync(join(root, 'customizations/3/42'), { recursive: true });
+    writeFileSync(join(root, 'customizations/3/42/keep.pdf'), 'x');
+    writeFileSync(join(root, 'customizations/3/42/orphan.pdf'), 'x');
+    const report = await new CustomizationsService(d as never, storage).sweepOrphanDocs();
+    expect(exists(join(root, 'customizations/3/42/keep.pdf'))).toBe(true);    // 行有盘留
+    expect(exists(join(root, 'customizations/3/42/orphan.pdf'))).toBe(false); // 盘无行删
+    expect(report.deletedFiles).toBe(1);
+    expect(report.running).toBe(false);
+    expect(d.docs).toHaveLength(2);        // 绝不动库：行在盘丢的 ghost 行原样保留（下载 410 暴露，镜像规则）
+    expect(d.audits).toHaveLength(0);      // 清扫不写审计（design §7：回报即结果）
   });
 });

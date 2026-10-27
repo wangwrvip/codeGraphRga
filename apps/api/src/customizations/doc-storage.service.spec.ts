@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { DocStorageService } from './doc-storage.service';
 
@@ -102,5 +102,81 @@ describe('commit/absOf（目录布局 design §1.1）', () => {
   });
   it('absOf 越界（../ 逃逸）→ 抛错不返回路径', () => {
     expect(() => svc.absOf('../escape.txt')).toThrow(/越界/);
+  });
+});
+
+describe('sweep：五道闸 + staging 附带清理（design §7）', () => {
+  const key = (pid: number, cid: number, name: string) => `customizations/${pid}/${cid}/${name}`;
+  const put = (rel: string, bytes = 4): string => {
+    const abs = join(root, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, Buffer.alloc(bytes, 0x41));
+    return abs;
+  };
+  // ⚠️ sweep 扫的是整棵 customizations/ 子树：早前 describe 的 commit 残留与上一用例留下的
+  // 文件都会计入本次 scanned/orphan——brief 注明「自建独立子树避免互踩」，对 sweep 而言
+  // 隔离 = 每例前重置子树（fuse 的「剩 1 个」、prunedDirs 计数都依赖干净起点）。
+  beforeEach(() => {
+    rmSync(join(root, 'customizations'), { recursive: true, force: true });
+    rmSync(join(root, '.staging'), { recursive: true, force: true });
+  });
+  it('盘无行删、行有盘留、子树外诱饵不删、空目录修剪、customizations/ 本身保留', async () => {
+    const keep = put(key(1, 10, 'keep.docx'));
+    const gone = put(key(1, 11, 'gone.docx'));
+    const deep = put(key(1, 12, 'x.txt'));             // 另一空目录分支
+    put('loose.bin');                                  // 子树外诱饵（root 直下）
+    const report = await svc.sweep(new Set([key(1, 10, 'keep.docx')]));
+    expect(existsSync(keep)).toBe(true);
+    expect(existsSync(gone)).toBe(false);
+    expect(existsSync(join(root, 'loose.bin'))).toBe(true);   // 不越 customizations/ 子树
+    expect(existsSync(deep)).toBe(false);
+    expect(report.deletedFiles).toBe(2);
+    expect(report.prunedDirs).toBe(2);                 // customizations/1/11 与 /1/12（/1/10 有保留件；1 与 customizations 本身保留）
+    expect(existsSync(join(root, 'customizations'))).toBe(true);
+    expect(existsSync(join(root, 'customizations', '1'))).toBe(true);
+  });
+  it('符号链接：不跟随、不删（lstat 非 regular file 跳过；指向子树外的诱饵真身不丢）', async () => {
+    const decoyTarget = join(root, 'loose.bin');       // 子树外真身（root 直下普通文件）
+    writeFileSync(decoyTarget, 'x');
+    const target = put(key(2, 20, 'real.docx'));
+    mkdirSync(join(root, 'customizations', '2', '21'), { recursive: true });
+    symlinkSync(target, join(root, key(2, 21, 'link.docx')));      // 指向子树内保留件
+    symlinkSync(decoyTarget, join(root, key(2, 21, 'decoy.docx'))); // 诱饵：指向 customizations/ 外
+    const report = await svc.sweep(new Set([key(2, 20, 'real.docx')]));
+    expect(existsSync(join(root, key(2, 21, 'link.docx'))).toString()).toBe('true');   // 链接仍在
+    expect(existsSync(join(root, key(2, 21, 'decoy.docx'))).toString()).toBe('true');
+    expect(existsSync(decoyTarget)).toBe(true);        // 未跟随链接删真身
+    expect(report.deletedFiles).toBe(0);
+  });
+  it('保险丝：孤儿满 1000 停（stoppedEarly），删满 1000 个', async () => {
+    const dir = join(root, 'customizations', '3');
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 1001; i += 1) writeFileSync(join(dir, `o${i}.txt`), 'x');
+    const report = await svc.sweep(new Set());
+    expect(report.deletedFiles).toBe(1000);
+    expect(report.stoppedEarly).toBe(true);
+    expect(readdirSync(dir).length).toBe(1);   // 第 1001 个留着，下轮再扫
+  }, 120_000);
+  it('互斥：清扫中重复触发直接返回 running', async () => {
+    mkdirSync(join(root, 'customizations', '4'), { recursive: true });
+    writeFileSync(join(root, 'customizations', '4', 'a.txt'), 'x');
+    // sweep 置位 sweeping 后让出微任务窗口（实现内一处 await）：未 await 的首轮尚在进行，
+    // 紧随的二轮立即拿到 running:true 短路回报——admin 手动触发撞上启动扫即此路径
+    const first = svc.sweep(new Set());
+    const second = await svc.sweep(new Set());
+    expect(second.running).toBe(true);
+    expect((await first).running).toBe(false);
+  });
+  it('.staging 附带清理：仅删 mtime > 24h 的残留，在传新文件不删', async () => {
+    mkdirSync(join(root, '.staging'), { recursive: true });
+    const fresh = join(root, '.staging', 'fresh');
+    const stale = join(root, '.staging', 'stale');
+    writeFileSync(fresh, 'x');
+    writeFileSync(stale, 'x');
+    utimesSync(stale, new Date(Date.now() - 25 * 3600_000), new Date(Date.now() - 25 * 3600_000));
+    const report = await svc.sweep(new Set());
+    expect(existsSync(fresh)).toBe(true);
+    expect(existsSync(stale)).toBe(false);
+    expect(report.stagingCleaned).toBe(1);
   });
 });

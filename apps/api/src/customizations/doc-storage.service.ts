@@ -1,9 +1,9 @@
 import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { mkdir, rename, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { DOC_MAGIC_BYTES, DOC_TEXT_EXTS } from '@kb/shared';
 
@@ -21,12 +21,27 @@ export function contentDispositionValue(filename: string): string {
   return `attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
+/** 清扫回报（不写审计——平台运维动作，回报即结果，design §7） */
+export interface SweepReport {
+  running: boolean;        // true = 已有清扫在进行，本次未执行（互斥闸）
+  scannedFiles: number;
+  deletedFiles: number;
+  deletedBytes: number;
+  prunedDirs: number;
+  stoppedEarly: boolean;   // 保险丝：单次删除满 1000 停（防 DB 抖动读空集合误判全删）
+  stagingCleaned: number;  // .staging 中 mtime > 24h 的残留清理数
+}
+
+const SWEEP_FUSE = 1000;
+const SWEEP_STAGING_TTL_MS = 24 * 3600_000;
+
 /** 定制上传件存储服务：纯 FS 职责、零 DB 依赖（service 层供库行集合与闸门）。
  *  目录布局：<root>/.staging/<uuid>（暂存，无扩展名）与
  *  <root>/customizations/<project_id>/<customization_id>/<uuid>.<ext>（最终键 = storage_key）。 */
 @Injectable()
 export class DocStorageService {
   readonly root: string;
+  private sweeping = false;
 
   constructor(@Optional() @Inject(DOC_STORAGE_ROOT) rootOverride?: string) {
     this.root = resolve(resolveUploadRoot(rootOverride));
@@ -116,5 +131,75 @@ export class DocStorageService {
       throw new HttpException('文件已不在服务器上（可能已被清理），请联系管理员核对', HttpStatus.GONE);
     }
     return { stream: createReadStream(abs), size: st.size };
+  }
+
+  /** 孤儿清扫（design §7 五道闸）：仅扫 customizations/ 子树（.staging 与根外不在范围——在传文件
+   *  天然不可见）；lstat 非 regular file 一律跳过（符号链接不跟随、不删）；先收集后删除；自底向上
+   *  修剪空目录（customizations/ 本身保留）；保险丝 1000；进程内互斥。行无盘不动库（镜像规则）。 */
+  async sweep(knownKeys: Iterable<string>): Promise<SweepReport> {
+    if (this.sweeping) {
+      return { running: true, scannedFiles: 0, deletedFiles: 0, deletedBytes: 0, prunedDirs: 0, stoppedEarly: false, stagingCleaned: 0 };
+    }
+    this.sweeping = true;
+    try {
+      // 让出微任务窗口：清扫体其余为同步 FS，无此让位则并发触发永不重叠、互斥闸不可观测
+      //（首轮进行中时二轮直接 running:true 短路——admin 手动触发撞上启动扫即此路径）
+      await Promise.resolve();
+      const keys = new Set(knownKeys);
+      const custRoot = join(this.root, 'customizations');
+      const orphans: Array<{ abs: string; size: number }> = [];
+      let scanned = 0;
+      const walk = (dir: string): void => {
+        for (const ent of readdirSync(dir, { withFileTypes: true })) {
+          const abs = join(dir, ent.name);
+          const st = lstatSync(abs);   // lstat：符号链接自身，不跟随
+          if (st.isDirectory()) walk(abs);
+          else if (st.isFile()) {
+            scanned += 1;
+            // rel 按 root 锚定 = storage_key 形态（finalKey 产物 / DB storage_key，含 customizations/ 前缀）
+            const rel = relative(this.root, abs).split(sep).join('/');
+            if (!keys.has(rel)) orphans.push({ abs, size: st.size });
+          }
+          // 其余（符号链接/FIFO 等）跳过：不删
+        }
+      };
+      if (existsSync(custRoot)) walk(custRoot);
+      const stoppedEarly = orphans.length > SWEEP_FUSE;
+      const victims = stoppedEarly ? orphans.slice(0, SWEEP_FUSE) : orphans;
+      let deletedFiles = 0;
+      let deletedBytes = 0;
+      for (const v of victims) {
+        unlinkSync(v.abs);
+        deletedFiles += 1;
+        deletedBytes += v.size;
+      }
+      let prunedDirs = 0;
+      const prune = (dir: string): void => {
+        for (const ent of readdirSync(dir, { withFileTypes: true })) {
+          if (ent.isDirectory()) prune(join(dir, ent.name));
+        }
+        if (dir !== custRoot && readdirSync(dir).length === 0) {
+          rmdirSync(dir);
+          prunedDirs += 1;
+        }
+      };
+      if (existsSync(custRoot)) prune(custRoot);
+      let stagingCleaned = 0;
+      const staging = join(this.root, '.staging');
+      if (existsSync(staging)) {
+        const cutoff = Date.now() - SWEEP_STAGING_TTL_MS;
+        for (const ent of readdirSync(staging, { withFileTypes: true })) {
+          if (!ent.isFile()) continue;
+          const abs = join(staging, ent.name);
+          if (lstatSync(abs).mtimeMs < cutoff) {
+            unlinkSync(abs);
+            stagingCleaned += 1;
+          }
+        }
+      }
+      return { running: false, scannedFiles: scanned, deletedFiles, deletedBytes, prunedDirs, stoppedEarly, stagingCleaned };
+    } finally {
+      this.sweeping = false;
+    }
   }
 }
