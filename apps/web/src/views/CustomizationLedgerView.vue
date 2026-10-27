@@ -91,6 +91,12 @@
                 </li>
               </ul>
               <p v-else class="d-hint">未关联文档；编辑条目可添加项目相对路径（如 doc/定制/…/需求.doc）或链接。</p>
+              <!-- 平台上传件子区（三形态并存：路径 ref / 外链 URL / 上传件；spec「上传件三形态并存」）。
+                   canManage 沿用本页既有口径（admin ∨ 项目可加载，ProjectDetailView 同款判定）——
+                   不可管理时列表可见可下载、上传/删除入口不渲染。
+                   :key 随选中条目重挂载：行间直切时 aside 不卸载，onMounted 拉取不会重发，须换实例才切列表。 -->
+              <CustomizationDocsSection :key="selected.id" class="up-area" :face="{ kind: 'ledger', projectId, cid: selected.id }"
+                :manageable="canManage" @changed="reload" />
             </section>
 
             <section class="d-line">
@@ -143,6 +149,7 @@ import {
   api, deleteCustomization, fetchCustomizations,
   removeCustomizationRevision, type CustomizationRevisionView, type CustomizationView, type ProjectView,
 } from '../api';
+import CustomizationDocsSection from '../components/CustomizationDocsSection.vue';
 import CustomizationFormDialog from '../components/CustomizationFormDialog.vue';
 import CustomizationImportDialog from '../components/CustomizationImportDialog.vue';
 import CustomizationPickerDialog from '../components/CustomizationPickerDialog.vue';
@@ -341,6 +348,7 @@ export default { name: 'CustomizationLedgerView' };
 .rev-add { display: flex; gap: 8px; margin-top: 10px; }
 .rev-input { width: 140px; }
 .d-hint { font-size: 12px; color: var(--kb-text-tertiary, #909399); margin: 6px 0 0; line-height: 1.7; }
+.up-area { margin-top: 10px; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: 12.5px; }
 .kv dt { color: var(--kb-text-secondary, #4b5563); }
 .kv dd { margin: 0; word-break: break-all; }

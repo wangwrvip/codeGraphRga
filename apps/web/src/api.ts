@@ -641,6 +641,9 @@ export function updateEntryCustomization(cid: number, body: EntryCustomizationPa
 // 定制文档平台上传件（customization-docs）：台账面与录入员面共用 DocFace 形参。
 // ---------------------------------------------------------------------------
 
+/** 上传件视图类型随端点族一并出（ImpactSymbol/QaSseEvent 同款 re-export；组件层从本模块取，不直碰 @kb/shared） */
+export type { CustomizationDocView } from '@kb/shared';
+
 /** 上传件的两张面：台账面（项目内，admin/可访问用户）与录入员面（跨项目、仅自己条目） */
 export type DocFace = { kind: 'ledger'; projectId: number; cid: number } | { kind: 'entry'; cid: number };
 

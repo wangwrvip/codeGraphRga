@@ -29,7 +29,8 @@ export function ledgerStats(items: CustomizationView[]): LedgerStats {
     if (it.status === 'in_progress') stats.inProgress += 1;
     else if (it.status === 'released') stats.released += 1;
     else stats.closed += 1;
-    if (it.docLinks.length === 0) stats.noDocs += 1;
+    /** 磁贴「无文档关联」双空口径（spec：doc_links 与平台上传件**均为空**才计入） */
+    if (it.docLinks.length === 0 && it.docFiles === 0) stats.noDocs += 1;
     if (it.revisions.length === 0) stats.noRevisions += 1;
   }
   return stats;
