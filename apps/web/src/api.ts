@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { AiBatchSummary, CommitImpact, CustomizationStatus, UserRole } from '@kb/shared';
+import type { AiBatchSummary, CommitImpact, CustomizationDocView, CustomizationStatus, UserRole } from '@kb/shared';
 import type { QaCitation, QaDegradedHit, QaSseEvent } from '@kb/shared';
 // 唯一 SSE 拆包器（views/qa-view-model.ts）：askQuestion 的流式读取消费它，
 // 禁止在 api 层再写第二份拆包实现（两份实现必然漂移）。
@@ -516,6 +516,8 @@ export interface CustomizationView {
   releaseFirmware: string | null;
   releaseDate: string | null;
   docLinks: CustomizationDocLink[];
+  /** 平台上传件数（服务端 SELECT_ENTRY 的 docs_count；磁贴双空口径数据源） */
+  docFiles: number;
   createdAt: string;
   updatedAt: string;
   revisions: CustomizationRevisionView[];
@@ -633,6 +635,40 @@ export function fetchMyCustomizations(): Promise<MyCustomizationView[]> {
 
 export function updateEntryCustomization(cid: number, body: EntryCustomizationPayload): Promise<MyCustomizationView> {
   return api.put<MyCustomizationView>(`/customizations/${cid}`, body).then((r) => r.data);
+}
+
+// ---------------------------------------------------------------------------
+// 定制文档平台上传件（customization-docs）：台账面与录入员面共用 DocFace 形参。
+// ---------------------------------------------------------------------------
+
+/** 上传件的两张面：台账面（项目内，admin/可访问用户）与录入员面（跨项目、仅自己条目） */
+export type DocFace = { kind: 'ledger'; projectId: number; cid: number } | { kind: 'entry'; cid: number };
+
+/** 两面路径前缀（与 api 端点族一一对应） */
+function docsBase(face: DocFace): string {
+  return face.kind === 'ledger'
+    ? `/admin/projects/${face.projectId}/customizations/${face.cid}/docs`
+    : `/customizations/entries/${face.cid}/docs`;
+}
+
+export async function uploadCustomizationDoc(face: DocFace, file: File): Promise<CustomizationDocView> {
+  const fd = new FormData();
+  fd.append('file', file); // 字段名与 FileInterceptor('file') 对齐；勿手设 Content-Type（浏览器自动带 multipart boundary）
+  const r = await api.post<CustomizationDocView>(docsBase(face), fd, { timeout: 120_000 }); // 50MB 内网上传，放宽实例默认 30s
+  return r.data;
+}
+
+export function fetchCustomizationDocs(face: DocFace): Promise<CustomizationDocView[]> {
+  return api.get<CustomizationDocView[]>(docsBase(face)).then((r) => r.data);
+}
+
+/** blob 下载：中文文件名由 saveBlob 兜住；错误体也是 Blob，组件层解析中文 message */
+export function fetchCustomizationDocBlob(face: DocFace, docId: number): Promise<Blob> {
+  return api.get<Blob>(`${docsBase(face)}/${docId}/download`, { responseType: 'blob' }).then((r) => r.data);
+}
+
+export function deleteCustomizationDoc(face: DocFace, docId: number): Promise<void> {
+  return api.delete(`${docsBase(face)}/${docId}`).then(() => undefined);
 }
 
 /** 型号配置页：登记/清空项目设备型号（PATCH /admin/projects/:id 的 models 字段，admin-only INFRA_FIELDS） */

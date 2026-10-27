@@ -16,6 +16,7 @@ const mk = (over: Partial<CustomizationView> = {}): CustomizationView => ({
   releaseFirmware: null,
   releaseDate: null,
   docLinks: [],
+  docFiles: 0,
   createdAt: '2026-10-23T00:00:00Z',
   updatedAt: '2026-10-23T00:00:00Z',
   revisions: [],
