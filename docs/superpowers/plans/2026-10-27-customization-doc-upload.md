@@ -2286,7 +2286,7 @@ git commit -m "test(web): 磁贴双空口径用例+doc-file 工具单测(accept 
 **Interfaces:**
 - Consumes: Task 3 `resolveUploadRoot()` 的 env 读取（`KB_UPLOAD_ROOT`，未设时 dev 默认 tmpdir；容器内恒 `/data/uploads`）。
 
-- [ ] **Step 14.1: compose api 服务两处追加**
+- [x] **Step 14.1: compose api 服务两处追加**
 
 environment 块（`&appenv` 锚点内，`KB_SVN_AUTHOR_EMAIL_DOMAIN` 行后）追加——锚点会继承给 worker/mcp，各自不读本变量、无卷即无副作用，与 `KB_QA_TERM_DICT` 同款先例：
 
@@ -2304,7 +2304,7 @@ api 的 volumes 块（`../products:/data/products` 行后）追加——**仅 ap
 
 （worker/mcp 的 volumes **不动**。）
 
-- [ ] **Step 14.2: nginx `/api/` 体积上限**
+- [x] **Step 14.2: nginx `/api/` 体积上限**
 
 `location /api/` 块内（`proxy_read_timeout` 行后）追加：
 
@@ -2315,7 +2315,7 @@ api 的 volumes 块（`../products:/data/products` 行后）追加——**仅 ap
     client_max_body_size 60m;
 ```
 
-- [ ] **Step 14.3: 验证（compose 插值与 conf 断言，不起栈）**
+- [x] **Step 14.3: 验证（compose 插值与 conf 断言，不起栈）**
 
 Run: `docker compose --env-file .env -f ops/docker-compose.yml config | grep -n "KB_UPLOAD_ROOT\|uploads"`
 Expected: api 服务 environment 出现 `KB_UPLOAD_ROOT: /data/uploads`（或 .env 覆盖值）、api volumes 出现 `../uploads:/data/uploads`；worker/mcp 的 volumes **不含** uploads。
@@ -2323,7 +2323,7 @@ Expected: api 服务 environment 出现 `KB_UPLOAD_ROOT: /data/uploads`（或 .e
 Run: `grep -n "client_max_body_size" ops/nginx.conf`
 Expected: 恰 1 处，在 `location /api/` 块内。
 
-- [ ] **Step 14.4: Commit**
+- [x] **Step 14.4: Commit**
 
 ```bash
 git add ops/docker-compose.yml ops/nginx.conf

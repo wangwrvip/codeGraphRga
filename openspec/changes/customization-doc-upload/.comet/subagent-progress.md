@@ -6,15 +6,16 @@
 
 ## 当前任务
 
-- task: Task 14 compose + nginx 部署配套（映射 tasks.md 5.1）
+- task: Task 15 三份文档（deploy.md / customization-ledger.md / server-deploy-runbook.md）（映射 tasks.md 5.2）
 - 阶段: dispatching（待派发 implementer）
-- 派发 BASE: 待记录（Task 13 勾选提交后）
-- 风险信号预判: 无强信号（配置两处：compose 卷+白名单、nginx client_max_body_size）→ 回报后控制器复核 diff，无 reviewer
-- 携带提示（Task 7 reviewer）: api 侧无需任何 compose 改动；Design §10：仅 api 挂 ../uploads:/data/uploads 卷（worker/mcp 不挂）；KB_UPLOAD_ROOT=${KB_UPLOAD_ROOT:-/data/uploads} 入显式白名单（compose 无 env_file）；nginx location /api/ 加 client_max_body_size 60m；两处上限联动（50MB 后端语义上限/60m 代理硬顶）写 deploy.md 属 Task 15
+- 派发 BASE: 待记录（Task 14 勾选提交后）
+- 风险信号预判: 无强信号（文档三份）→ 回报后控制器复核 diff，无 reviewer
+- 携带提示（汇总）: ① Task 1 携带：runbook 写明迁移 0018 down=DROP TABLE 清元数据行、物理文件留存待孤儿清扫 ② Task 6 reviewer：文档收录 SweepReport 七字段（含 running）与保险丝「>1000 孤儿需多轮清完」 ③ deploy.md：变量表 KB_UPLOAD_ROOT + 备份范围=PG 卷+uploads 目录 + 服务器预建 uploads 目录 + 两处上限联动（50MB/60m） ④ customization-ledger.md：三形态文档区 + 两权限面 + 上传件明细字段
 
 ## 已完成
 
-- Task 13（58a3e84 无风险信号，控制器复核；勾选提交待记）
+- Task 14（f035a5a 无风险信号，控制器复核；勾选提交待记）
+- Task 13（58a3e84 无风险信号，控制器复核；勾选提交 03b9b35）
 - Task 12（6fdb3cd 无风险信号，零偏离零 concerns；勾选提交 5d2c66b）
 - Task 11（0daf91b 无风险信号，控制器复核 diff；勾选提交 79ba5bf）
 - Task 10（ffae2f0 无风险信号，控制器复核 diff；首派 403 重派；勾选提交 5659dfb）
