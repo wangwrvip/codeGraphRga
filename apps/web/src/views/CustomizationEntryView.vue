@@ -17,10 +17,12 @@
         <el-button type="primary" :loading="creating" @click="create">新增定制</el-button>
         <el-button @click="moreVisible = !moreVisible">{{ moreVisible ? '收起' : '更多属性' }}</el-button>
       </div>
-      <el-collapse v-model="moreOpen">
-        <el-collapse-item v-show="moreVisible" title="可空后补属性" name="more">
+      <!-- 可空后补属性：v-if 直渲染（原 el-collapse+v-show 双重控制导致内容永远展不开，走查暴露后简化） -->
+      <div v-if="moreVisible">
           <div class="form-grid">
-            <el-input v-model="form.category" placeholder="类别" />
+            <el-select v-model="form.category" clearable placeholder="选择类别" style="width: 100%">
+              <el-option v-for="c in CATEGORY_OPTIONS" :key="c" :label="c" :value="c" />
+            </el-select>
             <el-input v-model="form.customer" placeholder="客户名" />
             <el-input v-model="form.releaseFirmware" placeholder="固件版本" />
             <el-input v-model="form.releaseConfirmBy" placeholder="研发确认人" />
@@ -28,8 +30,7 @@
             <el-date-picker v-model="form.releaseDate" type="date" value-format="YYYY-MM-DD" placeholder="发布日期" clearable style="width: 100%" />
           </div>
           <el-input v-model="form.summary" type="textarea" :rows="2" placeholder="摘要" class="summary" />
-        </el-collapse-item>
-      </el-collapse>
+      </div>
       <el-alert v-if="models.length === 0 && !loadingModels" type="info" :closable="false" show-icon class="gap"
         title="暂无已登记的产品型号，请联系管理员在「管理 → 型号配置」页登记" />
     </div>
@@ -82,7 +83,7 @@ import {
 } from '../api';
 import EntryFormDialog from '../components/EntryFormDialog.vue';
 import PageHeader from '../components/PageHeader.vue';
-import { STATUS_LABELS } from './ledger-view-model';
+import { CATEGORY_OPTIONS, STATUS_LABELS } from './ledger-view-model';
 import { filterMyEntries, modelOptionLabel } from './entry-view-model';
 
 const models = ref<EntryModelOption[]>([]);
@@ -91,7 +92,6 @@ const loadingModels = ref(false);
 const creating = ref(false);
 const query = ref('');
 const moreVisible = ref(false);
-const moreOpen = ref<string[]>([]);
 const editVisible = ref(false);
 const editing = ref<MyCustomizationView | null>(null);
 

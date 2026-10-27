@@ -12,7 +12,11 @@
       <el-form-item label="定制日期" required>
         <el-date-picker v-model="form.customDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
       </el-form-item>
-      <el-form-item label="类别"><el-input v-model="form.category" placeholder="可空后补" /></el-form-item>
+      <el-form-item label="类别">
+        <el-select v-model="form.category" clearable placeholder="选择类别（可空）" style="width: 100%">
+          <el-option v-for="c in CATEGORY_OPTIONS" :key="c" :label="c" :value="c" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="客户名"><el-input v-model="form.customer" /></el-form-item>
       <el-form-item label="摘要">
         <el-input v-model="form.summary" type="textarea" :rows="2" placeholder="可空后补" />
@@ -52,7 +56,7 @@ import {
   createEntryCustomization, updateEntryCustomization,
   type EntryModelOption, type MyCustomizationView,
 } from '../api';
-import { STATUS_LABELS } from '../views/ledger-view-model';
+import { CATEGORY_OPTIONS, STATUS_LABELS } from '../views/ledger-view-model';
 import { modelOptionLabel } from '../views/entry-view-model';
 
 const props = defineProps<{ projectId: number; productName: string; models: EntryModelOption[]; entry?: MyCustomizationView | null }>();

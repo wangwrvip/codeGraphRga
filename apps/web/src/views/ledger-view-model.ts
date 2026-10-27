@@ -1,6 +1,9 @@
 import type { CustomizationStatus } from '@kb/shared';
 import type { CustomizationView } from '../api';
 
+/** 定制类别固定选项（tweak：表单下拉单一来源；后端仍宽松校验，史前/CSV 值不受影响） */
+export const CATEGORY_OPTIONS = ['简易定制', '小定制', '大定制'] as const;
+
 /** 台账状态标签（web 侧展示字典；取值集与 @kb/shared 的 CUSTOMIZATION_STATUSES 同源） */
 export const STATUS_LABELS: Record<CustomizationStatus, string> = {
   in_progress: '进行中',

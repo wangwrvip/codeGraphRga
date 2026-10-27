@@ -5,13 +5,20 @@
         <el-input v-model="form.customId" placeholder="例：FF625350002868BB（史前定制可填目录名）" />
       </el-form-item>
       <el-form-item label="型号" required>
+        <!-- tweak：选项=该项目已登记型号（管理员在型号配置页维护）；allow-create 兜底存量未登记值（CSV/旧数据） -->
         <el-select v-model="form.models" multiple filterable allow-create default-first-option
-          :reserve-keyword="false" placeholder="输入型号后回车，可多个（例：V200 / F9164-V200）" style="width: 100%" />
+          :reserve-keyword="false" placeholder="选择型号（可多个）；可手输未登记值兜底" style="width: 100%">
+          <el-option v-for="m in modelOptions" :key="m" :label="m" :value="m" />
+        </el-select>
       </el-form-item>
       <el-form-item label="定制日期" required>
         <el-date-picker v-model="form.customDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
       </el-form-item>
-      <el-form-item label="类别"><el-input v-model="form.category" placeholder="例：小定制 / 大定制 / 简易" /></el-form-item>
+      <el-form-item label="类别">
+        <el-select v-model="form.category" clearable placeholder="选择类别（可空）" style="width: 100%">
+          <el-option v-for="c in CATEGORY_OPTIONS" :key="c" :label="c" :value="c" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="客户名"><el-input v-model="form.customer" /></el-form-item>
       <el-form-item label="摘要">
         <el-input v-model="form.summary" type="textarea" :rows="2" placeholder="需求摘要，可空后补" />
@@ -46,17 +53,24 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import type { CustomizationStatus } from '@kb/shared';
 import { createCustomization, updateCustomization, type CustomizationView } from '../api';
-import { STATUS_LABELS } from '../views/ledger-view-model';
+import { CATEGORY_OPTIONS, STATUS_LABELS } from '../views/ledger-view-model';
 
-const props = defineProps<{ projectId: number; entry?: CustomizationView | null }>();
+const props = defineProps<{ projectId: number; entry?: CustomizationView | null; projectModels?: string[] }>();
 const emit = defineEmits<{ saved: [view: CustomizationView] }>();
 const visible = defineModel<boolean>({ default: false });
 
 const saving = ref(false);
+
+/** 型号下拉选项：项目登记型号 + 当前条目既有值去重（存量未登记值兜底显示） */
+const modelOptions = computed(() => {
+  const registered = props.projectModels ?? [];
+  const existing = props.entry?.models ?? [];
+  return [...new Set([...registered, ...existing])].sort();
+});
 const form = reactive({
   customId: '',
   models: [] as string[],
