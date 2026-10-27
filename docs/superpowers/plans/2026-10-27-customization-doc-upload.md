@@ -1779,7 +1779,7 @@ git commit -m "feat(api): 录入员面 docs 四端点——entries/:cid/docs + c
 - Consumes: Task 4 的 fake 与夹具、Task 5 方法族。
 - Produces: 全绿的单测矩阵（Verify 阶段与 Task 16 的证据基础）。
 
-- [ ] **Step 9.1: 追加矩阵用例（fake 复用 Task 4 的 makeDs/stageDocx/exists）**
+- [x] **Step 9.1: 追加矩阵用例（fake 复用 Task 4 的 makeDs/stageDocx/exists）**
 
 ```ts
 describe('边界矩阵补全（tasks 3.3）', () => {
@@ -1836,18 +1836,18 @@ describe('边界矩阵补全（tasks 3.3）', () => {
 });
 ```
 
-- [ ] **Step 9.2: docsCount 投影回归（`customizations.service.spec.ts`）**
+- [x] **Step 9.2: docsCount 投影回归（`customizations.service.spec.ts`）**
 
 既有 list/loadViews 断言若未覆盖 `docFiles`，补一例：fake 的 `startsWith('SELECT c.id, c.custom_id')` 路由返回行带 `docs_count: 2` → `list()[0].docFiles === 2`；不带 → `0`。（fake 行已是动态 map，可直接在 makeDs 的 entries fake 行加 `docs_count` 字段后断言。）
 
-- [ ] **Step 9.3: 全量回归**
+- [x] **Step 9.3: 全量回归**
 
 Run: `pnpm test:unit`
 Expected: 全仓单测全绿（既有 1400+ 用例无回归；新增 doc-storage / customizations-docs / 矩阵用例全过）。
 
 Run: `pnpm build` → Expected: 通过。
 
-- [ ] **Step 9.4: Commit**
+- [x] **Step 9.4: Commit**
 
 ```bash
 git add apps/api/src/customizations/
