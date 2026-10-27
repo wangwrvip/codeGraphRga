@@ -1,6 +1,7 @@
-import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
+import type { Stats } from 'node:fs';
 import { mkdir, rename, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
@@ -40,6 +41,7 @@ const SWEEP_STAGING_TTL_MS = 24 * 3600_000;
  *  <root>/customizations/<project_id>/<customization_id>/<uuid>.<ext>（最终键 = storage_key）。 */
 @Injectable()
 export class DocStorageService {
+  private readonly logger = new Logger(DocStorageService.name);
   readonly root: string;
   private sweeping = false;
 
@@ -135,8 +137,14 @@ export class DocStorageService {
 
   /** 孤儿清扫（design §7 五道闸）：仅扫 customizations/ 子树（.staging 与根外不在范围——在传文件
    *  天然不可见）；lstat 非 regular file 一律跳过（符号链接不跟随、不删）；先收集后删除；自底向上
-   *  修剪空目录（customizations/ 本身保留）；保险丝 1000；进程内互斥。行无盘不动库（镜像规则）。 */
-  async sweep(knownKeys: Iterable<string>): Promise<SweepReport> {
+   *  修剪空目录（customizations/ 本身保留）；保险丝 1000；进程内互斥。行无盘不动库（镜像规则）。
+   *  verifyKeys（终审 N1，闭 TOCTOU 竞态）：对**待删受害者集合**删前批量重查，命中（=库行已提交）
+   *  的从受害者剔除——不变量「rename 严格后于事务提交」⇒ 盘上文件存在即库行已提交，快照 SELECT 与
+   *  walk 之间并发提交的活文件由此保住；被剔除的计入 scannedFiles 但不计 deletedFiles。重查本身抛错
+   *  则整轮中止（fail-safe：无法核实就不删）。
+   *  逐条容错（终审 N3）：lstat/unlink/rmdir 单点失败（ENOENT/EPERM/ENOTEMPTY 等并发碰撞）仅记
+   *  warn 跳过该条，不中断整轮。 */
+  async sweep(knownKeys: Iterable<string>, verifyKeys?: (keys: string[]) => Promise<Set<string>>): Promise<SweepReport> {
     if (this.sweeping) {
       return { running: true, scannedFiles: 0, deletedFiles: 0, deletedBytes: 0, prunedDirs: 0, stoppedEarly: false, stagingCleaned: 0 };
     }
@@ -147,29 +155,44 @@ export class DocStorageService {
       await Promise.resolve();
       const keys = new Set(knownKeys);
       const custRoot = join(this.root, 'customizations');
-      const orphans: Array<{ abs: string; size: number }> = [];
+      const orphans: Array<{ rel: string; abs: string; size: number }> = [];
       let scanned = 0;
       const walk = (dir: string): void => {
         for (const ent of readdirSync(dir, { withFileTypes: true })) {
           const abs = join(dir, ent.name);
-          const st = lstatSync(abs);   // lstat：符号链接自身，不跟随
+          let st: Stats;
+          try {
+            st = lstatSync(abs);   // lstat：符号链接自身，不跟随
+          } catch (e) {
+            this.logger.warn(`sweep lstat 跳过 ${abs}：${(e as Error).message}`);   // readdir→lstat 间隙被并发删
+            continue;
+          }
           if (st.isDirectory()) walk(abs);
           else if (st.isFile()) {
             scanned += 1;
             // rel 按 root 锚定 = storage_key 形态（finalKey 产物 / DB storage_key，含 customizations/ 前缀）
             const rel = relative(this.root, abs).split(sep).join('/');
-            if (!keys.has(rel)) orphans.push({ abs, size: st.size });
+            if (!keys.has(rel)) orphans.push({ rel, abs, size: st.size });
           }
           // 其余（符号链接/FIFO 等）跳过：不删
         }
       };
       if (existsSync(custRoot)) walk(custRoot);
       const stoppedEarly = orphans.length > SWEEP_FUSE;
-      const victims = stoppedEarly ? orphans.slice(0, SWEEP_FUSE) : orphans;
+      let victims = stoppedEarly ? orphans.slice(0, SWEEP_FUSE) : orphans;
+      if (verifyKeys && victims.length > 0) {
+        const alive = await verifyKeys(victims.map((v) => v.rel));
+        if (alive.size > 0) victims = victims.filter((v) => !alive.has(v.rel));
+      }
       let deletedFiles = 0;
       let deletedBytes = 0;
       for (const v of victims) {
-        unlinkSync(v.abs);
+        try {
+          unlinkSync(v.abs);
+        } catch (e) {
+          this.logger.warn(`sweep unlink 跳过 ${v.rel}：${(e as Error).message}`);   // 并发 docDelete 撞 ENOENT 等
+          continue;
+        }
         deletedFiles += 1;
         deletedBytes += v.size;
       }
@@ -179,8 +202,13 @@ export class DocStorageService {
           if (ent.isDirectory()) prune(join(dir, ent.name));
         }
         if (dir !== custRoot && readdirSync(dir).length === 0) {
-          rmdirSync(dir);
-          prunedDirs += 1;
+          try {
+            rmdirSync(dir);
+            prunedDirs += 1;
+          } catch (e) {
+            // ENOTEMPTY 等（并发 commit 撞 mkdir→rename 间隙，目录又非空）跳过本目录，下轮再扫
+            this.logger.warn(`sweep rmdir 跳过 ${dir}：${(e as Error).message}`);
+          }
         }
       };
       if (existsSync(custRoot)) prune(custRoot);
@@ -191,10 +219,14 @@ export class DocStorageService {
         for (const ent of readdirSync(staging, { withFileTypes: true })) {
           if (!ent.isFile()) continue;
           const abs = join(staging, ent.name);
-          if (lstatSync(abs).mtimeMs < cutoff) {
+          try {
+            if (lstatSync(abs).mtimeMs >= cutoff) continue;
             unlinkSync(abs);
-            stagingCleaned += 1;
+          } catch (e) {
+            this.logger.warn(`sweep staging 清理跳过 ${abs}：${(e as Error).message}`);
+            continue;
           }
+          stagingCleaned += 1;
         }
       }
       return { running: false, scannedFiles: scanned, deletedFiles, deletedBytes, prunedDirs, stoppedEarly, stagingCleaned };

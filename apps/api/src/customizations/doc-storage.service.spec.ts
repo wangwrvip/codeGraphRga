@@ -157,6 +157,20 @@ describe('sweep：五道闸 + staging 附带清理（design §7）', () => {
     expect(report.stoppedEarly).toBe(true);
     expect(readdirSync(dir).length).toBe(1);   // 第 1001 个留着，下轮再扫
   }, 120_000);
+  it('单点容错（终审 N3）：unlink 撞 ENOENT 跳过不中断整轮，其余照删', async () => {
+    const a = put(key(5, 50, 'a.txt'));
+    const b = put(key(5, 50, 'b.txt'));
+    const c = put(key(5, 51, 'c.txt'));
+    // verifyKeys 回调（终审 N1 新增）恰是「walk 之后、unlink 之前」的并发窗口：在此先手动删掉受害者 b，
+    // 模拟并发 docDelete——unlink b 将撞 ENOENT，应单条跳过（warn 记录）而非同步抛出中断整轮
+    const report = await svc.sweep(new Set(), async (keys) => {
+      for (const k of keys) if (k.endsWith('/b.txt')) rmSync(join(root, k));
+      return new Set<string>();
+    });
+    expect(existsSync(a)).toBe(false);   // 其余照删
+    expect(existsSync(c)).toBe(false);
+    expect(report.deletedFiles).toBe(2); // b 的 ENOENT 跳过不计入 deletedFiles
+  });
   it('互斥：清扫中重复触发直接返回 running', async () => {
     mkdirSync(join(root, 'customizations', '4'), { recursive: true });
     writeFileSync(join(root, 'customizations', '4', 'a.txt'), 'x');

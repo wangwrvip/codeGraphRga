@@ -14,7 +14,7 @@ const ledgerActor = { id: 2, username: 'padmin', role: 'user' } as never;
 interface FakeEntry { id: number; project_id: number; created_by: number | null }
 interface FakeDoc { id: number; customization_id: number; filename: string; storage_key: string; size_bytes: number; content_type: string | null; sha256: string; uploaded_by: number; created_at: Date }
 
-function makeDs(opts: { entries?: FakeEntry[]; docs?: FakeDoc[]; disabled?: boolean; knowUsers?: boolean } = {}) {
+function makeDs(opts: { entries?: FakeEntry[]; docs?: FakeDoc[]; disabled?: boolean; knowUsers?: boolean; snapshotMissKeys?: string[] } = {}) {
   const entries = opts.entries ?? [{ id: 42, project_id: 3, created_by: 9 }];
   const docs = [...(opts.docs ?? [])];
   const audits: Array<Record<string, unknown>> = [];
@@ -67,9 +67,15 @@ function makeDs(opts: { entries?: FakeEntry[]; docs?: FakeDoc[]; disabled?: bool
         : [];
       return [rows, rows.length];
     }
+    if (sql.includes('FROM customization_docs WHERE storage_key = ANY($1)')) {
+      // N1 删前重查：$1=受害者键数组(params[0])——回命中（=库行已提交）的子集，供 sweep 剔除
+      const wanted = new Set(params[0] as string[]);
+      return docs.filter((d) => wanted.has(d.storage_key)).map((d) => ({ storage_key: d.storage_key }));
+    }
     if (sql.includes('SELECT storage_key FROM customization_docs')) {
-      // sweepOrphanDocs 全量键集合（无参）
-      return docs.map((d) => ({ storage_key: d.storage_key }));
+      // sweepOrphanDocs 全量键快照（无参）；snapshotMissKeys 模拟「快照后才提交的行」（终审 N1 用例）
+      const miss = new Set(opts.snapshotMissKeys ?? []);
+      return docs.filter((d) => !miss.has(d.storage_key)).map((d) => ({ storage_key: d.storage_key }));
     }
     if (sql.includes('FROM customization_docs d LEFT JOIN users')) {
       // 列表：$1=cid(params[0])；uploaded_by_name 由 knowUsers 决定命中与否
@@ -107,12 +113,12 @@ let storage: DocStorageService;
 beforeAll(() => { root = mkdtempSync(join(tmpdir(), 'kb-docs-svc-')); storage = new DocStorageService(root); });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-/** 造一个已落 staging 的合法上传体（docx = zip 容器魔数） */
-function stageDocx(name = '定制需求文档.docx', size = 100): StagedUpload {
+/** 造一个已落 staging 的合法上传体（docx = zip 容器魔数）；mimetype 可覆写（终审 N4 用例） */
+function stageDocx(name = '定制需求文档.docx', size = 100, mimetype = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'): StagedUpload {
   mkdirSync(join(root, '.staging'), { recursive: true });
   const p = join(root, '.staging', randomUUID());
   writeFileSync(p, Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(size, 0x41)]));
-  return { path: p, originalname: name, mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: size + 4 };
+  return { path: p, originalname: name, mimetype, size: size + 4 };
 }
 // vitest 是 ESM（swc es6）：无 require——existsSync 顶层导入（brief 的 require 写法等价替换）
 const exists = (p: string) => existsSync(p);
@@ -275,6 +281,24 @@ describe('sweepOrphanDocs（design §7：全量 storage_key → sweep；不写�
     expect(d.docs).toHaveLength(2);        // 绝不动库：行在盘丢的 ghost 行原样保留（下载 410 暴露，镜像规则）
     expect(d.audits).toHaveLength(0);      // 清扫不写审计（design §7：回报即结果）
   });
+  it('TOCTOU 闭竞态（终审 N1）：快照不含某键、删前重查含 → 并发提交的活文件保留', async () => {
+    // 清掉早前用例在共用 root 下的残留（sweep 扫整棵 customizations/ 子树）
+    rmSync(join(root, 'customizations'), { recursive: true, force: true });
+    const raceKey = 'customizations/3/42/race.pdf';
+    const d = makeDs({
+      docs: [{ id: 9, customization_id: 42, filename: 'race.pdf', storage_key: raceKey,
+        size_bytes: 1, content_type: null, sha256: 'c'.repeat(64), uploaded_by: 9, created_at: new Date() }],
+      snapshotMissKeys: [raceKey],   // 模拟：全量快照 SELECT 时该行尚未提交（事务在 SELECT 后、walk 前落定）
+    });
+    mkdirSync(join(root, 'customizations/3/42'), { recursive: true });
+    writeFileSync(join(root, 'customizations/3/42/race.pdf'), 'x');     // rename 已落盘（不变量：后于事务提交）
+    writeFileSync(join(root, 'customizations/3/42/orphan.pdf'), 'x');
+    const report = await new CustomizationsService(d as never, storage).sweepOrphanDocs();
+    expect(exists(join(root, 'customizations/3/42/race.pdf'))).toBe(true);    // 删前重查命中 → 从受害者剔除
+    expect(exists(join(root, 'customizations/3/42/orphan.pdf'))).toBe(false); // 真孤儿照删
+    expect(report.scannedFiles).toBe(2);   // race.pdf 计入 scanned（walk 已见）
+    expect(report.deletedFiles).toBe(1);   // 但不计 deleted（被重查剔除——SweepReport 语义，终审 N1）
+  });
 });
 
 describe('边界矩阵补全（tasks 3.3）', () => {
@@ -297,7 +321,7 @@ describe('边界矩阵补全（tasks 3.3）', () => {
     expect(d.docs).toHaveLength(0);
     expect(d.audits).toHaveLength(0);
   });
-  it('白名单外后缀（service 纵深）：400 中文 + 零插库；staging 回收不在本路径（precheck 在 catch-all 外）', async () => {
+  it('白名单外后缀（service 纵深）：400 中文 + 零插库；precheck 拒绝即时回收（终审 N2 收口）', async () => {
     const d = makeDs();
     mkdirSync(join(root, '.staging'), { recursive: true });
     const p = join(root, '.staging', randomUUID());
@@ -307,12 +331,19 @@ describe('边界矩阵补全（tasks 3.3）', () => {
       .rejects.toMatchObject({ message: '不支持的文件类型，仅允许办公文档与常用归档格式' });
     expect(d.docs).toHaveLength(0);
     expect(d.audits).toHaveLength(0);
-    // ⚠️ 与 brief 原断言（exists→false）不符，系实现定稿语义：precheckUpload 在 catch-all try 之外，
-    // precheck 拒绝不触发 service 回收。HTTP 面同后缀早被 fileFilter 在落盘前拒绝（零磁盘写入），
-    // 纵深路径的 .staging 残留由清扫的 24h TTL 兜底（sweep stagingCleaned）。上游若裁定 precheck
-    // 失败也须即时回收，应把 precheckUpload 移入 try——属生产代码改动，不在本测试任务内做（见 task-9-report）。
-    expect(exists(p)).toBe(true);
-    rmSync(p);   // 自清残留，不污染共用 root
+    // 终审 N2：precheckUpload 已移入 catch-all try，拒绝分支同样走 discard 即时回收（staging 零残留）。
+    // 翻转 Task 9 钉定的旧断言（exists→true + 手工 rmSync 清残留）——HTTP 面同后缀仍由 fileFilter 落盘前拦。
+    expect(exists(p)).toBe(false);
+  });
+  it('超长 mimetype 截 128 落库（终审 N4）：不再 22001/500，content_type ≤128 字节', async () => {
+    const d = makeDs();
+    const longMt = `application/vnd.custom; padding=${'x'.repeat(200)}`;   // 200+ 字节的构造型 Content-Type
+    const view = await new CustomizationsService(d as never, storage)
+      .docUploadLedger(3, 42, stageDocx('a.docx', 100, longMt), ledgerActor);
+    expect(d.docs).toHaveLength(1);                       // 正常落库（不撞 VARCHAR(128) 22001）
+    expect(Buffer.byteLength(d.docs[0].content_type as string)).toBeLessThanOrEqual(128);
+    expect(Buffer.byteLength(d.docs[0].content_type as string)).toBe(128);  // 纯 ASCII 截到整 128
+    expect(view.contentType).toBe(d.docs[0].content_type);                    // 回显与落库同值
   });
   it('空文件 → 400「不能上传空文件」；>50MB → 400「单个文件不能超过 50MB」（precheck 纵深）', async () => {
     const d = makeDs();

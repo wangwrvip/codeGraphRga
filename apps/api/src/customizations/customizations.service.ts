@@ -423,10 +423,11 @@ export class CustomizationsService {
   // ---------- customization-docs：上传（design §2：魔数→事务{闸门/count/insert/审计}→rename）----------
 
   /** 台账面上传：闸门 = 归属（404 同形）+ 停用（409）+ FOR UPDATE 串行化 + count ≤20。
-   *  失败回收统一在 catch-all——staging 零残留是硬约束（spec ①）。 */
+   *  失败回收统一在 catch-all（含 precheck 拒绝分支——终审 N2 收口）——staging 零残留是硬约束（spec ①）。 */
   async docUploadLedger(projectId: number, cid: number, staged: StagedUpload, actor: SessionUser): Promise<CustomizationDocView> {
-    const pre = this.precheckUpload(staged);
     try {
+      // precheck 移入 try（终审 N2）：拒绝（白名单外/空文件/超限）同样走 catch-all discard 即时回收
+      const pre = this.precheckUpload(staged);
       const verified = await this.storage.verifyStaging(staged.path, pre.ext);
       const { key, row } = await this.ds.transaction(async (mgr) => {
         // $1=cid(params[0])、$2=projectId(params[1])——FOR UPDATE OF c 把并发上传压成串行（count 上限防绕，design §2.1）
@@ -437,13 +438,13 @@ export class CustomizationsService {
         )) as Array<{ id: number; disabled_at: Date | null }>;
         if (!gate[0]) throw new NotFoundException('定制条目不存在');
         if (gate[0].disabled_at) throw new ConflictException('项目已停用，无法维护定制台账；请先恢复');
-        return this.insertDocRow(mgr, cid, projectId, { ...pre, contentType: staged.mimetype || null, bytes: verified.bytes, sha256: verified.sha256 }, null, actor);
+        return this.insertDocRow(mgr, cid, projectId, { ...pre, contentType: pre.contentType, bytes: verified.bytes, sha256: verified.sha256 }, null, actor);
       });
       await this.storage.commit(staged.path, key).catch(() => {
         // rename 失败（磁盘满/权限）：行留库（下载 410 显式暴露，镜像规则不动库）+ 回收 staging + 500（design §2.1）
         throw new InternalServerErrorException('文件保存失败，请稍后重试或联系管理员');
       });
-      return { id: row.id, filename: pre.filename, sizeBytes: verified.bytes, contentType: staged.mimetype || null,
+      return { id: row.id, filename: pre.filename, sizeBytes: verified.bytes, contentType: pre.contentType,
         uploadedByName: actor.username, createdAt: new Date(row.created_at).toISOString() };
     } catch (e) {
       await this.storage.discard(staged.path).catch(() => {});   // 任一失败分支：回收 staging（零残留）
@@ -453,8 +454,8 @@ export class CustomizationsService {
 
   /** 录入员面上传：created_by=当前用户 否则 404 同形（防枚举）；审计带 via:'entry'（照 createAs 先例） */
   async docUploadEntry(cid: number, staged: StagedUpload, actor: SessionUser): Promise<CustomizationDocView> {
-    const pre = this.precheckUpload(staged);
     try {
+      const pre = this.precheckUpload(staged);   // 同台账面：移入 try，拒绝分支即时回收（终审 N2）
       const verified = await this.storage.verifyStaging(staged.path, pre.ext);
       const { key, row } = await this.ds.transaction(async (mgr) => {
         // $1=cid(params[0])、$2=actor.id(params[1])——归属边界 + 行锁 + 停用 409 一查询收口
@@ -465,12 +466,12 @@ export class CustomizationsService {
         )) as Array<{ id: number; project_id: number; disabled_at: Date | null }>;
         if (!gate[0]) throw new NotFoundException('定制条目不存在');
         if (gate[0].disabled_at) throw new ConflictException('项目已停用，无法维护定制台账；请先恢复');
-        return this.insertDocRow(mgr, cid, gate[0].project_id, { ...pre, contentType: staged.mimetype || null, bytes: verified.bytes, sha256: verified.sha256 }, 'entry', actor);
+        return this.insertDocRow(mgr, cid, gate[0].project_id, { ...pre, contentType: pre.contentType, bytes: verified.bytes, sha256: verified.sha256 }, 'entry', actor);
       });
       await this.storage.commit(staged.path, key).catch(() => {
         throw new InternalServerErrorException('文件保存失败，请稍后重试或联系管理员');
       });
-      return { id: row.id, filename: pre.filename, sizeBytes: verified.bytes, contentType: staged.mimetype || null,
+      return { id: row.id, filename: pre.filename, sizeBytes: verified.bytes, contentType: pre.contentType,
         uploadedByName: actor.username, createdAt: new Date(row.created_at).toISOString() };
     } catch (e) {
       await this.storage.discard(staged.path).catch(() => {});
@@ -478,8 +479,9 @@ export class CustomizationsService {
     }
   }
 
-  /** 上传前置归一：文件名 sanitize + 后缀白名单 + 空文件/大小复核（fileFilter 已拦过一遍，service 独立可测故再查） */
-  private precheckUpload(staged: StagedUpload): { filename: string; ext: string } {
+  /** 上传前置归一：文件名 sanitize + 后缀白名单 + 空文件/大小复核（fileFilter 已拦过一遍，service 独立可测故再查）
+   *  + mimetype 截断（终审 N4：content_type 列 VARCHAR(128)，multipart 头客户端可控且不限长，直插超长撞 22001 → 500）。 */
+  private precheckUpload(staged: StagedUpload): { filename: string; ext: string; contentType: string | null } {
     const filename = this.storage.sanitizeFilename(staged.originalname);
     const ext = this.storage.extOf(filename);
     if (!ext || !(DOC_EXT_WHITELIST as readonly string[]).includes(ext)) {
@@ -487,7 +489,10 @@ export class CustomizationsService {
     }
     if (staged.size === 0) throw new BadRequestException('不能上传空文件');
     if (staged.size > DOC_MAX_FILE_BYTES) throw new BadRequestException('单个文件不能超过 50MB');
-    return { filename, ext };
+    // 截到 ≤128 字节且不切半个多字节字符（照 sanitizeFilename 截断先例；PG varchar 按字符计，按字节截更保守）
+    let contentType: string | null = staged.mimetype || null;
+    while (contentType && Buffer.byteLength(contentType) > 128) contentType = contentType.slice(0, -1);
+    return { filename, ext, contentType };
   }
 
   /** 事务内插库：count 判定 + INSERT（storage_key 服务端拼装）+ 审计。两入口复用。 */
@@ -623,10 +628,19 @@ export class CustomizationsService {
 
   /** 孤儿清扫编排：全量 storage_key → DocStorage.sweep。启动惰性扫（CustomizationsModule
    *  onApplicationBootstrap）与 admin 手动端点共用；不写审计（design §7——盘无行才删，行无盘
-   *  绝不动库，下载 410 已显式暴露）。 */
+   *  绝不动库，下载 410 已显式暴露）。删前重查回调（终审 N1，闭 TOCTOU）：快照 SELECT 与 walk
+   *  之间并发提交的活文件由 sweep 内对受害者集合的批量重查剔除——不变量「rename 严格后于事务
+   *  提交」保证重查命中即可安全保留；重查抛错则整轮中止（fail-safe：无法核实就不删）。 */
   async sweepOrphanDocs(): Promise<SweepReport> {
     const rows = (await this.ds.query('SELECT storage_key FROM customization_docs')) as Array<{ storage_key: string }>;
-    return this.storage.sweep(rows.map((r) => r.storage_key));
+    return this.storage.sweep(rows.map((r) => r.storage_key), async (victimKeys) => {
+      // $1=受害者键数组(params[0])——只查待删集合（WHERE = ANY），不重拉全量
+      const live = (await this.ds.query(
+        'SELECT storage_key FROM customization_docs WHERE storage_key = ANY($1)',
+        [victimKeys],
+      )) as Array<{ storage_key: string }>;
+      return new Set(live.map((r) => r.storage_key));
+    });
   }
 
   // ---------- 内部：查询与装配 ----------
