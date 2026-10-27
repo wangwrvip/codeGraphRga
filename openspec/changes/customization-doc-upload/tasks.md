@@ -14,7 +14,7 @@
 
 ## 3. API 端点
 
-- [ ] 3.1 台账面四端点（POST/GET 列表/GET 单下载/DELETE `/admin/projects/:id/customizations/:cid/docs...`）：ProjectAccessGuard + 停用闸 + 审计，路由声明不与既有 `:cid` 段冲突
+- [x] 3.1 台账面四端点（POST/GET 列表/GET 单下载/DELETE `/admin/projects/:id/customizations/:cid/docs...`）：ProjectAccessGuard + 停用闸 + 审计，路由声明不与既有 `:cid` 段冲突
 - [ ] 3.2 录入员面四端点（`/customizations/entries/:cid/docs...`）：`@Roles('admin','customizer')` + `created_by` 边界（404 同形）+ 停用 409 + 审计
 - [ ] 3.3 service 单测：两面的成功/超限/类型拒绝/边界 404/停用 409/删除审计/清扫（照 review-routes 内存 fake 模式，参数序逐个标注）
 

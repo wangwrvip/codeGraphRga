@@ -1458,7 +1458,7 @@ git commit -m "feat(api): 上传件孤儿清扫——五道闸(子树/链接/顺
   - `FileUploadExceptionFilter`
   - `MulterFile`（类型，来自本声明）
 
-- [ ] **Step 7.1: multer 本地类型声明（Design §12 裁决：本地最小接口是主线，不装依赖；若团队后续装 `@types/multer` 则删除本文件）**
+- [x] **Step 7.1: multer 本地类型声明（Design §12 裁决：本地最小接口是主线，不装依赖；若团队后续装 `@types/multer` 则删除本文件）**
 
 `apps/api/src/types/multer.d.ts`：
 
@@ -1488,7 +1488,7 @@ declare module 'multer' {
 
 （确认 `apps/api/tsconfig.json` 的 include 覆盖 `src/types/**`；若不含则在 include 数组补 `"src/types/**/*"`。）
 
-- [ ] **Step 7.2: HTTP 上传管道件 `doc-upload-http.ts`**
+- [x] **Step 7.2: HTTP 上传管道件 `doc-upload-http.ts`**
 
 ```ts
 import { BadRequestException } from '@nestjs/common';
@@ -1558,7 +1558,7 @@ export class FileUploadExceptionFilter implements ExceptionFilter {
 }
 ```
 
-- [ ] **Step 7.3: controller 四端点（`customizations.controller.ts` 追加，放既有方法之后）**
+- [x] **Step 7.3: controller 四端点（`customizations.controller.ts` 追加，放既有方法之后）**
 
 import 补：
 
@@ -1644,7 +1644,7 @@ import { contentDispositionValue } from './doc-storage.service';
 
 （`BadRequestException` 并入 @nestjs/common import；`DocDownload` 是 type-only。）
 
-- [ ] **Step 7.4: 验证**
+- [x] **Step 7.4: 验证**
 
 Run: `pnpm build`
 Expected: 通过（multer 声明生效；若报 `declare module 'multer'` 与某传递 d.ts 冲突，检查是否已装 @types/multer 并按 Step 7.1 注释处理）。
@@ -1652,7 +1652,7 @@ Expected: 通过（multer 声明生效；若报 `declare module 'multer'` 与某
 Run: `pnpm test:unit -- customizations && pnpm test:unit -- customizations-docs`
 Expected: 全绿（controller 挂点不改 service 语义）。
 
-- [ ] **Step 7.5: Commit**
+- [x] **Step 7.5: Commit**
 
 ```bash
 git add apps/api/src/types/multer.d.ts apps/api/src/customizations/
