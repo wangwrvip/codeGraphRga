@@ -1,0 +1,16 @@
+{
+  "change": "customization-doc-upload",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "comet-handoff.sh",
+  "context_hash": "be1d12b34c50225adf164ac1382f2e1a9307e0566f0a2ead5a2dc792c4f5cff3",
+  "files": [
+    { "path": "openspec/changes/customization-doc-upload/proposal.md", "sha256": "0aaa8e73a33a8318308bbcc3bcc4c825bfb46233d4194587bcb6b166c9445469" },
+    { "path": "openspec/changes/customization-doc-upload/design.md", "sha256": "72090cab83a8e9d85da4018d0f9ccac9272d32be02b3efd1c274bf5fcf931fca" },
+    { "path": "openspec/changes/customization-doc-upload/tasks.md", "sha256": "18baf220f7e9174c423edd61f4bd4ff45b6868abf1cfc066a7be2f68c8a5b6ac" },
+    { "path": "openspec/changes/customization-doc-upload/specs/customization-docs/spec.md", "sha256": "e6cb3aeac63cb4a3257449040a0679cb0dd39fa1f9e0025e88d11d9bf7663ad3" },
+    { "path": "openspec/changes/customization-doc-upload/specs/customization-entry/spec.md", "sha256": "e992b9f3dd4a9b828f61ce6b088e4500f1760f522485bb11a13a1607bc24f1f1" },
+    { "path": "openspec/changes/customization-doc-upload/specs/customization-ledger/spec.md", "sha256": "2e98d86d2e7a801c99000ee2c12a59e16e60db7dbe08f08a6d43e406e9882bf2" }
+  ]
+}

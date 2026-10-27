@@ -1,0 +1,8 @@
+{
+  "openspec_proposal": "openspec/changes/customization-doc-upload/proposal.md",
+  "openspec_design": "openspec/changes/customization-doc-upload/design.md",
+  "openspec_tasks": "openspec/changes/customization-doc-upload/tasks.md",
+  "openspec_delta_spec": "openspec/changes/customization-doc-upload/specs/customization-docs/spec.md",
+  "handoff_context": "openspec/changes/customization-doc-upload/.comet/handoff/design-context.json",
+  "handoff_markdown": "openspec/changes/customization-doc-upload/.comet/handoff/design-context.md"
+}
