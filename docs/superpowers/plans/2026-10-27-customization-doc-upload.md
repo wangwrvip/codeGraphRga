@@ -541,7 +541,7 @@ git commit -m "feat(api): DocStorageService——uploads 根解析/文件名 san
   - `CustomizationView.docFiles: number`（组装修配，Task 10 web 同步）
   - 私有 `insertDocRow(mgr, cid, projectId, doc, via, actor)`（count + INSERT + 审计，供两入口复用）
 
-- [ ] **Step 4.1: 写失败测试 `customizations-docs.service.spec.ts`（先建骨架与上传路径用例）**
+- [x] **Step 4.1: 写失败测试 `customizations-docs.service.spec.ts`（先建骨架与上传路径用例）**
 
 ```ts
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -715,12 +715,12 @@ describe('docUploadEntry（录入员面）', () => {
 });
 ```
 
-- [ ] **Step 4.2: 跑测试确认失败**
+- [x] **Step 4.2: 跑测试确认失败**
 
 Run: `pnpm test:unit -- customizations-docs`
 Expected: FAIL——`docUploadLedger` 不存在/构造参数不匹配。
 
-- [ ] **Step 4.3: 实现 service 侧（`customizations.service.ts`）**
+- [x] **Step 4.3: 实现 service 侧（`customizations.service.ts`）**
 
 1) import 段补：`import { randomUUID } from 'node:crypto';`、`import { DOC_MAX_FILE_BYTES, DOCS_PER_ENTRY, type CustomizationDocView } from '@kb/shared';`、`import { DocStorageService } from './doc-storage.service';`、`NotFoundException` 已有则复用。
 2) 构造（L148）改：
@@ -896,7 +896,7 @@ const makeSvc = (d: ReturnType<typeof makeDs>) => new CustomizationsService(d as
 
 （`customization-entry.service.spec.ts` 的 ledger 是 vi.fn mock，不需要改。）
 
-- [ ] **Step 4.4: 跑测试确认通过 + 既有回归**
+- [x] **Step 4.4: 跑测试确认通过 + 既有回归**
 
 Run: `pnpm test:unit -- customizations-docs`
 Expected: PASS（上传 7 用例）。既有 spec 的 fake 路由 `startsWith('SELECT c.id, c.custom_id')` 仍命中新 SELECT_ENTRY（前缀未变），行缺 `docs_count` 由 `?? 0` 兜底——若有个别 toEqual 整视图断言因新增 `docFiles` 失败，给断言对象补 `docFiles: 0`（不改语义）。
@@ -906,7 +906,7 @@ Expected: 既有用例全绿（entry spec 若有 mine SQL 原文断言，按新 
 
 Run: `pnpm build` → Expected: 通过。
 
-- [ ] **Step 4.5: Commit**
+- [x] **Step 4.5: Commit**
 
 ```bash
 git add apps/api/src/customizations/ apps/api/src/customization-entry/customization-entry.service.ts
