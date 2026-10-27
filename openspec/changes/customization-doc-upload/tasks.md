@@ -32,4 +32,4 @@
 
 ## 6. 端到端验证
 
-- [ ] 6.1 全量验证：`pnpm test:unit` 全绿 + `pnpm build` + dev 栈 curl 矩阵（两面成功/404 同形/409/超限/类型）+ Playwright（上传→列表→下载→单删→磁贴计数；>1MB 文件经 8080 或等效反代路径）
+- [x] 6.1 全量验证：`pnpm test:unit` 全绿 + `pnpm build` + dev 栈 curl 矩阵（两面成功/404 同形/409/超限/类型）+ Playwright（上传→列表→下载→单删→磁贴计数；>1MB 文件经 8080 或等效反代路径）

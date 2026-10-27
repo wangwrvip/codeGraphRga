@@ -6,14 +6,15 @@
 
 ## 当前任务
 
-- task: Task 16 全量验证（unit + build + curl 矩阵 + Playwright + smoke）（映射 tasks.md 6.1）
-- 阶段: dispatching（待派发 implementer）
-- 派发 BASE: 1b53ffb
-- 风险信号预判: 验证任务（不改生产代码；发现问题→报告记录，不自行改码）→ 回报后控制器核证据
-- 携带提示: dev 栈启动=KB_API_PORT=3120 + nvm v24 PATH；pnpm dev:pg && pnpm migrate；Playwright 走 web :5173 dev 代理；smoke=API_URL=http://127.0.0.1:3120 pnpm smoke；发现问题记录报告→控制器件件裁定（修复回 Build 派 fix，不阻塞验证记录）
+- task: 全部 16 任务完成——进入最终轻量 review（standard 模式）
+- 阶段: final-review（修复 7f3c89e 复验 4/4 PASS，Task 16 已勾选 302eed7；待最终轻量 review → build guard）
+- 审查包: review-289ab64..7f3c89e.diff（31 commits）
+- 下一步: 最终 review clean → pnpm build/test 证据 → comet guard customization-doc-upload build --apply
+- 遗留备忘: >60MiB nginx 413 边界未活证（代理不可达）→ verify/交付阶段服务器侧核；本机旧全栈容器已下线（3100/8080）网络恢复后需重建
 
 ## 已完成
 
+- Task 16（验证+修复回环 7f3c89e+复验 4/4 PASS；勾选提交 302eed7）
 - Task 15（f532706 无风险信号，控制器复核，必收录项全命中；勾选提交 1b53ffb）
 - Task 14（f035a5a 无风险信号，控制器复核；勾选提交 98b0a84）
 - Task 13（58a3e84 无风险信号，控制器复核；勾选提交 03b9b35）

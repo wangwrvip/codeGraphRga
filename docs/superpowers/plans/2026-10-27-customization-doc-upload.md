@@ -2373,7 +2373,7 @@ git commit -m "docs: 上传件部署配套——变量表/备份扩 uploads/预�
 **Interfaces:**
 - Consumes: Task 1-15 全部交付物。
 
-- [ ] **Step 16.1: 单测与构建全量**
+- [x] **Step 16.1: 单测与构建全量**
 
 ```bash
 export PATH="$HOME/.nvm/versions/node/v24.18.0/bin:/usr/local/bin:$PATH"
@@ -2381,7 +2381,7 @@ pnpm test:unit && pnpm build
 ```
 Expected: 全仓单测全绿（既有 1400+ + 新增 doc-storage / customizations-docs / web doc-file 等），build 三包通过。
 
-- [ ] **Step 16.2: dev 栈起来**
+- [x] **Step 16.2: dev 栈起来**
 
 ```bash
 pnpm dev:pg && pnpm migrate
@@ -2390,7 +2390,7 @@ pnpm dev:web &   # 5173，代理 /api → 3120
 ```
 （uploads 根指到独立 tmp 目录，避免污染默认根；验证后 `rm -rf /tmp/kb-uploads-e2e`。）
 
-- [ ] **Step 16.3: curl 矩阵（构造文件 → 两面 × 成功/4xx 全分支）**
+- [x] **Step 16.3: curl 矩阵（构造文件 → 两面 × 成功/4xx 全分支）**
 
 构造测试文件（白名单魔数头）：
 
@@ -2422,19 +2422,19 @@ truncate -s 52429k $T/big.docx && printf '\x50\x4b\x03\x04' | dd of=$T/big.docx 
 | 12 | entry | download 后 DELETE | 200 → 204；`users` 无关行 |
 | 13 | sweep | `POST /admin/uploads/sweep`（admin） | 200 SweepReport；手工放一个库外文件进 customizations/ 子树 → deletedFiles +1 且库内文件不动 |
 
-- [ ] **Step 16.4: Playwright 走查（/tmp/kb-e2e 既有工程，chromium-1187）**
+- [x] **Step 16.4: Playwright 走查（/tmp/kb-e2e 既有工程，chromium-1187）**
 
 admin：台账页选条目 → 上传《定制需求文档.docx》（中文文件名）→ 列表出现（名/大小/上传人/时间）→ 下载（保存名 = 原中文名）→ 删除（confirm）→ 磁贴「无文档关联」计数回到含该条目；三形态并存断言：同条目带 doc_links 路径 + 外链 + 上传件时三类各自渲染。
 customizer：录入页「我的条目」expand → 上传/下载/删除；编辑弹窗内 docs 区同款。
 普通用户（有访问权非管理）：详情卡上传件可见可下载、无「上传文件」与「删除」按钮。
 （每步 UI 反馈与数据一致；失败截图留 Verify 记录。）
 
-- [ ] **Step 16.5: >1MB 经反代路径**
+- [x] **Step 16.5: >1MB 经反代路径**
 
 优先：`docker compose --env-file .env -f ops/docker-compose.yml --profile full up -d --build`（build 需 `--build-arg HTTP(S)_PROXY=http://192.168.50.32:7890`，见 network-proxy memory）起 8080，经 `http://127.0.0.1:8080/api/...` 上传 >1MB 文件成功 + 下载回读一致；并验证 60m 上限边界（>60MiB 得 nginx HTML 413）。
 若本机 build 不可行：走 vite 5173 代理路径上传 >1MB 成功（证明 multipart 全链路非 dev 直连），并以 `grep client_max_body_size ops/nginx.conf` 断言 + Step 14.3 的 compose config 输出作为反代配置证据——**所走路径写进验证记录**。
 
-- [ ] **Step 16.6: 冒烟与清理**
+- [x] **Step 16.6: 冒烟与清理**
 
 ```bash
 API_URL=http://127.0.0.1:3120 pnpm smoke
@@ -2442,7 +2442,7 @@ rm -rf /tmp/kb-uploads-e2e /tmp/kb-doc-e2e   # dev 数据非生产语义
 ```
 Expected: smoke 全绿。
 
-- [ ] **Step 16.7: 收尾 Commit（验证过程产物如 e2e 脚本调整）**
+- [x] **Step 16.7: 收尾 Commit（验证过程产物如 e2e 脚本调整）**
 
 ```bash
 git add -A
