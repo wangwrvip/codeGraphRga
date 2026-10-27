@@ -34,6 +34,18 @@ describe('ledgerStats', () => {
   });
 });
 
+describe('ledgerStats 双空口径（customization-docs）', () => {
+  it('doc_links 与平台上传件均为空才计入「无文档关联」', () => {
+    const s = ledgerStats([
+      mk(),                                                                  // 双空 → 计入
+      mk({ docFiles: 1 }),                                                   // 仅上传件 → 不计入
+      mk({ docLinks: [{ ref: 'https://a', note: null }] }),                  // 仅外链 → 不计入
+      mk({ docFiles: 3, docLinks: [{ ref: 'doc/定制/x.doc', note: null }] }), // 双有 → 不计入
+    ]);
+    expect(s.noDocs).toBe(1);
+  });
+});
+
 describe('filterLedger', () => {
   const items = [
     mk(),
