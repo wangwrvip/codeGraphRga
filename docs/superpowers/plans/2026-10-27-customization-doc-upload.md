@@ -2216,7 +2216,7 @@ git commit -m "feat(web): 录入页我的条目 expand 上传件区+编辑弹窗
 - Modify: `apps/web/src/views/ledger-view-model.spec.ts`（双空口径用例）
 - Create: `apps/web/src/views/doc-file.spec.ts`
 
-- [ ] **Step 13.1: ledgerStats 双空口径用例（ledger-view-model.spec.ts 追加）**
+- [x] **Step 13.1: ledgerStats 双空口径用例（ledger-view-model.spec.ts 追加）**
 
 ```ts
 describe('ledgerStats 双空口径（customization-docs）', () => {
@@ -2232,7 +2232,7 @@ describe('ledgerStats 双空口径（customization-docs）', () => {
 });
 ```
 
-- [ ] **Step 13.2: doc-file.spec.ts（新建）**
+- [x] **Step 13.2: doc-file.spec.ts（新建）**
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -2261,12 +2261,12 @@ describe('DOC_ACCEPT', () => {
 });
 ```
 
-- [ ] **Step 13.3: 全量 web 回归**
+- [x] **Step 13.3: 全量 web 回归**
 
 Run: `pnpm test:unit && pnpm build`
 Expected: 全仓全绿（api/web 双侧）。
 
-- [ ] **Step 13.4: Commit**
+- [x] **Step 13.4: Commit**
 
 ```bash
 git add apps/web/src/views/ledger-view-model.spec.ts apps/web/src/views/doc-file.spec.ts

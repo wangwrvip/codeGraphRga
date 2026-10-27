@@ -6,15 +6,16 @@
 
 ## 当前任务
 
-- task: Task 13 web 单测补全（映射 tasks.md 4.4）
+- task: Task 14 compose + nginx 部署配套（映射 tasks.md 5.1）
 - 阶段: dispatching（待派发 implementer）
-- 派发 BASE: 待记录（Task 12 勾选提交后）
-- 风险信号预判: 无强信号（测试补全）→ 回报后控制器复核 diff，无 reviewer
-- 携带提示（Task 8 reviewer）: 已覆盖项不重复添加（Task 10/11 已带 ledger-view-model 5 例与夹具 docFiles 补齐）；测试聚焦 view-model 纯函数与 doc-file.ts（formatBytes 边界/DOC_ACCEPT 同源）及双空口径
+- 派发 BASE: 待记录（Task 13 勾选提交后）
+- 风险信号预判: 无强信号（配置两处：compose 卷+白名单、nginx client_max_body_size）→ 回报后控制器复核 diff，无 reviewer
+- 携带提示（Task 7 reviewer）: api 侧无需任何 compose 改动；Design §10：仅 api 挂 ../uploads:/data/uploads 卷（worker/mcp 不挂）；KB_UPLOAD_ROOT=${KB_UPLOAD_ROOT:-/data/uploads} 入显式白名单（compose 无 env_file）；nginx location /api/ 加 client_max_body_size 60m；两处上限联动（50MB 后端语义上限/60m 代理硬顶）写 deploy.md 属 Task 15
 
 ## 已完成
 
-- Task 12（6fdb3cd 无风险信号，零偏离零 concerns；勾选提交待记）
+- Task 13（58a3e84 无风险信号，控制器复核；勾选提交待记）
+- Task 12（6fdb3cd 无风险信号，零偏离零 concerns；勾选提交 5d2c66b）
 - Task 11（0daf91b 无风险信号，控制器复核 diff；勾选提交 79ba5bf）
 - Task 10（ffae2f0 无风险信号，控制器复核 diff；首派 403 重派；勾选提交 5659dfb）
 - Task 9（e4dbe6c 无风险信号，控制器复核；precheck 回收语义已裁决钉现语义；勾选提交 3ba96a0）
