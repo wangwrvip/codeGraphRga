@@ -3,7 +3,7 @@
 ## 1. 数据层
 
 - [x] 1.1 迁移 `1760000000018-CustomizationDocs`（建表 `customization_docs`：filename/storage_key UNIQUE/size_bytes/content_type/sha256/uploaded_by/created_at，FK ON DELETE CASCADE），注册进 data-source migrations 数组与 entities index；`pnpm migrate` 与 `migration:revert` 双向验证
-- [ ] 1.2 shared 类型与常量：`CustomizationDocView`、上传限制常量（单文件 50MB / 每条目 20 / 白名单后缀表）、审计 detail 白名单扩 `doc-upload`/`doc-delete`
+- [x] 1.2 shared 类型与常量：`CustomizationDocView`、上传限制常量（单文件 50MB / 每条目 20 / 白名单后缀表）、审计 detail 白名单扩 `doc-upload`/`doc-delete`
 
 ## 2. 存储服务层（apps/api）
 

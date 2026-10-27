@@ -204,7 +204,7 @@ git commit -m "feat(db): 迁移 1760000000018——customization_docs 上传件�
   - `CustomizationDocView = { id: number; filename: string; sizeBytes: number; contentType: string | null; uploadedByName: string | null; createdAt: string }`（sha256 不出 API 面）
   - Task 3/4 消费常量与魔数表；Task 10 的 web 侧 `CustomizationDocView` 与 api 同形。
 
-- [ ] **Step 2.1: 追加到 `packages/shared/src/customizations.ts` 尾部**
+- [x] **Step 2.1: 追加到 `packages/shared/src/customizations.ts` 尾部**
 
 ```ts
 // —— customization-docs：上传限制与类型白名单（api 与 web 同源；design §3/§8）——
@@ -239,7 +239,7 @@ export interface CustomizationDocView {
 }
 ```
 
-- [ ] **Step 2.2: 审计白名单注释扩（`packages/kb-core/src/audit.ts` 的 `'customization'` 成员注释块）**
+- [x] **Step 2.2: 审计白名单注释扩（`packages/kb-core/src/audit.ts` 的 `'customization'` 成员注释块）**
 
 把 L32-35 的注释块替换为（kind 联合本身不动）：
 
@@ -253,12 +253,12 @@ export interface CustomizationDocView {
   | 'customization';
 ```
 
-- [ ] **Step 2.3: 验证**
+- [x] **Step 2.3: 验证**
 
 Run: `pnpm build`
 Expected: shared 与 kb-core 编译通过（`index.ts` 已 `export * from './customizations'`，无需改导出）。
 
-- [ ] **Step 2.4: Commit**
+- [x] **Step 2.4: Commit**
 
 ```bash
 git add packages/shared/src/customizations.ts packages/kb-core/src/audit.ts
