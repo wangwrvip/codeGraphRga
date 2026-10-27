@@ -2,6 +2,8 @@
 comet_change: customization-doc-upload
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-10-27-customization-doc-upload
+status: final
 ---
 
 # 定制文档平台上传件——深度技术设计

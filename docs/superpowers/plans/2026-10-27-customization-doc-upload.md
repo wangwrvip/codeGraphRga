@@ -2,6 +2,7 @@
 change: customization-doc-upload
 design-doc: docs/superpowers/specs/2026-10-27-customization-doc-upload-design.md
 base-ref: 289ab64cd115a6d7427c68895b97f9952a1749bc
+archived-with: 2026-10-27-customization-doc-upload
 ---
 
 # 定制文档平台上传件（customization-doc-upload）实施计划
@@ -2466,4 +2467,3 @@ git commit -m "chore: customization-doc-upload 端到端验证收尾(如有过�
 1. **Spec 覆盖**：delta spec 五条 Requirement → 任务映射齐——存储模型/上传限制（Task 1/2/3/4）、下载 410+RFC5987/删除生命周期（Task 5/7）、两面访问边界（Task 4 闸门 + Task 7/8 端点 + Task 9 矩阵）、台账三形态+双空磁贴+权限入口（Task 10/11/13）、录入页 expand/编辑弹窗（Task 12）、部署配套（Task 14/15）、E2E（Task 16）；tasks.md 16 项与 Task 1-16 一一对应（文首映射表）。
 2. **占位符扫描**：无 TBD/TODO/「适当处理」类占位；每个代码步骤给出完整代码或精确锚点（文件:行/既有代码逐字复述）；所有中文报错文案在「全局约束」集中登记且任务内逐字引用。
 3. **类型一致性**：跨任务名号核对过——`StagedUpload`（Task 4 定义 → Task 7 `toStaged` 返回）、`DOC_EXT_WHITELIST/DOC_MAX_FILE_BYTES/CustomizationDocView`（Task 2 → Task 7/9/10/13）、`resolveUploadRoot/verifyStaging/finalKey/commit/discard/contentDispositionValue`（Task 3 → 4/5/7/8）、`docUploadInterceptorOptions/toStaged/FileUploadExceptionFilter`（Task 7 → 8）、`DocFace`（Task 10 → 11/12）、`docsBase(face)` 两面路径与 Task 7/8 路由逐字一致；fake DataSource 的 `$N`（1 起）vs `params` 下标（0 起）偏移在 Task 4/5 的 SQL 注释里逐处标注。
-
