@@ -65,8 +65,10 @@ export class CustomizationEntryService {
       `SELECT c.id, c.project_id, p.name AS project_name, c.custom_id, c.models,
               to_char(c.custom_date,'YYYY-MM-DD') AS custom_date, c.summary, c.category, c.customer, c.status,
               c.release_confirm_by, c.release_publish_by, c.release_firmware,
-              to_char(c.release_date,'YYYY-MM-DD') AS release_date, c.doc_links, c.created_at, c.updated_at
+              to_char(c.release_date,'YYYY-MM-DD') AS release_date, c.doc_links, c.created_at, c.updated_at,
+              coalesce(dc.n, 0) AS docs_count
        FROM customizations c JOIN projects p ON p.id = c.project_id
+       LEFT JOIN (SELECT customization_id, count(*)::int AS n FROM customization_docs GROUP BY 1) dc ON dc.customization_id = c.id
        WHERE c.created_by = $1 ORDER BY c.id DESC`,
       [actor.id],
     )) as Array<EntryDbRow & { project_id: number; project_name: string }>;

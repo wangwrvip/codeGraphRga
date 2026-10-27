@@ -1,7 +1,9 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { DataSource } from 'typeorm';
+import { BadRequestException, ConflictException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import type { DataSource, EntityManager } from 'typeorm';
 import { writeAudit } from '@kb/kb-core';
 import type { CustomizationStatus } from '@kb/shared';
+import { DOC_EXT_WHITELIST, DOC_MAX_FILE_BYTES, DOCS_PER_ENTRY, type CustomizationDocView } from '@kb/shared';
+import { DocStorageService } from './doc-storage.service';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import type { SessionUser } from '../auth/sessions.guard';
 
@@ -10,6 +12,9 @@ export interface CustomizationDocLink {
   ref: string;
   note: string | null;
 }
+
+/** multipart 已落 staging 的上传体（HTTP 层由 multer file 构造；design §2 ②） */
+export interface StagedUpload { path: string; originalname: string; mimetype: string; size: number }
 
 export interface CustomizationRevisionView {
   id: number;
@@ -32,6 +37,7 @@ export interface CustomizationView {
   releaseFirmware: string | null;
   releaseDate: string | null;
   docLinks: CustomizationDocLink[];
+  docFiles: number;
   createdAt: string;
   updatedAt: string;
   revisions: CustomizationRevisionView[];
@@ -91,6 +97,7 @@ export interface EntryDbRow {
   release_firmware: string | null;
   release_date: string | null;
   doc_links: CustomizationDocLink[];
+  docs_count?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -105,8 +112,9 @@ const SELECT_ENTRY = `SELECT c.id, c.custom_id, c.models, to_char(c.custom_date,
   c.summary, c.category, c.customer, c.status,
   c.release_confirm_by, c.release_publish_by, c.release_firmware,
   to_char(c.release_date,'YYYY-MM-DD') AS release_date,
-  c.doc_links, c.created_at, c.updated_at
-  FROM customizations c`;
+  c.doc_links, c.created_at, c.updated_at, coalesce(dc.n, 0) AS docs_count
+  FROM customizations c
+  LEFT JOIN (SELECT customization_id, count(*)::int AS n FROM customization_docs GROUP BY 1) dc ON dc.customization_id = c.id`;
 
 const SELECT_REVS = `SELECT r.id, r.customization_id, r.revision, cm.author AS commit_author,
   cm.commit_date AS commit_date, cm.message AS commit_message
@@ -145,7 +153,10 @@ function tripleKey(customId: string, models: string[], customDate: string): stri
  */
 @Injectable()
 export class CustomizationsService {
-  constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
+  constructor(
+    @Inject(DATA_SOURCE) private readonly ds: DataSource,
+    private readonly storage: DocStorageService,
+  ) {}
 
   async list(projectId: number): Promise<CustomizationView[]> {
     await this.requireProject(projectId);
@@ -393,6 +404,106 @@ export class CustomizationsService {
       failed: result.failed.slice(0, 50).map((f) => ({ line: f.line, reason: f.reason })),
     });
     return result;
+  }
+
+  // ---------- customization-docs：上传（design §2：魔数→事务{闸门/count/insert/审计}→rename）----------
+
+  /** 台账面上传：闸门 = 归属（404 同形）+ 停用（409）+ FOR UPDATE 串行化 + count ≤20。
+   *  失败回收统一在 catch-all——staging 零残留是硬约束（spec ①）。 */
+  async docUploadLedger(projectId: number, cid: number, staged: StagedUpload, actor: SessionUser): Promise<CustomizationDocView> {
+    const pre = this.precheckUpload(staged);
+    try {
+      const verified = await this.storage.verifyStaging(staged.path, pre.ext);
+      const { key, row } = await this.ds.transaction(async (mgr) => {
+        // $1=cid(params[0])、$2=projectId(params[1])——FOR UPDATE OF c 把并发上传压成串行（count 上限防绕，design §2.1）
+        const gate = (await mgr.query(
+          `SELECT c.id, p.disabled_at FROM customizations c JOIN projects p ON p.id = c.project_id
+           WHERE c.id = $1 AND c.project_id = $2 FOR UPDATE OF c`,
+          [cid, projectId],
+        )) as Array<{ id: number; disabled_at: Date | null }>;
+        if (!gate[0]) throw new NotFoundException('定制条目不存在');
+        if (gate[0].disabled_at) throw new ConflictException('项目已停用，无法维护定制台账；请先恢复');
+        return this.insertDocRow(mgr, cid, projectId, { ...pre, contentType: staged.mimetype || null, bytes: verified.bytes, sha256: verified.sha256 }, null, actor);
+      });
+      await this.storage.commit(staged.path, key).catch(() => {
+        // rename 失败（磁盘满/权限）：行留库（下载 410 显式暴露，镜像规则不动库）+ 回收 staging + 500（design §2.1）
+        throw new InternalServerErrorException('文件保存失败，请稍后重试或联系管理员');
+      });
+      return { id: row.id, filename: pre.filename, sizeBytes: verified.bytes, contentType: staged.mimetype || null,
+        uploadedByName: actor.username, createdAt: new Date(row.created_at).toISOString() };
+    } catch (e) {
+      await this.storage.discard(staged.path).catch(() => {});   // 任一失败分支：回收 staging（零残留）
+      throw e;
+    }
+  }
+
+  /** 录入员面上传：created_by=当前用户 否则 404 同形（防枚举）；审计带 via:'entry'（照 createAs 先例） */
+  async docUploadEntry(cid: number, staged: StagedUpload, actor: SessionUser): Promise<CustomizationDocView> {
+    const pre = this.precheckUpload(staged);
+    try {
+      const verified = await this.storage.verifyStaging(staged.path, pre.ext);
+      const { key, row } = await this.ds.transaction(async (mgr) => {
+        // $1=cid(params[0])、$2=actor.id(params[1])——归属边界 + 行锁 + 停用 409 一查询收口
+        const gate = (await mgr.query(
+          `SELECT c.id, c.project_id, p.disabled_at FROM customizations c JOIN projects p ON p.id = c.project_id
+           WHERE c.id = $1 AND c.created_by = $2 FOR UPDATE OF c`,
+          [cid, actor.id],
+        )) as Array<{ id: number; project_id: number; disabled_at: Date | null }>;
+        if (!gate[0]) throw new NotFoundException('定制条目不存在');
+        if (gate[0].disabled_at) throw new ConflictException('项目已停用，无法维护定制台账；请先恢复');
+        return this.insertDocRow(mgr, cid, gate[0].project_id, { ...pre, contentType: staged.mimetype || null, bytes: verified.bytes, sha256: verified.sha256 }, 'entry', actor);
+      });
+      await this.storage.commit(staged.path, key).catch(() => {
+        throw new InternalServerErrorException('文件保存失败，请稍后重试或联系管理员');
+      });
+      return { id: row.id, filename: pre.filename, sizeBytes: verified.bytes, contentType: staged.mimetype || null,
+        uploadedByName: actor.username, createdAt: new Date(row.created_at).toISOString() };
+    } catch (e) {
+      await this.storage.discard(staged.path).catch(() => {});
+      throw e;
+    }
+  }
+
+  /** 上传前置归一：文件名 sanitize + 后缀白名单 + 空文件/大小复核（fileFilter 已拦过一遍，service 独立可测故再查） */
+  private precheckUpload(staged: StagedUpload): { filename: string; ext: string } {
+    const filename = this.storage.sanitizeFilename(staged.originalname);
+    const ext = this.storage.extOf(filename);
+    if (!ext || !(DOC_EXT_WHITELIST as readonly string[]).includes(ext)) {
+      throw new BadRequestException('不支持的文件类型，仅允许办公文档与常用归档格式');
+    }
+    if (staged.size === 0) throw new BadRequestException('不能上传空文件');
+    if (staged.size > DOC_MAX_FILE_BYTES) throw new BadRequestException('单个文件不能超过 50MB');
+    return { filename, ext };
+  }
+
+  /** 事务内插库：count 判定 + INSERT（storage_key 服务端拼装）+ 审计。两入口复用。 */
+  private async insertDocRow(
+    mgr: EntityManager,
+    cid: number,
+    projectId: number,
+    doc: { filename: string; ext: string; contentType: string | null; bytes: number; sha256: string },
+    via: 'entry' | null,
+    actor: SessionUser,
+  ): Promise<{ key: string; row: { id: number; created_at: Date } }> {
+    // count：$1=cid(params[0])——事务内判定，配合 FOR UPDATE 才闭得住并发
+    const cnt = (await mgr.query('SELECT count(*)::int AS n FROM customization_docs WHERE customization_id = $1', [cid])) as Array<{ n: number }>;
+    if ((cnt[0]?.n ?? 0) >= DOCS_PER_ENTRY) throw new BadRequestException('每条定制最多上传 20 个文档');
+    const key = this.storage.finalKey(projectId, cid, doc.ext);
+    // INSERT 参数序：$1=customization_id(0)、$2=filename(1)、$3=storage_key(2)、$4=size_bytes(3)、$5=content_type(4)、$6=sha256(5)、$7=uploaded_by(6)
+    const rows = (await mgr.query(
+      `INSERT INTO customization_docs (customization_id, filename, storage_key, size_bytes, content_type, sha256, uploaded_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, created_at`,
+      [cid, doc.filename, key, doc.bytes, doc.contentType, doc.sha256, actor.id],
+    )) as Array<{ id: number; created_at: Date }>;
+    await writeAudit(mgr, projectId, 'customization', 'ok', {
+      action: 'doc-upload',
+      ...(via ? { via } : {}),
+      filename: doc.filename,
+      bytes: doc.bytes,
+      sha256: doc.sha256.slice(0, 8),
+      actor: { id: actor.id, username: actor.username, role: actor.role },
+    });
+    return { key, row: rows[0] };
   }
 
   // ---------- 内部：查询与装配 ----------
@@ -734,6 +845,7 @@ export function groupCustomizationViews(entries: EntryDbRow[], revs: RevDbRow[])
       releaseFirmware: e.release_firmware,
       releaseDate: e.release_date,
       docLinks: e.doc_links ?? [],
+      docFiles: e.docs_count ?? 0,
       createdAt: new Date(e.created_at).toISOString(),
       updatedAt: new Date(e.updated_at).toISOString(),
       revisions: byEntry.get(e.id) ?? [],

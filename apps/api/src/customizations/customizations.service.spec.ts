@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CustomizationsService } from './customizations.service';
+import { DocStorageService } from './doc-storage.service';
 
 const actor = { id: 2, username: 'padmin', role: 'user' } as never;
 
@@ -169,7 +173,11 @@ function makeDs(opts: { commits?: number[]; disabled?: boolean; forceUnique?: bo
   } as never;
 }
 
-const makeSvc = (d: ReturnType<typeof makeDs>) => new CustomizationsService(d as never);
+// ⚠️ mkdtempSync 放 beforeAll（describe.skipIf 收集期执行坑）
+let storageRoot: string;
+beforeAll(() => { storageRoot = mkdtempSync(join(tmpdir(), 'kb-cust-spec-')); });
+afterAll(() => rmSync(storageRoot, { recursive: true, force: true }));
+const makeSvc = (d: ReturnType<typeof makeDs>) => new CustomizationsService(d as never, new DocStorageService(storageRoot));
 
 const basePayload = {
   customId: 'FF625350002868BB',
