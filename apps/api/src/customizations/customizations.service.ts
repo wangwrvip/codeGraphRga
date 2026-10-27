@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import type { Readable } from 'node:stream';
 import type { DataSource, EntityManager } from 'typeorm';
 import { writeAudit } from '@kb/kb-core';
 import type { CustomizationStatus } from '@kb/shared';
@@ -15,6 +16,9 @@ export interface CustomizationDocLink {
 
 /** multipart 已落 staging 的上传体（HTTP 层由 multer file 构造；design §2 ②） */
 export interface StagedUpload { path: string; originalname: string; mimetype: string; size: number }
+
+/** 下载产物：controller 设置头后包 StreamableFile（design §4.1） */
+export interface DocDownload { filename: string; contentType: string | null; sizeBytes: number; stream: Readable }
 
 export interface CustomizationRevisionView {
   id: number;
@@ -153,6 +157,8 @@ function tripleKey(customId: string, models: string[], customDate: string): stri
  */
 @Injectable()
 export class CustomizationsService {
+  private readonly logger = new Logger(CustomizationsService.name);
+
   constructor(
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
     private readonly storage: DocStorageService,
@@ -504,6 +510,101 @@ export class CustomizationsService {
       actor: { id: actor.id, username: actor.username, role: actor.role },
     });
     return { key, row: rows[0] };
+  }
+
+  // ---------- customization-docs：读面与删除（design §4/§5）----------
+
+  /** 上传件明细列表：按需拉取（台账详情卡选中时 / 录入页展开时）；读面不闸停用 */
+  async docListLedger(projectId: number, cid: number): Promise<CustomizationDocView[]> {
+    await this.requireEntry(projectId, cid);
+    return this.listDocRows(cid);
+  }
+
+  async docListEntry(cid: number, actor: SessionUser): Promise<CustomizationDocView[]> {
+    const own = (await this.ds.query('SELECT id FROM customizations WHERE id = $1 AND created_by = $2', [
+      cid, actor.id,   // $1=cid(params[0])、$2=actor.id(params[1])
+    ])) as unknown[];
+    if (!own[0]) throw new NotFoundException('定制条目不存在');
+    return this.listDocRows(cid);
+  }
+
+  private async listDocRows(cid: number): Promise<CustomizationDocView[]> {
+    // $1=cid(params[0])；size_bytes 是 BIGINT——pg 原生查询回字符串，读侧 Number() 归一
+    const rows = (await this.ds.query(
+      `SELECT d.id, d.filename, d.size_bytes, d.content_type, u.username AS uploaded_by_name, d.created_at
+       FROM customization_docs d LEFT JOIN users u ON u.id = d.uploaded_by
+       WHERE d.customization_id = $1 ORDER BY d.id`,
+      [cid],
+    )) as Array<{ id: number; filename: string; size_bytes: string | number; content_type: string | null; uploaded_by_name: string | null; created_at: Date }>;
+    return rows.map((r) => ({ id: r.id, filename: r.filename, sizeBytes: Number(r.size_bytes),
+      contentType: r.content_type, uploadedByName: r.uploaded_by_name, createdAt: new Date(r.created_at).toISOString() }));
+  }
+
+  async docDownloadLedger(projectId: number, cid: number, docId: number): Promise<DocDownload> {
+    await this.requireEntry(projectId, cid);
+    return this.docDownload(cid, docId);
+  }
+
+  async docDownloadEntry(cid: number, actor: SessionUser, docId: number): Promise<DocDownload> {
+    const own = (await this.ds.query('SELECT id FROM customizations WHERE id = $1 AND created_by = $2', [
+      cid, actor.id,   // $1=cid(params[0])、$2=actor.id(params[1])
+    ])) as unknown[];
+    if (!own[0]) throw new NotFoundException('定制条目不存在');
+    return this.docDownload(cid, docId);
+  }
+
+  /** 单行取回 + 开流；size 用 stat 实测值（Content-Length 以盘为准） */
+  private async docDownload(cid: number, docId: number): Promise<DocDownload> {
+    // $1=docId(params[0])、$2=cid(params[1])
+    const rows = (await this.ds.query(
+      'SELECT filename, content_type, storage_key FROM customization_docs WHERE id = $1 AND customization_id = $2',
+      [docId, cid],
+    )) as Array<{ filename: string; content_type: string | null; storage_key: string }>;
+    if (!rows[0]) throw new NotFoundException('文档不存在');
+    const file = await this.storage.openDownload(rows[0].storage_key);
+    return { filename: rows[0].filename, contentType: rows[0].content_type, sizeBytes: file.size, stream: file.stream };
+  }
+
+  /** 单删：事务删行+审计 → 提交后 best-effort unlink（失败仅 log，清扫兜底——spec ④）；写面停用 409 */
+  async docDeleteLedger(projectId: number, cid: number, docId: number, actor: SessionUser): Promise<void> {
+    await this.assertWritable(projectId);
+    await this.requireEntry(projectId, cid);
+    await this.docDelete(cid, docId, projectId, null, actor);
+  }
+
+  async docDeleteEntry(cid: number, actor: SessionUser, docId: number): Promise<void> {
+    // $1=cid(params[0])、$2=actor.id(params[1])——归属边界 + 停用 409 + project_id 一查询收口
+    //（删除无需行锁：DELETE 自身原子；fake 路由注意此查询与上传 FOR UPDATE 版仅差尾部锁子句）
+    const gate = (await this.ds.query(
+      `SELECT c.id, c.project_id, p.disabled_at FROM customizations c JOIN projects p ON p.id = c.project_id
+       WHERE c.id = $1 AND c.created_by = $2`,
+      [cid, actor.id],
+    )) as Array<{ id: number; project_id: number; disabled_at: Date | null }>;
+    if (!gate[0]) throw new NotFoundException('定制条目不存在');
+    if (gate[0].disabled_at) throw new ConflictException('项目已停用，无法维护定制台账；请先恢复');
+    await this.docDelete(cid, docId, gate[0].project_id, 'entry', actor);
+  }
+
+  private async docDelete(cid: number, docId: number, projectId: number, via: 'entry' | null, actor: SessionUser): Promise<void> {
+    const key = await this.ds.transaction(async (mgr) => {
+      // DELETE 参数序：$1=docId(params[0])、$2=cid(params[1])
+      const rows = (await mgr.query(
+        'DELETE FROM customization_docs WHERE id = $1 AND customization_id = $2 RETURNING filename, size_bytes, storage_key',
+        [docId, cid],
+      )) as Array<{ filename: string; size_bytes: string | number; storage_key: string }>;
+      if (!rows[0]) throw new NotFoundException('文档不存在');
+      await writeAudit(mgr, projectId, 'customization', 'ok', {
+        action: 'doc-delete',
+        ...(via ? { via } : {}),
+        filename: rows[0].filename,
+        bytes: Number(rows[0].size_bytes),
+        actor: { id: actor.id, username: actor.username, role: actor.role },
+      });
+      return rows[0].storage_key;
+    });
+    await this.storage.discard(this.storage.absOf(key)).catch((e) => {
+      this.logger.warn(`docDelete 物理文件删除失败（清扫兜底）key=${key}：${(e as Error).message}`);
+    });
   }
 
   // ---------- 内部：查询与装配 ----------

@@ -1,9 +1,10 @@
-import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, rename, unlink } from 'node:fs/promises';
+import { mkdir, rename, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import type { Readable } from 'node:stream';
 import { DOC_MAGIC_BYTES, DOC_TEXT_EXTS } from '@kb/shared';
 
 /** uploads 根解析（design §1.1）：显式注入（测试）> KB_UPLOAD_ROOT（容器 /data/uploads）
@@ -14,6 +15,11 @@ export function resolveUploadRoot(override?: string): string {
 
 /** 测试注入令牌：new DocStorageService(tmpRoot) 直构亦可（装饰器在 DI 外不起作用） */
 export const DOC_STORAGE_ROOT = Symbol('DOC_STORAGE_ROOT');
+
+/** 下载响应头（RFC 5987：中文不乱码；ASCII 段兜底旧客户端——design §4.1） */
+export function contentDispositionValue(filename: string): string {
+  return `attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
 
 /** 定制上传件存储服务：纯 FS 职责、零 DB 依赖（service 层供库行集合与闸门）。
  *  目录布局：<root>/.staging/<uuid>（暂存，无扩展名）与
@@ -100,5 +106,15 @@ export class DocStorageService {
       throw new Error(`storage_key 越界：${storageKey}`);
     }
     return abs;
+  }
+
+  /** 下载打开：stat 缺失（行在盘丢）→ 410 显式暴露，不回空文件（design §4.1 镜像规则） */
+  async openDownload(storageKey: string): Promise<{ stream: Readable; size: number }> {
+    const abs = this.absOf(storageKey);
+    const st = await stat(abs).catch(() => null);
+    if (!st || !st.isFile()) {
+      throw new HttpException('文件已不在服务器上（可能已被清理），请联系管理员核对', HttpStatus.GONE);
+    }
+    return { stream: createReadStream(abs), size: st.size };
   }
 }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CustomizationsService, type StagedUpload } from './customizations.service';
-import { DocStorageService } from './doc-storage.service';
+import { contentDispositionValue, DocStorageService } from './doc-storage.service';
 
 const actor = { id: 9, username: 'czhang', role: 'customizer' } as never;
 const ledgerActor = { id: 2, username: 'padmin', role: 'user' } as never;
@@ -36,6 +36,12 @@ function makeDs(opts: { entries?: FakeEntry[]; docs?: FakeDoc[]; disabled?: bool
       // 台账面闸门：$1=cid(params[0])、$2=projectId(params[1])
       return entries.filter((e) => e.id === params[0] && e.project_id === params[1])
         .map((e) => ({ id: e.id, disabled_at: opts.disabled ? new Date() : null }));
+    }
+    if (sql.includes('FROM customizations c JOIN projects p') && sql.includes('c.created_by = $2')) {
+      // docDeleteEntry 闸门（无行锁版，与上传 FOR UPDATE 版仅差尾部锁子句——FOR UPDATE 已在上面的路由先行消费）：
+      // $1=cid(params[0])、$2=actor.id(params[1])
+      return entries.filter((e) => e.id === params[0] && e.created_by === params[1])
+        .map((e) => ({ id: e.id, project_id: e.project_id, disabled_at: opts.disabled ? new Date() : null }));
     }
     if (sql.includes('SELECT count(*)::int AS n FROM customization_docs')) {
       return [{ n: docs.filter((d) => d.customization_id === params[0]).length }];   // $1=cid(params[0])
@@ -166,5 +172,71 @@ describe('docUploadEntry（录入员面）', () => {
     await expect(svc2.docUploadEntry(43, staged, actor)).rejects.toMatchObject({ message: '定制条目不存在' });
     expect(exists(staged.path)).toBe(false);
     expect(other.docs).toHaveLength(0);
+  });
+});
+
+describe('docList / docDownload / docDelete（design §4/§5）', () => {
+  it('docList：join users 取 uploadedByName；size_bytes Number 归一', async () => {
+    const d = makeDs({ knowUsers: true, docs: [{ id: 7, customization_id: 42, filename: '需求.pdf', storage_key: 'customizations/3/42/x.pdf',
+      size_bytes: 2048, content_type: 'application/pdf', sha256: 'a'.repeat(64), uploaded_by: 9, created_at: new Date('2026-10-27T08:00:00Z') }] });
+    const svc = new CustomizationsService(d as never, storage);
+    const list = await svc.docListLedger(3, 42);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: 7, filename: '需求.pdf', sizeBytes: 2048, uploadedByName: 'u9' });
+    expect(typeof list[0].createdAt).toBe('string');
+  });
+  it('docList 边界：跨项目 cid → 404 同形；录入面他人条目 → 404 同形', async () => {
+    const d = makeDs();
+    const svc = new CustomizationsService(d as never, storage);
+    await expect(svc.docListLedger(999, 42)).rejects.toMatchObject({ message: '定制条目不存在' });
+    const other = makeDs({ entries: [{ id: 43, project_id: 3, created_by: 8 }] });
+    await expect(new CustomizationsService(other as never, storage).docListEntry(43, actor))
+      .rejects.toMatchObject({ message: '定制条目不存在' });
+  });
+  it('docDownload：正常返回流与元数据；库行在而盘缺 → 410 中文', async () => {
+    const d = makeDs({ docs: [{ id: 7, customization_id: 42, filename: '需求.pdf', storage_key: 'customizations/3/42/gone.pdf',
+      size_bytes: 10, content_type: 'application/pdf', sha256: 'a'.repeat(64), uploaded_by: 9, created_at: new Date() }] });
+    const svc = new CustomizationsService(d as never, storage);
+    await expect(svc.docDownloadLedger(3, 42, 7)).rejects.toMatchObject({ status: 410, message: '文件已不在服务器上（可能已被清理），请联系管理员核对' });
+    const ok = makeDs({ docs: [{ id: 8, customization_id: 42, filename: '需求.pdf', storage_key: 'customizations/3/42/ok.pdf',
+      size_bytes: 10, content_type: null, sha256: 'a'.repeat(64), uploaded_by: 9, created_at: new Date() }] });
+    mkdirSync(join(root, 'customizations/3/42'), { recursive: true });
+    writeFileSync(join(root, 'customizations/3/42/ok.pdf'), Buffer.from('%PDF-1.4xxxxx'));
+    const dl = await new CustomizationsService(ok as never, storage).docDownloadLedger(3, 42, 8);
+    expect(dl.filename).toBe('需求.pdf');
+    expect(dl.contentType).toBeNull();
+    expect(dl.sizeBytes).toBe(13);   // '%PDF-1.4xxxxx' 实测 13 字节（brief 原文写 14 系笔误）
+  });
+  it('docDelete：事务删行+审计（含 bytes/filename/via）→ 提交后 unlink 物理文件', async () => {
+    const d = makeDs({ docs: [{ id: 7, customization_id: 42, filename: '需求.pdf', storage_key: 'customizations/3/42/x.pdf',
+      size_bytes: 2048, content_type: null, sha256: 'a'.repeat(64), uploaded_by: 9, created_at: new Date() }] });
+    mkdirSync(join(root, 'customizations/3/42'), { recursive: true });
+    const abs = join(root, 'customizations/3/42/x.pdf');
+    writeFileSync(abs, Buffer.from('%PDF-1.4'));
+    await new CustomizationsService(d as never, storage).docDeleteLedger(3, 42, 7, ledgerActor);
+    expect(d.docs).toHaveLength(0);
+    expect(d.audits[0].detail).toMatchObject({ action: 'doc-delete', filename: '需求.pdf', bytes: 2048 });
+    expect(Object.keys(d.audits[0].detail as object).sort()).toEqual(['action', 'actor', 'bytes', 'filename']);
+    expect(exists(abs)).toBe(false);
+  });
+  it('docDelete best-effort：物理删除失败不误报（响应仍正确，清扫兜底——spec ④）', async () => {
+    const d = makeDs({ docs: [{ id: 7, customization_id: 42, filename: 'x.txt', storage_key: 'customizations/3/42/y.txt',
+      size_bytes: 5, content_type: null, sha256: 'a'.repeat(64), uploaded_by: 9, created_at: new Date() }] });
+    class FailDiscard extends DocStorageService { async discard(): Promise<void> { throw new Error('EACCES 模拟'); } }
+    const svc = new CustomizationsService(d as never, new FailDiscard(root) as DocStorageService);
+    await expect(svc.docDeleteLedger(3, 42, 7, ledgerActor)).resolves.toBeUndefined();
+    expect(d.docs).toHaveLength(0);   // 库行已删、审计已写——物理残留由清扫回收
+  });
+  it('docDelete 404：无行 →「文档不存在」；录入面他人条目 →「定制条目不存在」', async () => {
+    const d = makeDs();
+    const svc = new CustomizationsService(d as never, storage);
+    await expect(svc.docDeleteLedger(3, 42, 999, ledgerActor)).rejects.toMatchObject({ message: '文档不存在' });
+    const other = makeDs({ entries: [{ id: 43, project_id: 3, created_by: 8 }] });
+    await expect(new CustomizationsService(other as never, storage).docDeleteEntry(43, actor, 1))
+      .rejects.toMatchObject({ message: '定制条目不存在' });
+  });
+  it('contentDispositionValue：RFC 5987，ASCII 段兜底', () => {
+    expect(contentDispositionValue('定制需求文档.doc'))
+      .toBe(`attachment; filename="download"; filename*=UTF-8''${encodeURIComponent('定制需求文档.doc')}`);
   });
 });
