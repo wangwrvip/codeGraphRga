@@ -10,7 +10,7 @@
 - [x] 2.1 doc-storage 服务：uploads 根解析（`KB_UPLOAD_ROOT`，dev 默认仓库外目录）、目录拼装（主键路径段 + randomUUID 文件名）、原始文件名 sanitize、后缀白名单 + 魔数抽查、sha256 流式计算
 - [x] 2.2 上传落库顺序实现：先落盘 → 校验（类型/大小/数量/停用）→ 插库行，任一步失败回收已落盘文件；单测覆盖顺序与回收分支
 - [x] 2.3 下载流式响应（StreamableFile + RFC 5987 attachment；磁盘缺失 410）与删除（事务删行 + 审计 → 提交后 best-effort unlink）
-- [ ] 2.4 孤儿清扫：api 启动惰性全量扫 + admin 手动触发端点；盘无行删、行无盘不动库
+- [x] 2.4 孤儿清扫：api 启动惰性全量扫 + admin 手动触发端点；盘无行删、行无盘不动库
 
 ## 3. API 端点
 

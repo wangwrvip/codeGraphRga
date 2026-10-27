@@ -1181,7 +1181,7 @@ git commit -m "feat(api): docs 读面与删除——列表 join users、下载 4
   - `DocStorageService.sweep(knownKeys: Iterable<string>): Promise<SweepReport>`
   - `CustomizationsService.sweepOrphanDocs(): Promise<SweepReport>`（查全量 storage_key → sweep；启动扫与手动端点共用）
 
-- [ ] **Step 6.1: 写失败测试（追加到 `doc-storage.service.spec.ts`）**
+- [x] **Step 6.1: 写失败测试（追加到 `doc-storage.service.spec.ts`）**
 
 ```ts
 import { symlinkSync, utimesSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
@@ -1256,12 +1256,12 @@ describe('sweep：五道闸 + staging 附带清理（design §7）', () => {
 
 （`dirname` 需在文件顶部 import；用例间共用同一 `root`，每个用例自建独立子树避免互踩。保险丝用例造 1001 个小文件，tmp 上约数秒，`testTimeout` 提到 120s。）
 
-- [ ] **Step 6.2: 跑测试确认失败**
+- [x] **Step 6.2: 跑测试确认失败**
 
 Run: `pnpm test:unit -- doc-storage`
 Expected: FAIL——`sweep` 不存在。
 
-- [ ] **Step 6.3: 实现 `sweep()`（`doc-storage.service.ts`）**
+- [x] **Step 6.3: 实现 `sweep()`（`doc-storage.service.ts`）**
 
 ```ts
 import { existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
@@ -1354,7 +1354,7 @@ DocStorageService 追加字段与方法：
   }
 ```
 
-- [ ] **Step 6.4: service 编排 + 启动扫 + admin 端点**
+- [x] **Step 6.4: service 编排 + 启动扫 + admin 端点**
 
 `customizations.service.ts` 追加：
 
@@ -1424,14 +1424,14 @@ export class CustomizationsModule implements OnApplicationBootstrap {
 
 （Nest 对 module 类实例化时支持注入与生命周期钩子；若与既有 DI 组合在运行期报错，退回方案 = 新增 `SweepStartupService implements OnApplicationBootstrap` provider 承接同一段逻辑——语义等价，取可运行者并在提交信息注明。）
 
-- [ ] **Step 6.5: 跑测试确认通过**
+- [x] **Step 6.5: 跑测试确认通过**
 
 Run: `pnpm test:unit -- doc-storage && pnpm test:unit -- customizations-docs`
 Expected: PASS（清扫 5 用例 + 既有全绿）。
 
 Run: `pnpm build` → Expected: 通过。
 
-- [ ] **Step 6.6: Commit**
+- [x] **Step 6.6: Commit**
 
 ```bash
 git add apps/api/src/customizations/
