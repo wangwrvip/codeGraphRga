@@ -6,15 +6,16 @@
 
 ## 当前任务
 
-- task: Task 15 三份文档（deploy.md / customization-ledger.md / server-deploy-runbook.md）（映射 tasks.md 5.2）
+- task: Task 16 全量验证（unit + build + curl 矩阵 + Playwright + smoke）（映射 tasks.md 6.1）
 - 阶段: dispatching（待派发 implementer）
-- 派发 BASE: 待记录（Task 14 勾选提交后）
-- 风险信号预判: 无强信号（文档三份）→ 回报后控制器复核 diff，无 reviewer
-- 携带提示（汇总）: ① Task 1 携带：runbook 写明迁移 0018 down=DROP TABLE 清元数据行、物理文件留存待孤儿清扫 ② Task 6 reviewer：文档收录 SweepReport 七字段（含 running）与保险丝「>1000 孤儿需多轮清完」 ③ deploy.md：变量表 KB_UPLOAD_ROOT + 备份范围=PG 卷+uploads 目录 + 服务器预建 uploads 目录 + 两处上限联动（50MB/60m） ④ customization-ledger.md：三形态文档区 + 两权限面 + 上传件明细字段
+- 派发 BASE: 1b53ffb
+- 风险信号预判: 验证任务（不改生产代码；发现问题→报告记录，不自行改码）→ 回报后控制器核证据
+- 携带提示: dev 栈启动=KB_API_PORT=3120 + nvm v24 PATH；pnpm dev:pg && pnpm migrate；Playwright 走 web :5173 dev 代理；smoke=API_URL=http://127.0.0.1:3120 pnpm smoke；发现问题记录报告→控制器件件裁定（修复回 Build 派 fix，不阻塞验证记录）
 
 ## 已完成
 
-- Task 14（f035a5a 无风险信号，控制器复核；勾选提交待记）
+- Task 15（f532706 无风险信号，控制器复核，必收录项全命中；勾选提交 1b53ffb）
+- Task 14（f035a5a 无风险信号，控制器复核；勾选提交 98b0a84）
 - Task 13（58a3e84 无风险信号，控制器复核；勾选提交 03b9b35）
 - Task 12（6fdb3cd 无风险信号，零偏离零 concerns；勾选提交 5d2c66b）
 - Task 11（0daf91b 无风险信号，控制器复核 diff；勾选提交 79ba5bf）

@@ -28,7 +28,7 @@
 ## 5. 部署配套与文档
 
 - [x] 5.1 `ops/docker-compose.yml`：api 挂 `../uploads:/data/uploads` + `KB_UPLOAD_ROOT` 白名单；`ops/nginx.conf`：`/api/` 加 `client_max_body_size 60m`
-- [ ] 5.2 文档：`docs/kb-platform/deploy.md`（变量表 + 备份口径扩 uploads + 服务器预建目录）、`customization-ledger.md`（三形态文档区与上传件行为）、server-deploy-runbook.md（部署顺序与迁移 0018）
+- [x] 5.2 文档：`docs/kb-platform/deploy.md`（变量表 + 备份口径扩 uploads + 服务器预建目录）、`customization-ledger.md`（三形态文档区与上传件行为）、server-deploy-runbook.md（部署顺序与迁移 0018）
 
 ## 6. 端到端验证
 

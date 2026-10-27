@@ -2337,21 +2337,21 @@ git commit -m "feat(ops): api 挂 uploads 卷+KB_UPLOAD_ROOT 白名单(仅 api);
 - Modify: `docs/kb-platform/customization-ledger.md`（三形态文档区与上传件行为）
 - Modify: `docs/kb-platform/server-deploy-runbook.md`（0018 顺序）
 
-- [ ] **Step 15.1: deploy.md 三处**
+- [x] **Step 15.1: deploy.md 三处**
 
 1. 变量表（`KB_MCP_PORT` 行邻域）加一行：`KB_UPLOAD_ROOT` | `/data/uploads` | **api** | 平台上传件根目录（staging 与 customizations/ 子树）；**容器内恒 `/data/uploads`**（compose 写死挂载），仅 api 读写（worker/mcp 不挂卷）——customization-doc-upload 新增。
 2. 备份小节（既有 `pg_dump` 行后）追加：**备份清单 = PG 卷 + uploads 目录**——`tar -C <仓库> -czf uploads-$(date +%F).tar.gz uploads/`；uploads 丢失时库行仍在（下载 410 显式暴露），PG 丢失时物理文件成为孤儿（可重建条目后手动归位或由清扫回收——按业务取舍决定恢复顺序，恢复演练先 PG 后 uploads）。
 3. 新增小节「上传件目录与上限联动」：服务器**预建** `uploads/` 目录并定归属（compose 若自建会是 root 属主，容器内 node 进程写失败）；两处上限——后端语义上限单文件 50MB/每条目 20 个（中文 400），nginx `client_max_body_size 60m` 是代理硬顶，**>60MiB 请求被 nginx 以 HTML 413 拦截**（到不了后端，文案是 nginx 默认英文页）。
 
-- [ ] **Step 15.2: customization-ledger.md 上传件节**
+- [x] **Step 15.2: customization-ledger.md 上传件节**
 
 追加「平台上传件」小节：详情卡「定制文档」三形态并存（仓库相对路径跳 /browse、http(s) 外链开新窗、平台上传件列表）；上传件行为——可管理（admin/项目管理员）时上传/删除入口，所有可访问用户可见可下载；限制（单文件 ≤50MB、13 后缀白名单、魔数抽查、每条目 20 个）；录入页 expand 与编辑弹窗同款（限自己条目）；磁贴「无文档关联」= doc_links 与上传件双空；下载 410 文案「文件已不在服务器上（可能已被清理），请联系管理员核对」= 行在盘缺（镜像规则：盘无行删、行无盘不动库，孤儿清扫兜底）。
 
-- [ ] **Step 15.3: server-deploy-runbook.md 部署顺序**
+- [x] **Step 15.3: server-deploy-runbook.md 部署顺序**
 
 本轮迁移 `1760000000018-CustomizationDocs`（建表 customization_docs）与 uploads 卷同轮生效，顺序 = **服务器预建 `uploads/` 目录（定权限归属）→ load 新镜像 → 重启栈（挂载新卷）→ migrate（0018）**；新增环境变量仅 `KB_UPLOAD_ROOT`（默认 `/data/uploads` 通常无需在 .env 显式配置）；备份清单扩 uploads 目录（见 deploy.md）。
 
-- [ ] **Step 15.4: 验证与 Commit**
+- [x] **Step 15.4: 验证与 Commit**
 
 Run: `grep -n "KB_UPLOAD_ROOT" docs/kb-platform/deploy.md docs/kb-platform/server-deploy-runbook.md | head`
 Expected: deploy.md 变量表行 + runbook 提及各至少 1 处。
