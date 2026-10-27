@@ -1,5 +1,6 @@
 import { CommitDiffEntity } from './commit-diff.entity';
 import { CommitEntity } from './commit.entity';
+import { CustomizationDocEntity } from './customization-doc.entity';
 import { CustomizationEntity } from './customization.entity';
 import { CustomizationRevisionEntity } from './customization-revision.entity';
 import { NotificationChannelEntity } from './notification-channel.entity';
@@ -27,6 +28,7 @@ export const entities = [
   CommitDiffEntity,
   CustomizationEntity,
   CustomizationRevisionEntity,
+  CustomizationDocEntity,
   ProductEntity,
   ProjectEntity,
   SyncEventEntity,
@@ -50,6 +52,7 @@ export const entities = [
 export {
   CommitDiffEntity,
   CommitEntity,
+  CustomizationDocEntity,
   CustomizationEntity,
   CustomizationRevisionEntity,
   NotificationChannelEntity,
