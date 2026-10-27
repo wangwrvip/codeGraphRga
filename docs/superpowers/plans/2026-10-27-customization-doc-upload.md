@@ -1669,7 +1669,7 @@ git commit -m "feat(api): 台账面 docs 四端点——multipart 拦截栈(stag
 - Consumes: Task 7 `docUploadInterceptorOptions`/`toStaged`/`FileUploadExceptionFilter`/`MulterFile`；Task 4/5 `CustomizationsService.doc*Entry`。
 - Produces: HTTP 面 `/customizations/entries/:cid/docs` 四路由（Task 10/12 web 消费）；service 委托方法 `docUpload/docList/docDownload/docDelete`。
 
-- [ ] **Step 8.1: service 薄委托（`customization-entry.service.ts` 追加；同 create→createAs 先例：边界在台账 service 的闸门查询里，不复制）**
+- [x] **Step 8.1: service 薄委托（`customization-entry.service.ts` 追加；同 create→createAs 先例：边界在台账 service 的闸门查询里，不复制）**
 
 ```ts
   // ---------- customization-docs：薄委托（created_by 边界/停用 409/审计 via:'entry' 全在台账 service）----------
@@ -1689,7 +1689,7 @@ git commit -m "feat(api): 台账面 docs 四端点——multipart 拦截栈(stag
 
 （import 补 `type { CustomizationDocView }` 自 @kb/shared、`type { StagedUpload, DocDownload }` 自 customizations.service。）
 
-- [ ] **Step 8.2: controller 四端点（`customization-entry.controller.ts`；`entries/:cid/docs` 四路由声明在 `PUT :cid` 之前——import 同款静态段优先显式保险，Design §6）**
+- [x] **Step 8.2: controller 四端点（`customization-entry.controller.ts`；`entries/:cid/docs` 四路由声明在 `PUT :cid` 之前——import 同款静态段优先显式保险，Design §6）**
 
 import 补：
 
@@ -1757,12 +1757,12 @@ import { contentDispositionValue } from '../customizations/doc-storage.service';
 
 （`HttpCode/HttpStatus` 并入既有 import。）
 
-- [ ] **Step 8.3: 验证**
+- [x] **Step 8.3: 验证**
 
 Run: `pnpm build && pnpm test:unit -- customization-entry && pnpm test:unit -- customizations-docs`
 Expected: 全绿（委托不改语义；既有 entry spec 的 ledger mock 不受影响——新方法不进 mock 断言面）。
 
-- [ ] **Step 8.4: Commit**
+- [x] **Step 8.4: Commit**
 
 ```bash
 git add apps/api/src/customization-entry/
