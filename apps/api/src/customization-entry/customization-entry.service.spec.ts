@@ -93,3 +93,29 @@ describe('mine / updateOwn', () => {
     expect(ledger.update).toHaveBeenCalledWith(1, 11, expect.objectContaining({ models: ['f9164-v200'] }), ACTOR, 'entry');
   });
 });
+
+describe('docs 薄委托（created_by 边界/停用 409/审计 via:"entry" 全在台账 service——同 create→createAs 先例）', () => {
+  it('docUpload/docList/docDownload/docDelete 逐一透传 ledger.doc*Entry，零自身逻辑', async () => {
+    const ledger = {
+      docUploadEntry: vi.fn(async () => ({ id: 7, filename: 'a.pdf', sizeBytes: 9, contentType: 'application/pdf', uploadedByName: 'op', createdAt: '2026-10-27T00:00:00.000Z' })),
+      docListEntry: vi.fn(async () => []),
+      docDownloadEntry: vi.fn(async () => ({ filename: 'a.pdf', contentType: null, sizeBytes: 9, stream: null })),
+      docDeleteEntry: vi.fn(async () => undefined),
+    } as unknown as CustomizationsService;
+    const svc = new CustomizationEntryService({} as never, ledger);
+    const staged = { path: '/d/u1', originalname: 'a.pdf', mimetype: 'application/pdf', size: 9 };
+
+    const up = await svc.docUpload(11, staged, ACTOR);
+    const list = await svc.docList(11, ACTOR);
+    const dl = await svc.docDownload(11, ACTOR, 7);
+    await svc.docDelete(11, ACTOR, 7);
+
+    expect(up).toMatchObject({ id: 7, filename: 'a.pdf' });
+    expect(list).toEqual([]);
+    expect(dl).toMatchObject({ filename: 'a.pdf' });
+    expect(ledger.docUploadEntry).toHaveBeenCalledWith(11, staged, ACTOR);
+    expect(ledger.docListEntry).toHaveBeenCalledWith(11, ACTOR);
+    expect(ledger.docDownloadEntry).toHaveBeenCalledWith(11, ACTOR, 7);
+    expect(ledger.docDeleteEntry).toHaveBeenCalledWith(11, ACTOR, 7);
+  });
+});

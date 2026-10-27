@@ -2,8 +2,9 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import type { DataSource } from 'typeorm';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import type { SessionUser } from '../auth/sessions.guard';
+import type { CustomizationDocView } from '@kb/shared';
 import {
-  CustomizationsService, groupCustomizationViews, type CustomizationView, type EntryDbRow, type RevDbRow,
+  CustomizationsService, groupCustomizationViews, type CustomizationView, type DocDownload, type EntryDbRow, type RevDbRow, type StagedUpload,
 } from '../customizations/customizations.service';
 
 export interface EntryModelOption { model: string; projectId: number; projectName: string }
@@ -103,5 +104,19 @@ export class CustomizationEntryService {
     const payload = { ...rest, models: [model] };
     const view = await this.ledger.update(own.project_id, cid, payload, actor, 'entry');
     return { ...view, projectId: own.project_id, projectName: own.project_name };
+  }
+
+  // ---------- customization-docs：薄委托（created_by 边界/停用 409/审计 via:'entry' 全在台账 service）----------
+  docUpload(cid: number, staged: StagedUpload, actor: SessionUser): Promise<CustomizationDocView> {
+    return this.ledger.docUploadEntry(cid, staged, actor);
+  }
+  docList(cid: number, actor: SessionUser): Promise<CustomizationDocView[]> {
+    return this.ledger.docListEntry(cid, actor);
+  }
+  docDownload(cid: number, actor: SessionUser, docId: number): Promise<DocDownload> {
+    return this.ledger.docDownloadEntry(cid, actor, docId);
+  }
+  docDelete(cid: number, actor: SessionUser, docId: number): Promise<void> {
+    return this.ledger.docDeleteEntry(cid, actor, docId);
   }
 }
