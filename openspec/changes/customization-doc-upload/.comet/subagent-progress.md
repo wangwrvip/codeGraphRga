@@ -6,15 +6,16 @@
 
 ## 当前任务
 
-- task: Task 12 录入页 expand 行 + 编辑弹窗 docs 区（映射 tasks.md 4.3）
+- task: Task 13 web 单测补全（映射 tasks.md 4.4）
 - 阶段: dispatching（待派发 implementer）
-- 派发 BASE: 待记录（Task 11 勾选提交后）
-- 风险信号预判: 无强信号（UI 接线复用 Task 11 组件）→ 回报后控制器复核 diff，无 reviewer
-- 携带提示: 复用 Task 11 的 CustomizationDocsSection（face 传 { kind: 'entry', cid }，manageable 恒 true——录入员对自己的条目）；expand 行展开时按需拉取；表单弹窗本体（EntryFormDialog）不动，编辑弹窗加同款只读+操作 docs 区；el-dialog #footer 须为直接子节点
+- 派发 BASE: 待记录（Task 12 勾选提交后）
+- 风险信号预判: 无强信号（测试补全）→ 回报后控制器复核 diff，无 reviewer
+- 携带提示（Task 8 reviewer）: 已覆盖项不重复添加（Task 10/11 已带 ledger-view-model 5 例与夹具 docFiles 补齐）；测试聚焦 view-model 纯函数与 doc-file.ts（formatBytes 边界/DOC_ACCEPT 同源）及双空口径
 
 ## 已完成
 
-- Task 11（0daf91b 无风险信号，控制器复核 diff；勾选提交待记）
+- Task 12（6fdb3cd 无风险信号，零偏离零 concerns；勾选提交待记）
+- Task 11（0daf91b 无风险信号，控制器复核 diff；勾选提交 79ba5bf）
 - Task 10（ffae2f0 无风险信号，控制器复核 diff；首派 403 重派；勾选提交 5659dfb）
 - Task 9（e4dbe6c 无风险信号，控制器复核；precheck 回收语义已裁决钉现语义；勾选提交 3ba96a0）
 - Task 8（e97d142 风险 reviewer Spec ✅ 7/7 + Approved；勾选提交 5ecd638）

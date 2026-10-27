@@ -2168,7 +2168,7 @@ git commit -m "feat(web): 台账详情卡三形态文档区(共享上传件组�
 **Interfaces:**
 - Consumes: Task 11 `CustomizationDocsSection`、Task 10 `DocFace`。
 
-- [ ] **Step 12.1: 「我的条目」表格加 expand 列（CustomizationEntryView.vue）**
+- [x] **Step 12.1: 「我的条目」表格加 expand 列（CustomizationEntryView.vue）**
 
 `<el-table :data="filtered" size="default">` 开标签后、首个业务列之前插入：
 
@@ -2184,7 +2184,7 @@ git commit -m "feat(web): 台账详情卡三形态文档区(共享上传件组�
 
 script：import 区加 `import CustomizationDocsSection from '../components/CustomizationDocsSection.vue';`。加一行表头提示不必要——expand 箭头即入口。
 
-- [ ] **Step 12.2: 编辑弹窗加 docs 区（EntryFormDialog.vue）**
+- [x] **Step 12.2: 编辑弹窗加 docs 区（EntryFormDialog.vue）**
 
 「+ 加一条文档关联」按钮之后、`</el-form>` 之前插入（新建态无条目 id，不渲染）：
 
@@ -2198,12 +2198,12 @@ script：import 区加 `import CustomizationDocsSection from '../components/Cust
 script：import 区加 `import CustomizationDocsSection from './CustomizationDocsSection.vue';`。
 （注意 memory 教训：`#footer` 模板必须是 el-dialog 直接子节点——本插入在 el-form 内部，不触碰 footer 结构。）
 
-- [ ] **Step 12.3: 验证**
+- [x] **Step 12.3: 验证**
 
 Run: `pnpm build && pnpm test:unit -- entry`
 Expected: build 通过；entry-view-model / api-tree 等既有用例全绿。
 
-- [ ] **Step 12.4: Commit**
+- [x] **Step 12.4: Commit**
 
 ```bash
 git add apps/web/src/views/CustomizationEntryView.vue apps/web/src/components/EntryFormDialog.vue
