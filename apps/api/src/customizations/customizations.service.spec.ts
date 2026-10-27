@@ -14,6 +14,8 @@ interface FakeEntry {
   release_confirm_by: string | null; release_publish_by: string | null; release_firmware: string | null;
   release_date: string | null; doc_links: Array<{ ref: string; note: string | null }>;
   created_at: Date; updated_at: Date;
+  /** SELECT_ENTRY 投影列（真库由 LEFT JOIN coalesce 产出；fake 直接挂在行上供 list/loadViews 断言） */
+  docs_count?: number;
 }
 interface FakeRev { id: number; customization_id: number; project_id: number; revision: number }
 
@@ -520,5 +522,15 @@ describe('CustomizationsService.list 装配', () => {
     (d.revs as FakeRev[]).push({ id: 999, customization_id: a.id, project_id: 1, revision: 8888 });
     const list2 = await svc.list(1);
     expect(list2[0].revisions.find((r) => r.revision === 8888)?.commit).toBeNull();
+  });
+
+  it('docsCount 投影：SELECT_ENTRY 行带 docs_count → docFiles 直传；缺省 → 0（装配层 ?? 兜底）', async () => {
+    const d = makeDs();
+    const svc = makeSvc(d);
+    await svc.create(1, basePayload, actor);
+    (d.entries[0] as FakeEntry).docs_count = 2;   // fake 行携带投影列（真库由 LEFT JOIN coalesce 产出）
+    expect((await svc.list(1))[0].docFiles).toBe(2);
+    (d.entries[0] as FakeEntry).docs_count = undefined;
+    expect((await svc.list(1))[0].docFiles).toBe(0);
   });
 });

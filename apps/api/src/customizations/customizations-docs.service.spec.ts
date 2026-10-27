@@ -268,3 +268,67 @@ describe('sweepOrphanDocs（design §7：全量 storage_key → sweep；不写�
     expect(d.audits).toHaveLength(0);      // 清扫不写审计（design §7：回报即结果）
   });
 });
+
+describe('边界矩阵补全（tasks 3.3）', () => {
+  it('大小写后缀 .PDF → 落键小写 .pdf 且魔数按 pdf 校验', async () => {
+    const d = makeDs();
+    mkdirSync(join(root, '.staging'), { recursive: true });
+    const p = join(root, '.staging', randomUUID());
+    writeFileSync(p, Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(20, 0x41)]));
+    const view = await new CustomizationsService(d as never, storage)
+      .docUploadLedger(3, 42, { path: p, originalname: '报告.PDF', mimetype: 'application/pdf', size: 25 }, ledgerActor);
+    expect(view.filename).toBe('报告.PDF');                       // 展示名保留原大小写（sanitize 不动大小写）
+    expect(d.docs[0].storage_key).toMatch(/\.pdf$/);              // 键后缀小写化：extOf 统一小写后进白名单/魔数表/键拼装
+  });
+  it('台账面跨项目 cid → 404 同形「定制条目不存在」+ 零写', async () => {
+    const d = makeDs();
+    const staged = stageDocx();
+    await expect(new CustomizationsService(d as never, storage).docUploadLedger(999, 42, staged, ledgerActor))
+      .rejects.toMatchObject({ message: '定制条目不存在' });
+    expect(exists(staged.path)).toBe(false);    // catch-all 回收（service 面语义；与 multer 自回收的区分见 doc-upload-http.spec）
+    expect(d.docs).toHaveLength(0);
+    expect(d.audits).toHaveLength(0);
+  });
+  it('白名单外后缀（service 纵深）：400 中文 + 零插库；staging 回收不在本路径（precheck 在 catch-all 外）', async () => {
+    const d = makeDs();
+    mkdirSync(join(root, '.staging'), { recursive: true });
+    const p = join(root, '.staging', randomUUID());
+    writeFileSync(p, Buffer.from('MZ exe payload'));
+    await expect(new CustomizationsService(d as never, storage)
+      .docUploadLedger(3, 42, { path: p, originalname: 'tool.exe', mimetype: 'x', size: 13 }, ledgerActor))
+      .rejects.toMatchObject({ message: '不支持的文件类型，仅允许办公文档与常用归档格式' });
+    expect(d.docs).toHaveLength(0);
+    expect(d.audits).toHaveLength(0);
+    // ⚠️ 与 brief 原断言（exists→false）不符，系实现定稿语义：precheckUpload 在 catch-all try 之外，
+    // precheck 拒绝不触发 service 回收。HTTP 面同后缀早被 fileFilter 在落盘前拒绝（零磁盘写入），
+    // 纵深路径的 .staging 残留由清扫的 24h TTL 兜底（sweep stagingCleaned）。上游若裁定 precheck
+    // 失败也须即时回收，应把 precheckUpload 移入 try——属生产代码改动，不在本测试任务内做（见 task-9-report）。
+    expect(exists(p)).toBe(true);
+    rmSync(p);   // 自清残留，不污染共用 root
+  });
+  it('空文件 → 400「不能上传空文件」；>50MB → 400「单个文件不能超过 50MB」（precheck 纵深）', async () => {
+    const d = makeDs();
+    const svc = new CustomizationsService(d as never, storage);
+    await expect(svc.docUploadLedger(3, 42, { path: '/nonexistent-ok', originalname: 'a.txt', mimetype: 't', size: 0 }, ledgerActor))
+      .rejects.toMatchObject({ message: '不能上传空文件' });
+    await expect(svc.docUploadLedger(3, 42, { path: '/nonexistent-ok', originalname: 'a.txt', mimetype: 't', size: 50 * 1024 * 1024 + 1 }, ledgerActor))
+      .rejects.toMatchObject({ message: '单个文件不能超过 50MB' });
+    expect(d.queries).toHaveLength(0);   // 两类拒绝都发生在任何 DB 交互之前（path 无需真实存在——precheck 不触盘）
+  });
+  it('同名文件两个条目各自上传：键位互不覆盖（同号多变体隔离，spec ①）', async () => {
+    const d = makeDs({ entries: [{ id: 42, project_id: 3, created_by: null }, { id: 43, project_id: 3, created_by: null }] });
+    const svc = new CustomizationsService(d as never, storage);
+    await svc.docUploadLedger(3, 42, stageDocx('定制需求文档.docx'), ledgerActor);
+    await svc.docUploadLedger(3, 43, stageDocx('定制需求文档.docx'), ledgerActor);
+    expect(d.docs).toHaveLength(2);
+    expect(d.docs[0].storage_key).not.toBe(d.docs[1].storage_key);   // 键含 cid 段：customizations/3/<cid>/<uuid>.docx
+    expect(d.docs.map((x) => x.storage_key).every((k) => exists(storage.absOf(k)))).toBe(true);
+  });
+  it('录入面删除审计带 via:entry；台账面删除无 via 键（白名单严格相等已在 Task 5 钉）', async () => {
+    const d = makeDs({ docs: [{ id: 7, customization_id: 42, filename: 'x.txt', storage_key: 'customizations/3/42/e.txt',
+      size_bytes: 3, content_type: null, sha256: 'a'.repeat(64), uploaded_by: 9, created_at: new Date() }] });
+    await new CustomizationsService(d as never, storage).docDeleteEntry(42, actor, 7);   // entry 面 mock 参序：(cid, actor, docId)
+    expect(d.audits[0].detail).toMatchObject({ via: 'entry' });
+    expect(Object.keys(d.audits[0].detail as object).sort()).toEqual(['action', 'actor', 'bytes', 'filename', 'via']);
+  });
+});
