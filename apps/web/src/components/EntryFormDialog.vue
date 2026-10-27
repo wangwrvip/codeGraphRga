@@ -40,6 +40,10 @@
         <el-button size="small" text type="danger" @click="form.docLinks.splice(i, 1)">删除</el-button>
       </div>
       <el-button size="small" text type="primary" @click="form.docLinks.push({ ref: '', note: '' })">+ 加一条文档关联</el-button>
+      <template v-if="entry">
+        <el-divider content-position="left">平台上传件（文件名 / 大小 / 上传人 / 时间）</el-divider>
+        <CustomizationDocsSection :face="{ kind: 'entry', cid: entry.id }" manageable />
+      </template>
     </el-form>
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
@@ -56,6 +60,7 @@ import {
   createEntryCustomization, updateEntryCustomization,
   type EntryModelOption, type MyCustomizationView,
 } from '../api';
+import CustomizationDocsSection from './CustomizationDocsSection.vue';
 import { CATEGORY_OPTIONS, STATUS_LABELS } from '../views/ledger-view-model';
 import { modelOptionLabel } from '../views/entry-view-model';
 

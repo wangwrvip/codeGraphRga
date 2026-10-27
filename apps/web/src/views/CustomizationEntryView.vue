@@ -42,6 +42,13 @@
         <el-input v-model="query" clearable placeholder="按定制号、型号、客户名、摘要或项目筛选" class="search" />
       </div>
       <el-table :data="filtered" size="default">
+        <!-- 平台上传件（spec「录入员上传文档」）：展开行按需拉列表；录入员面天然限自己条目（服务端 created_by 闸），
+             故 manageable 恒真；@changed 重拉 mine 让统计与行内数据一致 -->
+        <el-table-column type="expand">
+          <template #default="{ row }">
+            <CustomizationDocsSection :face="{ kind: 'entry', cid: row.id }" manageable @changed="reload" />
+          </template>
+        </el-table-column>
         <el-table-column label="定制号" min-width="170">
           <template #default="{ row }"><span class="mono">{{ row.customId }}</span></template>
         </el-table-column>
@@ -81,6 +88,7 @@ import {
   createEntryCustomization, fetchEntryModels, fetchMyCustomizations,
   type EntryModelOption, type MyCustomizationView,
 } from '../api';
+import CustomizationDocsSection from '../components/CustomizationDocsSection.vue';
 import EntryFormDialog from '../components/EntryFormDialog.vue';
 import PageHeader from '../components/PageHeader.vue';
 import { CATEGORY_OPTIONS, STATUS_LABELS } from './ledger-view-model';
