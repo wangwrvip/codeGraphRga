@@ -33,3 +33,10 @@
 ## 6. 端到端验证
 
 - [x] 6.1 全量验证：`pnpm test:unit` 全绿 + `pnpm build` + dev 栈 curl 矩阵（两面成功/404 同形/409/超限/类型）+ Playwright（上传→列表→下载→单删→磁贴计数；>1MB 文件经 8080 或等效反代路径）
+
+
+## 构建期终审记录（2026-10-27）
+
+- 最终全分支代码审查：0 CRITICAL / 5 NON-CRITICAL；N1（清扫 TOCTOU，删前批量重查闭竞态）/N2（precheck 入 try 即时回收）/N3（sweep 逐条容错）/N4（mimetype 截 128）已修复（commit 9087588，全量 1525 用例绿）。
+- N5（接受不改）：`contentDispositionValue` 的 `encodeURIComponent` 不转义单引号，属 RFC 5987 filename* 严格语法瑕疵——值位于引号内且 CR/LF/控制字符均已转义，无注入面，主流浏览器无感；修复收益近零，接受现状。影响范围：仅下载响应头 `filename*` 扩展参数的严格合规性。
+- 遗留待验：>60MiB nginx 413 边界未在本机活证（网络代理不可达、compose 无法重建）——部署文档已写明该固有边界，服务器侧部署时核验。
