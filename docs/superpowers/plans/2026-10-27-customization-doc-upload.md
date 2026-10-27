@@ -1986,7 +1986,7 @@ git commit -m "feat(web): 上传件 api 函数族(DocFace 两面)+docFiles 字�
 - Consumes: Task 10 全部函数与类型。
 - Produces: `<CustomizationDocsSection :face="DocFace" :manageable?:boolean @changed?>`（Task 12 同款复用）；`ledgerStats` 双空语义（Task 13 断言）。
 
-- [ ] **Step 11.1: 磁贴双空口径（view-model 一行）**
+- [x] **Step 11.1: 磁贴双空口径（view-model 一行）**
 
 `ledger-view-model.ts` 的 `if (it.docLinks.length === 0) stats.noDocs += 1;` 改为：
 
@@ -1995,7 +1995,7 @@ git commit -m "feat(web): 上传件 api 函数族(DocFace 两面)+docFiles 字�
     if (it.docLinks.length === 0 && it.docFiles === 0) stats.noDocs += 1;
 ```
 
-- [ ] **Step 11.2: CustomizationDocsSection.vue（完整文件）**
+- [x] **Step 11.2: CustomizationDocsSection.vue（完整文件）**
 
 ```vue
 <template>
@@ -2132,7 +2132,7 @@ onMounted(() => void load());
 </style>
 ```
 
-- [ ] **Step 11.3: 台账详情卡挂子区（CustomizationLedgerView.vue）**
+- [x] **Step 11.3: 台账详情卡挂子区（CustomizationLedgerView.vue）**
 
 「定制文档」`<section class="d-line">` 内、`<p v-else class="d-hint">未关联文档…</p>` 之后（section 闭合标签前）插入：
 
@@ -2147,12 +2147,12 @@ onMounted(() => void load());
 script：import 区加 `import CustomizationDocsSection from '../components/CustomizationDocsSection.vue';`；style 加 `.up-area { margin-top: 10px; }`。
 （磁贴计数联动：@changed → reload() 重拉列表 → `docFiles` 更新 → stats 重算。既有 doc_links 的 ul/hint 与表格「文档」列不动。）
 
-- [ ] **Step 11.4: 验证**
+- [x] **Step 11.4: 验证**
 
 Run: `pnpm build && pnpm test:unit -- ledger-view-model`
 Expected: build 通过；ledgerStats 既有断言（noDocs: 2，夹具已补 docFiles: 0）仍绿。
 
-- [ ] **Step 11.5: Commit**
+- [x] **Step 11.5: Commit**
 
 ```bash
 git add apps/web/src/components/CustomizationDocsSection.vue apps/web/src/views/ledger-view-model.ts apps/web/src/views/CustomizationLedgerView.vue

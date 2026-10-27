@@ -6,15 +6,16 @@
 
 ## 当前任务
 
-- task: Task 11 共享 docs 组件 + 台账三形态区 + 磁贴双空口径（映射 tasks.md 4.2）
+- task: Task 12 录入页 expand 行 + 编辑弹窗 docs 区（映射 tasks.md 4.3）
 - 阶段: dispatching（待派发 implementer）
-- 派发 BASE: 待记录（Task 10 勾选提交后）
-- 风险信号预判: 无强信号（UI 组件接线，消费已审 api 函数）→ 回报后控制器复核 diff，无 reviewer
-- 携带提示: Task 10 产物 DocFace/uploadCustomizationDoc/fetchCustomizationDocs/fetchCustomizationDocBlob/deleteCustomizationDoc（api.ts）与 DOC_ACCEPT/formatBytes（doc-file.ts）为组件层唯一入口；磁贴双空口径 = docLinks.length===0 && docFiles===0；el-dialog #footer 须为直接子节点（vite 编译崩坑）；组件供 Task 12 复用（Produces）
+- 派发 BASE: 待记录（Task 11 勾选提交后）
+- 风险信号预判: 无强信号（UI 接线复用 Task 11 组件）→ 回报后控制器复核 diff，无 reviewer
+- 携带提示: 复用 Task 11 的 CustomizationDocsSection（face 传 { kind: 'entry', cid }，manageable 恒 true——录入员对自己的条目）；expand 行展开时按需拉取；表单弹窗本体（EntryFormDialog）不动，编辑弹窗加同款只读+操作 docs 区；el-dialog #footer 须为直接子节点
 
 ## 已完成
 
-- Task 10（ffae2f0 无风险信号，控制器复核 diff；首派 403 重派；勾选提交待记）
+- Task 11（0daf91b 无风险信号，控制器复核 diff；勾选提交待记）
+- Task 10（ffae2f0 无风险信号，控制器复核 diff；首派 403 重派；勾选提交 5659dfb）
 - Task 9（e4dbe6c 无风险信号，控制器复核；precheck 回收语义已裁决钉现语义；勾选提交 3ba96a0）
 - Task 8（e97d142 风险 reviewer Spec ✅ 7/7 + Approved；勾选提交 5ecd638）
 - Task 7（bc99a3b 风险 reviewer Spec ✅ + Approved，A-D 裁定全成立，偏离④机制归因被纠正；勾选提交 1f99703）
