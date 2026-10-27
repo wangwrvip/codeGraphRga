@@ -289,7 +289,7 @@ git commit -m "feat(shared): 上传件限制常量/魔数表/CustomizationDocVie
     - `absOf(storageKey: string): string`（越界抛错）
   - Task 5 追加 `openDownload`；Task 6 追加 `sweep`/`SweepReport`——都在本文件。
 
-- [ ] **Step 3.1: 写失败测试 `doc-storage.service.spec.ts`**
+- [x] **Step 3.1: 写失败测试 `doc-storage.service.spec.ts`**
 
 ```ts
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -397,12 +397,12 @@ describe('commit/absOf（目录布局 design §1.1）', () => {
 });
 ```
 
-- [ ] **Step 3.2: 跑测试确认失败**
+- [x] **Step 3.2: 跑测试确认失败**
 
 Run: `pnpm test:unit -- doc-storage`
 Expected: FAIL——`Cannot find module './doc-storage.service'`。
 
-- [ ] **Step 3.3: 实现 `doc-storage.service.ts`**
+- [x] **Step 3.3: 实现 `doc-storage.service.ts`**
 
 ```ts
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
@@ -509,14 +509,14 @@ export class DocStorageService {
 }
 ```
 
-- [ ] **Step 3.4: 跑测试确认通过**
+- [x] **Step 3.4: 跑测试确认通过**
 
 Run: `pnpm test:unit -- doc-storage`
 Expected: PASS（sanitize 4 组 + extOf + 魔数 9 用例 + commit/absOf 2 用例）。
 
 Run: `pnpm build` → Expected: 通过。
 
-- [ ] **Step 3.5: Commit**
+- [x] **Step 3.5: Commit**
 
 ```bash
 git add apps/api/src/customizations/doc-storage.service.ts apps/api/src/customizations/doc-storage.service.spec.ts

@@ -1,6 +1,6 @@
 {
   "schema": "comet.selection.v2",
   "workflow": "classic",
-  "change": "customization-select-fields",
+  "change": "customization-doc-upload",
   "branch": "tweak/20261027/customization-select-fields"
 }
