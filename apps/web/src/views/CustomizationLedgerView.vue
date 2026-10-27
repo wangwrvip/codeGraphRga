@@ -132,7 +132,7 @@
       </div>
 
       <CustomizationFormDialog v-model="formVisible" :project-id="projectId" :entry="editing"
-        :project-models="project?.models ?? []" @saved="onSaved" />
+        :project-models="project?.models ?? []" @saved="onSaved" @changed="reload" />
       <CustomizationImportDialog v-model="importVisible" :project-id="projectId" @imported="reload" />
       <CustomizationPickerDialog v-if="selected" v-model="pickerVisible" :project-id="projectId"
         :customization-id="selected.id" :linked-revisions="selected.revisions.map((r) => r.revision)" @added="reload" />

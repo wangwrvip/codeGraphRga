@@ -44,6 +44,12 @@
         <el-button size="small" text type="danger" @click="form.docLinks.splice(i, 1)">删除</el-button>
       </div>
       <el-button size="small" text type="primary" @click="form.docLinks.push({ ref: '', note: '' })">+ 加一条文档关联</el-button>
+
+      <!-- 平台上传件：与录入页编辑弹窗同款（复用 Task 11 组件）；仅编辑态显示——新建条目尚无 id 无法挂载 -->
+      <template v-if="entry">
+        <el-divider content-position="left">平台上传件（文件名 / 大小 / 上传人 / 时间）</el-divider>
+        <CustomizationDocsSection :face="{ kind: 'ledger', projectId, cid: entry.id }" manageable @changed="emit('changed')" />
+      </template>
     </el-form>
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
@@ -58,9 +64,10 @@ import { ElMessage } from 'element-plus';
 import type { CustomizationStatus } from '@kb/shared';
 import { createCustomization, updateCustomization, type CustomizationView } from '../api';
 import { CATEGORY_OPTIONS, STATUS_LABELS } from '../views/ledger-view-model';
+import CustomizationDocsSection from './CustomizationDocsSection.vue';
 
 const props = defineProps<{ projectId: number; entry?: CustomizationView | null; projectModels?: string[] }>();
-const emit = defineEmits<{ saved: [view: CustomizationView] }>();
+const emit = defineEmits<{ saved: [view: CustomizationView]; changed: [] }>();
 const visible = defineModel<boolean>({ default: false });
 
 const saving = ref(false);
