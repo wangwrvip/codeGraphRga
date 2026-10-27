@@ -6,14 +6,15 @@
 
 ## 当前任务
 
-- task: Task 10 web api.ts 类型与请求函数（映射 tasks.md 4.1）
+- task: Task 11 共享 docs 组件 + 台账三形态区 + 磁贴双空口径（映射 tasks.md 4.2）
 - 阶段: dispatching（待派发 implementer）
-- 派发 BASE: 3ba96a0
-- 风险信号预判: 无强信号（类型 + 请求函数，照既有 api.ts 模式）→ 回报后控制器复核 diff，无 reviewer
-- 携带提示（Task 8 reviewer）: entry 面路径为顶层 /customizations/entries/:cid/docs...（无 admin/projects/:id 段）；DELETE 204 空体；下载 responseType:blob；类型从 @kb/shared 导入（CustomizationDocView/CustomizationView.docFiles）零重定义
+- 派发 BASE: 待记录（Task 10 勾选提交后）
+- 风险信号预判: 无强信号（UI 组件接线，消费已审 api 函数）→ 回报后控制器复核 diff，无 reviewer
+- 携带提示: Task 10 产物 DocFace/uploadCustomizationDoc/fetchCustomizationDocs/fetchCustomizationDocBlob/deleteCustomizationDoc（api.ts）与 DOC_ACCEPT/formatBytes（doc-file.ts）为组件层唯一入口；磁贴双空口径 = docLinks.length===0 && docFiles===0；el-dialog #footer 须为直接子节点（vite 编译崩坑）；组件供 Task 12 复用（Produces）
 
 ## 已完成
 
+- Task 10（ffae2f0 无风险信号，控制器复核 diff；首派 403 重派；勾选提交待记）
 - Task 9（e4dbe6c 无风险信号，控制器复核；precheck 回收语义已裁决钉现语义；勾选提交 3ba96a0）
 - Task 8（e97d142 风险 reviewer Spec ✅ 7/7 + Approved；勾选提交 5ecd638）
 - Task 7（bc99a3b 风险 reviewer Spec ✅ + Approved，A-D 裁定全成立，偏离④机制归因被纠正；勾选提交 1f99703）

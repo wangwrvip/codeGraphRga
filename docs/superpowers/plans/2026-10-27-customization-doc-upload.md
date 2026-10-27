@@ -1876,7 +1876,7 @@ git commit -m "test(api): docs 单测矩阵收口——大小写后缀/跨项目
   - `CustomizationView.docFiles: number`（磁贴双空口径的数据来源）
   - `DOC_ACCEPT: string`、`formatBytes(n: number): string`、`saveBlob(blob: Blob, filename: string): void`
 
-- [ ] **Step 10.1: api.ts 追加（放 customizations 区块尾部、录入员面区块之后）**
+- [x] **Step 10.1: api.ts 追加（放 customizations 区块尾部、录入员面区块之后）**
 
 文件头部已 `import type { CustomizationStatus } from '@kb/shared'` 的地方扩为 `import type { CustomizationDocView, CustomizationStatus } from '@kb/shared'`；`CustomizationView` 的 `docLinks: CustomizationDocLink[];` 行后插一行：
 
@@ -1923,7 +1923,7 @@ export function deleteCustomizationDoc(face: DocFace, docId: number): Promise<vo
 }
 ```
 
-- [ ] **Step 10.2: doc-file.ts（新建）**
+- [x] **Step 10.2: doc-file.ts（新建）**
 
 ```ts
 import { DOC_EXT_WHITELIST } from '@kb/shared';
@@ -1958,17 +1958,17 @@ export function saveBlob(blob: Blob, filename: string): void {
 
 （saveBlob 是 5 行 DOM 粘合、与 CSV 模板下载逐字同法，不做单测——web vitest 是 node 环境无 DOM。）
 
-- [ ] **Step 10.3: 夹具补齐（类型一致性，否则 build 的 vue-tsc 报缺 docFiles）**
+- [x] **Step 10.3: 夹具补齐（类型一致性，否则 build 的 vue-tsc 报缺 docFiles）**
 
 Run: `grep -rln "docLinks: \[\]" apps/web/src --include=*.spec.ts`
 Expected: `ledger-view-model.spec.ts`、`entry-view-model.spec.ts`（及可能出现的其它 CustomizationView 形状夹具）——每处 `docLinks: []` 行后补一行 `docFiles: 0,`。
 
-- [ ] **Step 10.4: 验证**
+- [x] **Step 10.4: 验证**
 
 Run: `pnpm test:unit -- ledger-view-model entry-view-model && pnpm build`
 Expected: 单测全绿；build 通过（类型与夹具一致）。
 
-- [ ] **Step 10.5: Commit**
+- [x] **Step 10.5: Commit**
 
 ```bash
 git add apps/web/src/api.ts apps/web/src/views/doc-file.ts apps/web/src/views/*.spec.ts
