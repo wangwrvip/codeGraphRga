@@ -929,7 +929,7 @@ git commit -m "feat(api): docs 上传管道——FOR UPDATE 闸门/count 上限/
   - `docDeleteLedger(projectId, cid, docId, actor): Promise<void>` / `docDeleteEntry(cid, actor, docId)`
   - `contentDispositionValue(filename: string): string`（controller 头拼装用）
 
-- [ ] **Step 5.1: 写失败测试（追加到 `customizations-docs.service.spec.ts`）**
+- [x] **Step 5.1: 写失败测试（追加到 `customizations-docs.service.spec.ts`）**
 
 ```ts
 describe('docList / docDownload / docDelete（design §4/§5）', () => {
@@ -1009,12 +1009,12 @@ import { contentDispositionValue } from './doc-storage.service';
 
 （import 提到文件顶部与其他 import 合并；`seedDoc` 辅助不需要——上面已内联，删掉该死代码。）
 
-- [ ] **Step 5.2: 跑测试确认失败**
+- [x] **Step 5.2: 跑测试确认失败**
 
 Run: `pnpm test:unit -- customizations-docs`
 Expected: FAIL——`docListLedger`/`openDownload`/`contentDispositionValue` 不存在。
 
-- [ ] **Step 5.3: 实现**
+- [x] **Step 5.3: 实现**
 
 1) `doc-storage.service.ts` 追加：
 
@@ -1152,14 +1152,14 @@ export interface DocDownload { filename: string; contentType: string | null; siz
 
 注意：fake 路由核对——录入面读闸（`SELECT id FROM customizations WHERE id = $1 AND created_by = $2`，无 JOIN）与 `docDeleteEntry` 的 JOIN 查询文本不同，不会互相误路由；`docDeleteEntry` 的 JOIN 与上传闸门只差尾部 `FOR UPDATE OF c`，fake 里录入面 FOR UPDATE 路由含 `FOR UPDATE OF c` 判定即可区分。
 
-- [ ] **Step 5.4: 跑测试确认通过**
+- [x] **Step 5.4: 跑测试确认通过**
 
 Run: `pnpm test:unit -- customizations-docs`
 Expected: PASS（上传 7 + 读删 7）。
 
 Run: `pnpm build` → Expected: 通过。
 
-- [ ] **Step 5.5: Commit**
+- [x] **Step 5.5: Commit**
 
 ```bash
 git add apps/api/src/customizations/
