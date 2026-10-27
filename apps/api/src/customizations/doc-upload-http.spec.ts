@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { DOC_MAX_FILE_BYTES } from '@kb/shared';
-import { docUploadInterceptorOptions, toStaged, whitelistFileFilter } from './doc-upload-http';
+import { docUploadInterceptorOptions, normalizeMultipartFilename, toStaged, whitelistFileFilter } from './doc-upload-http';
 
 describe('whitelistFileFilter（design §2 ①：落盘前拒绝——零磁盘写入）', () => {
   const run = (originalname?: string) => {
@@ -40,6 +40,32 @@ describe('docUploadInterceptorOptions', () => {
   });
   it('fileFilter 即 whitelistFileFilter（同一函数，不是复制品）', () => {
     expect(docUploadInterceptorOptions.fileFilter).toBe(whitelistFileFilter);
+  });
+  it("defParamCharset:'utf-8' 已声明（multer 2.0.2 不透传——升级护栏；真实修复在 normalizeMultipartFilename）", () => {
+    expect(docUploadInterceptorOptions.defParamCharset).toBe('utf-8');
+  });
+});
+
+// —— busboy 1.6 默认 defParamCharset:'latin1' 把 multipart 头里浏览器发的 UTF-8 文件名字节逐字节
+//    误读成 mojibake（缺陷#1，fix-task16）；multer 2.0.2 不透传 defParamCharset，归一在 toStaged 消费边界 ——
+describe('normalizeMultipartFilename（latin1 mojibake 归一；真实管线回归在 doc-upload-pipeline.spec）', () => {
+  it('busboy latin1 产物：还原原始字节并按 UTF-8 重解码回原名', () => {
+    // 「定制需求文档.docx」的 UTF-8 字节经 latin1 解码（真实管线观测到的形态）
+    const mojibake = Buffer.from('定制需求文档.docx', 'utf8').toString('latin1');
+    expect(mojibake).not.toBe('定制需求文档.docx'); // 前置：确是 mojibake 而非恒等
+    expect(normalizeMultipartFilename(mojibake)).toBe('定制需求文档.docx');
+  });
+  it('纯 ASCII：恒等（两套解码同形）', () => {
+    expect(normalizeMultipartFilename('ok.docx')).toBe('ok.docx');
+    expect(normalizeMultipartFilename('DATA 2026.zip')).toBe('DATA 2026.zip');
+  });
+  it('已含 >U+00FF 字符（非 latin1 产物：测试直给 / 未来 multer 透传修复后）：原样保留防二次变换', () => {
+    expect(normalizeMultipartFilename('定制.docx')).toBe('定制.docx');
+    expect(normalizeMultipartFilename('emoji-🙂.txt')).toBe('emoji-🙂.txt');
+  });
+  it('原始字节非合法 UTF-8（如 GBK 客户端）：保留原解读不更糟', () => {
+    const gbkAsLatin1 = Buffer.from([0xb6, 0xa8, 0xd6, 0xc6, 0x2e, 0x74, 0x78, 0x74]).toString('latin1'); // GBK「定制.txt」字节
+    expect(normalizeMultipartFilename(gbkAsLatin1)).toBe(gbkAsLatin1);
   });
 });
 
@@ -92,5 +118,13 @@ describe('toStaged（multer 落盘对象 → service StagedUpload）', () => {
       size: 104, destination: '/d', filename: 'u1', path: '/d/u1',
     });
     expect(out).toEqual({ path: '/d/u1', originalname: '定制.docx', mimetype: 'application/vnd…wordprocessingml.document', size: 104 });
+  });
+  it('originalname 经 latin1→utf8 归一（busboy mojibake 进、原名出——缺陷#1）', () => {
+    const out = toStaged({
+      fieldname: 'file', originalname: Buffer.from('定制说明-01方案.docx', 'utf8').toString('latin1'),
+      encoding: '7bit', mimetype: 'application/vnd…wordprocessingml.document',
+      size: 104, destination: '/d', filename: 'u1', path: '/d/u1',
+    });
+    expect(out.originalname).toBe('定制说明-01方案.docx');
   });
 });

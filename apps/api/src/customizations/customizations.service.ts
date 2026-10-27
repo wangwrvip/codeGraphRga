@@ -129,6 +129,14 @@ function isUniqueViolation(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { code?: string }).code === '23505';
 }
 
+/** DELETE/UPDATE 的 query 返回解包（缺陷#2，fix-task16）：TypeORM 0.3.31 postgres driver 对
+ *  raw.command 为 DELETE/UPDATE 的语句把结果包成 [rows, rowCount] 元组（PostgresQueryRunner.js
+ *  198-206），INSERT/SELECT 直返行数组。消费 DELETE…RETURNING 的行前统一经此归一——把元组直接当
+ *  行数组用时 rows[0] 是内层行数组（恒 truthy），零行命中不再报 404、行字段全 undefined。 */
+function returningRows<T>(res: unknown): T[] {
+  return (Array.isArray(res) && Array.isArray((res as unknown[])[0]) ? (res as unknown[])[0] : res) as T[];
+}
+
 function actorBrief(actor: SessionUser): { id: number; username: string; role: string } {
   return { id: actor.id, username: actor.username, role: actor.role };
 }
@@ -316,10 +324,10 @@ export class CustomizationsService {
     await this.assertWritable(projectId);
     const entry = await this.requireEntry(projectId, cid);
     await this.ds.transaction(async (mgr) => {
-      const rows = (await mgr.query(
+      const rows = returningRows<{ id: number }>(await mgr.query(
         `DELETE FROM customization_revisions WHERE customization_id=$1 AND revision=$2 RETURNING id`,
         [cid, revision],
-      )) as Array<{ id: number }>;
+      ));
       if (!rows[0]) throw new NotFoundException('修订关联不存在');
       await writeAudit(mgr, projectId, 'customization', 'ok', {
         action: 'revision-remove',
@@ -587,11 +595,11 @@ export class CustomizationsService {
 
   private async docDelete(cid: number, docId: number, projectId: number, via: 'entry' | null, actor: SessionUser): Promise<void> {
     const key = await this.ds.transaction(async (mgr) => {
-      // DELETE 参数序：$1=docId(params[0])、$2=cid(params[1])
-      const rows = (await mgr.query(
+      // DELETE 参数序：$1=docId(params[0])、$2=cid(params[1])；返回经 returningRows 解包（缺陷#2）
+      const rows = returningRows<{ filename: string; size_bytes: string | number; storage_key: string }>(await mgr.query(
         'DELETE FROM customization_docs WHERE id = $1 AND customization_id = $2 RETURNING filename, size_bytes, storage_key',
         [docId, cid],
-      )) as Array<{ filename: string; size_bytes: string | number; storage_key: string }>;
+      ));
       if (!rows[0]) throw new NotFoundException('文档不存在');
       await writeAudit(mgr, projectId, 'customization', 'ok', {
         action: 'doc-delete',
@@ -602,9 +610,13 @@ export class CustomizationsService {
       });
       return rows[0].storage_key;
     });
-    await this.storage.discard(this.storage.absOf(key)).catch((e) => {
+    // best-effort unlink（失败仅 log，清扫兜底——spec ④）。try/catch 而非 .catch：absOf 的同步抛
+    // 发生在 .catch 所附着的 discard() promise 求值之前，attach 的兜底接不住（缺陷#2 live 500 成因）
+    try {
+      await this.storage.discard(this.storage.absOf(key));
+    } catch (e) {
       this.logger.warn(`docDelete 物理文件删除失败（清扫兜底）key=${key}：${(e as Error).message}`);
-    });
+    }
   }
 
   // ---------- customization-docs：孤儿清扫（design §7）----------

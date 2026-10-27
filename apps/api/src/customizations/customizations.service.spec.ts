@@ -132,11 +132,14 @@ function makeDs(opts: { commits?: number[]; disabled?: boolean; forceUnique?: bo
     }
     if (sql.startsWith('DELETE FROM customizations')) {
       const i = entries.findIndex((e) => e.id === params[0] && e.project_id === params[1]);
+      let n = 0;
       if (i >= 0) {
         const [gone] = entries.splice(i, 1);
         for (let j = revs.length - 1; j >= 0; j--) if (revs[j].customization_id === gone.id) revs.splice(j, 1);
+        n = 1;
       }
-      return;
+      // TypeORM 0.3.31 对 DELETE 的 raw 返回 [rows, rowCount] 元组（无 RETURNING 则 rows=[]；服务不消费，仅钉形状）
+      return [[], n];
     }
     if (sql.includes('SELECT count(*)::int AS n FROM customization_revisions')) {
       return [{ n: revs.filter((r) => r.customization_id === params[0]).length }];
@@ -155,10 +158,13 @@ function makeDs(opts: { commits?: number[]; disabled?: boolean; forceUnique?: bo
       return;
     }
     if (sql.startsWith('DELETE FROM customization_revisions')) {
+      // TypeORM 0.3.31 postgres driver 对 DELETE 的 query 返回 [rows, rowCount] 元组
+      //（PostgresQueryRunner.js raw.command==='DELETE' 分支；INSERT/SELECT 直返行数组）——
+      // 钉死真实形状：旧 fake 直返行数组，掩盖了服务按行数组消费元组的缺陷#2
       const i = revs.findIndex((r) => r.customization_id === params[0] && r.revision === params[1]);
-      if (i < 0) return [];
-      revs.splice(i, 1);
-      return [{ id: 1 }];
+      if (i < 0) return [[], 0];
+      const [gone] = revs.splice(i, 1);
+      return [[{ id: gone.id }], 1];
     }
     if (sql.includes('SELECT 1 FROM commits WHERE project_id')) {
       return (opts.commits ?? []).includes(params[1] as number) ? [{}] : [];
@@ -347,11 +353,23 @@ describe('CustomizationsService 修订关联', () => {
     await expect(svc.addRevision(1, v.id, commits[100], actor)).rejects.toMatchObject({ message: expect.stringContaining('最多关联 100') });
   });
 
-  it('删除不存在的关联 → 404', async () => {
+  it('删除不存在的关联 → 404（fake 按真实形状回 [rows, rowCount] 元组，零行时 rows[0]=[] 恒 truthy——缺陷#2 回归）', async () => {
     const d = makeDs({ commits: [4050] });
     const svc = makeSvc(d);
     const v = await svc.create(1, basePayload, actor);
     await expect(svc.removeRevision(1, v.id, 4050, actor)).rejects.toBeInstanceOf(NotFoundException);
+    expect(d.audits).toHaveLength(1); // 仅 create：零行命中绝不写 revision-remove 审计
+  });
+
+  it('删除已存在的关联：解包元组取 RETURNING 行，删除 + 审计 revision-remove', async () => {
+    const d = makeDs({ commits: [4050] });
+    const svc = makeSvc(d);
+    const v = await svc.create(1, basePayload, actor);
+    await svc.addRevision(1, v.id, 4050, actor);
+    const after = await svc.removeRevision(1, v.id, 4050, actor);
+    expect(d.revs).toHaveLength(0);
+    expect(after.revisions).toHaveLength(0);
+    expect(d.audits[d.audits.length - 1].detail).toMatchObject({ action: 'revision-remove', revision: 4050 });
   });
 });
 

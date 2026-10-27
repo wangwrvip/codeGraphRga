@@ -55,9 +55,17 @@ function makeDs(opts: { entries?: FakeEntry[]; docs?: FakeDoc[]; disabled?: bool
       return [{ id: row.id, created_at: row.created_at }];
     }
     if (sql.startsWith('DELETE FROM customization_docs')) {
-      // $1=docId(params[0])、$2=cid(params[1])
+      // $1=docId(params[0])、$2=cid(params[1])。
+      // TypeORM 0.3.31 postgres driver 对 DELETE 的 query 返回 [rows, rowCount] 元组
+      //（PostgresQueryRunner.js raw.command==='DELETE' 分支；INSERT/SELECT 直返行数组）——
+      // 钉死真实形状：旧 fake 直返行数组，掩盖了 docDelete 按行数组消费元组的缺陷#2
+      //（元组下 rows[0]=内层行数组恒 truthy → 零行不 404、字段全 undefined、absOf(undefined) 同步抛）。
       const i = docs.findIndex((d) => d.id === params[0] && d.customization_id === params[1]);
-      return i < 0 ? [] : [docs.splice(i, 1)[0]].map((d) => ({ filename: d.filename, size_bytes: d.size_bytes, storage_key: d.storage_key }));
+      const hit = i < 0 ? null : docs.splice(i, 1)[0];
+      const rows = hit
+        ? [{ filename: hit.filename, size_bytes: hit.size_bytes, storage_key: hit.storage_key }]
+        : [];
+      return [rows, rows.length];
     }
     if (sql.includes('SELECT storage_key FROM customization_docs')) {
       // sweepOrphanDocs 全量键集合（无参）
