@@ -2,5 +2,6 @@
   "openspec_proposal": "openspec/changes/customization-select-fields/proposal.md",
   "openspec_design": "openspec/changes/customization-select-fields/design.md",
   "openspec_tasks": "openspec/changes/customization-select-fields/tasks.md",
-  "openspec_delta_spec": "openspec/changes/customization-select-fields/specs/customization-entry/spec.md"
+  "openspec_delta_spec": "openspec/changes/customization-select-fields/specs/customization-entry/spec.md",
+  "archive_directory": "openspec/changes/archive/2026-10-27-customization-select-fields"
 }
