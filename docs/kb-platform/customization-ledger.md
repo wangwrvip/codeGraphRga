@@ -42,6 +42,17 @@
 - 单次 ≤500 行；逐行结果报告：新建（展示键「号｜型号｜日期」）/ 跳过（已存在 / 文件内重复）/ 失败（行号 + 中文原因，行级独立事务不影响其他行）/ 警告（未同步修订未挂）。
 - 模板：台账页「CSV 导入」弹窗内下载（带 BOM，防 Windows Excel 中文乱码）；「关联版本」列建议设为文本格式。
 
+## 平台上传件（customization-doc-upload）
+
+详情卡「定制文档」**三形态并存**：既有 `doc_links` 照旧——仓库相对路径点按跳 `/browse` 查看文件、http(s) 渲染为外链开新窗；下方追加**平台上传件子区**——文件本体由平台托管在 uploads 目录（`KB_UPLOAD_ROOT`，部署口径见 deploy.md），点文件名即流式下载（中文文件名 RFC 5987 编码不乱码）。
+
+- **两权限面**：台账面——admin / 项目管理员（可管理）看到上传/删除入口，**所有可访问用户**（名单内）对上传件可见、可下载（不可管理时列表照常、入口不渲染）；录入员面——录入页条目 expand 与编辑弹窗用的是**同一个上传组件**（同款行为），后端闸在 `created_by`：**仅自己创建的条目**可上传/删除（他人条目 404 同形）。
+- **上传件明细字段**：文件名 / 大小 / 上传人 / 上传时间（接口另有 contentType；sha256 只存库不出 API 面）。
+- **限制**（api 与 web 同源常量，`@kb/shared`）：单文件 ≤50MB（空文件拒绝）、13 后缀白名单 `doc docx xls xlsx ppt pptx pdf txt md csv zip 7z rar`、**魔数抽查**（头部字节与扩展名不符 → 400「文件内容与扩展名不符」；文本类 txt/md/csv 以头 4KB 含 0x00 判伪装）、每条目 ≤20 个（事务内 count + FOR UPDATE 行锁，防并发绕过）；一次只能上传一个文件；任一步失败暂存即回收（零残留）。
+- **删除语义**：单删**即时**——事务删库行（审计 `doc-delete`）后 best-effort 删物理文件；物理删除失败（权限/磁盘）不报错、**留待孤儿清扫兜底回收**（deferred）。删除条目/项目则级联删全部库行，物理文件同样由清扫回收。
+- **下载 410**：文案「文件已不在服务器上（可能已被清理），请联系管理员核对」= **行在盘缺**（元数据在、文件丢）。镜像规则贯穿设计：**盘无行删**（清扫只删库中无行的文件）、**行无盘不动库**（410 显式暴露，绝不静默回空文件）。
+- **磁贴口径**：「无文档关联」= `doc_links` 与平台上传件**双空**才计入（任一有值即不算，磁贴计数 `docFiles` 独立于 `doc_links` 数量）。
+
 ## API 一览
 
 | 方法 | 路径 | 说明 |
@@ -53,6 +64,10 @@
 | POST | `/admin/projects/:id/customizations/import` | CSV 行导入（rows JSON，逐行结果） |
 | POST | `/admin/projects/:id/customizations/:cid/revisions` | 添加修订 `{revision}`（未同步 400） |
 | DELETE | `/admin/projects/:id/customizations/:cid/revisions/:rev` | 删除修订关联 |
+| POST | `/admin/projects/:id/customizations/:cid/docs` | 上传平台文档（multipart 字段 `file`；白名单/魔数/≤50MB/每条目 ≤20） |
+| GET | `/admin/projects/:id/customizations/:cid/docs` | 上传件列表 |
+| GET | `/admin/projects/:id/customizations/:cid/docs/:docId/download` | 流式下载（行在盘缺 410） |
+| DELETE | `/admin/projects/:id/customizations/:cid/docs/:docId` | 删除上传件（删行 + 删文件，清扫兜底；204） |
 
 入口：项目详情页右栏「定制台账」卡 → `/projects/:id/customizations`（侧栏菜单归「项目」组）。
 
@@ -63,10 +78,11 @@
 - `create/update/delete`：customId（+ models/customDate 定位三元组；update 含 `changed:[{field,from,to}]` 行级 diff；delete 含 `revisions:n`）
 - `import`：total / insertedCount / skippedCount / failedCount + failed 明细（截前 50 条）
 - `revision-add / revision-remove`：customId + revision
+- `doc-upload / doc-delete`：filename + bytes（upload 另带 sha256 前 8 位；录入面带 `via:'entry'`）
 
 ## 数据表
 
-`customizations`（三元组唯一 `ux_customizations_entry`、status CHECK、models 非空数组 CHECK、doc_links jsonb）与 `customization_revisions`（`(customization_id, revision)` 唯一、冗余 project_id 便于 join/反查），迁移 `1760000000016-CustomizationLedger`。注意：service 走原生 SQL，UPDATE 语句显式 `updated_at = now()`；DATE 列出口一律 `to_char(...,'YYYY-MM-DD')`。
+`customizations`（三元组唯一 `ux_customizations_entry`、status CHECK、models 非空数组 CHECK、doc_links jsonb）与 `customization_revisions`（`(customization_id, revision)` 唯一、冗余 project_id 便于 join/反查），迁移 `1760000000016-CustomizationLedger`。平台上传件另表 `customization_docs`（`storage_key` 唯一 = uploads 根下的相对路径；FK 条目 ON DELETE CASCADE、`uploaded_by` FK users ON DELETE SET NULL；**只存元数据，文件本体在 uploads 目录**），迁移 `1760000000018-CustomizationDocs`——其 down=DROP TABLE 只清元数据行，物理文件留存待孤儿清扫回收。注意：service 走原生 SQL，UPDATE 语句显式 `updated_at = now()`；DATE 列出口一律 `to_char(...,'YYYY-MM-DD')`。
 
 ## 录入员面（customization-entry）
 
@@ -75,7 +91,7 @@
 - **角色**：`customizer`（第三档，用户管理页建号）。该角色对平台一切项目侧/管理侧接口 403/404 同形，零项目白名单。
 - **型号配置页** `/customization-models`（「管理」组，admin-only）：为各项目登记设备型号（如 fgv100 ↔ f9164-v200v2 / f9164-v200 / NVR120），支持单个添加、删除、批量粘贴、清空；归一 trim/去空/去重/排序，上限 50 项，空数组=清空。
 - **录入页** `/customization-entry`（「协作」组，admin/customizer）：设备型号下拉（同名型号带项目名消歧）+ 定制号 + 日期必填，类别为固定下拉（简易定制/小定制/大定制，可空），其余属性与文档关联可空后补；下方「我的条目」仅显示并仅允许编辑**自己创建**的条目（他人/存量条目 404 同形）。无修订关联、无 CSV、无全局浏览。
-- **API**（顶层 `/customizations`，`@Roles('admin','customizer')`）：`GET models`（下拉数据，排除停用项目）/ `POST`（型号→项目解析：未登记 400、多命中须 projectId、命中停用 409；写 `created_by`）/ `GET mine` / `PUT :cid`（仅自己）。
+- **API**（顶层 `/customizations`，`@Roles('admin','customizer')`）：`GET models`（下拉数据，排除停用项目）/ `POST`（型号→项目解析：未登记 400、多命中须 projectId、命中停用 409；写 `created_by`）/ `GET mine` / `PUT :cid`（仅自己）/ `POST|GET entries/:cid/docs`、`GET entries/:cid/docs/:docId/download`、`DELETE entries/:cid/docs/:docId`（平台上传件，仅自己条目，与台账面同形、审计带 `via:'entry'`）。
 - **归属语义**：条目新增 `created_by`（迁移 0017）；NULL=项目侧维护。admin 用录入面同样只看自己创建的（全量视图走项目侧台账页）。审计 detail 带 `via:'entry'` 区分操作来源。
 - **台账表单下拉（2026-10-27 tweak）**：项目台账新建/编辑弹窗的类别为固定三值下拉；型号下拉列出**该项目已登记的设备型号**（型号配置页维护），保留手输兜底存量未登记值。
 

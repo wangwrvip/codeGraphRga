@@ -41,6 +41,11 @@
   回滚按逆序（先回滚 api/web、再回滚 worker，表可保留）。
   无新增 `KB_*` 变量，compose 白名单无需变更。
 - 备份：`docker compose --env-file .env -f ops/docker-compose.yml exec postgres pg_dump -U kb kb > backup.sql`。
+- **备份清单 = PG 卷 + uploads 目录**（customization-doc-upload 起，平台数据不再只在库里）：
+  `tar -C <仓库根> -czf uploads-$(date +%F).tar.gz uploads/`（uploads 与 products 同级，是 compose 挂载给 api 的宿主目录）。
+  两侧丢失的后果不对称——**uploads 丢失时库行仍在**（下载 410 显式暴露，可重新上传补齐）；
+  **PG 丢失时物理文件全部成为孤儿**（可重建条目后手动归位，或由孤儿清扫回收）——按业务取舍决定恢复顺序，
+  **恢复演练先 PG 后 uploads**（runbook §6 同口径）。
 - 回滚：`git revert` 或删 `apps/ packages/ ops/` + `docker compose -f ops/docker-compose.yml down -v`；`products/` 数据区不受影响（平台只读原则，工作副本由 svn 管理）。
 - **项目凭据的存储形态（svn-mtls-cred 起）**：`projects.cred_*` 单 AES-256-GCM 三元组加密整个凭据 blob，
   JSON 结构 `{username, password, caPem, clientCertP12Base64, clientCertPassword}`（mTLS 三件套收敛进同一 blob，
@@ -48,6 +53,28 @@
   旧的独立证书三元组 `cert_*` 保留为兼容读（新写入不再使用，PATCH 凭据时会把旧三元组折算进 blob 并清空）。
   对应 svn 侧：CA 链 → `servers:global:ssl-authority-files`、客户端证书 → `ssl-client-cert-file`/`ssl-client-cert-password`
   （材料落 mkdtemp 临时目录、命令后即删；`--config-option` 值里的证书密码在错误消息中一律掩码）。
+
+## 上传件目录与上限联动（customization-doc-upload）
+
+- **服务器预建 `uploads/` 目录并定归属**：compose 只给 api 挂 `../uploads:/data/uploads`（worker/mcp 不挂）。
+  compose 对缺失的 bind mount 源会**自建 root 属主目录**——归属失控：部署用户跑的备份 tar、手工清理动不了
+  root 属主文件；将来容器若收紧为非 root 运行，写入会直接失败。因此 up 之前先手工预建并把归属定到部署用户
+  （本轮部署顺序见 runbook §7 升级要点；design 定稿口径）。目录布局：
+  `uploads/.staging/<uuid>`（暂存，超 24h 残留由清扫回收）与
+  `uploads/customizations/<project_id>/<customization_id>/<uuid>.<ext>`（最终键，即库表
+  `customization_docs.storage_key`；路径段全部服务端生成）。
+- **两处上限，语义不同**：后端语义上限 = 单文件 **50MB**（超限 400「单个文件不能超过 50MB」）+
+  每条目 **20 个**（超限 400「每条定制最多上传 20 个文档」）+ 13 后缀白名单与魔数抽查（详见
+  customization-ledger.md）；nginx 在 `location /api/` 设 `client_max_body_size 60m`（50MB 语义上限
+  + multipart 边界余量）是**代理硬顶**——**>60MiB 的请求被 nginx 直接以 HTML 413 拦截**，到不了后端，
+  错误页是 nginx 默认英文页（不是平台的 JSON 错误文案），属任何代理硬顶的固有边界。该指令只放
+  `/api/`，未放大到 server 级。
+- **孤儿清扫（运维面）**：api 启动时惰性扫一次（不阻塞 listen）；此后管理员可按需触发
+  `POST /admin/uploads/sweep`（admin）。回报 `SweepReport` 七字段：`running`（互斥闸：true = 已有清扫
+  在进行、本次未执行）/ `scannedFiles` / `deletedFiles` / `deletedBytes` / `prunedDirs`（自底向上修剪
+  空目录，`customizations/` 本身保留）/ `stoppedEarly`（**保险丝：单次删满 1000 即停，>1000 孤儿需多轮
+  清完**）/ `stagingCleaned`（`.staging` 中超 24h 的残留清理数）。清扫只删「盘有行无」的文件——镜像规则
+  **盘无行删、行无盘不动库**（后者下载 410 显式暴露）；不写审计，回报即结果。
 
 ## 已知边界
 
@@ -118,6 +145,7 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_MCP_RATE_LIMIT_PER_MIN` | `30` | **mcp** | MCP 用户级令牌桶限流（次/分钟，突发 10；超限 `429`，进程重启清零）——`ai-qa-and-mcp` 新增 |
 | `KB_MCP_DIFF_MAX_CHARS` | `20000` | **mcp** | `kb_svn_history` diff 输出截断阈值（字符，超限截断并附标注）——`ai-qa-and-mcp` 新增 |
 | `KB_SVN_AUTHOR_EMAIL_DOMAIN` | （无） | **api** | 评审终态「代码 Review 报告」邮件的规则推导域名：svn author 剥尾部数字 + `@本域名` 直发（收件人不依赖平台账号，命中账号也只发规则邮箱）。未设/空 = 功能关闭，维持平台账号映射通知；无 email 渠道/发送失败由 worker 落 admin 站内信兜底——`review-result-email-report` 新增 |
+| `KB_UPLOAD_ROOT` | `/data/uploads` | **api** | 平台上传件根目录（定制文档二进制：`.staging/` 暂存 + `customizations/` 最终键子树）。**容器内恒 `/data/uploads`**（compose 写死挂载 `../uploads:/data/uploads`，已入 appenv 锚），仅 api 读写（worker/mcp 不挂 uploads 卷，继承到也不读）；dev 未设时回退 `os.tmpdir()/kb-uploads-dev`，无配置也可跑。⚠ 数据落点由**卷挂载**决定，`.env` 里改本变量会与挂载脱节（同 `KB_PRODUCTS_ROOT` 陷阱，见 runbook §2），通常无需显式配置——customization-doc-upload 新增 |
 
 变量语义、预算取值的实测依据、以及 `x-opencode-session` / `/v1` / 4× 放大等适配层约束，
 见 [`ai-engine-setup.md`](./ai-engine-setup.md) 第二、三节。

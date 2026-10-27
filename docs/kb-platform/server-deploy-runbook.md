@@ -95,8 +95,10 @@ KB_LLM_MODEL=glm-5.3-flash
 >   `.env` 的值对容器**无效**；真正决定数据区的是卷挂载 `../products:/data/products`（即 `~/work/codeGraphRga/products`）。
 > - **服务器不需要 `HTTP_PROXY/HTTPS_PROXY`**：B 方式服务器不构建，运行时容器 environment 是 `KB_*` 白名单。
 > - 其余 `KB_WATCH_*`、`KB_NOTIFY_*`、`KB_REVIEW_TIMEOUT_HOURS`、`KB_AI_*`、`KB_QA_*`、`KB_MCP_*`、
->   `KB_LLM_MAX_TOKENS`、`KB_CLAUDE_BINARY` 全部**可省略**：compose 白名单每项都带 `${VAR:-默认}` 兜底，
->   且默认值与 dev 完全一致（`KB_LLM_MAX_TOKENS` 只管通知摘要/QA，不影响初审——初审显式 2000×4=8000 + 300s 超时）。
+>   `KB_LLM_MAX_TOKENS`、`KB_CLAUDE_BINARY`、`KB_UPLOAD_ROOT`（customization-doc-upload 起）全部**可省略**：
+>   compose 白名单每项都带 `${VAR:-默认}` 兜底，且默认值与 dev 完全一致（`KB_LLM_MAX_TOKENS` 只管通知摘要/QA，不影响初审——初审显式 2000×4=8000 + 300s 超时）。
+>   **`KB_UPLOAD_ROOT` 尤其不要配**：容器内恒 `/data/uploads` 且由卷挂载 `../uploads:/data/uploads` 决定
+>   数据落点，`.env` 改它只会让 api 写进未挂载的容器层（重建即丢）——与 `KB_PRODUCTS_ROOT` 同款陷阱。
 > - `.env` 是唯一密钥落点：**不要**拷进镜像、不要进任何 tar 包、不要贴进工单或聊天。
 
 ## 3. 启动（load 的镜像直接 up，**永不加 `--build`**）
@@ -154,6 +156,8 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full run --rm
 ```bash
 # 手工演练
 docker compose --env-file .env -f ops/docker-compose.yml exec -T postgres pg_dump -U kb kb | gzip > ~/work/codeGraphRga/backup/kb-$(date +%F).dump.gz
+# customization-doc-upload 起：备份清单 = PG + uploads 目录（口径与不对称恢复顺序见 deploy.md「数据」）
+tar -C ~/work/codeGraphRga -czf ~/work/codeGraphRga/backup/uploads-$(date +%F).tar.gz uploads
 ```
 
 ```bash
@@ -161,6 +165,11 @@ docker compose --env-file .env -f ops/docker-compose.yml exec -T postgres pg_dum
 mkdir -p ~/work/codeGraphRga/backup
 echo '0 3 * * * cd ~/work/codeGraphRga && docker compose --env-file .env -f ops/docker-compose.yml exec -T postgres pg_dump -U kb kb | gzip > ~/work/codeGraphRga/backup/kb-$(date +\%F).dump.gz && find ~/work/codeGraphRga/backup -name "kb-*.dump.gz" -mtime +14 -delete' | sudo tee /etc/cron.d/kb-backup
 ```
+
+> customization-doc-upload 起**备份清单扩 uploads 目录**：上面手工演练已加 `tar` 一行；cron 建议同步扩——
+> 在同一条 cron 行的 `find` 前追加 `&& tar -C ~/work/codeGraphRga -czf ~/work/codeGraphRga/backup/uploads-$(date +\%F).tar.gz uploads`，
+> 并把保留策略改成对 `uploads-*.tar.gz` 同样 `-mtime +14 -delete`。恢复演练**先 PG 后 uploads**
+> （两侧丢失后果不对称，取舍依据见 deploy.md「数据」节）。
 
 ## 7. 迭代升级（B 路径：一切构建都在 dev 机）
 
@@ -194,6 +203,27 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full up -d   
 > （`projects` 加 `disabled_at` timestamptz，additive nullable，不新建表）——③ 的迁移步**本轮必跑**，顺序 =
 > **load 新镜像 → 重跑 migrate → up**；**无新增环境变量**（`KB_*` 全表与 compose 白名单均不变）；
 > 漏跑的直接症状 = PATCH 停用报「column does not exist」。
+
+> **customization-doc-upload（2026-10-27）升级要点**：本迭代带 **1 个迁移**
+> `1760000000018-CustomizationDocs`（新建 `customization_docs` 表——定制上传件**元数据**，文件本体在
+> uploads 卷）与 **uploads 卷挂载**同轮生效，顺序 = **服务器预建 `uploads/` 目录（定权限归属）→
+> load 新镜像 → 重启栈（挂载新卷）→ migrate（0018）**：
+>
+> ```bash
+> mkdir -p ~/work/codeGraphRga/uploads   # 必须在 up 前预建并归属部署用户：compose 对缺失的
+>                                       # bind mount 源会自建 root 属主目录（归属失控，见 deploy.md）
+> ```
+>
+> - 本轮 **compose 文件有变更**（api 增 `../uploads:/data/uploads` 挂载 + `KB_UPLOAD_ROOT` 白名单行）——
+>   先把 dev 机 `ops/docker-compose.yml` scp 覆盖到 `~/work/codeGraphRga/ops/`（§7 末注）再 up；
+>   nginx 的 60m 上限烘焙在 ops-web 镜像内（`Dockerfile.web` COPY `ops/nginx.conf`），随新镜像生效，无需单独传。
+> - 新增环境变量**仅 `KB_UPLOAD_ROOT`**（默认 `/data/uploads`，compose 兜底已带，**通常无需写进 .env**——
+>   写了反而与卷挂载脱节，同 `KB_PRODUCTS_ROOT` 陷阱，见 §2）。
+> - 迁移 **down = `DROP TABLE customization_docs`**：会**清空 customization_docs 元数据行**（条目-文件关联
+>   报废、下载入口消失），**物理文件留存不动**、待孤儿清扫回收（`POST /admin/uploads/sweep`，语义与
+>   SweepReport 字段见 deploy.md「上传件目录与上限联动」）。漏跑 migrate 的直接症状 = 上传/列表接口
+>   500「relation "customization_docs" does not exist」。
+> - 备份清单自本轮起**扩 uploads 目录**（§6 已更新口径）。
 
 > **B 迭代首跑实录（2026-09-28）**：按本节 ①→③ 流程交付——dev 机构建（带代理 build-arg）→ save → scp → 服务器 load →（该迭代无新迁移，跳过迁移步）→ `up -d --force-recreate`，六服务全部 Up；随后在容器内完成 fgv100 四层根因拆解，`svn info` 返回 Revision 4163（全链路通）。
 > **restart 策略**：首部署期曾以 `docker update --restart unless-stopped` 热挂六容器，但 B 迭代 `force-recreate` 会重置该设置——已把 `restart: unless-stopped` 写进 compose（e371788），此后重建不再丢开机自启；维护时手工 stop 不会被拉起。
