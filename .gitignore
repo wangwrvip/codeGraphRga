@@ -7,6 +7,9 @@ mirror/
 # 平台运行时产物
 node_modules/
 dist/
+# 平台上传件存储根（dev 默认落仓库外；compose 把 ../uploads 挂成容器内 /data/uploads，
+# 本地 dev 走 vite/api 时也可能落在这里）——运行时数据，不进版本库，备份口径见 deploy.md
+/uploads/
 # vite 依赖预打包缓存（机器本地、dev 启动时自动重建）
 .vite/
 .env
