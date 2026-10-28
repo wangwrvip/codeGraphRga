@@ -9,7 +9,7 @@ import type { SessionUser } from '../auth/sessions.guard';
 import { ProjectAccessGuard } from '../projects/access.guard';
 import { CustomizationsService, type ImportOutcome, type CustomizationView, type DocDownload, type BatchFolderItem } from './customizations.service';
 import { AddRevisionDto, CreateCustomizationDto, ImportCustomizationsDto, UpdateCustomizationDto } from './dto';
-import { docUploadInterceptorOptions, toStaged } from './doc-upload-http';
+import { docUploadInterceptorOptions, normalizeMultipartFilename, toStaged } from './doc-upload-http';
 import { docBatchInterceptorOptions } from './doc-batch-http';
 import { FileUploadExceptionFilter } from './file-upload-exception.filter';
 import { contentDispositionValue } from './doc-storage.service';
@@ -140,7 +140,9 @@ export class CustomizationsController {
     if (!files || files.length === 0) throw new BadRequestException('必须提供 files 文件字段');
     // backlog.csv 单独读出原文交给既有 CSV 导入（其余文件只登记相对路径与 staging 位置）
     const items = await Promise.all(files.map(async (f) => {
-      const item: BatchFolderItem = { path: f.originalname, staged: toStaged(f) };
+      // path 归一（与展示名同款）：busboy latin1 解读下中文文件夹名/文件名会是 mojibake，
+      // 归一后清单与报告回显正常；归属判定本就只看 ASCII 的号/型号/日期段，不受影响
+      const item: BatchFolderItem = { path: normalizeMultipartFilename(f.originalname), staged: toStaged(f) };
       if (isRootBacklog(f.originalname)) {
         item.csvRows = await readCsvRows(f.path);
       }
