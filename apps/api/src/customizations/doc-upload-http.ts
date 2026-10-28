@@ -21,7 +21,7 @@ export function whitelistFileFilter(
   const i = (file.originalname ?? '').lastIndexOf('.');
   const ext = i >= 0 ? file.originalname!.slice(i + 1).toLowerCase() : '';
   if ((DOC_EXT_WHITELIST as readonly string[]).includes(ext)) cb(null, true);
-  else cb(new BadRequestException('不支持的文件类型，仅允许办公文档与常用归档格式'), false);
+  else cb(new BadRequestException('不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式'), false);
 }
 
 /** FileInterceptor 选项（design §2 ①）：diskStorage 落 `.staging/<uuid>`（无扩展名，最终键 service 拼装）；

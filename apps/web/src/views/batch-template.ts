@@ -120,7 +120,8 @@ export function buildTemplateZip(headers: readonly string[]): Blob {
     '⚠️ 若保留示例目录，会因定制号「示例定制号」在台账中不存在而报「条目未找到」失败。',
     '',
     '限制：单次最多 500 个文件（含 backlog.csv）；单个文件 ≤50MB；每条目最多 20 个上传件；',
-    '     类型仅限 doc/docx/xls/xlsx/ppt/pptx/pdf/txt/md/csv/zip/7z/rar。',
+    '     类型仅限办公文档（doc/docx/xls/xlsx/ppt/pptx/pdf/txt/md/csv）、归档（zip/7z/rar）、图片（jpg/jpeg/png/bmp/gif）、',
+    '     音视频（mp3/wav/m4a/flac/ogg/mp4/avi/mkv/mov/m4v/ts）与固件 bin。',
   ].join('\r\n');
 
   return buildZip([

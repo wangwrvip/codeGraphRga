@@ -99,7 +99,7 @@ describe('multipart 上传管线（真实 HTTP）', () => {
   it('后缀白名单拒绝：400 中文文案且零落盘（fileFilter 先于磁盘写入）', async () => {
     const res = await request(app.getHttpServer()).post('/probe-upload').attach('file', Buffer.alloc(4, 0x41), 'evil.exe');
     expect(res.status).toBe(400);
-    expect(res.body.message).toBe('不支持的文件类型，仅允许办公文档与常用归档格式');
+    expect(res.body.message).toBe('不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式');
     expect(await pollFor((l) => l.length === 0)).toEqual([]);
   });
 

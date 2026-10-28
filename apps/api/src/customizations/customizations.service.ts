@@ -514,7 +514,7 @@ export class CustomizationsService {
     const filename = this.storage.sanitizeFilename(staged.originalname);
     const ext = this.storage.extOf(filename);
     if (!ext || !(DOC_EXT_WHITELIST as readonly string[]).includes(ext)) {
-      throw new BadRequestException('不支持的文件类型，仅允许办公文档与常用归档格式');
+      throw new BadRequestException('不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式');
     }
     if (staged.size === 0) throw new BadRequestException('不能上传空文件');
     if (staged.size > DOC_MAX_FILE_BYTES) throw new BadRequestException('单个文件不能超过 50MB');

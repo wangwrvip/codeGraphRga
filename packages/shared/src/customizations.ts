@@ -10,7 +10,7 @@ export const DOCS_PER_ENTRY = 20;
 export const DOC_BATCH_MAX_FILES = 500;
 /** 文件夹批量导入：根目录建档文件名（与现有 CSV 导入同 12 列格式） */
 export const DOC_BATCH_CSV_NAME = 'backlog.csv';
-export const DOC_EXT_WHITELIST = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf', 'txt', 'md', 'csv', 'zip', '7z', 'rar'] as const;
+export const DOC_EXT_WHITELIST = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf', 'txt', 'md', 'csv', 'zip', '7z', 'rar', 'jpg', 'jpeg', 'png', 'bmp', 'gif', 'mp3', 'wav', 'm4a', 'flac', 'ogg', 'mp4', 'avi', 'mkv', 'mov', 'm4v', 'ts', 'bin'] as const;
 
 /** 魔数表：白名单后缀 → 头部必须匹配的字节（键为小写后缀）。OOXML 与 zip 共享 zip 容器魔数，
  *  不做内部结构区分（后缀已白名单化，design §3）。文本类见 DOC_TEXT_EXTS（无魔数，以头 4KB 含 0x00 判伪装）。 */
@@ -25,6 +25,19 @@ export const DOC_MAGIC_BYTES: Readonly<Record<string, readonly number[]>> = {
   pdf: [0x25, 0x50, 0x44, 0x46, 0x2d],
   '7z': [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c],
   rar: [0x52, 0x61, 0x72, 0x21],
+  // 图片（2026-10-28 扩：定制文档常含现场照片与截图）
+  jpg: [0xff, 0xd8, 0xff],
+  jpeg: [0xff, 0xd8, 0xff],
+  png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  bmp: [0x42, 0x4d],
+  gif: [0x47, 0x49, 0x46, 0x38],   // GIF87a/GIF89a 共享前缀 GIF8
+  // 音视频（2026-10-28 扩）。mp3/mp4/mov/ts/m4v/bin 无可靠固定魔数（mp4 的 ftyp 在偏移 4 且 size 可变、
+  // mp3 无 ID3 时是 MPEG 帧头多种形态）——不配魔数即自动落「只算 sha256 不校验内容」分支，大小闸仍生效。
+  wav: [0x52, 0x49, 0x46, 0x46],   // RIFF（avi 同头，两者都过）
+  avi: [0x52, 0x49, 0x46, 0x46],
+  mkv: [0x1a, 0x45, 0xdf, 0xa3],   // EBML
+  flac: [0x66, 0x4c, 0x61, 0x43],  // fLaC
+  ogg: [0x4f, 0x67, 0x67, 0x53],   // OggS
 };
 export const DOC_TEXT_EXTS = ['txt', 'md', 'csv'] as const;
 

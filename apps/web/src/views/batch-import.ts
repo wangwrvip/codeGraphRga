@@ -81,6 +81,8 @@ export interface BatchPlan {
   totalFiles: number;
   totalBytes: number;
   problemCount: number;
+  /** 静默忽略的系统/临时文件名（desktop.ini、Thumbs.db、~$ 锁文件等）——不进批次不进清单 */
+  ignored: string[];
 }
 
 /** 后缀是否在平台白名单内（与后端 DOC_EXT_WHITELIST 同源）。 */
@@ -88,6 +90,15 @@ export function isAllowedExt(name: string): boolean {
   const i = name.lastIndexOf('.');
   const ext = i >= 0 ? name.slice(i + 1).toLowerCase() : '';
   return (DOC_EXT_WHITELIST as readonly string[]).includes(ext);
+}
+
+/** Windows/macOS 目录元数据与 Office 锁文件——webkitdirectory 会把隐藏系统文件一起收进来，
+ *  用户从不打算传它们：静默忽略（不进批次、不进清单、不标红），只计一行「已忽略 N 个」。
+ *  其余非白名单后缀才是用户真放错的文件，保持剔除+标红。 */
+export function isSystemJunk(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower === 'desktop.ini' || lower === 'thumbs.db' || lower === '.ds_store'
+    || lower.startsWith('~$');   // Office 打开文档时的锁文件（~$xxx.docx）
 }
 
 /**
@@ -101,7 +112,10 @@ export function isAllowedExt(name: string): boolean {
  *    用户语义冲突。前端剔除并在清单标红，后端永远收不到白名单外文件。
  */
 export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES): BatchPlan {
-  const csv = files.find(isBacklogCsv);
+  // 系统垃圾（desktop.ini/Thumbs.db/~$锁文件）静默忽略——不进批次也不进清单
+  const real = files.filter((f) => !isSystemJunk(f.name));
+  const ignored = files.filter((f) => isSystemJunk(f.name)).map((f) => f.name);
+  const csv = real.find(isBacklogCsv);
   // 白名单外的剔除出装批序列（rows 里仍列出并标 problem）
   const rejected: File[] = [];
   const passExt = (f: File): boolean => {
@@ -109,7 +123,7 @@ export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES): Bat
     rejected.push(f);
     return false;
   };
-  const rest = files.filter((f) => f !== csv && passExt(f));
+  const rest = real.filter((f) => f !== csv && passExt(f));
   // CSV 固定排首位，确保它在第 1 批
   const ordered = csv ? [csv, ...rest] : rest;
 
@@ -176,7 +190,7 @@ export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES): Bat
       filename: f.name,
       size: f.size,
       entryLabel: null,
-      problem: '不支持的文件类型，仅允许办公文档与常用归档格式',
+      problem: '不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式',
       batchIndex: -1,
     });
   }
@@ -184,8 +198,9 @@ export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES): Bat
   return {
     batches,
     rows,
-    totalFiles: files.length,
-    totalBytes: files.reduce((n, f) => n + f.size, 0),
+    totalFiles: real.length,
+    totalBytes: real.reduce((n, f) => n + f.size, 0),
+    ignored,
     problemCount: rows.filter((r) => r.problem).length,
   };
 }

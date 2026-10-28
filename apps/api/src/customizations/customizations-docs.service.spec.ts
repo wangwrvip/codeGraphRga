@@ -328,7 +328,7 @@ describe('边界矩阵补全（tasks 3.3）', () => {
     writeFileSync(p, Buffer.from('MZ exe payload'));
     await expect(new CustomizationsService(d as never, storage)
       .docUploadLedger(3, 42, { path: p, originalname: 'tool.exe', mimetype: 'x', size: 13 }, ledgerActor))
-      .rejects.toMatchObject({ message: '不支持的文件类型，仅允许办公文档与常用归档格式' });
+      .rejects.toMatchObject({ message: '不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式' });
     expect(d.docs).toHaveLength(0);
     expect(d.audits).toHaveLength(0);
     // 终审 N2：precheckUpload 已移入 catch-all try，拒绝分支同样走 discard 即时回收（staging 零残留）。

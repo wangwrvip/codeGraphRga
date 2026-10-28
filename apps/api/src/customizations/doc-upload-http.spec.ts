@@ -26,7 +26,7 @@ describe('whitelistFileFilter（design §2 ①：落盘前拒绝——零磁盘�
       expect(call).toHaveLength(2);
       const [err, accept] = call as [Error, boolean];
       expect(err).toBeInstanceOf(BadRequestException);
-      expect((err as BadRequestException).message).toBe('不支持的文件类型，仅允许办公文档与常用归档格式');
+      expect((err as BadRequestException).message).toBe('不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式');
       expect((err as BadRequestException).getStatus()).toBe(400);
       expect(accept).toBe(false);
     }
