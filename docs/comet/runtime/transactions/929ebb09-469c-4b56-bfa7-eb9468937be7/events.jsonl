@@ -1,0 +1,8 @@
+{"sequence":1,"timestamp":"2026-10-28T01:44:56.340Z","type":"prepared"}
+{"sequence":2,"timestamp":"2026-10-28T01:44:58.088Z","type":"operation-started","operationId":"spec-1-customization-doc-batch-import"}
+{"sequence":3,"timestamp":"2026-10-28T01:44:58.215Z","type":"operation-completed","operationId":"spec-1-customization-doc-batch-import"}
+{"sequence":4,"timestamp":"2026-10-28T01:44:58.233Z","type":"operation-started","operationId":"archive-change"}
+{"sequence":5,"timestamp":"2026-10-28T01:44:58.505Z","type":"operation-completed","operationId":"archive-change"}
+{"sequence":6,"timestamp":"2026-10-28T01:44:58.673Z","type":"archive-finalization-started"}
+{"sequence":7,"timestamp":"2026-10-28T01:44:58.871Z","type":"archive-finalized"}
+{"sequence":8,"timestamp":"2026-10-28T01:44:58.940Z","type":"commit"}

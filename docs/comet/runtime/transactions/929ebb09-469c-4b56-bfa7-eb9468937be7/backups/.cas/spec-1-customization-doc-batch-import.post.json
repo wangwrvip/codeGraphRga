@@ -1,0 +1,11 @@
+{
+  "schema": "comet.native.archive-cas.v1",
+  "operationId": "spec-1-customization-doc-batch-import",
+  "role": "post",
+  "hash": "2b6878a617820131c0c0227b5b96f8f478e9f7c7841c132214fc1321cfdc64f3",
+  "identity": {
+    "dev": 2049,
+    "ino": 1229835,
+    "birthtimeMs": 1793151898126.47
+  }
+}
