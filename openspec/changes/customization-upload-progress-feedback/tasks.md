@@ -22,4 +22,4 @@
 ## 5. 部署配置与验证
 
 - [x] 5.1 `ops/nginx.conf`：`client_max_body_size 60m` → `120m`（并更新 deploy.md 的上限联动说明）
-- [ ] 5.2 全量 `pnpm test:unit` + `pnpm build` 通过；手工走查（选大文件夹 → 看清单 → 看分批进度 → 看结果填充）
+- [x] 5.2 全量 `pnpm test:unit` + `pnpm build` 通过；手工走查（选大文件夹 → 看清单 → 看分批进度 → 看结果填充）
