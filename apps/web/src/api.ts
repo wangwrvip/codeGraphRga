@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { AiBatchSummary, CommitImpact, CustomizationDocView, CustomizationStatus, UserRole } from '@kb/shared';
+import type { AiBatchSummary, BatchImportOutcome, CommitImpact, CustomizationDocView, CustomizationStatus, UserRole } from '@kb/shared';
 import type { QaCitation, QaDegradedHit, QaSseEvent } from '@kb/shared';
 // 唯一 SSE 拆包器（views/qa-view-model.ts）：askQuestion 的流式读取消费它，
 // 禁止在 api 层再写第二份拆包实现（两份实现必然漂移）。
@@ -582,6 +582,19 @@ export function importCustomizations(projectId: number, rows: CustomizationImpor
   return api.post<CustomizationImportOutcome>(`/admin/projects/${projectId}/customizations/import`, { rows }).then((r) => r.data);
 }
 
+/**
+ * 文件夹批量导入：把用户所选文件夹内的全部文件（含相对路径）一次性提交。
+ * `webkitRelativePath` 是浏览器为文件夹选择器填的「文件夹名/子目录/文件」路径——后端靠它
+ * 还原 定制号/型号/日期 层级；无该属性时退回文件名（等价于放在根目录，会因层级不足失败）。
+ */
+export function importCustomizationFolder(projectId: number, files: File[]): Promise<BatchImportOutcome> {
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f, (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name);
+  // 最多 500 个小文件 + 500 行 CSV：放宽实例默认 30s（与单文件上传同款考量）
+  return api.post<BatchImportOutcome>(`/admin/projects/${projectId}/customizations/docs/import-folder`, fd, { timeout: 300_000 })
+    .then((r) => r.data);
+}
+
 export function addCustomizationRevision(projectId: number, cid: number, revision: number): Promise<CustomizationView> {
   return api.post<CustomizationView>(`/admin/projects/${projectId}/customizations/${cid}/revisions`, { revision }).then((r) => r.data);
 }
@@ -636,7 +649,7 @@ export function updateEntryCustomization(cid: number, body: EntryCustomizationPa
 // ---------------------------------------------------------------------------
 
 /** 上传件视图类型随端点族一并出（ImpactSymbol/QaSseEvent 同款 re-export；组件层从本模块取，不直碰 @kb/shared） */
-export type { CustomizationDocView } from '@kb/shared';
+export type { BatchImportFileOutcome, BatchImportOutcome, CustomizationDocView } from '@kb/shared';
 
 /** 上传件的两张面：台账面（项目内，admin/可访问用户）与录入员面（跨项目、仅自己条目） */
 export type DocFace = { kind: 'ledger'; projectId: number; cid: number } | { kind: 'entry'; cid: number };

@@ -1,16 +1,42 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Put, Req, Res, StreamableFile, UploadedFile, UseFilters, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Put, Req, Res, StreamableFile, UploadedFile, UploadedFiles, UseFilters, UseGuards, UseInterceptors } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { readFile } from 'node:fs/promises';
 import type { MulterFile } from 'multer';
-import type { CustomizationDocView } from '@kb/shared';
+import { DOC_BATCH_MAX_FILES, gridToRows, parseCsv, stripBom, type BatchImportOutcome, type CustomizationDocView } from '@kb/shared';
 import { Roles } from '../auth/roles.decorator';
 import type { SessionUser } from '../auth/sessions.guard';
 import { ProjectAccessGuard } from '../projects/access.guard';
-import { CustomizationsService, type ImportOutcome, type CustomizationView, type DocDownload } from './customizations.service';
+import { CustomizationsService, type ImportOutcome, type CustomizationView, type DocDownload, type BatchFolderItem } from './customizations.service';
 import { AddRevisionDto, CreateCustomizationDto, ImportCustomizationsDto, UpdateCustomizationDto } from './dto';
 import { docUploadInterceptorOptions, toStaged } from './doc-upload-http';
+import { docBatchInterceptorOptions } from './doc-batch-http';
 import { FileUploadExceptionFilter } from './file-upload-exception.filter';
 import { contentDispositionValue } from './doc-storage.service';
+
+/** 批量导入：该相对路径是否就是文件夹根目录的 backlog.csv（仅一层、文件名大小写不敏感） */
+function isRootBacklog(rawPath: string): boolean {
+  const segs = String(rawPath ?? '').replace(/\\/g, '/').split('/');
+  return segs.length === 1 && segs[0].toLowerCase() === 'backlog.csv';
+}
+
+/** 读取并行落盘的 backlog.csv 并转成既有 CSV 导入的行结构（字段校验仍在 service）。
+ *  Node 侧只做 UTF-8 严格解码；GBK 回退依赖 TextDecoder('gbk')，Node 未内置该编码——
+ *  无法解码时按「表头缺定制号」同款中文错误提示另存 UTF-8。 */
+async function readCsvRows(stagingPath: string): Promise<unknown[]> {
+  const buf = await readFile(stagingPath);
+  let text: string;
+  try {
+    text = stripBom(new TextDecoder('utf-8', { fatal: true }).decode(buf));
+  } catch {
+    throw new BadRequestException('backlog.csv 编码无法识别，请另存为「CSV UTF-8」后重试');
+  }
+  try {
+    return gridToRows(parseCsv(text));
+  } catch (e) {
+    throw new BadRequestException((e as Error).message);
+  }
+}
 
 /**
  * 定制台账（平台侧可写）。挂 `admin/projects`，类级 `@Roles('admin')` 兜底；
@@ -93,6 +119,33 @@ export class CustomizationsController {
   // ---------- customization-docs：台账面四动作（design §6）。写端点 = assertWritable 语义由
   //  service 事务内闸门承担（404 同形/409 停用）；GET 不闸停用。路由多一段静态 docs，与既有
   //  :cid 参数路由无捕获冲突（import 同款静态段优先保险）。 ----------
+
+  /**
+   * 文件夹批量导入（brief）：前端 `<input webkitdirectory>` 一次性提交文件夹内全部文件，
+   * 每份文件的相对路径经 `preservePath` 保进 originalname。路由声明在 `:cid` 之前（静态段优先）。
+   * 字段名 `files`；路径安全、总量闸、归属匹配与逐文件挂载全在 service。
+   */
+  @Post(':id/customizations/docs/import-folder')
+  @Roles('admin', 'user')
+  @UseGuards(ProjectAccessGuard)
+  @UseFilters(FileUploadExceptionFilter)
+  @UseInterceptors(FilesInterceptor('files', DOC_BATCH_MAX_FILES + 1, docBatchInterceptorOptions))
+  async importFolder(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles() files: MulterFile[],
+    @Req() req: Request,
+  ): Promise<BatchImportOutcome> {
+    if (!files || files.length === 0) throw new BadRequestException('必须提供 files 文件字段');
+    // backlog.csv 单独读出原文交给既有 CSV 导入（其余文件只登记相对路径与 staging 位置）
+    const items = await Promise.all(files.map(async (f) => {
+      const item: BatchFolderItem = { path: f.originalname, staged: toStaged(f) };
+      if (isRootBacklog(f.originalname)) {
+        item.csvRows = await readCsvRows(f.path);
+      }
+      return item;
+    }));
+    return this.svc.importFolder(id, items, req.user as SessionUser);
+  }
 
   @Post(':id/customizations/:cid/docs')
   @Roles('admin', 'user')

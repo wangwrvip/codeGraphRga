@@ -6,6 +6,10 @@ export type CustomizationStatus = (typeof CUSTOMIZATION_STATUSES)[number];
 // —— customization-docs：上传限制与类型白名单（api 与 web 同源；design §3/§8）——
 export const DOC_MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const DOCS_PER_ENTRY = 20;
+/** 文件夹批量导入：单次提交文件总数上限（含根目录 backlog.csv）；超出整批拒绝，不做「处理前 N 个」 */
+export const DOC_BATCH_MAX_FILES = 500;
+/** 文件夹批量导入：根目录建档文件名（与现有 CSV 导入同 12 列格式） */
+export const DOC_BATCH_CSV_NAME = 'backlog.csv';
 export const DOC_EXT_WHITELIST = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf', 'txt', 'md', 'csv', 'zip', '7z', 'rar'] as const;
 
 /** 魔数表：白名单后缀 → 头部必须匹配的字节（键为小写后缀）。OOXML 与 zip 共享 zip 容器魔数，
@@ -24,7 +28,7 @@ export const DOC_MAGIC_BYTES: Readonly<Record<string, readonly number[]>> = {
 };
 export const DOC_TEXT_EXTS = ['txt', 'md', 'csv'] as const;
 
-/** 上传件视图（两面同形；sha256 不出 API 面——design §5） */
+/** 上次件视图（两面同形；sha256 不出 API 面——design §5） */
 export interface CustomizationDocView {
   id: number;
   filename: string;
@@ -32,4 +36,27 @@ export interface CustomizationDocView {
   contentType: string | null;
   uploadedByName: string | null;
   createdAt: string;
+}
+
+/** 文件夹批量导入结果（api 与 web 同源）。
+ *  create 复用 CSV 导入的逐行报告形态；files 为逐文件结果，path 是用户在所选文件夹内的相对路径。 */
+export interface BatchImportFileOutcome {
+  /** 文件夹内相对路径（原样回显，用于人工核对归属与定位问题文件） */
+  path: string;
+  filename: string;
+  /** 定位到的条目标识「号｜型号｜日期」；条目未找到时为 null */
+  entry: string | null;
+  reason?: string;
+}
+
+export interface BatchImportOutcome {
+  create:
+    | { total: number; inserted: string[]; skipped: Array<{ entry: string; reason: string }>; failed: Array<{ line: number; customId: string | null; reason: string }>; warnings: Array<{ entry: string; reason: string }> }
+    | null;
+  files: {
+    total: number;
+    succeeded: BatchImportFileOutcome[];
+    skipped: BatchImportFileOutcome[];
+    failed: BatchImportFileOutcome[];
+  };
 }

@@ -3,13 +3,16 @@ import type { Readable } from 'node:stream';
 import type { DataSource, EntityManager } from 'typeorm';
 import { writeAudit } from '@kb/kb-core';
 import type { CustomizationStatus } from '@kb/shared';
-import { DOC_EXT_WHITELIST, DOC_MAX_FILE_BYTES, DOCS_PER_ENTRY, type CustomizationDocView } from '@kb/shared';
+import { DOC_BATCH_CSV_NAME, DOC_BATCH_MAX_FILES, DOC_EXT_WHITELIST, DOC_MAX_FILE_BYTES, DOCS_PER_ENTRY, type BatchImportOutcome, type CustomizationDocView } from '@kb/shared';
 import { DocStorageService, type SweepReport } from './doc-storage.service';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import type { SessionUser } from '../auth/sessions.guard';
 
 /** multipart 已落 staging 的上传体（HTTP 层由 multer file 构造；design §2 ②） */
 export interface StagedUpload { path: string; originalname: string; mimetype: string; size: number }
+
+/** 文件夹批量导入的一项：文件夹内相对路径 + 已落 staging 的上传体；根 backlog.csv 额外携带解析后的行 */
+export interface BatchFolderItem { path: string; staged: StagedUpload; csvRows?: unknown[] }
 
 /** 下载产物：controller 设置头后包 StreamableFile（design §4.1） */
 export interface DocDownload { filename: string; contentType: string | null; sizeBytes: number; stream: Readable }
@@ -139,6 +142,41 @@ function entryLabel(customId: string, models: string[], customDate: string): str
 
 function tripleKey(customId: string, models: string[], customDate: string): string {
   return JSON.stringify([customId, models, customDate]);
+}
+
+/**
+ * 文件夹批量导入的路径归一：把浏览器提交的相对路径（`A/B/c.docx`，Windows 下可能带 `\`）
+ * 拆成安全路径段。以下情形一律拒绝（抛 400）——路径来自客户端，不可信：
+ * - 绝对路径（`/x`、`C:\x`、`\\server\x`）
+ * - 含 `..` 段或空段（`a//b`）
+ * - 含控制字符或段名超长
+ * 返回值用于归属判定与报告回显，绝不参与存储路径拼装。
+ */
+function safeRelativeSegments(rawPath: string): string[] {
+  const unified = String(rawPath ?? '').replace(/\\/g, '/');
+  const invalid = (why: string) => new BadRequestException(`导入路径不合法（${why}）：${rawPath}`);
+  if (unified.startsWith('/') || /^[a-zA-Z]:/.test(unified)) throw invalid('不允许绝对路径');
+  const segs = unified.split('/');
+  if (segs.some((s) => s === '..')) throw invalid('不允许包含 .. 路径段');
+  if (segs.some((s) => s === '')) throw invalid('不允许空路径段');
+  if (segs.some((s) => /[\x00-\x1f\x7f]/.test(s))) throw invalid('不允许控制字符');
+  if (segs.some((s) => Buffer.byteLength(s) > 255)) throw invalid('路径段过长');
+  return segs;
+}
+
+/** 批量导入的目录日期段归一：接受 `YYYYMMDD` 与 `YYYY-MM-DD`，返回 `YYYY-MM-DD`；不合法返回 null */
+function normalizeBatchDate(seg: string): string | null {
+  const s = seg.trim();
+  let y: string, m: string, d: string;
+  if (/^\d{8}$/.test(s)) { y = s.slice(0, 4); m = s.slice(4, 6); d = s.slice(6, 8); }
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(s)) { [y, m, d] = s.split('-'); }
+  else return null;
+  const mi = Number(m), di = Number(d);
+  if (mi < 1 || mi > 12 || di < 1 || di > 31) return null;
+  const dt = new Date(Date.UTC(Number(y), mi - 1, di));
+  // 反查回填：拒绝 20260231 这类「格式对但日期不存在」的值
+  if (dt.getUTCFullYear() !== Number(y) || dt.getUTCMonth() !== mi - 1 || dt.getUTCDate() !== di) return null;
+  return `${y}-${m}-${d}`;
 }
 
 /**
@@ -514,6 +552,113 @@ export class CustomizationsService {
       actor: { id: actor.id, username: actor.username, role: actor.role },
     });
     return { key, row: rows[0] };
+  }
+
+  // ---------- customization-docs：文件夹批量导入（brief：选文件夹 → 先建档 → 再挂文件）----------
+
+  /**
+   * 文件夹批量导入。入参 files 为「文件夹内相对路径 + 已落 staging 的上传体」。
+   * 顺序（不可调换）：① 总量闸 → ② 路径安全闸 → ③ backlog.csv 建档（复用 importRows）→ ④ 按三级目录挂文件。
+   * 失败语义（用户确认）：建档逐行独立、文件逐文件独立，失败只进报告；唯二整批拒绝是总量超限与路径穿越。
+   * 每次 docUploadLedger 内部已含配额/类型/魔数/重名之外的既有全部闸门。
+   */
+  async importFolder(
+    projectId: number,
+    items: Array<{ path: string; staged: StagedUpload; csvRows?: unknown[] }>,
+    actor: SessionUser,
+  ): Promise<BatchImportOutcome> {
+    await this.assertWritable(projectId);
+
+    // ① 总量闸：含 CSV 在内的文件总数；超出整批拒绝，不做「处理前 N 个」（brief 决定）
+    if (items.length > DOC_BATCH_MAX_FILES) {
+      throw new BadRequestException(`单次最多导入 ${DOC_BATCH_MAX_FILES} 个文件，请分批提交`);
+    }
+
+    // ② 路径安全闸：相对路径视为不可信——绝对路径 / 含 .. 段 / 归一后越界，一律整批拒绝（写入前判定）
+    const normalized = items.map((it) => ({ ...it, segs: safeRelativeSegments(it.path) }));
+    const csvItem = normalized.find((it) => it.segs.length === 1 && it.segs[0].toLowerCase() === DOC_BATCH_CSV_NAME);
+    if (!csvItem) throw new BadRequestException(`未找到根目录 ${DOC_BATCH_CSV_NAME}`);
+
+    // ③ 建档：复用 CSV 导入（逐行独立事务、三元组已存在跳过、脏行只入 failed）
+    const create = csvItem.csvRows && csvItem.csvRows.length > 0
+      ? await this.importRows(projectId, csvItem.csvRows, actor)
+      : { total: 0, inserted: [], skipped: [], failed: [], warnings: [] };
+
+    // ④ 挂文件：按 定制号/型号/日期/… 定位条目，逐文件走既有单文件上传管道
+    const tripleIndex = await this.loadTripleIndex(projectId);
+    const files: BatchImportOutcome['files'] = { total: 0, succeeded: [], skipped: [], failed: [] };
+
+    for (const it of normalized) {
+      if (it === csvItem) continue;                       // CSV 本体不是文档
+      files.total += 1;
+      const base = { path: it.path, filename: it.staged.originalname, entry: null as string | null };
+      // 三级目录不足 → 无法判定归属
+      if (it.segs.length < 4) {
+        files.failed.push({ ...base, reason: '目录层级不满足 定制号/型号/定制日期/文件名' });
+        await this.storage.discard(it.staged.path).catch(() => {});
+        continue;
+      }
+      const [customId, model, dateSeg] = it.segs;
+      const date = normalizeBatchDate(dateSeg);
+      const label = date ? entryLabel(customId, [model], date) : null;
+      const cid = date ? tripleIndex.get(tripleKey(customId, [model], date)) : undefined;
+      if (cid === undefined) {
+        files.failed.push({ ...base, entry: label, reason: '定制条目不存在（请先在 backlog.csv 中建档）' });
+        await this.storage.discard(it.staged.path).catch(() => {});
+        continue;
+      }
+      const withEntry = { ...base, entry: label };
+      // 重名跳过须在上传**之前**判定：否则会先插库再判重，语义与「不覆盖」相悖（且白白写一行）
+      if (await this.docNameExists(cid, it.staged.originalname)) {
+        files.skipped.push({ ...withEntry, reason: '同名文件已存在' });
+        await this.storage.discard(it.staged.path).catch(() => {});
+        continue;
+      }
+      try {
+        await this.docUploadLedger(projectId, cid, it.staged, actor);
+        files.succeeded.push(withEntry);
+      } catch (e) {
+        // 单文件失败不阻塞其余（brief 决定）：docUploadLedger 内部已回收 staging
+        const reason = e instanceof BadRequestException || e instanceof ConflictException || e instanceof NotFoundException
+          ? (e as Error).message
+          : '文件保存失败，请稍后重试或联系管理员';
+        files.failed.push({ ...withEntry, reason });
+      }
+    }
+
+    await writeAudit(this.ds, projectId, 'customization', 'ok', {
+      action: 'import-folder',
+      actor: actorBrief(actor),
+      total: items.length,
+      createdCount: create.inserted.length,
+      fileOkCount: files.succeeded.length,
+      fileSkippedCount: files.skipped.length,
+      fileFailedCount: files.failed.length,
+      // 有界性：失败明细截前 50 条（计数仍准确），防 detail 无界膨胀
+      filesFailed: files.failed.slice(0, 50).map((f) => ({ path: f.path, reason: f.reason })),
+    });
+
+    return { create, files };
+  }
+
+  /** 三元组 → cid 索引（日期归一 YYYY-MM-DD，与 tripleKey 同源） */
+  private async loadTripleIndex(projectId: number): Promise<Map<string, number>> {
+    const rows = (await this.ds.query(
+      `SELECT id, custom_id, models, to_char(custom_date,'YYYY-MM-DD') AS custom_date FROM customizations WHERE project_id=$1`,
+      [projectId],
+    )) as Array<{ id: number; custom_id: string; models: string[] | null; custom_date: string }>;
+    return new Map(rows.map((r) => [tripleKey(r.custom_id, r.models ?? [], r.custom_date), r.id]));
+  }
+
+  /** 同条目下是否已有同名展示文件（重名跳过判定；取 sanitize 后的 filename 比对） */
+  private async docNameExists(cid: number, originalname: string): Promise<boolean> {
+    let filename: string;
+    try { filename = this.storage.sanitizeFilename(originalname); } catch { return false; }
+    const rows = (await this.ds.query(
+      'SELECT 1 FROM customization_docs WHERE customization_id = $1 AND filename = $2 LIMIT 1',
+      [cid, filename],
+    )) as unknown[];
+    return rows.length > 0;
   }
 
   // ---------- customization-docs：读面与删除（design §4/§5）----------

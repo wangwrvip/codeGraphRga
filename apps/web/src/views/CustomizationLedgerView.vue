@@ -28,6 +28,7 @@
           <div v-if="canManage" class="acts">
             <el-button type="primary" size="small" @click="openCreate">新建</el-button>
             <el-button size="small" @click="importVisible = true">CSV 导入</el-button>
+            <el-button size="small" @click="batchVisible = true">文件夹导入</el-button>
           </div>
         </div>
 
@@ -125,6 +126,7 @@
       <CustomizationFormDialog v-model="formVisible" :project-id="projectId" :entry="editing"
         :project-models="project?.models ?? []" @saved="onSaved" @changed="reload" />
       <CustomizationImportDialog v-model="importVisible" :project-id="projectId" @imported="reload" />
+      <CustomizationBatchImportDialog v-model="batchVisible" :project-id="projectId" @imported="reload" />
       <CustomizationPickerDialog v-if="selected" v-model="pickerVisible" :project-id="projectId"
         :customization-id="selected.id" :linked-revisions="selected.revisions.map((r) => r.revision)" @added="reload" />
     </template>
@@ -143,6 +145,7 @@ import {
 import CustomizationDocsSection from '../components/CustomizationDocsSection.vue';
 import CustomizationFormDialog from '../components/CustomizationFormDialog.vue';
 import CustomizationImportDialog from '../components/CustomizationImportDialog.vue';
+import CustomizationBatchImportDialog from '../components/CustomizationBatchImportDialog.vue';
 import CustomizationPickerDialog from '../components/CustomizationPickerDialog.vue';
 import PageHeader from '../components/PageHeader.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
@@ -165,6 +168,7 @@ const isAdmin = ref(false);
 const tableRef = ref<{ setCurrentRow: (row: CustomizationView | null) => void } | null>(null);
 const formVisible = ref(false);
 const importVisible = ref(false);
+const batchVisible = ref(false);
 const editing = ref<CustomizationView | null>(null);
 const pickerVisible = ref(false);
 
