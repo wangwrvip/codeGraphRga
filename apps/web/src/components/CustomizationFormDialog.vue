@@ -45,10 +45,20 @@
       </div>
       <el-button size="small" text type="primary" @click="form.docLinks.push({ ref: '', note: '' })">+ 加一条文档关联</el-button>
 
-      <!-- 平台上传件：与录入页编辑弹窗同款（复用 Task 11 组件）；仅编辑态显示——新建条目尚无 id 无法挂载 -->
+      <!-- 平台上传件：编辑态=组件区（同录入页）；新建态=先选文件，条目创建拿到 id 后自动上传 -->
       <template v-if="entry">
         <el-divider content-position="left">平台上传件（文件名 / 大小 / 上传人 / 时间）</el-divider>
         <CustomizationDocsSection :face="{ kind: 'ledger', projectId, cid: entry.id }" manageable @changed="emit('changed')" />
+      </template>
+      <template v-else>
+        <el-divider content-position="left">平台上传件（可先选文件，创建条目后自动上传）</el-divider>
+        <div v-for="(f, i) in pendingFiles" :key="`${f.name}:${i}`" class="doc-row pending-row">
+          <span class="pending-name" :title="f.name">{{ f.name }}</span>
+          <span class="pending-size">{{ formatBytes(f.size) }}</span>
+          <el-button size="small" text type="danger" @click="pendingFiles.splice(i, 1)">移除</el-button>
+        </div>
+        <input ref="createFileRef" type="file" multiple :accept="DOC_ACCEPT" hidden @change="onPickFiles" />
+        <el-button size="small" text type="primary" @click="createFileRef?.click()">+ 添加待上传文件</el-button>
       </template>
     </el-form>
     <template #footer>
@@ -62,8 +72,9 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import type { CustomizationStatus } from '@kb/shared';
-import { createCustomization, updateCustomization, type CustomizationView } from '../api';
+import { createCustomization, updateCustomization, uploadCustomizationDoc, type CustomizationView } from '../api';
 import { CATEGORY_OPTIONS, STATUS_LABELS } from '../views/ledger-view-model';
+import { DOC_ACCEPT, formatBytes } from '../views/doc-file';
 import CustomizationDocsSection from './CustomizationDocsSection.vue';
 
 const props = defineProps<{ projectId: number; entry?: CustomizationView | null; projectModels?: string[] }>();
@@ -71,6 +82,15 @@ const emit = defineEmits<{ saved: [view: CustomizationView]; changed: [] }>();
 const visible = defineModel<boolean>({ default: false });
 
 const saving = ref(false);
+/** 新建态待上传文件：条目创建拿到 id 后逐个上传（编辑态走 DocsSection，不用这里） */
+const pendingFiles = ref<File[]>([]);
+const createFileRef = ref<HTMLInputElement | null>(null);
+
+function onPickFiles(e: Event) {
+  const input = e.target as HTMLInputElement;
+  if (input.files) pendingFiles.value.push(...Array.from(input.files));
+  input.value = ''; // 允许再次选同名文件
+}
 
 /** 型号下拉选项：项目登记型号 + 当前条目既有值去重（存量未登记值兜底显示） */
 const modelOptions = computed(() => {
@@ -118,6 +138,7 @@ watch(visible, (open) => {
       status: 'in_progress', releaseConfirmBy: '', releasePublishBy: '', releaseFirmware: '',
       releaseDate: '', docLinks: [],
     });
+    pendingFiles.value = [];
   }
 });
 
@@ -146,9 +167,25 @@ async function save() {
     const view = props.entry
       ? await updateCustomization(props.projectId, props.entry.id, body)
       : await createCustomization(props.projectId, body);
+    // 新建：待上传文件在条目就绪后逐个补传；单个失败不回滚条目（拦截器已 toast 具体原因，这里汇总文件名）
+    let uploaded = 0;
+    if (!props.entry && pendingFiles.value.length > 0) {
+      const failed: string[] = [];
+      for (const f of pendingFiles.value) {
+        try {
+          await uploadCustomizationDoc({ kind: 'ledger', projectId: props.projectId, cid: view.id }, f);
+          uploaded += 1;
+        } catch {
+          failed.push(f.name);
+        }
+      }
+      if (failed.length > 0) ElMessage.warning(`条目已创建；${failed.length} 个文件上传失败（可在编辑弹窗重传）：${failed.join('、')}`);
+    }
     ElMessage.success(props.entry ? '已保存' : '已创建');
     visible.value = false;
     emit('saved', view);
+    // saved 回的 view 拿到时补传可能尚未计入 docFiles——changed 让父视图 reload 拉真实计数
+    if (uploaded > 0) emit('changed');
   } catch (e) {
     ElMessage.error(`保存失败：${(e as { response?: { data?: { message?: string } } }).response?.data?.message ?? '未知错误'}`);
   } finally {
@@ -160,4 +197,7 @@ async function save() {
 <style scoped>
 .doc-row { display: flex; gap: 8px; margin-bottom: 8px; width: 100%; }
 .doc-row .el-input { flex: 1 1 0; min-width: 0; }
+.pending-row { align-items: center; }
+.pending-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pending-size { color: var(--el-text-color-secondary); font-size: 12px; white-space: nowrap; }
 </style>
