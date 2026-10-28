@@ -23,15 +23,20 @@ function isRootBacklog(rawPath: string): boolean {
 }
 
 /** 读取并行落盘的 backlog.csv 并转成既有 CSV 导入的行结构（字段校验仍在 service）。
- *  Node 侧只做 UTF-8 严格解码；GBK 回退依赖 TextDecoder('gbk')，Node 未内置该编码——
- *  无法解码时按「表头缺定制号」同款中文错误提示另存 UTF-8。 */
+ *  解码与前端 decodeCsvText 同款：UTF-8 严格优先 → GBK 回退（中文 Windows 记事本/Excel
+ *  默认 ANSI=GBK，2026-10-28 实测 Node 24 full-ICU 的 TextDecoder('gbk') 完全可用——
+ *  此前「Node 不支持 GBK」的判断有误，导致用户被迫另存 UTF-8）；双失败才提示另存。 */
 async function readCsvRows(stagingPath: string): Promise<unknown[]> {
   const buf = await readFile(stagingPath);
   let text: string;
   try {
     text = stripBom(new TextDecoder('utf-8', { fatal: true }).decode(buf));
   } catch {
-    throw new BadRequestException('backlog.csv 编码无法识别，请另存为「CSV UTF-8」后重试');
+    try {
+      text = stripBom(new TextDecoder('gbk', { fatal: true }).decode(buf));
+    } catch {
+      throw new BadRequestException('backlog.csv 编码无法识别（既不是 UTF-8 也不是 GBK），请用记事本另存为 ANSI 或「CSV UTF-8」后重试');
+    }
   }
   try {
     return gridToRows(parseCsv(text));
