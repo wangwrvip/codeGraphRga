@@ -47,10 +47,25 @@
         <div v-for="(f, i) in pendingFiles" :key="`${f.name}:${i}`" class="doc-row pending-row">
           <span class="pending-name" :title="f.name">{{ f.name }}</span>
           <span class="pending-size">{{ formatBytes(f.size) }}</span>
-          <el-button size="small" text type="danger" @click="pendingFiles.splice(i, 1)">移除</el-button>
+          <el-button size="small" text type="danger" :disabled="uploadingNow" @click="pendingFiles.splice(i, 1)">移除</el-button>
         </div>
-        <input ref="createFileRef" type="file" multiple :accept="DOC_ACCEPT" hidden @change="onPickFiles" />
-        <el-button size="small" text type="primary" @click="createFileRef?.click()">+ 添加待上传文件</el-button>
+        <input ref="createFileRef" type="file" multiple :accept="DOC_ACCEPT" hidden :disabled="uploadingNow" @change="onPickFiles" />
+        <el-button size="small" text type="primary" :disabled="uploadingNow" @click="createFileRef?.click()">+ 添加待上传文件</el-button>
+        <!-- 补传进度：逐个文件实时反馈（此前是静默的，只在失败时给一条汇总） -->
+        <div v-if="uploadProgress" class="upload-progress">
+          <div class="up-head">
+            <span>正在上传 {{ uploadProgress.done + 1 }} / {{ uploadProgress.total }}：{{ uploadProgress.current }}</span>
+            <span class="up-pct">{{ formatBytes(uploadProgress.bytesDone) }} / {{ formatBytes(uploadProgress.bytesTotal) }}</span>
+          </div>
+          <el-progress :percentage="Math.floor((uploadProgress.bytesDone / Math.max(uploadProgress.bytesTotal, 1)) * 100)"
+            :stroke-width="10" :show-text="false" />
+        </div>
+        <div v-if="uploadResults.length" class="upload-results">
+          <div v-for="r in uploadResults" :key="r.name" class="up-result">
+            <span :class="r.ok ? 'text-ok' : 'text-bad'">{{ r.ok ? '✓' : '✗' }} {{ r.name }}</span>
+            <span v-if="!r.ok" class="text-bad"> — {{ r.reason }}</span>
+          </div>
+        </div>
       </template>
     </el-form>
     <template #footer>
@@ -77,6 +92,11 @@ const saving = ref(false);
 /** 新建态待上传文件：条目创建拿到 id 后逐个上传（编辑态走 DocsSection，不用这里） */
 const pendingFiles = ref<File[]>([]);
 const createFileRef = ref<HTMLInputElement | null>(null);
+/** 补传进度（新建态）：done=已完成数，current=当前文件名，bytes 维度做进度条 */
+const uploadProgress = ref<{ done: number; total: number; current: string; bytesDone: number; bytesTotal: number } | null>(null);
+/** 补传逐文件结果 */
+const uploadResults = ref<Array<{ name: string; ok: boolean; reason?: string }>>([]);
+const uploadingNow = computed(() => uploadProgress.value !== null);
 
 function onPickFiles(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -156,22 +176,35 @@ async function save() {
     const view = props.entry
       ? await updateCustomization(props.projectId, props.entry.id, body)
       : await createCustomization(props.projectId, body);
-    // 新建：待上传文件在条目就绪后逐个补传；单个失败不回滚条目（拦截器已 toast 具体原因，这里汇总文件名）
+    // 新建：待上传文件在条目就绪后逐个补传；单个失败不回滚条目（这里逐文件记录结果并展示）
     let uploaded = 0;
     if (!props.entry && pendingFiles.value.length > 0) {
-      const failed: string[] = [];
-      for (const f of pendingFiles.value) {
+      const list = pendingFiles.value;
+      const bytesTotal = list.reduce((n, f) => n + f.size, 0) || 1;
+      let bytesDone = 0;
+      uploadResults.value = [];
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        uploadProgress.value = { done: i, total: list.length, current: f.name, bytesDone, bytesTotal };
         try {
           await uploadCustomizationDoc({ kind: 'ledger', projectId: props.projectId, cid: view.id }, f);
+          uploadResults.value.push({ name: f.name, ok: true });
           uploaded += 1;
-        } catch {
-          failed.push(f.name);
+        } catch (e) {
+          const msg = (e as { response?: { data?: { message?: string } } }).response?.data?.message ?? '上传失败';
+          uploadResults.value.push({ name: f.name, ok: false, reason: msg });
         }
+        bytesDone += f.size;
+        uploadProgress.value = { ...uploadProgress.value, done: i + 1, bytesDone };
       }
-      if (failed.length > 0) ElMessage.warning(`条目已创建；${failed.length} 个文件上传失败（可在编辑弹窗重传）：${failed.join('、')}`);
+      uploadProgress.value = null;
+      const failed = uploadResults.value.filter((r) => !r.ok);
+      if (failed.length > 0) ElMessage.warning(`条目已创建；${failed.length} 个文件上传失败（可在编辑弹窗重传）`);
     }
     ElMessage.success(props.entry ? '已保存' : '已创建');
-    visible.value = false;
+    // 补传有过失败时保持弹窗开着，让用户看到逐文件结果；全部成功才自动关闭
+    const hasFailures = uploadResults.value.some((r) => !r.ok);
+    if (!hasFailures) visible.value = false;
     emit('saved', view);
     // saved 回的 view 拿到时补传可能尚未计入 docFiles——changed 让父视图 reload 拉真实计数
     if (uploaded > 0) emit('changed');
@@ -189,4 +222,11 @@ async function save() {
 .pending-row { align-items: center; }
 .pending-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-size { color: var(--el-text-color-secondary); font-size: 12px; white-space: nowrap; }
+.upload-progress { margin-top: 10px; }
+.up-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; color: var(--el-text-color-regular); }
+.up-pct { color: var(--el-text-color-secondary); }
+.upload-results { margin-top: 8px; max-height: 140px; overflow-y: auto; }
+.up-result { font-size: 12px; line-height: 1.8; }
+.text-ok { color: var(--el-color-success); }
+.text-bad { color: var(--el-color-danger); }
 </style>

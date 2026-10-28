@@ -586,13 +586,24 @@ export function importCustomizations(projectId: number, rows: CustomizationImpor
  * 文件夹批量导入：把用户所选文件夹内的全部文件（含相对路径）一次性提交。
  * `webkitRelativePath` 是浏览器为文件夹选择器填的「文件夹名/子目录/文件」路径——后端靠它
  * 还原 定制号/型号/日期 层级；无该属性时退回文件名（等价于放在根目录，会因层级不足失败）。
+ *
+ * `onUploadProgress` 用于分批提交时展示单批上传百分比（回调参数为 axios 的进度事件，
+ * `loaded`/`total` 可能为 undefined——浏览器未给出总大小时前端自行兜底）。
  */
-export function importCustomizationFolder(projectId: number, files: File[]): Promise<BatchImportOutcome> {
+export function importCustomizationFolder(
+  projectId: number,
+  files: File[],
+  onUploadProgress?: (loaded: number, total: number) => void,
+): Promise<BatchImportOutcome> {
   const fd = new FormData();
   for (const f of files) fd.append('files', f, (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name);
   // 最多 500 个小文件 + 500 行 CSV：放宽实例默认 30s（与单文件上传同款考量）
-  return api.post<BatchImportOutcome>(`/admin/projects/${projectId}/customizations/docs/import-folder`, fd, { timeout: 300_000 })
-    .then((r) => r.data);
+  return api.post<BatchImportOutcome>(`/admin/projects/${projectId}/customizations/docs/import-folder`, fd, {
+    timeout: 300_000,
+    ...(onUploadProgress
+      ? { onUploadProgress: (e) => onUploadProgress(e.loaded ?? 0, e.total ?? 0) }
+      : {}),
+  }).then((r) => r.data);
 }
 
 export function addCustomizationRevision(projectId: number, cid: number, revision: number): Promise<CustomizationView> {

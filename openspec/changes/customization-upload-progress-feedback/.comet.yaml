@@ -1,6 +1,6 @@
 workflow: tweak
 language: zh-CN
-phase: open
+phase: build
 context_compression: off
 build_mode: direct
 build_pause: null
@@ -22,3 +22,9 @@ verified_at: null
 archive_confirmation: null
 archived: false
 bound_branch: main
+direct_override: null
+handoff_context: null
+handoff_hash: null
+classic_profile: tweak
+classic_migration: 1
+run_id: 8d333eda-a2aa-4793-b146-681979dae3b4

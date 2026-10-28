@@ -65,10 +65,15 @@
   `customization_docs.storage_key`；路径段全部服务端生成）。
 - **两处上限，语义不同**：后端语义上限 = 单文件 **50MB**（超限 400「单个文件不能超过 50MB」）+
   每条目 **20 个**（超限 400「每条定制最多上传 20 个文档」）+ 13 后缀白名单与魔数抽查（详见
-  customization-ledger.md）；nginx 在 `location /api/` 设 `client_max_body_size 60m`（50MB 语义上限
-  + multipart 边界余量）是**代理硬顶**——**>60MiB 的请求被 nginx 直接以 HTML 413 拦截**，到不了后端，
-  错误页是 nginx 默认英文页（不是平台的 JSON 错误文案），属任何代理硬顶的固有边界。该指令只放
-  `/api/`，未放大到 server 级。
+  customization-ledger.md）；nginx 在 `location /api/` 设 `client_max_body_size 120m` 是**代理硬顶**——
+  **>120MiB 的单个请求被 nginx 直接以 HTML 413 拦截**，到不了后端，错误页是 nginx 默认英文页
+  （不是平台的 JSON 错误文案），属任何代理硬顶的固有边界。该指令只放 `/api/`，未放大到 server 级。
+- **批量导入如何避开硬顶（2026-10-28 起）**：文件夹批量导入在前端按**累计 ≤40MB 自动分批**提交
+  （`apps/web/src/views/batch-import.ts` 的 `BATCH_MAX_BYTES`），因此单个请求不会接近 120m；
+  用户在界面上只会看到「将分 N 批提交」的整体进度，无需自己切分。选择 120m 的余量用于覆盖
+  单文件上传（50MB + multipart 开销）。**若仍出现 413**：说明请求绕过了前端分批逻辑（例如直接用
+  curl/脚本灌大包），或 nginx 配置未随镜像更新——先核对容器内
+  `docker exec <web容器> grep client_max_body_size /etc/nginx/conf.d/default.conf` 的实际值。
 - **孤儿清扫（运维面）**：api 启动时惰性扫一次（不阻塞 listen）；此后管理员可按需触发
   `POST /admin/uploads/sweep`（admin）。回报 `SweepReport` 七字段：`running`（互斥闸：true = 已有清扫
   在进行、本次未执行）/ `scannedFiles` / `deletedFiles` / `deletedBytes` / `prunedDirs`（自底向上修剪
