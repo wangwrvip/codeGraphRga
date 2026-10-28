@@ -35,7 +35,7 @@
       </el-form-item>
       <template v-if="entry">
         <el-divider content-position="left">平台上传件（文件名 / 大小 / 上传人 / 时间）</el-divider>
-        <CustomizationDocsSection :face="{ kind: 'entry', cid: entry.id }" manageable />
+        <CustomizationDocsSection :key="entry.id" :face="{ kind: 'entry', cid: entry.id }" manageable />
       </template>
     </el-form>
     <template #footer>

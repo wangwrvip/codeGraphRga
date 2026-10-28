@@ -46,7 +46,7 @@
              故 manageable 恒真；@changed 重拉 mine 让统计与行内数据一致 -->
         <el-table-column type="expand">
           <template #default="{ row }">
-            <CustomizationDocsSection :face="{ kind: 'entry', cid: row.id }" manageable @changed="reload" />
+            <CustomizationDocsSection :key="row.id" :face="{ kind: 'entry', cid: row.id }" manageable @changed="reload" />
           </template>
         </el-table-column>
         <el-table-column label="定制号" min-width="170">

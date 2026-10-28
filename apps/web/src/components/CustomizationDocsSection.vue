@@ -23,7 +23,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   deleteCustomizationDoc, fetchCustomizationDocBlob, fetchCustomizationDocs, uploadCustomizationDoc,
@@ -31,10 +31,18 @@ import {
 } from '../api';
 import { DOC_ACCEPT, formatBytes, saveBlob } from '../views/doc-file';
 
-/** 上传件列表（文件名/大小/上传人/时间）+ 可管理时的上传/删除；三消费方共用。
- *  @changed 在上传/删除成功后触发——父层刷新条目列表（磁贴 docFiles 计数）。 */
 const props = defineProps<{ face: DocFace; manageable?: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
+
+/** 上传件列表（文件名/大小/上传人/时间）+ 可管理时的上传/删除；三消费方共用。
+ *  @changed 在上传/删除成功后触发——父层刷新条目列表（磁贴 docFiles 计数）。
+ *
+ *  ⚠️ face 变化时必须重新拉取：编辑弹窗在条目间切换时（以及表格 expand 行、v-if 切换）
+ *  Vue 会复用同一个组件实例，onMounted 不再触发，否则会**继续显示上一条目的上传件**
+ *  ——「本条目没有文档，却显示别人的文件」的成因（2026-10-28 缺陷：FF3920220815TNWV 显示
+ *  FF3720200615FJ02 的两个文件）。调用点加 :key 也能规避，但靠每个调用点记住不可靠，
+ *  故在此按 face 身份收敛：cid 或 face 类型变化即重拉。 */
+const faceKey = computed(() => (props.face.kind === 'ledger' ? `ledger:${props.face.projectId}:${props.face.cid}` : `entry:${props.face.cid}`));
 
 const docs = ref<CustomizationDocView[]>([]);
 const loading = ref(false);
@@ -43,6 +51,7 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 
 async function load(): Promise<void> {
   loading.value = true;
+  docs.value = [];                 // 先清空：避免换条目瞬间仍渲染上一条目的文件
   try {
     docs.value = await fetchCustomizationDocs(props.face);
   } catch (e) {
@@ -117,6 +126,8 @@ async function blobErrMsg(e: unknown): Promise<string> {
 }
 
 onMounted(() => void load());
+// face 身份变化即重拉（组件实例被复用时的兜底，见 faceKey 注释）
+watch(faceKey, () => void load());
 </script>
 
 <style scoped>

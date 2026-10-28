@@ -40,7 +40,7 @@
       <!-- 平台上传件：编辑态=组件区（同录入页）；新建态=先选文件，条目创建拿到 id 后自动上传 -->
       <template v-if="entry">
         <el-divider content-position="left">平台上传件（文件名 / 大小 / 上传人 / 时间）</el-divider>
-        <CustomizationDocsSection :face="{ kind: 'ledger', projectId, cid: entry.id }" manageable @changed="emit('changed')" />
+        <CustomizationDocsSection :key="entry.id" :face="{ kind: 'ledger', projectId, cid: entry.id }" manageable @changed="emit('changed')" />
       </template>
       <template v-else>
         <el-divider content-position="left">平台上传件（可先选文件，创建条目后自动上传）</el-divider>
