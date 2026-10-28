@@ -98,6 +98,22 @@ describe('planBatches（贪心装批）', () => {
     expect(plan.rows.map((r) => r.batchIndex)).toEqual([0, 1]);
   });
 
+  it('白名单外后缀被剔除出批次并标问题（防 multer 整批拒）', () => {
+    const csv = mkFile('所选/backlog.csv', 1024);
+    const ok = mkFile('所选/A/M/20260703/a.docx', 1024);
+    const exe = mkFile('所选/A/M/20260703/bad.exe', 1024);
+    const plan = planBatches([csv, ok, exe]);
+    // 后端收到的任何一批都不含 exe
+    expect(plan.batches.flat().some((f) => f === exe)).toBe(false);
+    expect(plan.batches[0]).toContain(csv);
+    // 清单仍列出且标问题、批次 -1
+    const row = plan.rows.find((r) => r.filename === 'bad.exe');
+    expect(row?.problem).toContain('不支持的文件类型');
+    expect(row?.batchIndex).toBe(-1);
+    expect(plan.totalFiles).toBe(3);           // 总数按用户所选计
+    expect(plan.problemCount).toBe(1);
+  });
+
   it('空输入 → 零批次零行', () => {
     expect(planBatches([])).toMatchObject({ batches: [], rows: [], totalFiles: 0 });
   });

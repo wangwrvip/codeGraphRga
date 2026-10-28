@@ -14,10 +14,12 @@ import { docBatchInterceptorOptions } from './doc-batch-http';
 import { FileUploadExceptionFilter } from './file-upload-exception.filter';
 import { contentDispositionValue } from './doc-storage.service';
 
-/** 批量导入：该相对路径是否就是文件夹根目录的 backlog.csv（仅一层、文件名大小写不敏感） */
+/** 批量导入：该相对路径是否就是文件夹根目录的 backlog.csv。
+ *  真实 HTTP 形态总带首段文件夹名（webkitRelativePath + preservePath）——`所选/backlog.csv` 2 段；
+ *  裸 1 段 `backlog.csv`（手工 curl 无前缀）同样认。与 service 侧剥前缀判定同口径（2026-10-28 实测缺陷修正）。 */
 function isRootBacklog(rawPath: string): boolean {
-  const segs = String(rawPath ?? '').replace(/\\/g, '/').split('/');
-  return segs.length === 1 && segs[0].toLowerCase() === 'backlog.csv';
+  const segs = String(rawPath ?? '').replace(/\\/g, '/').split('/').filter(Boolean);
+  return segs.length <= 2 && segs[segs.length - 1].toLowerCase() === 'backlog.csv';
 }
 
 /** 读取并行落盘的 backlog.csv 并转成既有 CSV 导入的行结构（字段校验仍在 service）。

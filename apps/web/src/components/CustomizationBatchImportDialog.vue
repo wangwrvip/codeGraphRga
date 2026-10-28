@@ -151,15 +151,19 @@ const createSummary = computed(() => {
   return c ? `共 ${c.total} 行` : '未提交 CSV';
 });
 
-/** 结果表：把分批合并后的 succeeded/skipped/failed 摊平成一行一个文件 */
+/** 结果表：以待传清单为底（本地已知全部文件），按 path 匹配后端结果就地填充；
+ *  本地已剔除的（白名单外后缀，batchIndex=-1）直接标失败——它们没发给后端。 */
 const resultRows = computed(() => {
   const f = outcome.value?.files;
-  if (!f) return [] as Array<{ path: string; entry: string | null; kind: 'ok' | 'skip' | 'fail'; reason?: string }>;
-  return [
-    ...f.succeeded.map((x) => ({ path: x.path, entry: x.entry, kind: 'ok' as const, reason: undefined })),
-    ...f.skipped.map((x) => ({ path: x.path, entry: x.entry, reason: x.reason ?? '同名文件已存在', kind: 'skip' as const })),
-    ...f.failed.map((x) => ({ path: x.path, entry: x.entry, reason: x.reason ?? '未知原因', kind: 'fail' as const })),
-  ];
+  if (!f || !plan.value) return [] as Array<{ path: string; entry: string | null; kind: 'ok' | 'skip' | 'fail'; reason?: string }>;
+  const byPath = new Map<string, { kind: 'ok' | 'skip' | 'fail'; entry: string | null; reason?: string }>();
+  for (const x of f.succeeded) byPath.set(x.path, { kind: 'ok', entry: x.entry });
+  for (const x of f.skipped) byPath.set(x.path, { kind: 'skip', entry: x.entry, reason: x.reason ?? '同名文件已存在' });
+  for (const x of f.failed) byPath.set(x.path, { kind: 'fail', entry: x.entry, reason: x.reason ?? '未知原因' });
+  return plan.value.rows
+    .filter((r) => !isBacklogCsv(r.file))   // CSV 行走建档汇总，不进文件结果表
+    .map((r) => byPath.get(r.path)
+      ?? { path: r.path, entry: r.entryLabel, kind: 'fail' as const, reason: r.problem ?? '未提交' });
 });
 
 function onFolderPicked(e: Event): void {

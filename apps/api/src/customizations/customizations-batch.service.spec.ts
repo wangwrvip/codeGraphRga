@@ -113,12 +113,12 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
     const d = makeDs();
     const svc = new CustomizationsService(d as never, storage);
     const items: BatchFolderItem[] = [
-      { path: 'backlog.csv', staged: stage('backlog.csv', 'docx'), csvRows: [
+      { path: 'NVR/backlog.csv', staged: stage('backlog.csv', 'docx'), csvRows: [
         { line: 2, customId: 'FF001', models: ['M1'], customDate: '2026-07-03' },
         { line: 3, customId: 'FF002', models: ['M2'], customDate: '2026-07-04' },
       ] },
-      { path: 'FF001/M1/20260703/需求.docx', staged: stage('需求.docx') },
-      { path: 'FF002/M2/2026-07-04/附件/方案.pdf', staged: stage('方案.pdf', 'pdf') },
+      { path: 'NVR/FF001/M1/20260703/需求.docx', staged: stage('需求.docx') },
+      { path: 'NVR/FF002/M2/2026-07-04/附件/方案.pdf', staged: stage('方案.pdf', 'pdf') },
     ];
     const out = await svc.importFolder(3, items, actor);
     expect(out.create?.inserted).toHaveLength(2);
@@ -133,8 +133,8 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
   it('总量超限：整批拒绝，零写入', async () => {
     const d = makeDs();
     const svc = new CustomizationsService(d as never, storage);
-    const items: BatchFolderItem[] = [{ path: 'backlog.csv', staged: stage('backlog.csv'), csvRows: [] }];
-    for (let i = 0; i < 500; i++) items.push({ path: `FF/M/20260703/f${i}.docx`, staged: stage(`f${i}.docx`) });
+    const items: BatchFolderItem[] = [{ path: 'NVR/backlog.csv', staged: stage('backlog.csv'), csvRows: [] }];
+    for (let i = 0; i < 500; i++) items.push({ path: `NVR/FF/M/20260703/f${i}.docx`, staged: stage(`f${i}.docx`) });
     await expect(svc.importFolder(3, items, actor)).rejects.toMatchObject({ message: expect.stringContaining('最多导入 500 个文件') });
     expect(d.docs).toHaveLength(0);
     expect(d.audits).toHaveLength(0);
@@ -143,7 +143,7 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
   it('缺根 backlog.csv：整批拒绝', async () => {
     const d = makeDs();
     const svc = new CustomizationsService(d as never, storage);
-    await expect(svc.importFolder(3, [{ path: 'FF/M/20260703/a.docx', staged: stage('a.docx') }], actor))
+    await expect(svc.importFolder(3, [{ path: 'NVR/FF/M/20260703/a.docx', staged: stage('a.docx') }], actor))
       .rejects.toMatchObject({ message: '未找到根目录 backlog.csv' });
     expect(d.docs).toHaveLength(0);
   });
@@ -151,9 +151,10 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
   it('路径穿越：../ 与绝对路径都整批拒绝', async () => {
     const d = makeDs();
     const svc = new CustomizationsService(d as never, storage);
-    for (const bad of ['../evil.docx', '/etc/passwd', 'C:\\win\\a.docx', 'a//b.docx']) {
+    // 相对形态的恶意路径带文件夹前缀发（真实形态）；绝对路径本来就不可能有前缀，原样发
+    for (const bad of ['NVR/../evil.docx', 'NVR/a//b.docx', '/etc/passwd', 'C:\\win\\a.docx']) {
       await expect(svc.importFolder(3, [
-        { path: 'backlog.csv', staged: stage('backlog.csv'), csvRows: [] },
+        { path: 'NVR/backlog.csv', staged: stage('backlog.csv'), csvRows: [] },
         { path: bad, staged: stage('x.docx') },
       ], actor)).rejects.toMatchObject({ message: expect.stringContaining('导入路径不合法') });
     }
@@ -165,16 +166,16 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
     const svc = new CustomizationsService(d as never, storage);
     const exePath = stage('bad.exe', 'exe');
     const out = await svc.importFolder(3, [
-      { path: 'backlog.csv', staged: stage('backlog.csv'), csvRows: [] },
-      { path: 'FF001/M1/20260703/ok.docx', staged: stage('ok.docx') },          // 命中
-      { path: 'FF999/M9/20260703/no.docx', staged: stage('no.docx') },          // 条目不存在
-      { path: 'FF001/onlytwo.docx', staged: stage('onlytwo.docx') },            // 层级不足
-      { path: 'FF001/M1/20260703/bad.exe', staged: exePath },                   // 类型不符（fileFilter 已拦，service 纵深再拒）
+      { path: 'NVR/backlog.csv', staged: stage('backlog.csv'), csvRows: [] },
+      { path: 'NVR/FF001/M1/20260703/ok.docx', staged: stage('ok.docx') },          // 命中
+      { path: 'NVR/FF999/M9/20260703/no.docx', staged: stage('no.docx') },          // 条目不存在
+      { path: 'NVR/FF001/onlytwo.docx', staged: stage('onlytwo.docx') },            // 层级不足
+      { path: 'NVR/FF001/M1/20260703/bad.exe', staged: exePath },                   // 类型不符（fileFilter 已拦，service 纵深再拒）
     ], actor);
     expect(out.files.succeeded).toHaveLength(1);
     expect(out.files.failed).toHaveLength(3);
     expect(out.files.failed.map((f) => f.path).sort()).toEqual([
-      'FF001/M1/20260703/bad.exe', 'FF001/onlytwo.docx', 'FF999/M9/20260703/no.docx',
+      'NVR/FF001/M1/20260703/bad.exe', 'NVR/FF001/onlytwo.docx', 'NVR/FF999/M9/20260703/no.docx',
     ]);
     expect(out.files.failed.find((f) => f.path.includes('no.docx'))?.reason).toContain('定制条目不存在');
     // 失败项一律零残留（staging 已回收）
@@ -189,8 +190,8 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
     });
     const svc = new CustomizationsService(d as never, storage);
     const out = await svc.importFolder(3, [
-      { path: 'backlog.csv', staged: stage('backlog.csv'), csvRows: [] },
-      { path: 'FF001/M1/20260703/需求.docx', staged: stage('需求.docx') },
+      { path: 'NVR/backlog.csv', staged: stage('backlog.csv'), csvRows: [] },
+      { path: 'NVR/FF001/M1/20260703/需求.docx', staged: stage('需求.docx') },
     ], actor);
     expect(out.files.succeeded).toHaveLength(0);
     expect(out.files.skipped).toHaveLength(1);
@@ -201,8 +202,8 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
     const d = makeDs();
     const svc = new CustomizationsService(d as never, storage);
     const build = (): BatchFolderItem[] => [
-      { path: 'backlog.csv', staged: stage('backlog.csv'), csvRows: [{ line: 2, customId: 'FF001', models: ['M1'], customDate: '2026-07-03' }] },
-      { path: 'FF001/M1/20260703/需求.docx', staged: stage('需求.docx') },
+      { path: 'NVR/backlog.csv', staged: stage('backlog.csv'), csvRows: [{ line: 2, customId: 'FF001', models: ['M1'], customDate: '2026-07-03' }] },
+      { path: 'NVR/FF001/M1/20260703/需求.docx', staged: stage('需求.docx') },
     ];
     const first = await svc.importFolder(3, build(), actor);
     expect(first.create?.inserted).toHaveLength(1);
@@ -219,8 +220,8 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
     const d = makeDs({ entries: [ent(42, 'FF001', ['M1'], '2026-07-03')] });
     const svc = new CustomizationsService(d as never, storage);
     const out = await svc.importFolder(3, [
-      { path: 'backlog.csv', staged: stage('backlog.csv'), csvRows: [{ line: 2, customId: 'FF001', models: ['M1'], customDate: '2026-07-03' }] },
-      { path: 'FF001/M1/20260703/新文件.pdf', staged: stage('新文件.pdf', 'pdf') },
+      { path: 'NVR/backlog.csv', staged: stage('backlog.csv'), csvRows: [{ line: 2, customId: 'FF001', models: ['M1'], customDate: '2026-07-03' }] },
+      { path: 'NVR/FF001/M1/20260703/新文件.pdf', staged: stage('新文件.pdf', 'pdf') },
     ], actor);
     expect(out.create?.skipped).toHaveLength(1);
     expect(out.files.succeeded).toHaveLength(1);
@@ -231,8 +232,8 @@ describe('importFolder（brief：总量闸 → 路径闸 → 建档 → 挂文�
     const d = makeDs();
     const svc = new CustomizationsService(d as never, storage);
     await svc.importFolder(3, [
-      { path: 'backlog.csv', staged: stage('backlog.csv'), csvRows: [] },
-      { path: 'FF/M/20260703/x.docx', staged: stage('x.docx') },
+      { path: 'NVR/backlog.csv', staged: stage('backlog.csv'), csvRows: [] },
+      { path: 'NVR/FF/M/20260703/x.docx', staged: stage('x.docx') },
     ], actor);
     expect(d.audits[0].detail).toMatchObject({ action: 'import-folder', fileFailedCount: 1 });
   });

@@ -575,8 +575,20 @@ export class CustomizationsService {
     }
 
     // ② 路径安全闸：相对路径视为不可信——绝对路径 / 含 .. 段 / 归一后越界，一律整批拒绝（写入前判定）
-    const normalized = items.map((it) => ({ ...it, segs: safeRelativeSegments(it.path) }));
-    const csvItem = normalized.find((it) => it.segs.length === 1 && it.segs[0].toLowerCase() === DOC_BATCH_CSV_NAME);
+    // 真实 HTTP 形态的相对路径总是「所选文件夹名/…」（浏览器 webkitRelativePath 且批量栈 preservePath:true，
+    // curl 模拟同形）——**首段是文件夹名，不是定制号**。2026-10-28 实际验证发现原实现直接把 segs[0] 当
+    // 定制号、CSV 判定要求恰 1 段，真实浏览器路径全军覆没（「未找到根目录 backlog.csv」）。
+    // 剥离规则（与前端 batch-import.ts 的 parseEntry 完全同口径）：
+    //   挂文件 → **一律剥首段**（「文件夹/号/型号/日期/文件…」≥5 段；裸 4 段无前缀形态无法与
+    //            「缺日期的带前缀路径」区分，按不满足层级拒绝——提示用户检查目录）；
+    //   CSV   → 最后一段是 backlog.csv 且总段数 ≤2（「文件夹/backlog.csv」与裸「backlog.csv」都认，无歧义）。
+    const normalized = items.map((it) => {
+      const segs = safeRelativeSegments(it.path);
+      return { ...it, segs, body: segs.slice(1) };
+    });
+    const csvItem = normalized.find(
+      (it) => it.segs.length <= 2 && it.segs[it.segs.length - 1].toLowerCase() === DOC_BATCH_CSV_NAME,
+    );
     if (!csvItem) throw new BadRequestException(`未找到根目录 ${DOC_BATCH_CSV_NAME}`);
 
     // ③ 建档：复用 CSV 导入（逐行独立事务、三元组已存在跳过、脏行只入 failed）
@@ -591,14 +603,15 @@ export class CustomizationsService {
     for (const it of normalized) {
       if (it === csvItem) continue;                       // CSV 本体不是文档
       files.total += 1;
-      const base = { path: it.path, filename: it.staged.originalname, entry: null as string | null };
-      // 三级目录不足 → 无法判定归属
-      if (it.segs.length < 4) {
+      // 报告回显的 filename 取纯文件名（preservePath 下 originalname 是全路径；入库展示名由 precheck 的 sanitize 再剥一次）
+      const base = { path: it.path, filename: it.body[it.body.length - 1] ?? it.staged.originalname, entry: null as string | null };
+      // 剥前缀后三级目录不足 → 无法判定归属（真实浏览器路径恒为「文件夹名/号/型号/日期/文件」5 段起）
+      if (it.body.length < 4) {
         files.failed.push({ ...base, reason: '目录层级不满足 定制号/型号/定制日期/文件名' });
         await this.storage.discard(it.staged.path).catch(() => {});
         continue;
       }
-      const [customId, model, dateSeg] = it.segs;
+      const [customId, model, dateSeg] = it.body;
       const date = normalizeBatchDate(dateSeg);
       const label = date ? entryLabel(customId, [model], date) : null;
       const cid = date ? tripleIndex.get(tripleKey(customId, [model], date)) : undefined;

@@ -4,7 +4,7 @@
  *  字段级校验、条目存在性、配额、类型与大小限制全部仍在服务端（`importFolder` 与 `docUploadLedger`）。
  *  这里的前端判定只用来在提交**前**把结构性问题标出来，绝不替代服务端规则。 */
 
-import { DOC_BATCH_CSV_NAME, type BatchImportOutcome } from '@kb/shared';
+import { DOC_BATCH_CSV_NAME, DOC_EXT_WHITELIST, type BatchImportOutcome } from '@kb/shared';
 
 /** 单批目标字节数。nginx 上限 120m（本次同步调整），留足 multipart 头与边界开销的余量。 */
 export const BATCH_MAX_BYTES = 40 * 1024 * 1024;
@@ -83,16 +83,33 @@ export interface BatchPlan {
   problemCount: number;
 }
 
+/** 后缀是否在平台白名单内（与后端 DOC_EXT_WHITELIST 同源）。 */
+export function isAllowedExt(name: string): boolean {
+  const i = name.lastIndexOf('.');
+  const ext = i >= 0 ? name.slice(i + 1).toLowerCase() : '';
+  return (DOC_EXT_WHITELIST as readonly string[]).includes(ext);
+}
+
 /**
  * 贪心装批：按累计字节 ≤ maxBatchBytes 装箱。
- * 两条硬约束：
+ * 三条硬约束：
  * 1. **backlog.csv 必须落在第 1 批**——后端要求同批内有它才能建档，且建档必须先于挂文件；
  *    否则第一批没有 CSV 会被整批拒绝。
  * 2. 单文件就超过 maxBatchBytes 的，**独占一批**（不拒绝；50MB 上限由后端 multer 判定并给中文错）。
+ * 3. **白名单外后缀不进任何批次**（2026-10-28 实测缺陷修正）：后端 multer 的 fileFilter 会因
+ *    一个 .exe 拒绝**整批**请求（abortWithError 中止整个 multipart），与「单项失败只跳该项」的
+ *    用户语义冲突。前端剔除并在清单标红，后端永远收不到白名单外文件。
  */
 export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES): BatchPlan {
   const csv = files.find(isBacklogCsv);
-  const rest = files.filter((f) => f !== csv);
+  // 白名单外的剔除出装批序列（rows 里仍列出并标 problem）
+  const rejected: File[] = [];
+  const passExt = (f: File): boolean => {
+    if (isBacklogCsv(f) || isAllowedExt(f.name)) return true;
+    rejected.push(f);
+    return false;
+  };
+  const rest = files.filter((f) => f !== csv && passExt(f));
   // CSV 固定排首位，确保它在第 1 批
   const ordered = csv ? [csv, ...rest] : rest;
 
@@ -150,6 +167,19 @@ export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES): Bat
       });
     }
   });
+  // 被剔除的白名单外文件：排在最后，批次序号 -1 表示「不提交」（清单标红、结果表直接失败）
+  for (const f of rejected) {
+    const path = relativePathOf(f);
+    rows.push({
+      file: f,
+      path,
+      filename: f.name,
+      size: f.size,
+      entryLabel: null,
+      problem: '不支持的文件类型，仅允许办公文档与常用归档格式',
+      batchIndex: -1,
+    });
+  }
 
   return {
     batches,
