@@ -18,8 +18,8 @@ describe('formatBytes', () => {
 });
 
 describe('DOC_ACCEPT', () => {
-  it('由白名单后缀拼装（13 个、点前缀、含 pdf/rar/7z）', () => {
-    expect(DOC_ACCEPT.split(',')).toHaveLength(13);
+  it('由白名单后缀拼装（30 个、点前缀、含 pdf/rar/7z/jpg/mp4/bin）', () => {
+    expect(DOC_ACCEPT.split(',')).toHaveLength(30);
     expect(DOC_ACCEPT.startsWith('.doc,.docx')).toBe(true);
     expect(DOC_ACCEPT).toContain('.pdf');
     expect(DOC_ACCEPT).toContain('.7z');
