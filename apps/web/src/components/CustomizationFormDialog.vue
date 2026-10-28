@@ -37,14 +37,6 @@
         <el-date-picker v-model="form.releaseDate" type="date" value-format="YYYY-MM-DD" placeholder="可空" style="width: 100%" clearable />
       </el-form-item>
 
-      <el-divider content-position="left">定制文档关联（可空后补；项目相对路径点按跳浏览页，如 doc/定制/FF.../需求.doc；http(s) 链接开新窗）</el-divider>
-      <div v-for="(link, i) in form.docLinks" :key="i" class="doc-row">
-        <el-input v-model="link.ref" placeholder="doc/定制/FF.../需求.doc 或 https://…" />
-        <el-input v-model="link.note" placeholder="备注（可选）" />
-        <el-button size="small" text type="danger" @click="form.docLinks.splice(i, 1)">删除</el-button>
-      </div>
-      <el-button size="small" text type="primary" @click="form.docLinks.push({ ref: '', note: '' })">+ 加一条文档关联</el-button>
-
       <!-- 平台上传件：编辑态=组件区（同录入页）；新建态=先选文件，条目创建拿到 id 后自动上传 -->
       <template v-if="entry">
         <el-divider content-position="left">平台上传件（文件名 / 大小 / 上传人 / 时间）</el-divider>
@@ -110,7 +102,6 @@ const form = reactive({
   releasePublishBy: '',
   releaseFirmware: '',
   releaseDate: '',
-  docLinks: [] as Array<{ ref: string; note: string }>,
 });
 
 /** 打开时按 entry 预填（新建则清空） */
@@ -130,13 +121,12 @@ watch(visible, (open) => {
       releasePublishBy: e.releasePublishBy ?? '',
       releaseFirmware: e.releaseFirmware ?? '',
       releaseDate: e.releaseDate ?? '',
-      docLinks: e.docLinks.map((d) => ({ ref: d.ref, note: d.note ?? '' })),
     });
   } else {
     Object.assign(form, {
       customId: '', models: [], customDate: '', summary: '', category: '', customer: '',
       status: 'in_progress', releaseConfirmBy: '', releasePublishBy: '', releaseFirmware: '',
-      releaseDate: '', docLinks: [],
+      releaseDate: '',
     });
     pendingFiles.value = [];
   }
@@ -162,7 +152,6 @@ async function save() {
       releasePublishBy: form.releasePublishBy || undefined,
       releaseFirmware: form.releaseFirmware || undefined,
       releaseDate: form.releaseDate || undefined,
-      docLinks: form.docLinks.filter((d) => d.ref.trim()).map((d) => ({ ref: d.ref.trim(), note: d.note.trim() || null })),
     };
     const view = props.entry
       ? await updateCustomization(props.projectId, props.entry.id, body)

@@ -23,7 +23,7 @@ describe('我的条目筛选', () => {
   const mk = (over: Partial<MyCustomizationView>): MyCustomizationView =>
     ({ id: 1, customId: 'C-1', models: ['V8'], customDate: '2026-01-01', summary: null, category: null,
        customer: '客户甲', status: 'in_progress', releaseConfirmBy: null, releasePublishBy: null,
-       releaseFirmware: null, releaseDate: null, docLinks: [], docFiles: 0, createdAt: '', updatedAt: '',
+       releaseFirmware: null, releaseDate: null, docFiles: 0, createdAt: '', updatedAt: '',
        revisions: [], projectId: 1, projectName: 'FGV100 视频监控', ...over });
   it('命中号/型号/客户名/摘要/项目名；空查询全回', () => {
     const items = [mk({}), mk({ customId: 'C-2', projectName: 'fg100 平台', customer: '客户乙' })];

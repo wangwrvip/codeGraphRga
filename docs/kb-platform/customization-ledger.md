@@ -15,7 +15,7 @@
 
 - **唯一键是三元组（定制号 + 型号集合 + 定制日期）**：同一个定制号允许多行（型号或日期不同即独立条目）。型号由服务端统一 trim / 去空 / 去重 / 排序后落库与比较。
 - 必填三项：定制号（≤64 字符，宽松校验，史前定制可填目录名）、型号（1–20 项）、定制日期（YYYY-MM-DD）。
-- 可空后补：摘要（≤2000）、类别（表单固定下拉：简易定制/小定制/大定制；CSV 列与史前数据不受限）、客户名、状态（进行中 in_progress / 已发布 released / 已关闭 closed，默认进行中）、发布记录四字段（研发确认人 / 测试发布人 / 固件版本 / 发布日期，人工维护，发布系统接入后以其为准）、定制文档关联（≤50 条 `{路径或URL, 备注}`；http(s) 渲染为可点外链，svn 路径仅记录展示）、代码关联（修订号列表，每条目 ≤100）。
+- 可空后补：摘要（≤2000）、类别（表单固定下拉：简易定制/小定制/大定制；CSV 列与史前数据不受限）、客户名、状态（进行中 in_progress / 已发布 released / 已关闭 closed，默认进行中）、发布记录四字段（研发确认人 / 测试发布人 / 固件版本 / 发布日期，人工维护，发布系统接入后以其为准）、代码关联（修订号列表，每条目 ≤100）。文档关联仅经**平台上传件**（见下节；2026-10-28 起仓库路径/外链 `doc_links` 形态移除）。
 
 ## 代码关联（修订）
 
@@ -31,27 +31,27 @@
 表头 12 列（顺序不敏感，缺「定制号」列整体报错）：
 
 ```
-定制号,型号,定制日期,类别,客户名,摘要,状态,研发确认人,测试发布人,固件版本,发布日期,关联版本,定制文档关联
+定制号,型号,定制日期,类别,客户名,摘要,状态,研发确认人,测试发布人,固件版本,发布日期,关联版本
 ```
 
 - **只新增跳过**：按归一后三元组匹配；库内已存在 → 整行跳过（**含关联版本列也不追认，绝不 UPDATE**）；文件内重复三元组 → 第一条为准。补关联走台账详情页单条添加。
-- 多值列（型号、关联版本、定制文档关联）：`;` 与 `；` 都接受；修订号可带 `r` 前缀。
-- 定制文档关联：项目相对路径（如 `doc/定制/FF0220200316NWH8-fg100-20261023/定制需求文档.doc`，须在项目工作副本内；词法校验拒 `..` 穿越/前导 `/`/反斜杠）或 http(s) 链接；点按跳浏览页查看文件。
+- 多值列（型号、关联版本）：`;` 与 `；` 都接受；修订号可带 `r` 前缀。
+- 「定制文档关联」列已随 doc_links 形态移除（2026-10-28）；历史导出的 13 列文件仍可导入——表头按名映射，该列自然忽略。
 - 日期：`YYYY-MM-DD`，容忍 `YYYY/M/D`；状态词：`进行中/已发布/已关闭`（也认 enum 值）。
 - 编码：UTF-8（含 BOM）优先，失败自动按 GBK 解码（中文 Excel 导出常见）；再失败提示另存 UTF-8。
 - 单次 ≤500 行；逐行结果报告：新建（展示键「号｜型号｜日期」）/ 跳过（已存在 / 文件内重复）/ 失败（行号 + 中文原因，行级独立事务不影响其他行）/ 警告（未同步修订未挂）。
 - 模板：台账页「CSV 导入」弹窗内下载（带 BOM，防 Windows Excel 中文乱码）；「关联版本」列建议设为文本格式。
 
-## 平台上传件（customization-doc-upload）
+## 平台上传件（customization-docs）
 
-详情卡「定制文档」**三形态并存**：既有 `doc_links` 照旧——仓库相对路径点按跳 `/browse` 查看文件、http(s) 渲染为外链开新窗；下方追加**平台上传件子区**——文件本体由平台托管在 uploads 目录（`KB_UPLOAD_ROOT`，部署口径见 deploy.md），点文件名即流式下载（中文文件名 RFC 5987 编码不乱码）。
+详情卡「定制文档」区**仅平台上传件一种形态**：文件本体由平台托管在 uploads 目录（`KB_UPLOAD_ROOT`，部署口径见 deploy.md），点文件名即流式下载（中文文件名 RFC 5987 编码不乱码）。**2026-10-28 起仓库路径 / 外链 `doc_links` 关联形态移除**（产品决策收缩为仅上传件），存量 doc_links 数据已由迁移 `1760000000019-DropCustomizationDocLinks` 随列清空（不可逆）。
 
 - **两权限面**：台账面——admin / 项目管理员（可管理）看到上传/删除入口，**所有可访问用户**（名单内）对上传件可见、可下载（不可管理时列表照常、入口不渲染）；录入员面——录入页条目 expand 与编辑弹窗用的是**同一个上传组件**（同款行为），后端闸在 `created_by`：**仅自己创建的条目**可上传/删除（他人条目 404 同形）。
 - **上传件明细字段**：文件名 / 大小 / 上传人 / 上传时间（接口另有 contentType；sha256 只存库不出 API 面）。
 - **限制**（api 与 web 同源常量，`@kb/shared`）：单文件 ≤50MB（空文件拒绝）、13 后缀白名单 `doc docx xls xlsx ppt pptx pdf txt md csv zip 7z rar`、**魔数抽查**（头部字节与扩展名不符 → 400「文件内容与扩展名不符」；文本类 txt/md/csv 以头 4KB 含 0x00 判伪装）、每条目 ≤20 个（事务内 count + FOR UPDATE 行锁，防并发绕过）；一次只能上传一个文件；任一步失败暂存即回收（零残留）。
 - **删除语义**：单删**即时**——事务删库行（审计 `doc-delete`）后 best-effort 删物理文件；物理删除失败（权限/磁盘）不报错、**留待孤儿清扫兜底回收**（deferred）。删除条目/项目则级联删全部库行，物理文件同样由清扫回收。
 - **下载 410**：文案「文件已不在服务器上（可能已被清理），请联系管理员核对」= **行在盘缺**（元数据在、文件丢）。镜像规则贯穿设计：**盘无行删**（清扫只删库中无行的文件）、**行无盘不动库**（410 显式暴露，绝不静默回空文件）。
-- **磁贴口径**：「无文档关联」= `doc_links` 与平台上传件**双空**才计入（任一有值即不算，磁贴计数 `docFiles` 独立于 `doc_links` 数量）。
+- **磁贴口径**：「无文档关联」= **无平台上传件**（`docFiles === 0`）即计入；表格「文档」列同口径显示上传件数。
 
 ## API 一览
 
@@ -82,7 +82,7 @@
 
 ## 数据表
 
-`customizations`（三元组唯一 `ux_customizations_entry`、status CHECK、models 非空数组 CHECK、doc_links jsonb）与 `customization_revisions`（`(customization_id, revision)` 唯一、冗余 project_id 便于 join/反查），迁移 `1760000000016-CustomizationLedger`。平台上传件另表 `customization_docs`（`storage_key` 唯一 = uploads 根下的相对路径；FK 条目 ON DELETE CASCADE、`uploaded_by` FK users ON DELETE SET NULL；**只存元数据，文件本体在 uploads 目录**），迁移 `1760000000018-CustomizationDocs`——其 down=DROP TABLE 只清元数据行，物理文件留存待孤儿清扫回收。注意：service 走原生 SQL，UPDATE 语句显式 `updated_at = now()`；DATE 列出口一律 `to_char(...,'YYYY-MM-DD')`。
+`customizations`（三元组唯一 `ux_customizations_entry`、status CHECK、models 非空数组 CHECK；`doc_links jsonb` 列由迁移 `1760000000019-DropCustomizationDocLinks` 删除——存量数据随列清空，down 仅还原列形状不还原数据）与 `customization_revisions`（`(customization_id, revision)` 唯一、冗余 project_id 便于 join/反查），建表迁移 `1760000000016-CustomizationLedger`。平台上传件另表 `customization_docs`（`storage_key` 唯一 = uploads 根下的相对路径；FK 条目 ON DELETE CASCADE、`uploaded_by` FK users ON DELETE SET NULL；**只存元数据，文件本体在 uploads 目录**），迁移 `1760000000018-CustomizationDocs`——其 down=DROP TABLE 只清元数据行，物理文件留存待孤儿清扫回收。注意：service 走原生 SQL，UPDATE 语句显式 `updated_at = now()`；DATE 列出口一律 `to_char(...,'YYYY-MM-DD')`。
 
 ## 录入员面（customization-entry）
 
@@ -90,7 +90,7 @@
 
 - **角色**：`customizer`（第三档，用户管理页建号）。该角色对平台一切项目侧/管理侧接口 403/404 同形，零项目白名单。
 - **型号配置页** `/customization-models`（「管理」组，admin-only）：为各项目登记设备型号（如 fgv100 ↔ f9164-v200v2 / f9164-v200 / NVR120），支持单个添加、删除、批量粘贴、清空；归一 trim/去空/去重/排序，上限 50 项，空数组=清空。
-- **录入页** `/customization-entry`（「协作」组，admin/customizer）：设备型号下拉（同名型号带项目名消歧）+ 定制号 + 日期必填，类别为固定下拉（简易定制/小定制/大定制，可空），其余属性与文档关联可空后补；下方「我的条目」仅显示并仅允许编辑**自己创建**的条目（他人/存量条目 404 同形）。无修订关联、无 CSV、无全局浏览。
+- **录入页** `/customization-entry`（「协作」组，admin/customizer）：设备型号下拉（同名型号带项目名消歧）+ 定制号 + 日期必填，类别为固定下拉（简易定制/小定制/大定制，可空），其余属性可空后补（文档仅经平台上传件）；下方「我的条目」仅显示并仅允许编辑**自己创建**的条目（他人/存量条目 404 同形）。无修订关联、无 CSV、无全局浏览。
 - **API**（顶层 `/customizations`，`@Roles('admin','customizer')`）：`GET models`（下拉数据，排除停用项目）/ `POST`（型号→项目解析：未登记 400、多命中须 projectId、命中停用 409；写 `created_by`）/ `GET mine` / `PUT :cid`（仅自己）/ `POST|GET entries/:cid/docs`、`GET entries/:cid/docs/:docId/download`、`DELETE entries/:cid/docs/:docId`（平台上传件，仅自己条目，与台账面同形、审计带 `via:'entry'`）。
 - **归属语义**：条目新增 `created_by`（迁移 0017）；NULL=项目侧维护。admin 用录入面同样只看自己创建的（全量视图走项目侧台账页）。审计 detail 带 `via:'entry'` 区分操作来源。
 - **台账表单下拉（2026-10-27 tweak）**：项目台账新建/编辑弹窗的类别为固定三值下拉；型号下拉列出**该项目已登记的设备型号**（型号配置页维护），保留手输兜底存量未登记值。

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CustomizationView } from '../api';
-import { STATUS_LABELS, diffUrl, filterLedger, firstLine, isHttpLink, ledgerStats } from './ledger-view-model';
+import { STATUS_LABELS, diffUrl, filterLedger, firstLine, ledgerStats } from './ledger-view-model';
 
 const mk = (over: Partial<CustomizationView> = {}): CustomizationView => ({
   id: 1,
@@ -15,7 +15,6 @@ const mk = (over: Partial<CustomizationView> = {}): CustomizationView => ({
   releasePublishBy: null,
   releaseFirmware: null,
   releaseDate: null,
-  docLinks: [],
   docFiles: 0,
   createdAt: '2026-10-23T00:00:00Z',
   updatedAt: '2026-10-23T00:00:00Z',
@@ -27,20 +26,19 @@ describe('ledgerStats', () => {
   it('四状态计数 + 无文档/无修订缺口', () => {
     const s = ledgerStats([
       mk(),
-      mk({ status: 'released', docLinks: [{ ref: 'https://a', note: null }] }),
+      mk({ status: 'released', docFiles: 2 }),
       mk({ status: 'closed', revisions: [{ id: 1, revision: 4050, commit: null }] }),
     ]);
     expect(s).toEqual({ total: 3, inProgress: 1, released: 1, closed: 1, noDocs: 2, noRevisions: 2 });
   });
 });
 
-describe('ledgerStats 双空口径（customization-docs）', () => {
-  it('doc_links 与平台上传件均为空才计入「无文档关联」', () => {
+describe('ledgerStats 无文档口径（customization-docs，doc_links 形态已移除）', () => {
+  it('仅无平台上传件才计入「无文档关联」', () => {
     const s = ledgerStats([
-      mk(),                                                                  // 双空 → 计入
-      mk({ docFiles: 1 }),                                                   // 仅上传件 → 不计入
-      mk({ docLinks: [{ ref: 'https://a', note: null }] }),                  // 仅外链 → 不计入
-      mk({ docFiles: 3, docLinks: [{ ref: 'doc/定制/x.doc', note: null }] }), // 双有 → 不计入
+      mk(),                        // 无上传件 → 计入
+      mk({ docFiles: 1 }),         // 有上传件 → 不计入
+      mk({ docFiles: 3 }),         // 多个上传件 → 不计入
     ]);
     expect(s.noDocs).toBe(1);
   });
@@ -64,15 +62,12 @@ describe('filterLedger', () => {
   });
 });
 
-describe('diffUrl / firstLine / isHttpLink / STATUS_LABELS', () => {
+describe('diffUrl / firstLine / STATUS_LABELS', () => {
   it('diffUrl 与项目详情页 openCommit 同口径', () => {
     expect(diffUrl('surveillance', 'fgv100', 4050)).toBe('/diff/surveillance/fgv100?rev=4050');
   });
-  it('多行消息只取首行；http(s) 才是外链', () => {
+  it('多行消息只取首行', () => {
     expect(firstLine('第一行\n第二行')).toBe('第一行');
-    expect(isHttpLink('https://a.b/c')).toBe(true);
-    expect(isHttpLink('http://a.b/c')).toBe(true);
-    expect(isHttpLink('/trunk/文档/定制文档/FF1/需求.xlsx')).toBe(false);
     expect(STATUS_LABELS.released).toBe('已发布');
   });
 });

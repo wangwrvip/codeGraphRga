@@ -97,7 +97,7 @@ function makeDs(opts: { entries?: FakeEntry[]; docs?: FakeDoc[]; disabled?: bool
       if (sql.includes('AND c.id=$2')) rows = rows.filter((e) => e.id === params[1]);
       return rows.map((e) => ({ id: e.id, custom_id: 'FF1', models: ['V200'], custom_date: '2026-01-01', summary: null, category: null,
         customer: null, status: 'in_progress', release_confirm_by: null, release_publish_by: null, release_firmware: null,
-        release_date: null, doc_links: [], created_at: new Date(), updated_at: new Date(), docs_count: docs.filter((d) => d.customization_id === e.id).length }));
+        release_date: null, created_at: new Date(), updated_at: new Date(), docs_count: docs.filter((d) => d.customization_id === e.id).length }));
     }
     if (sql.includes('SELECT id, disabled_at FROM projects')) return [{ id: params[0], disabled_at: opts.disabled ? new Date() : null }];
     if (sql.includes('SELECT id FROM projects')) return [{ id: params[0] }];

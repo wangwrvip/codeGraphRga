@@ -51,7 +51,7 @@
               </template>
             </el-table-column>
             <el-table-column label="文档" width="76">
-              <template #default="{ row }">{{ row.docLinks.length ? `${row.docLinks.length} 个` : '—' }}</template>
+              <template #default="{ row }">{{ row.docFiles ? `${row.docFiles} 个` : '—' }}</template>
             </el-table-column>
             <el-table-column label="代码关联" width="92">
               <template #default="{ row }">{{ row.revisions.length ? `${row.revisions.length} 个修订` : '—' }}</template>
@@ -81,17 +81,8 @@
             </div>
 
             <section class="d-line">
-              <h4>定制文档<span class="d-n">{{ selected.docLinks.length || '未关联' }}</span></h4>
-              <ul v-if="selected.docLinks.length" class="docs">
-                <li v-for="(d, i) in selected.docLinks" :key="i">
-                  <a v-if="isHttpLink(d.ref)" :href="d.ref" target="_blank" rel="noopener" class="mono">{{ d.ref }}</a>
-                  <!-- 项目相对路径：点按进浏览页看文件/目录（浏览页自有不存在态，承担未同步展示） -->
-                  <a v-else class="mono doc-path" :title="`浏览页查看 ${d.ref}`" @click="openDoc(d.ref)">{{ d.ref }}</a>
-                  <span v-if="d.note" class="d-note">{{ d.note }}</span>
-                </li>
-              </ul>
-              <p v-else class="d-hint">未关联文档；编辑条目可添加项目相对路径（如 doc/定制/…/需求.doc）或链接。</p>
-              <!-- 平台上传件子区（三形态并存：路径 ref / 外链 URL / 上传件；spec「上传件三形态并存」）。
+              <h4>定制文档<span class="d-n">{{ selected.docFiles || '未关联' }}</span></h4>
+              <!-- 平台上传件子区（唯一文档形态——doc_links 路径/外链关联已于 2026-10-28 移除）。
                    canManage 沿用本页既有口径（admin ∨ 项目可加载，ProjectDetailView 同款判定）——
                    不可管理时列表可见可下载、上传/删除入口不渲染。
                    :key 随选中条目重挂载：行间直切时 aside 不卸载，onMounted 拉取不会重发，须换实例才切列表。 -->
@@ -156,7 +147,7 @@ import CustomizationPickerDialog from '../components/CustomizationPickerDialog.v
 import PageHeader from '../components/PageHeader.vue';
 import ProjectNotFound from '../components/ProjectNotFound.vue';
 import { authState, ensureAuthState } from '../auth-state';
-import { STATUS_LABELS, diffUrl, filterLedger, firstLine, isHttpLink, ledgerStats, type StatusFilter } from './ledger-view-model';
+import { STATUS_LABELS, diffUrl, filterLedger, firstLine, ledgerStats, type StatusFilter } from './ledger-view-model';
 
 const route = useRoute();
 const router = useRouter();
@@ -250,12 +241,6 @@ function openRev(r: CustomizationRevisionView): void {
   void router.push(diffUrl(project.value.productSlug, project.value.slug, r.revision));
 }
 
-/** 项目相对路径的文档：跳浏览页（文件全文/目录平铺，浏览页自有 404 态） */
-function openDoc(ref: string): void {
-  if (!project.value) return;
-  void router.push(`/browse/${project.value.productSlug}/${project.value.slug}/${ref}`);
-}
-
 async function removeRev(revision: number): Promise<void> {
   if (!selected.value) return;
   try {
@@ -332,12 +317,7 @@ export default { name: 'CustomizationLedgerView' };
 .d-line { border-top: 1px solid var(--kb-border, #e5e7eb); margin-top: 14px; padding-top: 12px; }
 .d-line h4 { margin: 0 0 8px; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
 .d-n { font-size: 12px; color: var(--kb-text-tertiary, #909399); font-weight: 400; }
-.docs, .revs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.docs li { font-size: 12px; word-break: break-all; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.docs a { color: var(--kb-link, #0969da); }
-.docs a.doc-path { cursor: pointer; text-decoration: none; }
-.docs a.doc-path:hover { text-decoration: underline; }
-.d-note { color: var(--kb-text-tertiary, #909399); }
+.revs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .revs li { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; padding: 4px 6px; border-radius: 6px; }
 .revs li.sync { cursor: pointer; }
 .revs li.sync:hover { background: var(--kb-bg-app, #f6f7fb); }

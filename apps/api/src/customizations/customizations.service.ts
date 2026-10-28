@@ -8,12 +8,6 @@ import { DocStorageService, type SweepReport } from './doc-storage.service';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import type { SessionUser } from '../auth/sessions.guard';
 
-/** 文档关联条目：ref 是 http(s) 链接或 svn 路径（记录性展示，平台不读文档树内容） */
-export interface CustomizationDocLink {
-  ref: string;
-  note: string | null;
-}
-
 /** multipart 已落 staging 的上传体（HTTP 层由 multer file 构造；design §2 ②） */
 export interface StagedUpload { path: string; originalname: string; mimetype: string; size: number }
 
@@ -40,7 +34,7 @@ export interface CustomizationView {
   releasePublishBy: string | null;
   releaseFirmware: string | null;
   releaseDate: string | null;
-  docLinks: CustomizationDocLink[];
+  /** 平台上传件数（doc_links 形态已于 2026-10-28 移除，上传件是唯一文档形态） */
   docFiles: number;
   createdAt: string;
   updatedAt: string;
@@ -60,7 +54,6 @@ export interface ImportOutcome {
 /** 三元组三项的统一上限（DTO 形状闸同源） */
 const MAX_MODELS = 20;
 const MAX_REVISIONS_PER_ENTRY = 100;
-const MAX_DOC_LINKS = 50;
 
 /** 状态词映射：CSV 中文词与 enum 值都收；只在 service 一处，避免 web/api 两套字典漂移 */
 const STATUS_WORDS: Record<string, CustomizationStatus> = {
@@ -84,7 +77,6 @@ interface EntryPayload {
   releasePublishBy: string | null;
   releaseFirmware: string | null;
   releaseDate: string | null;
-  docLinks: CustomizationDocLink[];
 }
 
 export interface EntryDbRow {
@@ -100,7 +92,6 @@ export interface EntryDbRow {
   release_publish_by: string | null;
   release_firmware: string | null;
   release_date: string | null;
-  doc_links: CustomizationDocLink[];
   docs_count?: number;
   created_at: Date;
   updated_at: Date;
@@ -116,7 +107,7 @@ const SELECT_ENTRY = `SELECT c.id, c.custom_id, c.models, to_char(c.custom_date,
   c.summary, c.category, c.customer, c.status,
   c.release_confirm_by, c.release_publish_by, c.release_firmware,
   to_char(c.release_date,'YYYY-MM-DD') AS release_date,
-  c.doc_links, c.created_at, c.updated_at, coalesce(dc.n, 0) AS docs_count
+  c.created_at, c.updated_at, coalesce(dc.n, 0) AS docs_count
   FROM customizations c
   LEFT JOIN (SELECT customization_id, count(*)::int AS n FROM customization_docs GROUP BY 1) dc ON dc.customization_id = c.id`;
 
@@ -236,12 +227,12 @@ export class CustomizationsService {
         await mgr.query(
           `UPDATE customizations SET custom_id=$1, models=$2, custom_date=$3, summary=$4, category=$5,
            customer=$6, status=$7, release_confirm_by=$8, release_publish_by=$9, release_firmware=$10,
-           release_date=$11, doc_links=$12, updated_at=now() WHERE id=$13 AND project_id=$14`,
+           release_date=$11, updated_at=now() WHERE id=$12 AND project_id=$13`,
           [
             p.customId, p.models, p.customDate, p.summary, p.category, p.customer, p.status,
             p.releaseConfirmBy, p.releasePublishBy, p.releaseFirmware,
             p.releaseDate ? p.releaseDate : null,
-            JSON.stringify(p.docLinks), cid, projectId,
+            cid, projectId,
           ],
         );
         await writeAudit(mgr, projectId, 'customization', 'ok', {
@@ -697,11 +688,11 @@ export class CustomizationsService {
   ): Promise<unknown> {
     return mgr.query(
       `INSERT INTO customizations (project_id, custom_id, models, custom_date, summary, category, customer,
-       status, release_confirm_by, release_publish_by, release_firmware, release_date, doc_links, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+       status, release_confirm_by, release_publish_by, release_firmware, release_date, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
       [
         projectId, p.customId, p.models, p.customDate, p.summary, p.category, p.customer, p.status,
-        p.releaseConfirmBy, p.releasePublishBy, p.releaseFirmware, p.releaseDate, JSON.stringify(p.docLinks), createdBy,
+        p.releaseConfirmBy, p.releasePublishBy, p.releaseFirmware, p.releaseDate, createdBy,
       ],
     );
   }
@@ -760,7 +751,6 @@ export class CustomizationsService {
       releaseDate: r.releaseDate === undefined || r.releaseDate === null || r.releaseDate === ''
         ? null
         : normalizeDate(r.releaseDate, at, '发布日期'),
-      docLinks: normalizeDocLinks(r.docLinks, at),
     };
   }
 
@@ -768,14 +758,6 @@ export class CustomizationsService {
   private parseImportRow(raw: unknown, at: string): EntryPayload & { revisions: number[] } {
     if (typeof raw !== 'object' || raw === null) throw new BadRequestException(`${at}：必须是对象`);
     const r = raw as Record<string, unknown>;
-    // CSV 第 13 列「定制文档关联」：分号多值的路径/URL 字符串 → {ref, note:null}（词法校验共用）
-    const docRefsRaw = r.docLinks === undefined || r.docLinks === null ? [] : r.docLinks;
-    if (!Array.isArray(docRefsRaw)) throw new BadRequestException(`${at}：文档关联必须是数组`);
-    if (docRefsRaw.length > MAX_DOC_LINKS) throw new BadRequestException(`${at}：文档关联最多 ${MAX_DOC_LINKS} 条`);
-    const importDocLinks = docRefsRaw.map((ref) => ({
-      ref: normalizeDocRef(typeof ref === 'string' ? ref : '', at),
-      note: null,
-    }));
     const revisionsRaw = r.revisions === undefined || r.revisions === null ? [] : r.revisions;
     if (!Array.isArray(revisionsRaw)) throw new BadRequestException(`${at}：关联版本必须是数组`);
     const revisions: number[] = [];
@@ -803,7 +785,6 @@ export class CustomizationsService {
       releaseDate: r.releaseDate === undefined || r.releaseDate === null || r.releaseDate === ''
         ? null
         : normalizeDate(r.releaseDate, at, '发布日期'),
-      docLinks: importDocLinks,
       revisions: uniqRevs,
     };
   }
@@ -822,7 +803,6 @@ export class CustomizationsService {
       ['releasePublishBy', current.release_publish_by ?? '', p.releasePublishBy ?? ''],
       ['releaseFirmware', current.release_firmware ?? '', p.releaseFirmware ?? ''],
       ['releaseDate', current.release_date ?? '', p.releaseDate ?? ''],
-      ['docLinks', JSON.stringify(current.doc_links ?? []), JSON.stringify(p.docLinks)],
     ];
     return pairs.filter(([, from, to]) => from !== to).map(([field, from, to]) => ({ field, from, to }));
   }
@@ -889,44 +869,6 @@ function normalizeText(raw: unknown, at: string, label: string, max: number): st
   return v;
 }
 
-function normalizeDocLinks(raw: unknown, at: string): CustomizationDocLink[] {
-  if (raw === undefined || raw === null) return [];
-  if (!Array.isArray(raw)) throw new BadRequestException(`${at}：文档关联必须是数组`);
-  if (raw.length > MAX_DOC_LINKS) throw new BadRequestException(`${at}：文档关联最多 ${MAX_DOC_LINKS} 条`);
-  const out: CustomizationDocLink[] = [];
-  for (const item of raw) {
-    if (typeof item !== 'object' || item === null) throw new BadRequestException(`${at}：文档关联每条必须是对象`);
-    const r = item as Record<string, unknown>;
-    const ref = normalizeDocRef(typeof r.ref === 'string' ? r.ref : '', at);
-    const note = normalizeText(r.note, at, '文档关联备注', 200);
-    out.push({ ref, note });
-  }
-  return out;
-}
-
-/** 单个 ref 词法校验（表单与 CSV 导入共用）：
- *  - http(s) URL：外链形态，原样保留；
- *  - 其余一律视为**项目相对路径**（工作副本内，如 doc/定制/FF.../需求.doc）：
- *    拒绝前导 /（绝对 svn 路径/根锚定）、.. 段（穿越）、空段（//）、反斜杠——
- *    存在性不校验（目录树是同步快照，未同步会误拒；/browse 页自有不存在态）。 */
-function normalizeDocRef(raw: string, at: string): string {
-  const ref = raw.trim();
-  if (!ref) throw new BadRequestException(`${at}：文档关联的路径或链接不能为空`);
-  if (ref.length > 512) throw new BadRequestException(`${at}：文档关联的路径或链接长度不能超过 512 字符`);
-  if (/^https?:\/\//i.test(ref)) return ref;
-  if (ref.startsWith('/')) {
-    throw new BadRequestException(`${at}：文档关联请填项目相对路径（如 doc/定制/…/需求.doc），不要以 / 开头`);
-  }
-  if (ref.includes('\\')) {
-    throw new BadRequestException(`${at}：文档关联路径请使用 / 分隔`);
-  }
-  const segs = ref.split('/');
-  if (segs.some((seg) => seg === '' || seg === '.' || seg === '..')) {
-    throw new BadRequestException(`${at}：文档关联路径非法（不得含 .. 空段）`);
-  }
-  return ref;
-}
-
 /** 修订号解析：剥 r/R 前缀后的严格正整数；非法返回 null */
 function parseRevisionToken(tok: string): number | null {
   const v = tok.trim().replace(/^[rR]/, '');
@@ -981,7 +923,6 @@ export function groupCustomizationViews(entries: EntryDbRow[], revs: RevDbRow[])
       releasePublishBy: e.release_publish_by,
       releaseFirmware: e.release_firmware,
       releaseDate: e.release_date,
-      docLinks: e.doc_links ?? [],
       docFiles: e.docs_count ?? 0,
       createdAt: new Date(e.created_at).toISOString(),
       updatedAt: new Date(e.updated_at).toISOString(),

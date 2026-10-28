@@ -23,8 +23,8 @@ function makeSvc(
     }),
   } as unknown as DataSource;
   const ledger = {
-    createAs: vi.fn(async () => ({ id: 11, revisions: [], docLinks: [] })),
-    update: vi.fn(async () => ({ id: 11, revisions: [], docLinks: [] })),
+    createAs: vi.fn(async () => ({ id: 11, revisions: [] })),
+    update: vi.fn(async () => ({ id: 11, revisions: [] })),
   } as unknown as CustomizationsService;
   return { svc: new CustomizationEntryService(ds, ledger), ledger, calls };
 }

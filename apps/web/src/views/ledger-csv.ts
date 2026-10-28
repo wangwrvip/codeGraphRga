@@ -1,10 +1,11 @@
 /** 定制台账 CSV：解码（UTF-8 → GBK 回退）+ 解析（RFC 4180 子集）+ 表头映射 + 模板。
  *  字段级校验与归一**全部在服务端**（逐行结果报告）；本层只负责把文件变成原样字符串行。 */
 
-/** 表头 12 列定稿（模板即此行 + BOM） */
+/** 表头 12 列定稿（模板即此行 + BOM）。「定制文档关联」列已随 doc_links 形态移除（2026-10-28）：
+ *  历史导出的 13 列文件仍可导入——表头按名映射，多余列自然忽略 */
 export const CSV_HEADERS = [
   '定制号', '型号', '定制日期', '类别', '客户名', '摘要', '状态',
-  '研发确认人', '测试发布人', '固件版本', '发布日期', '关联版本', '定制文档关联',
+  '研发确认人', '测试发布人', '固件版本', '发布日期', '关联版本',
 ] as const;
 
 /** 模板：前置 BOM（Windows Excel 否则把中文表头读成乱码）；不放示例数据行（会被当真导入） */
@@ -25,7 +26,6 @@ export interface LedgerCsvRow {
   releaseFirmware: string;
   releaseDate: string;
   revisions: string[];
-  docLinks: string[];
 }
 
 function stripBom(text: string): string {
@@ -148,7 +148,6 @@ export function gridToRows(grid: string[][]): LedgerCsvRow[] {
       releaseFirmware: cell('固件版本'),
       releaseDate: cell('发布日期'),
       revisions: splitMulti(cell('关联版本')),
-      docLinks: splitMulti(cell('定制文档关联')),
     });
   }
   return out;

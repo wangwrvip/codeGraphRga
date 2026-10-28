@@ -35,11 +35,10 @@ describe('decodeCsvText（UTF-8 → GBK 回退）', () => {
 });
 
 describe('gridToRows（表头映射）', () => {
-  const header = CSV_HEADERS.join(',');
-  it('按表头名取列（列序不敏感）、行号=物理行号、多值列分号拆分（中英文都认）、文档关联列', () => {
+  it('按表头名取列（列序不敏感）、行号=物理行号、多值列分号拆分（中英文都认）', () => {
     const rows = gridToRows([
       CSV_HEADERS.slice(),
-      ['FF1', 'V8；V9', '2022-03-29', '小', '客户甲', '摘要', '进行中', '张三', '李四', 'v1.2', '2022-04-01', 'r4050;4051', 'doc/定制/FF1/需求.doc;https://a.b/c'],
+      ['FF1', 'V8；V9', '2022-03-29', '小', '客户甲', '摘要', '进行中', '张三', '李四', 'v1.2', '2022-04-01', 'r4050;4051'],
     ]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -50,8 +49,16 @@ describe('gridToRows（表头映射）', () => {
       status: '进行中',
       releaseConfirmBy: '张三',
       revisions: ['r4050', '4051'],
-      docLinks: ['doc/定制/FF1/需求.doc', 'https://a.b/c'],
     });
+  });
+  it('历史 13 列文件（含已移除的「定制文档关联」列）仍可导入：按名映射，多余列忽略', () => {
+    const rows = gridToRows([
+      [...CSV_HEADERS, '定制文档关联'],
+      ['FF1', 'V8', '2022-01-01', '', '', '', '', '', '', '', '', 'r1', 'doc/定制/x.doc;https://a.b/c'],
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ customId: 'FF1', revisions: ['r1'] });
+    expect('docLinks' in rows[0]).toBe(false);
   });
   it('表头乱序也按名映射', () => {
     const rows = gridToRows([
@@ -76,12 +83,12 @@ describe('gridToRows（表头映射）', () => {
 
   it('缺其他列按空串补齐（可选列后补）', () => {
     const rows = gridToRows([['定制号'], ['FF1']]);
-    expect(rows[0]).toMatchObject({ customId: 'FF1', models: [], summary: '', revisions: [], docLinks: [] });
+    expect(rows[0]).toMatchObject({ customId: 'FF1', models: [], summary: '', revisions: [] });
   });
 });
 
 describe('TEMPLATE_CSV / splitMulti', () => {
-  it('模板以 BOM 开头且恰为 13 列表头', () => {
+  it('模板以 BOM 开头且恰为 12 列表头', () => {
     expect(TEMPLATE_CSV.startsWith('﻿')).toBe(true);
     expect(parseCsv(TEMPLATE_CSV.slice(1))).toEqual([CSV_HEADERS.slice() as unknown as string[]]);
   });

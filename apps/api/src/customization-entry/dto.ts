@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
 
 /** 录入面 DTO：型号是**单个字符串**（录入员认知里没有"项目"，型号经登记解析到项目）；
  *  其余字段与 CreateCustomizationDto 同名同规则，字段级校验与归一全部在台账 service 收口（design 决策 4）。 */
@@ -17,7 +17,6 @@ export class CreateEntryCustomizationDto {
   @IsOptional() @IsString() @MaxLength(64) releasePublishBy?: string;
   @IsOptional() @IsString() @MaxLength(128) releaseFirmware?: string;
   @IsOptional() @IsString() releaseDate?: string | null;
-  @IsOptional() @IsArray() @ArrayMaxSize(50) docLinks?: unknown[];
 }
 
 export class UpdateEntryCustomizationDto extends CreateEntryCustomizationDto {}

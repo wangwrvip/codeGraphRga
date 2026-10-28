@@ -12,7 +12,7 @@ interface FakeEntry {
   id: number; project_id: number; custom_id: string; models: string[]; custom_date: string;
   summary: string | null; category: string | null; customer: string | null; status: string;
   release_confirm_by: string | null; release_publish_by: string | null; release_firmware: string | null;
-  release_date: string | null; doc_links: Array<{ ref: string; note: string | null }>;
+  release_date: string | null;
   created_at: Date; updated_at: Date;
   /** SELECT_ENTRY 投影列（真库由 LEFT JOIN coalesce 产出；fake 直接挂在行上供 list/loadViews 断言） */
   docs_count?: number;
@@ -103,7 +103,6 @@ function makeDs(opts: { commits?: number[]; disabled?: boolean; forceUnique?: bo
         release_publish_by: params[9] as string | null,
         release_firmware: params[10] as string | null,
         release_date: params[11] as string | null,
-        doc_links: JSON.parse(String(params[12])),
         created_at: new Date(),
         updated_at: new Date(),
       };
@@ -111,9 +110,10 @@ function makeDs(opts: { commits?: number[]; disabled?: boolean; forceUnique?: bo
       return [{ id: entry.id }];
     }
     if (sql.startsWith('UPDATE customizations')) {
-      const e = entries.find((x) => x.id === params[12] && x.project_id === params[13]);
+      // $12=id(params[11])、$13=project_id(params[12])——doc_links 列已移除（迁移 0019）
+      const e = entries.find((x) => x.id === params[11] && x.project_id === params[12]);
       if (e) {
-        // SQL 占位符 $1..$14 → params[0..13]（0 起）
+        // SQL 占位符 $1..$13 → params[0..12]（0 起）
         e.custom_id = params[0] as string;
         e.models = params[1] as string[];
         e.custom_date = params[2] as string;
@@ -125,7 +125,6 @@ function makeDs(opts: { commits?: number[]; disabled?: boolean; forceUnique?: bo
         e.release_publish_by = params[8] as string | null;
         e.release_firmware = params[9] as string | null;
         e.release_date = params[10] as string | null;
-        e.doc_links = JSON.parse(String(params[11]));
         e.updated_at = new Date();
       }
       return;
@@ -255,7 +254,7 @@ describe('CustomizationsService.createAs / via（customization-entry）', () => 
     const d = makeDs();
     await makeSvc(d).createAs(1, base, actor);
     const insert = d.queries.find((q) => q.sql.startsWith('INSERT INTO customizations'));
-    expect(insert?.params[13]).toBe(2);   // $14 = created_by（actor.id=2）
+    expect(insert?.params[12]).toBe(2);   // $13 = created_by（actor.id=2；doc_links 列已移除）
     expect(d.audits[0].detail).toMatchObject({ action: 'create', via: 'entry' });
   });
 
@@ -263,7 +262,7 @@ describe('CustomizationsService.createAs / via（customization-entry）', () => 
     const d = makeDs();
     await makeSvc(d).create(1, base, actor);
     const insert = d.queries.find((q) => q.sql.startsWith('INSERT INTO customizations'));
-    expect(insert?.params[13]).toBeNull();
+    expect(insert?.params[12]).toBeNull();
     expect(JSON.stringify(d.audits[0].detail)).not.toContain('"via"');
   });
 
@@ -485,39 +484,6 @@ describe('CustomizationsService.importRows', () => {
     const d = makeDs();
     await makeSvc(d).importRows(1, [row({ customDate: '2022/3/9' })], actor);
     expect(d.entries[0].custom_date).toBe('2022-03-09');
-  });
-
-  it('文档关联列：合法项目相对路径与 URL 落 docLinks；穿越/绝对路径/反斜杠行失败（范围扩展）', async () => {
-    const d = makeDs();
-    const r = await makeSvc(d).importRows(
-      1,
-      [
-        row({ customId: 'D1', docLinks: ['doc/定制/FF1-fg100-20261023/定制需求文档.doc', 'https://a.b/c'] }),
-        row({ customId: 'D2', docLinks: ['../etc/passwd'] }),
-        row({ customId: 'D3', docLinks: ['/trunk/文档/定制文档/x.doc'] }),
-        row({ customId: 'D4', docLinks: ['a\\b.doc'] }),
-      ],
-      actor,
-    );
-    expect(r.inserted).toHaveLength(1);
-    expect(d.entries[0].doc_links).toEqual([
-      { ref: 'doc/定制/FF1-fg100-20261023/定制需求文档.doc', note: null },
-      { ref: 'https://a.b/c', note: null },
-    ]);
-    expect(r.failed.map((f) => f.reason.join?.('') ?? f.reason)).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('项目相对路径'),
-        expect.stringContaining('不要以 / 开头'),
-        expect.stringContaining('/ 分隔'),
-      ]),
-    );
-  });
-
-  it('表单路径穿越拒绝（create 路径共用同一校验）', async () => {
-    const d = makeDs();
-    await expect(
-      makeSvc(d).create(1, { ...basePayload, docLinks: [{ ref: '../x', note: null }] }, actor),
-    ).rejects.toMatchObject({ message: expect.stringContaining('不得含 .. 空段') });
   });
 
   it('已停用项目 → 409（BadRequestException 族之外的写闸）', async () => {

@@ -29,8 +29,8 @@ export function ledgerStats(items: CustomizationView[]): LedgerStats {
     if (it.status === 'in_progress') stats.inProgress += 1;
     else if (it.status === 'released') stats.released += 1;
     else stats.closed += 1;
-    /** 磁贴「无文档关联」双空口径（spec：doc_links 与平台上传件**均为空**才计入） */
-    if (it.docLinks.length === 0 && it.docFiles === 0) stats.noDocs += 1;
+    /** 磁贴「无文档关联」口径（doc_links 形态已移除）：无平台上传件即计入 */
+    if (it.docFiles === 0) stats.noDocs += 1;
     if (it.revisions.length === 0) stats.noRevisions += 1;
   }
   return stats;
@@ -56,9 +56,4 @@ export function diffUrl(productSlug: string, projectSlug: string, rev: number): 
 export function firstLine(message: string): string {
   const idx = message.indexOf('\n');
   return (idx >= 0 ? message.slice(0, idx) : message).trim();
-}
-
-/** 文档关联是否渲染为可点外链：仅 http(s)（svn 路径是记录性 mono 文本，平台不读文档树） */
-export function isHttpLink(ref: string): boolean {
-  return /^https?:\/\//i.test(ref);
 }

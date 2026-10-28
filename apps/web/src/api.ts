@@ -495,7 +495,6 @@ export function updateProjectReviewConfig(
 // ---------------------------------------------------------------------------
 
 /** 与服务端 CustomizationsService 的视图同形；status 三值来自 @kb/shared（不手工镜像） */
-export interface CustomizationDocLink { ref: string; note: string | null }
 export interface CustomizationRevisionView {
   id: number;
   revision: number;
@@ -515,8 +514,7 @@ export interface CustomizationView {
   releasePublishBy: string | null;
   releaseFirmware: string | null;
   releaseDate: string | null;
-  docLinks: CustomizationDocLink[];
-  /** 平台上传件数（服务端 SELECT_ENTRY 的 docs_count；磁贴双空口径数据源） */
+  /** 平台上传件数（服务端 SELECT_ENTRY 的 docs_count；磁贴「无文档关联」判据——doc_links 形态已移除） */
   docFiles: number;
   createdAt: string;
   updatedAt: string;
@@ -536,7 +534,6 @@ export interface CustomizationPayload {
   releasePublishBy?: string | null;
   releaseFirmware?: string | null;
   releaseDate?: string | null;
-  docLinks?: CustomizationDocLink[];
 }
 
 /** CSV 导入行：字段为**原样字符串**（空串=未填），归一与校验收口在服务端（逐行结果报告） */
@@ -554,8 +551,6 @@ export interface CustomizationImportRow {
   releaseFirmware: string;
   releaseDate: string;
   revisions: string[];
-  /** CSV 第 13 列「定制文档关联」：分号多值的项目相对路径/URL（服务端词法校验） */
-  docLinks: string[];
 }
 
 export interface CustomizationImportOutcome {
@@ -618,7 +613,6 @@ export interface EntryCustomizationPayload {
   releasePublishBy?: string | null;
   releaseFirmware?: string | null;
   releaseDate?: string | null;
-  docLinks?: CustomizationDocLink[];
 }
 
 export function fetchEntryModels(): Promise<EntryModelOption[]> {

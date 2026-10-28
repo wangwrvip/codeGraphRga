@@ -22,8 +22,6 @@ export class CreateCustomizationDto {
   @IsOptional() @IsString({ message: '测试发布人必须是字符串' }) @MaxLength(64, { message: '测试发布人长度不能超过 64 字符' }) releasePublishBy?: string;
   @IsOptional() @IsString({ message: '固件版本必须是字符串' }) @MaxLength(128, { message: '固件版本长度不能超过 128 字符' }) releaseFirmware?: string;
   @IsOptional() @IsString({ message: '发布日期必须是字符串' }) releaseDate?: string | null;
-  /** 记录性展示：{ref,note}[]；逐条校验在 service（normalizeDocLinks） */
-  @IsOptional() @IsArray({ message: '文档关联必须是数组' }) @ArrayMaxSize(50, { message: '文档关联最多 50 条' }) docLinks?: unknown[];
 }
 
 export class UpdateCustomizationDto extends CreateCustomizationDto {}
