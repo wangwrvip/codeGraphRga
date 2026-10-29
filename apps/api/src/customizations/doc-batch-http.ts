@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { DOC_BATCH_MAX_FILES, DOC_MAX_FILE_BYTES } from '@kb/shared';
 import type { MulterFile } from 'multer';
 import { resolveUploadRoot } from './doc-storage.service';
-import { whitelistFileFilter } from './doc-upload-http';
+// ⚠️ 批量栈**不设 fileFilter**（与单文件栈的关键差异）：白名单可由包根 filetypes.txt 声明追加
+// （2026-10-29），而它本身是 multipart 的一部分——fileFilter 执行时可能还没到达，无法预知。
+// 白名单+魔数+大小全在 service 的 precheck 统一判定（拒绝后 staging 即回收），安全性不降。
 
 /**
  * 文件夹批量导入的 multer 栈（与单文件栈刻意分离）。
@@ -37,5 +39,4 @@ export const docBatchInterceptorOptions = {
   }),
   limits: { fileSize: DOC_MAX_FILE_BYTES, files: DOC_BATCH_MAX_FILES + 1 },
   preservePath: true,
-  fileFilter: whitelistFileFilter,
 };

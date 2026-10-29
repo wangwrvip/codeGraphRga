@@ -11,7 +11,7 @@ import type { SessionUser } from '../auth/sessions.guard';
 /** multipart 已落 staging 的上传体（HTTP 层由 multer file 构造；design §2 ②）。
  *  relPath（批量导入专用，2026-10-29）：日期目录下的相对子路径（`水文版本/说明.txt`）——
  *  存在时 precheck 用 sanitizeRelPath 保留目录结构进 filename（列表展示天然分组），下载名仍取 basename。 */
-export interface StagedUpload { path: string; originalname: string; mimetype: string; size: number; relPath?: string }
+export interface StagedUpload { path: string; originalname: string; mimetype: string; size: number; relPath?: string; extraExts?: string[] }
 
 /** 文件夹批量导入的一项：文件夹内相对路径 + 已落 staging 的上传体；根 backlog.csv 额外携带解析后的行 */
 export interface BatchFolderItem { path: string; staged: StagedUpload; csvRows?: unknown[] }
@@ -517,8 +517,10 @@ export class CustomizationsService {
       ? this.storage.sanitizeRelPath(staged.relPath)      // 批量导入：保留子目录相对路径
       : this.storage.sanitizeFilename(staged.originalname);
     const ext = this.storage.extOf(filename);
-    if (!ext || !resolveDocExtWhitelist(process.env.KB_DOC_EXT_WHITELIST).includes(ext)) {
-      throw new BadRequestException('不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式');
+    // 白名单 = 环境变量解析结果 ∪ 批量导入时包根 filetypes.txt 声明的追加后缀（extraExts）
+    const whitelist = [...resolveDocExtWhitelist(process.env.KB_DOC_EXT_WHITELIST), ...(staged.extraExts ?? [])];
+    if (!ext || !whitelist.includes(ext)) {
+      throw new BadRequestException('不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式（可在包根 filetypes.txt 声明追加后缀）');
     }
     if (staged.size === 0) throw new BadRequestException('不能上传空文件');
     if (staged.size > DOC_MAX_FILE_BYTES) throw new BadRequestException('单个文件不能超过 50MB');

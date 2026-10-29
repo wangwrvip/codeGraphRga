@@ -124,6 +124,9 @@ export function buildTemplateZip(headers: readonly string[]): Blob {
     '     默认支持：办公文档（doc/docx/xls/xlsx/ppt/pptx/pdf/txt/md/csv）、归档（zip/7z/rar）、图片（jpg/jpeg/png/bmp/gif）、',
     '     音视频（mp3/wav/m4a/flac/ogg/mp4/avi/mkv/mov/m4v/ts）与固件 bin；',
     '     管理员可用环境变量 KB_DOC_EXT_WHITELIST 自定义白名单（见部署文档）。',
+    '',
+    '扩展后缀：在包根放一个 filetypes.txt（与 backlog.csv 同层），内容为逗号或换行分隔的后缀',
+    '（如 crt,key,pem）——这些后缀**追加**到默认白名单，本次导入即可上传。',
   ].join('\r\n');
 
   return buildZip([

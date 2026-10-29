@@ -168,7 +168,7 @@ const resultRows = computed(() => {
       ?? { path: r.path, entry: r.entryLabel, kind: 'fail' as const, reason: r.problem ?? '未提交' });
 });
 
-function onFolderPicked(e: Event): void {
+async function onFolderPicked(e: Event): Promise<void> {
   const input = e.target as HTMLInputElement;
   const files = Array.from(input.files ?? []);
   input.value = '';                       // 允许重复选同一文件夹
@@ -185,7 +185,22 @@ function onFolderPicked(e: Event): void {
   }
 
   picked.value = files;
-  plan.value = planBatches(files, undefined, exts.value.length ? exts.value : undefined);
+  // 包根 filetypes.txt：逗号/换行分隔的追加后缀——与默认白名单合并后做预检（服务端同源逻辑）
+  let whitelist = exts.value.length ? [...exts.value] : undefined;
+  const ft = files.find((f) => {
+    const segs = relativePathOf(f).replaceAll('\\', '/').split('/').filter(Boolean);
+    return segs.length <= 2 && segs[segs.length - 1].toLowerCase() === 'filetypes.txt';
+  });
+  if (ft) {
+    const text = await ft.text();
+    const extra = text.split(/[\n,，]/).map((t) => t.trim().toLowerCase().replace(/^\./, '')).filter(Boolean);
+    if (extra.length > 0) {
+      const base = whitelist ?? [];
+      whitelist = [...new Set([...base, ...extra])];
+      ElMessage.info(`filetypes.txt 追加后缀：${extra.join(', ')}`);
+    }
+  }
+  plan.value = planBatches(files, undefined, whitelist);
   step.value = 'review';                  // 先核对清单，不直接上传
 }
 
