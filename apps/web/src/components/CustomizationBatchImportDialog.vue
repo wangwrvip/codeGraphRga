@@ -199,13 +199,18 @@ async function doSubmit(): Promise<void> {
 
   const outcomes: BatchImportOutcome[] = [];
   let bytesDone = 0;
-  const batchBytes = batches.map((b) => b.reduce((n, f) => n + f.size, 0));
+  // 每批的发送列表都包含 backlog.csv（2026-10-29 实测缺陷修正：后端对**每一批**都强制校验
+  // 「本批内须有 backlog.csv」，只给第 1 批带会让后续批次全部 400「未找到根目录 backlog.csv」。
+  // CSV 每批重传是幂等的——三元组已存在全部整行跳过；建档报告只取首批，见 mergeOutcomes）
+  const csv = picked.value.find(isBacklogCsv);
+  const sendLists = batches.map((b, i) => (i > 0 && csv ? [csv, ...b] : b));
+  const batchBytes = sendLists.map((b) => b.reduce((n, f) => n + f.size, 0));
   const filesPerBatch = batches.map((b) => b.length);
   let filesDone = 0;
 
   try {
-    for (let i = 0; i < batches.length; i++) {
-      const batch = batches[i];
+    for (let i = 0; i < sendLists.length; i++) {
+      const batch = sendLists[i];
       progress.value = { ...progress.value, batch: i + 1, phase: 'uploading', percent: bytesDone / totalBytes, filesDone };
 
       const result = await importCustomizationFolder(props.projectId, batch, (loaded, total) => {
