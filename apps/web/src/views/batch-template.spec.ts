@@ -42,6 +42,7 @@ describe('batch-template（文件夹导入模板 zip）', () => {
     const entries = await readZip(buildTemplateZip(CSV_HEADERS));
     expect(entries.map((e) => e.name).sort()).toEqual([
       'backlog.csv',
+      'filetypes.txt',
       '示例定制号/示例型号/20260703/说明.txt',
     ]);
   });

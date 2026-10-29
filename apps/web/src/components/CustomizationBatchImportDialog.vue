@@ -193,7 +193,7 @@ async function onFolderPicked(e: Event): Promise<void> {
   });
   if (ft) {
     const text = await ft.text();
-    const extra = text.split(/[\n,，]/).map((t) => t.trim().toLowerCase().replace(/^\./, '')).filter(Boolean);
+    const extra = text.split(/[\n,，]/).map((t) => t.trim()).filter((t) => t && !t.startsWith('#')).map((t) => t.toLowerCase().replace(/^\./, ''));
     if (extra.length > 0) {
       const base = whitelist ?? [];
       whitelist = [...new Set([...base, ...extra])];

@@ -153,7 +153,9 @@ export class CustomizationsController {
     if (ftFile) {
       const raw = (await readFile(ftFile.path, 'utf8')).replaceAll(',', '\n');
       for (const tok of raw.split('\n')) {
-        const e = tok.trim().toLowerCase().replace(/^\./, '');
+        const line = tok.trim();
+        if (line.startsWith('#')) continue;   // 注释行
+        const e = line.toLowerCase().replace(/^\./, '');
         if (e && !extraExts.includes(e)) extraExts.push(e);
       }
     }

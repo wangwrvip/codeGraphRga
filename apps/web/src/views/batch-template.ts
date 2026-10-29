@@ -131,6 +131,7 @@ export function buildTemplateZip(headers: readonly string[]): Blob {
 
   return buildZip([
     { path: 'backlog.csv', content: csv },
+    { path: 'filetypes.txt', content: '# 追加后缀白名单（本行是注释，# 开头的行忽略）。\n# 逗号或换行分隔；这些后缀会**追加**到默认白名单，仅本文件夹的导入生效。\n# 示例（去掉前面的 # 即生效）：\n# crt,key,pem\n' },
     { path: '示例定制号/示例型号/20260703/说明.txt', content: readme },
   ]);
 }
