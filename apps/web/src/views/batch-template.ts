@@ -113,15 +113,17 @@ export function buildTemplateZip(headers: readonly string[]): Blob {
     '  backlog.csv                       ← 与 CSV 导入相同的 12 列，先建档',
     '  定制号/型号/定制日期/任意文件       ← 递归挂到对应条目',
     '',
-    '日期两种写法都认：20260703 或 2026-07-03。',
-    '文件名任意，只取文件名本身作为展示名（目录只用于归属判定）。',
+    '日期两种写法都认：20260703 或 2026-07-03（目录名与 CSV 均可）。',
+    '日期目录下的子目录会保留在文件名里（如「水文版本/说明.doc」），页面上可见、可分组；',
+    '下载保存名只取文件末名（不含子目录）。',
     '',
     '⚠️ 本目录与文件仅为格式示意，上传前请替换成你的真实内容，或直接删除示例目录。',
     '⚠️ 若保留示例目录，会因定制号「示例定制号」在台账中不存在而报「条目未找到」失败。',
     '',
     '限制：单次最多 500 个文件（含 backlog.csv）；单个文件 ≤50MB；每条目最多 20 个上传件；',
-    '     类型仅限办公文档（doc/docx/xls/xlsx/ppt/pptx/pdf/txt/md/csv）、归档（zip/7z/rar）、图片（jpg/jpeg/png/bmp/gif）、',
-    '     音视频（mp3/wav/m4a/flac/ogg/mp4/avi/mkv/mov/m4v/ts）与固件 bin。',
+    '     默认支持：办公文档（doc/docx/xls/xlsx/ppt/pptx/pdf/txt/md/csv）、归档（zip/7z/rar）、图片（jpg/jpeg/png/bmp/gif）、',
+    '     音视频（mp3/wav/m4a/flac/ogg/mp4/avi/mkv/mov/m4v/ts）与固件 bin；',
+    '     管理员可用环境变量 KB_DOC_EXT_WHITELIST 自定义白名单（见部署文档）。',
   ].join('\r\n');
 
   return buildZip([
