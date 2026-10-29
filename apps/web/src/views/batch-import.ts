@@ -85,11 +85,12 @@ export interface BatchPlan {
   ignored: string[];
 }
 
-/** 后缀是否在平台白名单内（与后端 DOC_EXT_WHITELIST 同源）。 */
-export function isAllowedExt(name: string): boolean {
+/** 后缀是否在平台白名单内（与后端同源：默认编译期常量，KB_DOC_EXT_WHITELIST 配置后经
+ *  GET /customizations/doc-accept 下发、组件传入覆盖）。 */
+export function isAllowedExt(name: string, whitelist: readonly string[] = DOC_EXT_WHITELIST): boolean {
   const i = name.lastIndexOf('.');
   const ext = i >= 0 ? name.slice(i + 1).toLowerCase() : '';
-  return (DOC_EXT_WHITELIST as readonly string[]).includes(ext);
+  return whitelist.includes(ext);
 }
 
 /** Windows/macOS 目录元数据与 Office 锁文件——webkitdirectory 会把隐藏系统文件一起收进来，
@@ -111,7 +112,7 @@ export function isSystemJunk(name: string): boolean {
  *    一个 .exe 拒绝**整批**请求（abortWithError 中止整个 multipart），与「单项失败只跳该项」的
  *    用户语义冲突。前端剔除并在清单标红，后端永远收不到白名单外文件。
  */
-export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES): BatchPlan {
+export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES, whitelist: readonly string[] = DOC_EXT_WHITELIST): BatchPlan {
   // 系统垃圾（desktop.ini/Thumbs.db/~$锁文件）静默忽略——不进批次也不进清单
   const real = files.filter((f) => !isSystemJunk(f.name));
   const ignored = files.filter((f) => isSystemJunk(f.name)).map((f) => f.name);
@@ -119,7 +120,7 @@ export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES): Bat
   // 白名单外的剔除出装批序列（rows 里仍列出并标 problem）
   const rejected: File[] = [];
   const passExt = (f: File): boolean => {
-    if (isBacklogCsv(f) || isAllowedExt(f.name)) return true;
+    if (isBacklogCsv(f) || isAllowedExt(f.name, whitelist)) return true;
     rejected.push(f);
     return false;
   };

@@ -196,7 +196,8 @@ export class CustomizationsController {
     res.set({
       'Content-Type': d.contentType ?? 'application/octet-stream',
       'Content-Length': String(d.sizeBytes),
-      'Content-Disposition': contentDispositionValue(d.filename),
+      // 批量导入的 filename 可能含子目录（`水文版本/说明.txt`）——下载保存名取末段，浏览器对含 / 的名字兼容性差
+      'Content-Disposition': contentDispositionValue(d.filename.split('/').pop() ?? d.filename),
     });
     return new StreamableFile(d.stream);
   }

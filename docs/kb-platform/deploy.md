@@ -64,7 +64,7 @@
   `uploads/customizations/<project_id>/<customization_id>/<uuid>.<ext>`（最终键，即库表
   `customization_docs.storage_key`；路径段全部服务端生成）。
 - **两处上限，语义不同**：后端语义上限 = 单文件 **50MB**（超限 400「单个文件不能超过 50MB」）+
-  每条目 **20 个**（超限 400「每条定制最多上传 20 个文档」）+ 13 后缀白名单与魔数抽查（详见
+  每条目 **20 个**（超限 400「每条定制最多上传 20 个文档」）+ 30 后缀白名单（`KB_DOC_EXT_WHITELIST` 可配，见变量表）与魔数抽查（详见
   customization-ledger.md）；nginx 在 `location /api/` 设 `client_max_body_size 120m` 是**代理硬顶**——
   **>120MiB 的单个请求被 nginx 直接以 HTML 413 拦截**，到不了后端，错误页是 nginx 默认英文页
   （不是平台的 JSON 错误文案），属任何代理硬顶的固有边界。该指令只放 `/api/`，未放大到 server 级。
@@ -151,6 +151,7 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_MCP_DIFF_MAX_CHARS` | `20000` | **mcp** | `kb_svn_history` diff 输出截断阈值（字符，超限截断并附标注）——`ai-qa-and-mcp` 新增 |
 | `KB_SVN_AUTHOR_EMAIL_DOMAIN` | （无） | **api** | 评审终态「代码 Review 报告」邮件的规则推导域名：svn author 剥尾部数字 + `@本域名` 直发（收件人不依赖平台账号，命中账号也只发规则邮箱）。未设/空 = 功能关闭，维持平台账号映射通知；无 email 渠道/发送失败由 worker 落 admin 站内信兜底——`review-result-email-report` 新增 |
 | `KB_UPLOAD_ROOT` | `/data/uploads` | **api** | 平台上传件根目录（定制文档二进制：`.staging/` 暂存 + `customizations/` 最终键子树）。**容器内恒 `/data/uploads`**（compose 写死挂载 `../uploads:/data/uploads`，已入 appenv 锚），仅 api 读写（worker/mcp 不挂 uploads 卷，继承到也不读）；dev 未设时回退 `os.tmpdir()/kb-uploads-dev`，无配置也可跑。⚠ 数据落点由**卷挂载**决定，`.env` 里改本变量会与挂载脱节（同 `KB_PRODUCTS_ROOT` 陷阱，见 runbook §2），通常无需显式配置——customization-doc-upload 新增 |
+| `KB_DOC_EXT_WHITELIST` | 上传件后缀白名单（逗号分隔，如 `docx,xlsx,pdf,jpg,bin`）。**空 = 内置 30 后缀默认**（办公/归档/图片/音视频/bin，全表见 customization-ledger.md）。改后需重启 api 容器生效；web 经 `/customizations/doc-accept` 自动拉取 |
 
 变量语义、预算取值的实测依据、以及 `x-opencode-session` / `/v1` / 4× 放大等适配层约束，
 见 [`ai-engine-setup.md`](./ai-engine-setup.md) 第二、三节。

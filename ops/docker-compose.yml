@@ -100,6 +100,8 @@ services:
       # —— customization-doc-upload：平台上传件根目录。读取方仅 api（上传/下载/清扫）；
       #  worker/mcp 经 *appenv 锚点继承到也无害（各自不读、也不挂 uploads 卷）
       KB_UPLOAD_ROOT: ${KB_UPLOAD_ROOT:-/data/uploads}
+      # 上传后缀白名单（逗号分隔；空=内置 30 后缀默认，见 deploy.md 变量表）
+      KB_DOC_EXT_WHITELIST: ${KB_DOC_EXT_WHITELIST:-}
     ports:
       - "${KB_API_PORT:-3000}:3000"
     volumes:

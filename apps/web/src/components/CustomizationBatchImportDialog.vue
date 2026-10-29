@@ -126,7 +126,7 @@
 import { computed, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { DOC_BATCH_MAX_FILES, DOC_BATCH_CSV_NAME, CSV_HEADERS, type BatchImportOutcome } from '@kb/shared';
-import { importCustomizationFolder } from '../api';
+import { fetchDocAccept, importCustomizationFolder } from '../api';
 import { buildTemplateZip } from '../views/batch-template';
 import { humanBytes, isBacklogCsv, mergeOutcomes, planBatches, relativePathOf, type BatchPlan } from '../views/batch-import';
 
@@ -142,6 +142,8 @@ const picking = ref(false);
 const submitting = ref(false);
 const outcome = ref<BatchImportOutcome | null>(null);
 const dirInput = ref<HTMLInputElement | null>(null);
+/** 运行时后缀白名单（KB_DOC_EXT_WHITELIST 可配，服务端下发；未配置回退编译期默认） */
+const exts = ref<readonly string[]>([]);
 
 /** 上传进度：bytes 维度做整体百分比，另报当前批序号 */
 const progress = ref({ batch: 0, batches: 0, percent: 0, phase: 'uploading' as 'uploading' | 'processing', filesDone: null as number | null, filesTotal: 0 });
@@ -183,7 +185,7 @@ function onFolderPicked(e: Event): void {
   }
 
   picked.value = files;
-  plan.value = planBatches(files);
+  plan.value = planBatches(files, undefined, exts.value.length ? exts.value : undefined);
   step.value = 'review';                  // 先核对清单，不直接上传
 }
 
@@ -248,6 +250,9 @@ async function doSubmit(): Promise<void> {
     submitting.value = false;
   }
 }
+
+// 弹窗打开即拉一次（失败静默回退默认，上传时服务端仍是权威判定）
+void fetchDocAccept().then((r) => { exts.value = r.exts; }).catch(() => {});
 
 function downloadTemplate(): void {
   const url = URL.createObjectURL(buildTemplateZip(CSV_HEADERS));

@@ -53,6 +53,27 @@ export class DocStorageService {
    *  去控制字符 → 去尾部点与空格 → 空 → 400；字节长 >255 截断且保留扩展名。Unicode 原样保留。 */
   sanitizeFilename(raw: unknown): string {
     let name = basename(String(raw ?? '').replaceAll('\\', '/'));
+    return this.sanitizeNameCore(name);
+  }
+
+  /**
+   * 子路径版 sanitize（批量导入专用，2026-10-29）：保留「日期目录下的相对子路径」——
+   * `水文版本/说明.txt` 原样入库展示，目录结构成为文件名的一部分（列表可见、天然分组）。
+   * 每一段独立做与 sanitizeFilename 相同的清洗；段数 ≤8、总长 ≤400（filename 列 255 上限内留余量，
+   * 相对路径含分隔符后仍受 VARCHAR(255) 约束——超长整体拒绝而非截断，保目录信息完整）。
+   */
+  sanitizeRelPath(raw: unknown): string {
+    const unified = String(raw ?? '').replaceAll('\\', '/');
+    const segs = unified.split('/').filter((s) => s !== '');
+    if (segs.length === 0 || segs.length > 8) throw new BadRequestException('文件名无效');
+    const cleaned = segs.map((s) => this.sanitizeNameCore(s));
+    const out = cleaned.join('/');
+    if (Buffer.byteLength(out) > 255) throw new BadRequestException('文件路径过长（≤255 字节）');
+    return out;
+  }
+
+  /** 纯文件名清洗本体（剥路径分量 → 控制字符 → 尾部点空 → 空值拒绝 → stem 截断保扩展名） */
+  private sanitizeNameCore(name: string): string {
     name = name.replace(/[\x00-\x1f\x7f]/g, '');
     name = name.replace(/[. ]+$/, '');
     if (!name || name === '.' || name === '..' || name === '/') throw new BadRequestException('文件名无效');

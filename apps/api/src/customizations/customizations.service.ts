@@ -3,13 +3,15 @@ import type { Readable } from 'node:stream';
 import type { DataSource, EntityManager } from 'typeorm';
 import { writeAudit } from '@kb/kb-core';
 import type { CustomizationStatus } from '@kb/shared';
-import { DOC_BATCH_CSV_NAME, DOC_BATCH_MAX_FILES, DOC_EXT_WHITELIST, DOC_MAX_FILE_BYTES, DOCS_PER_ENTRY, type BatchImportOutcome, type CustomizationDocView } from '@kb/shared';
+import { DOC_BATCH_CSV_NAME, DOC_BATCH_MAX_FILES, DOC_MAX_FILE_BYTES, DOCS_PER_ENTRY, resolveDocExtWhitelist, type BatchImportOutcome, type CustomizationDocView } from '@kb/shared';
 import { DocStorageService, type SweepReport } from './doc-storage.service';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import type { SessionUser } from '../auth/sessions.guard';
 
-/** multipart 已落 staging 的上传体（HTTP 层由 multer file 构造；design §2 ②） */
-export interface StagedUpload { path: string; originalname: string; mimetype: string; size: number }
+/** multipart 已落 staging 的上传体（HTTP 层由 multer file 构造；design §2 ②）。
+ *  relPath（批量导入专用，2026-10-29）：日期目录下的相对子路径（`水文版本/说明.txt`）——
+ *  存在时 precheck 用 sanitizeRelPath 保留目录结构进 filename（列表展示天然分组），下载名仍取 basename。 */
+export interface StagedUpload { path: string; originalname: string; mimetype: string; size: number; relPath?: string }
 
 /** 文件夹批量导入的一项：文件夹内相对路径 + 已落 staging 的上传体；根 backlog.csv 额外携带解析后的行 */
 export interface BatchFolderItem { path: string; staged: StagedUpload; csvRows?: unknown[] }
@@ -511,9 +513,11 @@ export class CustomizationsService {
   /** 上传前置归一：文件名 sanitize + 后缀白名单 + 空文件/大小复核（fileFilter 已拦过一遍，service 独立可测故再查）
    *  + mimetype 截断（终审 N4：content_type 列 VARCHAR(128)，multipart 头客户端可控且不限长，直插超长撞 22001 → 500）。 */
   private precheckUpload(staged: StagedUpload): { filename: string; ext: string; contentType: string | null } {
-    const filename = this.storage.sanitizeFilename(staged.originalname);
+    const filename = staged.relPath !== undefined
+      ? this.storage.sanitizeRelPath(staged.relPath)      // 批量导入：保留子目录相对路径
+      : this.storage.sanitizeFilename(staged.originalname);
     const ext = this.storage.extOf(filename);
-    if (!ext || !(DOC_EXT_WHITELIST as readonly string[]).includes(ext)) {
+    if (!ext || !resolveDocExtWhitelist(process.env.KB_DOC_EXT_WHITELIST).includes(ext)) {
       throw new BadRequestException('不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式');
     }
     if (staged.size === 0) throw new BadRequestException('不能上传空文件');
@@ -621,14 +625,15 @@ export class CustomizationsService {
         continue;
       }
       const withEntry = { ...base, entry: label };
-      // 重名跳过须在上传**之前**判定：否则会先插库再判重，语义与「不覆盖」相悖（且白白写一行）
-      if (await this.docNameExists(cid, it.staged.originalname)) {
+      const relStaged: StagedUpload = { ...it.staged, relPath: it.body.slice(3).join('/') };
+      // 重名跳过须在上传**之前**判定（按归一后的完整相对路径比对：同目录同名跳过、不同子目录同名共存）
+      if (await this.docNameExists(cid, relStaged)) {
         files.skipped.push({ ...withEntry, reason: '同名文件已存在' });
         await this.storage.discard(it.staged.path).catch(() => {});
         continue;
       }
       try {
-        await this.docUploadLedger(projectId, cid, it.staged, actor);
+        await this.docUploadLedger(projectId, cid, relStaged, actor);
         files.succeeded.push(withEntry);
       } catch (e) {
         // 单文件失败不阻塞其余（brief 决定）：docUploadLedger 内部已回收 staging
@@ -663,10 +668,12 @@ export class CustomizationsService {
     return new Map(rows.map((r) => [tripleKey(r.custom_id, r.models ?? [], r.custom_date), r.id]));
   }
 
-  /** 同条目下是否已有同名展示文件（重名跳过判定；取 sanitize 后的 filename 比对） */
-  private async docNameExists(cid: number, originalname: string): Promise<boolean> {
+  /** 同条目下是否已有同名展示文件（重名跳过判定；取 sanitize 后的 filename 全值比对，含子目录路径） */
+  private async docNameExists(cid: number, staged: StagedUpload): Promise<boolean> {
     let filename: string;
-    try { filename = this.storage.sanitizeFilename(originalname); } catch { return false; }
+    try {
+      filename = staged.relPath !== undefined ? this.storage.sanitizeRelPath(staged.relPath) : this.storage.sanitizeFilename(staged.originalname);
+    } catch { return false; }
     const rows = (await this.ds.query(
       'SELECT 1 FROM customization_docs WHERE customization_id = $1 AND filename = $2 LIMIT 1',
       [cid, filename],

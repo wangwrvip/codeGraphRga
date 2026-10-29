@@ -582,6 +582,12 @@ export function importCustomizations(projectId: number, rows: CustomizationImpor
   return api.post<CustomizationImportOutcome>(`/admin/projects/${projectId}/customizations/import`, { rows }).then((r) => r.data);
 }
 
+/** GET /customizations/doc-accept：运行时上传后缀白名单（KB_DOC_EXT_WHITELIST 可配）。
+ *  未配置时服务端回内置默认——与 api 校验同源，前端 accept/预检用它，替代编译期常量。 */
+export function fetchDocAccept(): Promise<{ exts: string[]; accept: string }> {
+  return api.get<{ exts: string[]; accept: string }>('/customizations/doc-accept').then((r) => r.data);
+}
+
 /**
  * 文件夹批量导入：把用户所选文件夹内的全部文件（含相对路径）一次性提交。
  * `webkitRelativePath` 是浏览器为文件夹选择器填的「文件夹名/子目录/文件」路径——后端靠它

@@ -3,7 +3,7 @@ import { diskStorage } from 'multer';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { DOC_EXT_WHITELIST, DOC_MAX_FILE_BYTES } from '@kb/shared';
+import { DOC_MAX_FILE_BYTES, resolveDocExtWhitelist } from '@kb/shared';
 import type { MulterFile } from 'multer';
 import { resolveUploadRoot } from './doc-storage.service';
 import type { StagedUpload } from './customizations.service';
@@ -20,7 +20,8 @@ export function whitelistFileFilter(
 ): void {
   const i = (file.originalname ?? '').lastIndexOf('.');
   const ext = i >= 0 ? file.originalname!.slice(i + 1).toLowerCase() : '';
-  if ((DOC_EXT_WHITELIST as readonly string[]).includes(ext)) cb(null, true);
+  // 每请求实时读 env：KB_DOC_EXT_WHITELIST 改后重启容器即生效（compose 显式白名单，见 deploy.md）
+  if (resolveDocExtWhitelist(process.env.KB_DOC_EXT_WHITELIST).includes(ext)) cb(null, true);
   else cb(new BadRequestException('不支持的文件类型，仅允许办公文档、图片、音视频与常用归档格式'), false);
 }
 

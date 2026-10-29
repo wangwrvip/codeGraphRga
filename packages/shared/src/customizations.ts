@@ -44,6 +44,15 @@ export const DOC_MAGIC_BYTES: Readonly<Record<string, readonly (readonly number[
 };
 export const DOC_TEXT_EXTS = ['txt', 'md', 'csv'] as const;
 
+/** 运行时后缀白名单（2026-10-29 可配置化）：环境变量 KB_DOC_EXT_WHITELIST 逗号分隔（如
+ *  `docx,xlsx,pdf,jpg`），未设置/全无效时回退内置 DOC_EXT_WHITELIST。api 侧 fileFilter 与
+ *  precheck 每请求解析（照 resolveUploadRoot 惰性先例），web 经 GET /customizations/doc-accept 拉取。 */
+export function resolveDocExtWhitelist(env?: string): readonly string[] {
+  if (!env || !env.trim()) return DOC_EXT_WHITELIST;
+  const exts = env.split(/[,，]/).map((e) => e.trim().toLowerCase().replace(/^\./, '')).filter(Boolean);
+  return exts.length > 0 ? [...new Set(exts)] : DOC_EXT_WHITELIST;
+}
+
 /** 上次件视图（两面同形；sha256 不出 API 面——design §5） */
 export interface CustomizationDocView {
   id: number;

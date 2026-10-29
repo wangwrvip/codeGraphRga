@@ -3,7 +3,7 @@
     <div class="cds-head">
       <span class="cds-title">平台上传件<span v-if="docs.length" class="cds-n">{{ docs.length }} 个</span></span>
       <span v-if="manageable">
-        <input ref="fileInputRef" type="file" :accept="DOC_ACCEPT" hidden @change="onFile" />
+        <input ref="fileInputRef" type="file" :accept="accept" hidden @change="onFile" />
         <el-button size="small" type="primary" plain :loading="uploading" @click="fileInputRef?.click()">上传文件</el-button>
       </span>
     </div>
@@ -30,6 +30,7 @@ import {
   type CustomizationDocView, type DocFace,
 } from '../api';
 import { DOC_ACCEPT, formatBytes, saveBlob } from '../views/doc-file';
+import { fetchDocAccept } from '../api';
 
 const props = defineProps<{ face: DocFace; manageable?: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -126,6 +127,9 @@ async function blobErrMsg(e: unknown): Promise<string> {
 }
 
 onMounted(() => void load());
+// 动态白名单（KB_DOC_EXT_WHITELIST 可配）：服务端下发，未配置回退编译期默认——与 api 校验同源
+const accept = ref(DOC_ACCEPT);
+onMounted(() => { void fetchDocAccept().then((r) => { accept.value = r.accept; }).catch(() => {}); });
 // face 身份变化即重拉（组件实例被复用时的兜底，见 faceKey 注释）
 watch(faceKey, () => void load());
 </script>

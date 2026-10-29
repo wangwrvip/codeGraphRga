@@ -22,7 +22,8 @@ export function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  // 批量导入的 filename 含子目录时取末段：download 属性里的 / 会被浏览器替换/拍平，保存名保持干净
+  a.download = filename.split('/').pop() ?? filename;
   a.click();
   URL.revokeObjectURL(url);
 }
