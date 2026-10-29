@@ -992,14 +992,17 @@ export function normalizeModels(raw: unknown, at: string, maxItems: number = MAX
   return uniq;
 }
 
-/** 日期归一：YYYY-MM-DD 与 YYYY/M/D（Excel 直接输日期的常见产物）都收，其余拒绝 */
+/** 日期归一：YYYY-MM-DD、YYYY/M/D（Excel 直接输日期的常见产物）与 YYYYMMDD（8 位紧凑，
+ *  2026-10-28 扩：文件夹批量导入的目录名即此格式，用户顺手抄进 CSV 属常态）都收，其余拒绝 */
 function normalizeDate(raw: unknown, at: string, label: string): string {
   if (typeof raw !== 'string') throw new BadRequestException(`${at}：${label}必须是字符串`);
-  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(raw.trim());
-  if (!m) throw new BadRequestException(`${at}：${label}格式应为 YYYY-MM-DD`);
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
+  const s = raw.trim();
+  let y: number, mo: number, d: number;
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s);
+  const m8 = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if (m) { y = Number(m[1]); mo = Number(m[2]); d = Number(m[3]); }
+  else if (m8) { y = Number(m8[1]); mo = Number(m8[2]); d = Number(m8[3]); }
+  else throw new BadRequestException(`${at}：${label}格式应为 YYYY-MM-DD`);
   const dt = new Date(Date.UTC(y, mo - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
     throw new BadRequestException(`${at}：${label}不是有效日期`);

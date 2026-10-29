@@ -486,6 +486,21 @@ describe('CustomizationsService.importRows', () => {
     expect(d.entries[0].custom_date).toBe('2022-03-09');
   });
 
+  it('日期容忍 YYYYMMDD 8 位紧凑格式并归一（2026-10-28 扩：批量导入目录名同格式，用户顺手抄进 CSV）', async () => {
+    const d = makeDs();
+    await makeSvc(d).importRows(1, [row({ customDate: '20201202' })], actor);
+    expect(d.entries[0].custom_date).toBe('2020-12-02');
+  });
+
+  it('YYYYMMDD 拒绝不存在日期（20201232）', async () => {
+    const d = makeDs();
+    // BadRequest 不上抛——逐行独立事务把它转成该行 failed（设计语义），查结果而非 rejects
+    const out = await makeSvc(d).importRows(1, [row({ customDate: '20201232' })], actor);
+    expect(out.failed).toHaveLength(1);
+    expect(out.failed[0].reason).toContain('不是有效日期');
+    expect(d.entries).toHaveLength(0);
+  });
+
   it('已停用项目 → 409（BadRequestException 族之外的写闸）', async () => {
     const d = makeDs({ disabled: true });
     await expect(makeSvc(d).importRows(1, [row()], actor)).rejects.toMatchObject({ message: expect.stringContaining('项目已停用') });
