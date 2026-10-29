@@ -91,7 +91,8 @@ export class DocStorageService {
     });
     const magic = DOC_MAGIC_BYTES[ext];
     if (magic) {
-      const ok = head.length >= magic.length && magic.every((b, i) => head[i] === b);
+      // 候选列表任一命中即过（doc/xls/ppt 的 OLE2 与 zip 双容器等场景；随机字节仍全不中）
+      const ok = magic.some((m) => head.length >= m.length && m.every((b, i) => head[i] === b));
       if (!ok) throw new BadRequestException('文件内容与扩展名不符');
     } else if ((DOC_TEXT_EXTS as readonly string[]).includes(ext)) {
       if (head.includes(0)) throw new BadRequestException('文件内容与扩展名不符');
