@@ -608,6 +608,8 @@ export class CustomizationsService {
 
     for (const it of normalized) {
       if (it === csvItem) continue;                       // CSV 本体不是文档
+      // 包根配置文件（filetypes.txt 追加白名单声明）同样不是文档——不挂载不计入文件数
+      if (it.segs.length <= 2 && it.segs[it.segs.length - 1].toLowerCase() === 'filetypes.txt') continue;
       files.total += 1;
       // 报告回显的 filename 取纯文件名（preservePath 下 originalname 是全路径；入库展示名由 precheck 的 sanitize 再剥一次）
       const base = { path: it.path, filename: it.body[it.body.length - 1] ?? it.staged.originalname, entry: null as string | null };

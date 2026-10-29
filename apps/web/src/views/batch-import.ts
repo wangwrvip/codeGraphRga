@@ -26,6 +26,13 @@ export function isBacklogCsv(f: File): boolean {
   return segs.length <= 2 && segs.length > 0 && segs[segs.length - 1].toLowerCase() === DOC_BATCH_CSV_NAME;
 }
 
+/** 包根配置文件（backlog.csv 建档 + filetypes.txt 追加白名单）——都不是文档，不进挂载列表 */
+export function isRootConfig(f: File): boolean {
+  if (isBacklogCsv(f)) return true;
+  const segs = pathSegments(relativePathOf(f));
+  return segs.length <= 2 && segs.length > 0 && segs[segs.length - 1].toLowerCase() === 'filetypes.txt';
+}
+
 export type EntryParse =
   | { ok: true; label: string; customId: string; model: string; date: string }
   | { ok: false; reason: string };
@@ -124,7 +131,7 @@ export function planBatches(files: File[], maxBatchBytes = BATCH_MAX_BYTES, whit
     rejected.push(f);
     return false;
   };
-  const rest = real.filter((f) => f !== csv && passExt(f));
+  const rest = real.filter((f) => f !== csv && !isRootConfig(f) && passExt(f));
   // CSV 固定排首位，确保它在第 1 批
   const ordered = csv ? [csv, ...rest] : rest;
 
