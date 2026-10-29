@@ -226,7 +226,20 @@ async function doSubmit(): Promise<void> {
   // 「本批内须有 backlog.csv」，只给第 1 批带会让后续批次全部 400「未找到根目录 backlog.csv」。
   // CSV 每批重传是幂等的——三元组已存在全部整行跳过；建档报告只取首批，见 mergeOutcomes）
   const csv = picked.value.find(isBacklogCsv);
-  const sendLists = batches.map((b, i) => (i > 0 && csv ? [csv, ...b] : b));
+  // filetypes.txt 也要随批发送（服务端从提交内容里解析追加后缀——前端 planBatches 把它过滤出
+  // 挂载批次是正确行为【不是文档】，但服务端 controller 靠 multipart 里收到它才能解析 extraExts。
+  // 与 backlog.csv 同款：每批都带，幂等无害）
+  const ftFile = picked.value.find((f) => {
+    const segs = relativePathOf(f).replaceAll('\\', '/').split('/').filter(Boolean);
+    return segs.length <= 2 && segs[segs.length - 1].toLowerCase() === 'filetypes.txt';
+  });
+  const withMeta = (list: File[]): File[] => {
+    let out = list;
+    if (csv && !out.includes(csv)) out = [csv, ...out];
+    if (ftFile && !out.includes(ftFile)) out = [ftFile, ...out];
+    return out;
+  };
+  const sendLists = batches.map((b, i) => (i > 0 ? withMeta(b) : withMeta(b)));
   const batchBytes = sendLists.map((b) => b.reduce((n, f) => n + f.size, 0));
   const filesPerBatch = batches.map((b) => b.length);
   let filesDone = 0;
