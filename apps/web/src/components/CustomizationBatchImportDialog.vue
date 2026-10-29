@@ -192,8 +192,14 @@ async function onFolderPicked(e: Event): Promise<void> {
     return segs.length <= 2 && segs[segs.length - 1].toLowerCase() === 'filetypes.txt';
   });
   if (ft) {
-    const text = await ft.text();
-    const extra = text.split(/[\n,，]/).map((t) => t.trim()).filter((t) => t && !t.startsWith('#')).map((t) => t.toLowerCase().replace(/^\./, ''));
+    // UTF-16 兼容（Windows 记事本/PowerShell 默认可能是 UTF-16）：检测 BOM 用对应解码
+    const buf = await ft.arrayBuffer();
+    const u8 = new Uint8Array(buf);
+    let text: string;
+    if (u8[0] === 0xff && u8[1] === 0xfe) text = new TextDecoder('utf-16le').decode(buf.slice(2));
+    else if (u8[0] === 0xfe && u8[1] === 0xff) text = new TextDecoder('utf-16be').decode(buf.slice(2));
+    else text = new TextDecoder('utf-8').decode(buf);
+    const extra = text.replaceAll('\x00', '').split(/[\n,，]/).map((t) => t.trim()).filter((t) => t && !t.startsWith('#')).map((t) => t.toLowerCase().replace(/^\./, ''));
     if (extra.length > 0) {
       const base = whitelist ?? [];
       whitelist = [...new Set([...base, ...extra])];

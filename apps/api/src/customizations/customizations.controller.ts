@@ -151,7 +151,18 @@ export class CustomizationsController {
       return segs.length <= 2 && segs[segs.length - 1].toLowerCase() === 'filetypes.txt';
     });
     if (ftFile) {
-      const raw = (await readFile(ftFile.path, 'utf8')).replaceAll(',', '\n');
+      // Windows 记事本/PowerShell 生成的可能是 UTF-16（BOM FF FE）——按 UTF-8 读会得 'c\0r\0t'。
+      // 检测 BOM 并用对应解码；UTF-16LE 的 ASCII 内容去掉 BOM 与 \x00 后即正常文本（实用兜底）。
+      const buf = await readFile(ftFile.path);
+      let text: string;
+      if (buf[0] === 0xff && buf[1] === 0xfe) {
+        text = new TextDecoder('utf-16le').decode(buf.subarray(2));
+      } else if (buf[0] === 0xfe && buf[1] === 0xff) {
+        text = new TextDecoder('utf-16be').decode(buf.subarray(2));
+      } else {
+        text = buf.toString('utf8');
+      }
+      const raw = text.replaceAll('\x00', '').replaceAll(',', '\n');
       for (const tok of raw.split('\n')) {
         const line = tok.trim();
         if (line.startsWith('#')) continue;   // 注释行
