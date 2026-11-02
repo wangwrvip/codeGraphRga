@@ -13,7 +13,7 @@ files: [8MB, 30MB, 5MB, 12MB, 40MB, 3MB]
 ```
 
 - 单文件就超 40MB 的，**独占一批**（它的 50MB 上限由后端 multer 拦，前端不预先拒绝，让后端给标准中文错）
-- `backlog.csv` **必须落在第一批**（后端要求同批内有它才能建档；且建档必须先于挂文件）
+- `backlog.csv` **每批都携带**（后端对每批强制校验 CSV；只给首批带会让后续批次全部 400），建档结果合并时仍只取第一批
 - 批次内文件顺序不影响语义（后端按路径独立匹配）
 
 ## 为什么是纯前端分批
@@ -42,3 +42,31 @@ files: [8MB, 30MB, 5MB, 12MB, 40MB, 3MB]
 - 分批循环里维护 `batchIndex/batchTotal`（或 `batchBytesDone/batchBytesTotal` 更平滑）
 - 批内用 axios `onUploadProgress` 更新当前批百分比
 - 总进度 = 已完成批的字节 + 当前批字节 × 批内百分比
+
+## 实测后的范围扩充（2026-10-28 起）
+
+### 路径归一与首段剥离
+
+- 浏览器 `webkitRelativePath` 形态 `文件夹/定制号/型号/日期/文件` 经 multipart 上传后，后端收到的 `originalname` 带首段文件夹名。后端统一剥首段（与前端 `parseFolderEntry` 同口径），`backlog.csv` 判定改为「≤2 段且末段名匹配」。
+- busboy 以 latin1 解读中文名会产生 mojibake：`normalizeMultipartFilename` 在展示与归属判定前归一；归属判定只看 ASCII 的号/型号/日期段，不受影响。
+
+### 子目录保留
+
+- 日期目录下的相对子路径（如 `水文版本/说明.txt`）通过 `StagedUpload.relPath` 传入 service，`sanitizeRelPath` 保留目录结构写入 filename；列表展示天然分组，下载时 `Content-Disposition` 取 basename。
+- 重名判定按完整相对路径：同目录同名跳过，不同子目录同名共存。
+
+### 白名单解析
+
+```
+有效白名单 = resolveDocExtWhitelist(KB_DOC_EXT_WHITELIST) ∪ 包根 filetypes.txt 追加后缀
+```
+
+- 内置默认扩至 30 类后缀（办公文档、图片、音视频、固件 bin 等）；系统垃圾文件（`.DS_Store`/`Thumbs.db` 等）静默忽略。
+- `KB_DOC_EXT_WHITELIST` 由 compose 显式白名单透传（无 `env_file`，不追加收不到）。
+- 包根 `filetypes.txt` 规则：逗号/换行分隔、`#` 注释行忽略、兼容 UTF-8 与 UTF-16 BOM；只认根目录（与 `backlog.csv` 同层）；本身作为配置文件跳过，不进挂载清单、不计文件数。
+- fileFilter 放宽到 service 统一判定，避免 multer 因单个未知后缀整批 400；前端清单提前剔除白名单外文件并标红。
+
+### CSV 兼容
+
+- `backlog.csv`：UTF-8 严格优先 → GBK 回退（Node 24 full-ICU 的 `TextDecoder('gbk')` 可用）；双失败才提示另存。
+- 定制日期：兼容 `YYYYMMDD` 紧凑格式并归一为 `YYYY-MM-DD`，非法日期仍逐行失败。

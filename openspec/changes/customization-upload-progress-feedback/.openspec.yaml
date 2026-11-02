@@ -1,2 +1,5 @@
 schema: spec-driven
 created: 2026-10-28
+# 规格维护在 Native 体系 docs/comet/specs/customization-doc-batch-import/（用户 2026-10-28 决定），
+# 本 change 不含 delta spec；跳过 OpenSpec spec 验证以免 validate 误报。
+skip_specs: true
