@@ -68,6 +68,11 @@
   customization-ledger.md）；nginx 在 `location /api/` 设 `client_max_body_size 120m` 是**代理硬顶**——
   **>120MiB 的单个请求被 nginx 直接以 HTML 413 拦截**，到不了后端，错误页是 nginx 默认英文页
   （不是平台的 JSON 错误文案），属任何代理硬顶的固有边界。该指令只放 `/api/`，未放大到 server 级。
+- **批量导入的包根 `filetypes.txt`（2026-10-29）**：用户可在每个导入包的根目录（与 `backlog.csv` 同层）
+  放一个 `filetypes.txt`，逗号/换行分隔声明**追加**后缀（`#` 注释、UTF-8/UTF-16 BOM 均可），
+  有效白名单 = `KB_DOC_EXT_WHITELIST` ∪ 该文件声明。它是**请求级临时放宽**：不落库、不影响单文件上传、
+  文件本身不挂载；管理端要全局放宽仍应改 `KB_DOC_EXT_WHITELIST`。前端从 `/customizations/doc-accept`
+  拉取当前白名单做预检与 `accept` 渲染，管理员改环境变量后无需改前端（重启 api 生效）。
 - **批量导入如何避开硬顶（2026-10-28 起）**：文件夹批量导入在前端按**累计 ≤40MB 自动分批**提交
   （`apps/web/src/views/batch-import.ts` 的 `BATCH_MAX_BYTES`），因此单个请求不会接近 120m；
   用户在界面上只会看到「将分 N 批提交」的整体进度，无需自己切分。选择 120m 的余量用于覆盖
@@ -151,7 +156,7 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_MCP_DIFF_MAX_CHARS` | `20000` | **mcp** | `kb_svn_history` diff 输出截断阈值（字符，超限截断并附标注）——`ai-qa-and-mcp` 新增 |
 | `KB_SVN_AUTHOR_EMAIL_DOMAIN` | （无） | **api** | 评审终态「代码 Review 报告」邮件的规则推导域名：svn author 剥尾部数字 + `@本域名` 直发（收件人不依赖平台账号，命中账号也只发规则邮箱）。未设/空 = 功能关闭，维持平台账号映射通知；无 email 渠道/发送失败由 worker 落 admin 站内信兜底——`review-result-email-report` 新增 |
 | `KB_UPLOAD_ROOT` | `/data/uploads` | **api** | 平台上传件根目录（定制文档二进制：`.staging/` 暂存 + `customizations/` 最终键子树）。**容器内恒 `/data/uploads`**（compose 写死挂载 `../uploads:/data/uploads`，已入 appenv 锚），仅 api 读写（worker/mcp 不挂 uploads 卷，继承到也不读）；dev 未设时回退 `os.tmpdir()/kb-uploads-dev`，无配置也可跑。⚠ 数据落点由**卷挂载**决定，`.env` 里改本变量会与挂载脱节（同 `KB_PRODUCTS_ROOT` 陷阱，见 runbook §2），通常无需显式配置——customization-doc-upload 新增 |
-| `KB_DOC_EXT_WHITELIST` | 上传件后缀白名单（逗号分隔，如 `docx,xlsx,pdf,jpg,bin`）。**空 = 内置 30 后缀默认**（办公/归档/图片/音视频/bin，全表见 customization-ledger.md）。改后需重启 api 容器生效；web 经 `/customizations/doc-accept` 自动拉取 |
+| `KB_DOC_EXT_WHITELIST` | （无 = 内置 30 后缀） | **api** | 上传件后缀白名单（逗号分隔，如 `docx,xlsx,pdf,jpg,bin`）。**空/全无效 = 内置 30 后缀默认**（办公/归档/图片/音视频/bin，全表见 customization-ledger.md）。仅影响校验与 `/customizations/doc-accept` 下发；批量导入的包根 `filetypes.txt` 可在其上追加（请求级，不持久化）。改后需重启 api 容器生效 |
 
 变量语义、预算取值的实测依据、以及 `x-opencode-session` / `/v1` / 4× 放大等适配层约束，
 见 [`ai-engine-setup.md`](./ai-engine-setup.md) 第二、三节。

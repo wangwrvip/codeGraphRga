@@ -216,9 +216,11 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full up -d   
 >
 > - 本轮 **compose 文件有变更**（api 增 `../uploads:/data/uploads` 挂载 + `KB_UPLOAD_ROOT` 白名单行）——
 >   先把 dev 机 `ops/docker-compose.yml` scp 覆盖到 `~/work/codeGraphRga/ops/`（§7 末注）再 up；
->   nginx 的 60m 上限烘焙在 ops-web 镜像内（`Dockerfile.web` COPY `ops/nginx.conf`），随新镜像生效，无需单独传。
+>   nginx 的请求体上限烘焙在 ops-web 镜像内（`Dockerfile.web` COPY `ops/nginx.conf`），随新镜像生效，无需单独传。
+>   **2026-10-28 起该值已由 60m 提高到 120m**（批量导入 ≤40MB 分批 + 单文件 50MB 余量，见 deploy.md）。
 > - 新增环境变量**仅 `KB_UPLOAD_ROOT`**（默认 `/data/uploads`，compose 兜底已带，**通常无需写进 .env**——
->   写了反而与卷挂载脱节，同 `KB_PRODUCTS_ROOT` 陷阱，见 §2）。
+>   写了反而与卷挂载脱节，同 `KB_PRODUCTS_ROOT` 陷阱，见 §2）。后续白名单轮次另增 `KB_DOC_EXT_WHITELIST`
+>   （已入 compose 白名单；不配 = 内置 30 后缀，详见 deploy.md 变量表）。
 > - 迁移 **down = `DROP TABLE customization_docs`**：会**清空 customization_docs 元数据行**（条目-文件关联
 >   报废、下载入口消失），**物理文件留存不动**、待孤儿清扫回收（`POST /admin/uploads/sweep`，语义与
 >   SweepReport 字段见 deploy.md「上传件目录与上限联动」）。漏跑 migrate 的直接症状 = 上传/列表接口

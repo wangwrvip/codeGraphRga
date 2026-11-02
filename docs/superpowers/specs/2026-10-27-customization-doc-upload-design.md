@@ -8,6 +8,13 @@ status: final
 
 # 定制文档平台上传件——深度技术设计
 
+> **后续演进说明（2026-11-02）**：本文归档于 2026-10-27，是当时的设计快照。此后新增的
+> 文件夹批量导入前端分批/进度、子目录保留、后缀白名单环境变量化（`KB_DOC_EXT_WHITELIST`）、
+> 包根 `filetypes.txt` 追加白名单、CSV 的 GBK/`YYYYMMDD` 兼容等，**以
+> [`docs/comet/specs/customization-doc-batch-import/spec.md`](../../comet/specs/customization-doc-batch-import/spec.md)
+> 与 [`docs/kb-platform/customization-ledger.md`](../../kb-platform/customization-ledger.md) 为准**；
+> 本文未再改写历史结论。
+
 - 上游事实源：`openspec/changes/customization-doc-upload/`（proposal / design D1–D7 / 三份 delta spec / tasks）
 - 本文是对 open 阶段高层决策 D1–D7 的**深度技术细化**，不重复需求文本；需求口径以 delta spec 为准。
 

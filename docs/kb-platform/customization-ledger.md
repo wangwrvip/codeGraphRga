@@ -37,7 +37,8 @@
 - **只新增跳过**：按归一后三元组匹配；库内已存在 → 整行跳过（**含关联版本列也不追认，绝不 UPDATE**）；文件内重复三元组 → 第一条为准。补关联走台账详情页单条添加。
 - 多值列（型号、关联版本）：`;` 与 `；` 都接受；修订号可带 `r` 前缀。
 - 「定制文档关联」列已随 doc_links 形态移除（2026-10-28）；历史导出的 13 列文件仍可导入——表头按名映射，该列自然忽略。
-- 日期：`YYYY-MM-DD`，容忍 `YYYY/M/D`；状态词：`进行中/已发布/已关闭`（也认 enum 值）。
+- 日期：`YYYY-MM-DD`，容忍 `YYYY/M/D` 与 `YYYYMMDD`（8 位紧凑格式，常见于把目录名顺手抄进 CSV）；格式对但日期不存在（如 `20260231`）逐行失败。
+- 状态词：`进行中/已发布/已关闭`（也认 enum 值）。
 - 编码：UTF-8（含 BOM）优先，失败自动按 GBK 解码（中文 Excel 导出常见）；再失败提示另存 UTF-8。
 - 单次 ≤500 行；逐行结果报告：新建（展示键「号｜型号｜日期」）/ 跳过（已存在 / 文件内重复）/ 失败（行号 + 中文原因，行级独立事务不影响其他行）/ 警告（未同步修订未挂）。
 - 模板：台账页「CSV 导入」弹窗内下载（带 BOM，防 Windows Excel 中文乱码）；「关联版本」列建议设为文本格式。
@@ -53,17 +54,28 @@
     └── （可再嵌子目录）
 ```
 
-- **提交形态**：浏览器原生文件夹选择（`webkitdirectory`），文件连同相对路径一起提交；后端不解压、无 zip 依赖。
-- **先核对再提交**：选完文件夹先进入**待传清单**——逐文件列出「文件路径 / 归属条目（定制号｜型号｜日期）/ 大小 / 批次」，目录层级不对或日期非法的当场标红并给原因。确认无误才提交。
-- **自动分批**：前端按**累计 ≤40MB** 自动拆批（`backlog.csv` 固定进第 1 批；单文件超 40MB 独占一批由后端按 50MB 判定），界面显示「将分 N 批提交」与整体进度条，**用户无需手动分批，也不会撞 nginx 的请求体上限**。
-- **日期**：目录名的日期段 `20260703` 与 `2026-07-03` 都认。
-- **失败语义 = 部分成功**：建档逐行独立、文件逐文件独立；失败只进报告，不阻塞其余。某批失败时已完成批次的文件已落库，界面会明确提示已完成几批。
-- **整批拒绝**：文件总数 > 500（含 CSV，提示分批）、路径含 `..` 或绝对路径、缺根目录 `backlog.csv`。
-- **重复提交幂等**：已存在条目整行跳过；同条目下同名文件跳过（`同名文件已存在`），不覆盖、不改名。
-- **单项失败只跳该项**：单文件 >50MB、类型不在白名单、条目已有 20 个上传件 —— 沿用单文件上传的中文错误。
+- **提交形态**：浏览器原生文件夹选择（`webkitdirectory`），文件连同相对路径一起提交；后端不解压、无 zip 依赖。浏览器路径恒带首段文件夹名，后端统一剥掉首段后再按三级目录归属（与前端 `parseEntry` 同口径）。
+- **先核对再提交**：选完文件夹先进入**待传清单**——逐文件列出「文件路径 / 归属条目（定制号｜型号｜日期）/ 大小 / 批次」，目录层级不对、日期非法或后缀不在白名单的当场标红并给原因。确认无误才提交。
+- **自动分批**：前端按**累计 ≤40MB** 自动拆批（`BATCH_MAX_BYTES`）；单文件超 40MB 独占一批，50MB 上限仍由后端判定。**每一批都携带根 `backlog.csv`；若放了根 `filetypes.txt`，每批也携带**（后端对每批独立校验 CSV，重复提交幂等）。界面显示「将分 N 批提交」、整体进度与当前批序号，**用户无需手动分批，单个请求也不会撞 nginx 的 120m 代理硬顶**。
+- **日期**：目录名的日期段 `20260703` 与 `2026-07-03` 都认（日期目录**不**接受 `2026/7/3`）。
+- **子目录保留**：日期目录下再嵌的子目录会保留在展示文件名里（如 `水文版本/说明.doc`），列表可见、天然分组；下载保存名只取末段。重名判定按完整展示名：同目录同名跳过，不同子目录的同名文件可共存。
+- **failed 语义 = 部分成功**：建档逐行独立、文件逐文件独立；失败只进报告，不阻塞其余。某批失败时已完成批次的文件已落库，界面会明确提示已完成几批。
+- **整批拒绝**：文件总数 > 500（含 CSV）、路径含 `..` 或绝对路径、缺根目录 `backlog.csv`。
+- **重复提交幂等**：已存在条目整行跳过；同条目下同路径同名文件跳过（`同名文件已存在`），不覆盖、不改名。
+- **单项失败只跳该项**：单文件 >50MB、类型不在白名单、条目已有 20 个上传件 —— 沿用单文件上传的中文错误。白名单外后缀在**前端清单阶段**即被剔除（不发给后端），避免 multer 因单个未知后缀中止整批；系统垃圾文件（`desktop.ini`、`Thumbs.db`、`.DS_Store`、`~$` 锁文件）静默忽略。
 - **条目必须来自 backlog.csv**：目录匹配不到条目不自动建空条目（报「定制条目不存在」）。
-- **结果就地展示**：提交完成后同一张清单表原地填充每个文件的成功/跳过/失败与中文原因。
-- 模板：弹窗内「下载模板」得到一个 zip（`backlog.csv` + 三级示例目录说明），示例目录上传前替换或删除。
+- **结果就地展示**：提交完成后同一张清单表原地填充每个文件的成功/跳过/失败与中文原因；建档结果只取第一批（后续批 CSV 全部 skipped），文件结果跨批拼接。
+- 模板：弹窗内「下载模板」得到一个 zip（`backlog.csv` + `filetypes.txt` 注释示例 + 三级示例目录说明），示例目录上传前替换或删除。
+
+### 包根 `filetypes.txt`（追加后缀）
+
+当默认 30 后缀不够用时，可在**包根**（与 `backlog.csv` 同层）放一个 `filetypes.txt`，为本次导入追加允许的后缀（如 `crt,key,pem`）：
+
+- 内容逗号或换行分隔；`#` 开头的行是注释；后缀大小写不敏感，前导 `.` 可写可不写。
+- 编码兼容 UTF-8 与带 BOM 的 UTF-16LE/BE（Windows 记事本/PowerShell 默认可能是 UTF-16）。
+- 有效白名单 = 环境变量 `KB_DOC_EXT_WHITELIST`（未配置时内置 30 后缀）∪ `filetypes.txt` 声明。
+- **只对本次文件夹导入生效**，不落库、不影响单文件上传；`filetypes.txt` 本身不当作文档挂载、不计入文件数。
+- 管理端全局放宽请改 `KB_DOC_EXT_WHITELIST`（见 deploy.md 变量表），而不是每个包都带 `filetypes.txt`。
 
 ## 平台上传件（customization-docs）
 
@@ -71,7 +83,7 @@
 
 - **两权限面**：台账面——admin / 项目管理员（可管理）看到上传/删除入口，**所有可访问用户**（名单内）对上传件可见、可下载（不可管理时列表照常、入口不渲染）；录入员面——录入页条目 expand 与编辑弹窗用的是**同一个上传组件**（同款行为），后端闸在 `created_by`：**仅自己创建的条目**可上传/删除（他人条目 404 同形）。
 - **上传件明细字段**：文件名 / 大小 / 上传人 / 上传时间（接口另有 contentType；sha256 只存库不出 API 面）。
-- **限制**（api 与 web 同源常量，`@kb/shared`）：单文件 ≤50MB（空文件拒绝）、30 后缀白名单（2026-10-28 扩图片/音视频/bin）`doc docx xls xlsx ppt pptx pdf txt md csv zip 7z rar jpg jpeg png bmp gif mp3 wav m4a flac ogg mp4 avi mkv mov m4v ts bin`、**魔数抽查**（头部字节与扩展名不符 → 400「文件内容与扩展名不符」；文本类 txt/md/csv 以头 4KB 含 0x00 判伪装）、每条目 ≤20 个（事务内 count + FOR UPDATE 行锁，防并发绕过）；一次只能上传一个文件；任一步失败暂存即回收（零残留）。
+- **限制**（api 与 web 同源常量，`@kb/shared`）：单文件 ≤50MB（空文件拒绝）、30 后缀白名单（2026-10-28 扩图片/音视频/bin）`doc docx xls xlsx ppt pptx pdf txt md csv zip 7z rar jpg jpeg png bmp gif mp3 wav m4a flac ogg mp4 avi mkv mov m4v ts bin`、**魔数抽查**（头部字节与扩展名不符 → 400「文件内容与扩展名不符」；文本类 txt/md/csv 以头 4KB 含 0x00 判伪装）、每条目 ≤20 个（事务内 count + FOR UPDATE 行锁，防并发绕过）；一次只能上传一个文件；任一步失败暂存即回收（零残留）。白名单可由管理员用 `KB_DOC_EXT_WHITELIST` 全局调整；批量导入还可用包根 `filetypes.txt` 对**本次导入**临时追加（见上节）。
 - **删除语义**：单删**即时**——事务删库行（审计 `doc-delete`）后 best-effort 删物理文件；物理删除失败（权限/磁盘）不报错、**留待孤儿清扫兜底回收**（deferred）。删除条目/项目则级联删全部库行，物理文件同样由清扫回收。
 - **下载 410**：文案「文件已不在服务器上（可能已被清理），请联系管理员核对」= **行在盘缺**（元数据在、文件丢）。镜像规则贯穿设计：**盘无行删**（清扫只删库中无行的文件）、**行无盘不动库**（410 显式暴露，绝不静默回空文件）。
 - **磁贴口径**：「无文档关联」= **无平台上传件**（`docFiles === 0`）即计入；表格「文档」列同口径显示上传件数。
@@ -88,6 +100,8 @@
 | POST | `/admin/projects/:id/customizations/:cid/revisions` | 添加修订 `{revision}`（未同步 400） |
 | DELETE | `/admin/projects/:id/customizations/:cid/revisions/:rev` | 删除修订关联 |
 | POST | `/admin/projects/:id/customizations/:cid/docs` | 上传平台文档（multipart 字段 `file`；白名单/魔数/≤50MB/每条目 ≤20） |
+| POST | `/admin/projects/:id/customizations/docs/import-folder` | 文件夹批量导入（multipart 多文件 + 相对路径；每次请求须含根 `backlog.csv`，可选 `filetypes.txt`） |
+| GET | `/customizations/doc-accept` | 上传后缀白名单运行时下发（登录即可；web 用于 `accept` 与预检，管理员改 `KB_DOC_EXT_WHITELIST` 后自动跟随） |
 | GET | `/admin/projects/:id/customizations/:cid/docs` | 上传件列表 |
 | GET | `/admin/projects/:id/customizations/:cid/docs/:docId/download` | 流式下载（行在盘缺 410） |
 | DELETE | `/admin/projects/:id/customizations/:cid/docs/:docId` | 删除上传件（删行 + 删文件，清扫兜底；204） |
@@ -100,6 +114,7 @@
 
 - `create/update/delete`：customId（+ models/customDate 定位三元组；update 含 `changed:[{field,from,to}]` 行级 diff；delete 含 `revisions:n`）
 - `import`：total / insertedCount / skippedCount / failedCount + failed 明细（截前 50 条）
+- `import-folder`：total（本批文件数）/ createdCount / fileOkCount / fileSkippedCount / fileFailedCount + filesFailed 明细（截前 50 条）
 - `revision-add / revision-remove`：customId + revision
 - `doc-upload / doc-delete`：filename + bytes（upload 另带 sha256 前 8 位；录入面带 `via:'entry'`）
 

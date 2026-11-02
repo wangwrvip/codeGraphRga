@@ -68,7 +68,7 @@ AI 初审、检索先行的 RAG 问答，并经 MCP 协议向外部 AI 工具（
 | `apps/web` | Vue3 管理端：产品/项目管理、检索/浏览/历史、评审、订阅、通知中心、问答、个人设置（PAT） |
 | `apps/mcp` | 独立进程：HTTP streamable MCP 服务，三只读工具，PAT 鉴权＋令牌桶限流 |
 | `packages/shared` | DTO/类型/常量/配置装载（`loadPlatformConfig`）；零运行时依赖，防循环依赖 |
-| `packages/db` | TypeORM 实体（22 表）与迁移（13 个 migration），api/worker/mcp 三方共用 |
+| `packages/db` | TypeORM 实体（26 表）与迁移（19 个 migration），api/worker/mcp 三方共用 |
 | `packages/svn-client` | svn 命令封装：info/list/checkout/update/log/diff（自签证书参数统一收口） |
 | `packages/codegraph-client` | codegraph CLI 封装：init/indexAll/status（写面）＋ query/callers/callees/impact（只读面） |
 | `packages/kb-core` | api/mcp 共享 service 层（无 Nest 依赖）：检索合并去重/信号量、history-core、PAT、审计、凭据解密、预算工具 |
@@ -203,19 +203,44 @@ web /qa → POST /projects/:id/qa（SSE；body {sessionId, question}）
 「权限等同登录用户、但只读」以**不注册任何写类/admin 工具**达成。
 ```
 
-## 4. 数据模型（22 表，表名以 packages/db 实体与迁移为准）
+### 3.5 定制台账与文档链路（customization）
+
+```
+台账面 /admin/projects/:id/customizations（admin/项目管理员，ProjectAccessGuard）
+录入员面 /customizations（admin/customizer；仅 created_by=自己，404 同形）
+  └─ 共用 CustomizationsService + DocStorageService
+
+条目：三元组 (custom_id, models, custom_date) 唯一；models 统一归一后落库；
+  修订关联只在写入时查 commits（不 FK——commits 是同步管道派生缓存）
+CSV 导入：UTF-8 严格优先 → GBK 回退；日期 YYYY-MM-DD / YYYY/M/D / YYYYMMDD；
+  已存在三元组整行跳过（绝不 UPDATE），逐行独立事务
+文件夹批量导入：前端按累计 ≤40MB 分批（每批带根 backlog.csv + filetypes.txt）
+  → POST .../docs/import-folder（multipart preservePath）
+  → 后端剥首段文件夹名 → backlog.csv 建档 → 按 定制号/型号/日期/子路径 逐文件挂载
+文档上传：staging（uploads/.staging/<uuid>）→ 后缀白名单 + 魔数 + ≤50MB
+  → 事务（FOR UPDATE 条目行 + count<20）→ INSERT → rename 到
+  uploads/customizations/<pid>/<cid>/<uuid>.<ext>；失败即回收 staging
+白名单：resolveDocExtWhitelist(KB_DOC_EXT_WHITELIST) ∪ 本次导入 filetypes.txt 追加；
+  前端经 GET /customizations/doc-accept 拉取，accept 与预检与后端同源
+读面：customization_docs + users；下载流式（中文名 RFC 5987），行在盘缺 → 410
+清扫：api 启动惰性扫 + POST /admin/uploads/sweep；只删「盘有行无」，
+  镜像规则「盘无行删、行无盘不动库」
+```
+
+## 4. 数据模型（26 表，表名以 packages/db 实体与迁移为准）
 
 | 域 | 表 | 要点 |
 |---|---|---|
-| 用户与鉴权 | `users` | username UNIQUE；password_hash（bcrypt）；role ∈ admin/user；首个 admin 由 `KB_ADMIN_USER` seed |
+| 用户与鉴权 | `users` | username UNIQUE；password_hash（bcrypt）；role ∈ admin/user/customizer；首个 admin 由 `KB_ADMIN_USER` seed |
 | | `sessions` | session 放 PG（滑动过期）；redis 专职 BullMQ 不放 session |
 | | `personal_access_tokens` | **只存 sha256（token_hash UNIQUE）＋prefix 前 8 位**；明文仅生成响应回显一次；last_used_at / revoked_at |
 | 产品与项目 | `products` | slug UNIQUE（kebab-case 校验）；四产品位数据化 |
 | | `projects` | (product_id,slug) 复合唯一；svn_url；**cred_enc/cred_iv/cred_tag AES-256-GCM 三元组**＋证书三元组＋用户名掩码；hook_token 三元组＋掩码；watch_interval_sec / quiet_hours / auto_review / default_reviewer_ids / review_timeout_hours / review_escalate_hours / ai_review_enabled / ai_engine / llm_summary_enabled；**disabled_at（停用时刻，NULL=启用中；project-disable）**；status / index_status / last_synced_rev |
 | | `project_user_access` | 项目访问白名单（(project_id,user_id) 唯一，PUT 整体替换）；名单内用户＝项目管理员；移除用户级联删其对该项目的订阅 |
-| 同步与审计 | `sync_events` | kind ∈ svn/index/cred/watch/notify/review/ai/impact/qa/mcp/project-admin；**project_id NOT NULL**（kb_projects 工具因此不写审计）；detail 白名单 |
+| 同步与审计 | `sync_events` | kind ∈ svn/index/cred/watch/notify/review/ai/impact/qa/mcp/project-admin/customization；**project_id NOT NULL**（kb_projects 工具因此不写审计）；detail 白名单 |
 | | `commits` | (project_id,revision) UNIQUE；changed_files jsonb（**仓库根锚定**路径，读侧归一到项目相对）；impact jsonb（level/symbols/callers） |
 | | `commit_diffs` | 历史页 diff/对比按需落库（(project,kind,from,to) 唯一）；api 只读、worker 经 `commit-diff` 队列拉取；未命中 202 前端轮询；error 行带冷却窗 |
+| | `file_last_commits` | 目录列表「最后提交」缓存：主键 (project_id, path)；worker 同步时写入，api 只读；迁移 0015 |
 | 通知 | `notification_channels` | (project_id,kind) 唯一；**config_enc 三元组**（渠道配置 JSON 加密）＋masked_hint；api 加密、解密只在 worker |
 | | `subscriptions` | user×project×path_pattern（空＝订阅整个项目；glob 按项目相对路径，与评审路由共用匹配器） |
 | | `user_notify_prefs` | (user_id,kind) 唯一；用户在某渠道的投递地址 |
@@ -229,13 +254,21 @@ web /qa → POST /projects/:id/qa（SSE；body {sessionId, question}）
 | 问答 | `qa_sessions` | 会话绑定单项目（跨项目问答是非目标）；title＝首问截断 |
 | | `qa_messages` | role ∈ user/assistant；citations jsonb 落库供回放；cached / degraded 标注 |
 | | `qa_cache` | key char(64)（sha256）；**降级答案不进缓存**；TTL 清理默认 30 天 |
+| 定制台账 | `customizations` | 三元组唯一 (project_id, custom_id, models, custom_date)；created_by 为 NULL=项目侧维护（录入员面只操作自己的）；迁移 0016/0017 |
+| | `customization_revisions` | (customization_id, revision) 唯一；冗余 project_id 便于 join/反查；不 FK commits（同步缓存派生） |
+| | `customization_docs` | 平台上传件**元数据**：storage_key（uploads 根下相对路径）UNIQUE；文件本体在 uploads 卷；sha256 只存不出 API；迁移 0018；0019 删除已废弃的 doc_links 列 |
 
-迁移 13 个文件（0000–0010＋0012＋0013，**无 0011**）：`1760000000000-InitFoundation` →
+迁移 19 个文件（0000–0010＋0012–0019，**无 0011**）：`1760000000000-InitFoundation` →
 `…0001-ProjectsSlugComposite` → `…0002-CommitNotifyReview` → `…0003-AiQaMcp` →
 `…0004-SvnMtlsCred` → `…0005-ReviewFiles` → `…0006-CommitDiffs` → `…0007-CommitDiffPath` →
 `…0008-UserAdmin` → `…0009-ProjectUserAccess` → `…0010-ReviewerConsensus` →
-`…0012-AiReviewBatch` → `…0013-ProjectDisable`（`projects` 加 `disabled_at` timestamptz，additive nullable）；生产建表一律走迁移，
-`KB_DB_SYNCHRONIZE` 仅 dev 首启逃生门（生产强制 false）。
+`…0012-AiReviewBatch` → `…0013-ProjectDisable`（`projects` 加 `disabled_at` timestamptz，additive nullable）→
+`…0014-ProjectIndexDirty`（`projects.index_dirty`）→ `…0015-FileLastCommits`（`file_last_commits`）→
+`…0016-CustomizationLedger`（`customizations` + `customization_revisions`）→
+`…0017-CustomizationEntry`（`customizations.created_by`）→
+`…0018-CustomizationDocs`（`customization_docs`）→
+`…0019-DropCustomizationDocLinks`（删除已废弃的 `customizations.doc_links` 列，不可逆）；
+生产建表一律走迁移，`KB_DB_SYNCHRONIZE` 仅 dev 首启逃生门（生产强制 false）。
 
 ## 5. 横切设计
 

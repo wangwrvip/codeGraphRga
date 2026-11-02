@@ -19,6 +19,7 @@
 | AI 评审初审 | 评审详情页（AI 评论与 ai_state 标注） | 管理员配引擎；人人可读意见 | [`ai-engine-setup.md`](./ai-engine-setup.md) |
 | PAT 与 MCP 接入 | 「个人设置」`/settings` + MCP 客户端 | 所有登录用户 | [`pat-management.md`](./pat-management.md) / [`mcp-access-setup.md`](./mcp-access-setup.md) |
 | 产品 / 项目 / 同步管理 | 「项目」`/`；「产品管理」`/products`（仅 admin）；`/projects/:id` | 管理员 | [`deploy.md`](./deploy.md) |
+| 定制台账与文档 | 项目详情「定制台账」卡 → `/projects/:id/customizations`；录入页 `/customization-entry` | 管理员 / 项目管理员 / 录入员 | [`customization-ledger.md`](./customization-ledger.md) |
 
 ---
 
@@ -118,6 +119,17 @@
 
 **停用与恢复（仅管理员）**：详情页管理卡的「维护状态」段可停用不再维护的项目——停用后该项目**停止轮询与同步**（post-commit hook 唤醒同样被拦），三个手动触发（导入/同步/重建索引）返回 409；**数据与历史一律保留**，检索、浏览、历史与问答仍可用（问答会给出一条「该项目已停用…回答仅供参考」的提示）。恢复后**一个调度对账周期内**自动恢复轮询，停用期间积累的提交会作为**一批**处理（可能一次性产生较多通知与评审）。停用原因可选，只记录进该项目的**同步事件时间线**（项目详情「同步事件」卡）。
 
+### 3.8 定制台账与文档上传
+
+- 入口：项目详情页右栏「定制台账」卡 → `/projects/:id/customizations`。管理员与项目管理员可维护条目、关联修订、上传文档；录入员另有轻量入口 `/customization-entry`（只能看/改自己创建的条目）。
+- 条目唯一键是「定制号 + 型号 + 定制日期」三元组；同一定制号允许多行。建档可手建、CSV 导入，或用「文件夹导入」一次完成：根目录放 `backlog.csv`，其余文件按 `定制号/型号/定制日期/` 三级目录自动挂到对应条目。
+- **文件夹导入会先在浏览器本地列出待传清单**供核对（归属、大小、批次、问题标红），大文件夹自动按 ≤40MB 分批上传并显示进度，用户无需手动切分。
+- **文档类型默认 30 种后缀**（办公/归档/图片/音视频/bin，单文件 ≤50MB、每条目 ≤20 个）。不够用时可在包根放 `filetypes.txt` 声明本次导入的追加后缀（`crt,key,pem` 等），或在部署侧整体调整 `KB_DOC_EXT_WHITELIST`。
+- 目录日期 `20260703` 与 `2026-07-03` 都认；日期目录下的子目录会保留在文件名里（如 `水文版本/说明.doc`），下载时保存名只取末段。
+- 重复提交是幂等的：已存在条目整行跳过、同路径同名文件跳过，绝不覆盖。
+
+详见 [`customization-ledger.md`](./customization-ledger.md)。
+
 ---
 
 ## 四、常见问题
@@ -159,6 +171,7 @@
 | [`architecture.md`](./architecture.md) | 平台总体设计：架构拓扑、数据流、数据模型与设计决策溯源 |
 | [`deploy.md`](./deploy.md) | 部署手册：dev/compose 拓扑、密钥引导、环境变量白名单、回归基线 |
 | [`user-guide-search-browse.md`](./user-guide-search-browse.md) | 检索/浏览/SVN 历史三件套的用户操作指南 |
+| [`customization-ledger.md`](./customization-ledger.md) | 定制台账：条目/修订关联/CSV 与文件夹导入、平台上传件、录入员面与白名单 |
 | [`qa-guide.md`](./qa-guide.md) | 问答页使用指南：会话、引用锚点、降级语义与配置变量 |
 | [`pat-management.md`](./pat-management.md) | PAT 的生成/列表/吊销与安全设计 |
 | [`mcp-access-setup.md`](./mcp-access-setup.md) | MCP 接入配置：部署形态、鉴权、三工具契约与已知边界 |
