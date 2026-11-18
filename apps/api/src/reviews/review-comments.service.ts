@@ -39,6 +39,14 @@ export interface ReviewVerdictView {
 export interface ReviewAssigneeView { id: number; username: string }
 
 /**
+ * 评审对应的提交元数据（review-detail-ux）：作者 / 提交时间 / 提交说明。
+ *
+ * 只取库内 `commits` 缓存，不在请求路径实时调用 svn；`commits` 缺行时整块为 `null`，
+ * 与「修订存在但没有可展示的提交说明」是同一件事，前端按「暂无提交信息」降级。
+ */
+export interface ReviewCommitView { author: string; date: string; message: string }
+
+/**
  * 评审详情（评审页首屏一次拿全，省掉前端三次往返）。
  *
  * `changedFiles` 取自 `commits.changed_files`，`impact` 取自 `commits.impact`——
@@ -75,6 +83,8 @@ export interface ReviewDetailView {
   verdicts: ReviewVerdictView[];
   /** 当前指派名单（按用户 id 升序，补用户名；查询 ORDER BY id 与之一致） */
   assignees: ReviewAssigneeView[];
+  /** 本次提交的作者 / 时间 / 说明；`commits` 缺行时为 null（页面降级，不报 5xx） */
+  commit: ReviewCommitView | null;
 }
 
 /**
@@ -158,6 +168,51 @@ export class ReviewCommentsService {
   }
 
   /**
+   * 作者本人修改自己的人工评论正文（review-detail-ux D1/D2/D3）。
+   *
+   * 只改 `body`：路径与行号是评论的**位置身份**，改位置属于「另写一条」，不是编辑；
+   * 权限主体仅作者本人（管理员也无越权），且评审进入终态后冻结——评审结论一旦定稿，
+   * 意见就是记录的一部分，不能在事后改写。
+   */
+  async updateHuman(reviewId: number, commentId: number, authorId: number, body: string): Promise<ReviewCommentView> {
+    const text = normalizeBody(body);
+    await this.assertEditableHuman(reviewId, commentId, authorId);
+    await this.ds.query(`UPDATE review_comments SET body = $2 WHERE id = $1`, [commentId, text]);
+    return (await this.findById(commentId)) as ReviewCommentView;
+  }
+
+  /** 作者本人删除自己的人工评论（硬删除）；权限与终态冻结规则同 `updateHuman`。 */
+  async deleteHuman(reviewId: number, commentId: number, authorId: number): Promise<void> {
+    await this.assertEditableHuman(reviewId, commentId, authorId);
+    await this.ds.query(`DELETE FROM review_comments WHERE id = $1`, [commentId]);
+  }
+
+  /**
+   * 编辑 / 删除的共同前置：评论属于该评审、作者是本人、评审未终态。
+   *
+   * 顺序是刻意定的：先保证评审存在（404），再看评论（404），再判作者（403），
+   * 最后判终态（409）——这样「不是你的评论」不会因为评审已定稿而被报成「不能修改」，
+   * 排查时看到的第一个原因就是真正的拦阻点。
+   */
+  private async assertEditableHuman(reviewId: number, commentId: number, authorId: number): Promise<void> {
+    const review = await this.reviewRow(reviewId);
+    const rows = (await this.ds.query(
+      `SELECT id, review_id, author_id, source FROM review_comments WHERE id = $1`,
+      [commentId],
+    )) as Array<{ id: number; review_id: number; author_id: number | null; source: 'human' | 'ai' }>;
+    const comment = rows[0];
+    if (!comment || Number(comment.review_id) !== reviewId) {
+      throw new HttpException('评论不存在', HttpStatus.NOT_FOUND);
+    }
+    if (comment.source !== 'human' || Number(comment.author_id) !== authorId) {
+      throw new HttpException('只能编辑或删除自己的评论', HttpStatus.FORBIDDEN);
+    }
+    if (review.status === 'approved' || review.status === 'rejected') {
+      throw new HttpException('评审已定稿，意见不可修改或删除', HttpStatus.CONFLICT);
+    }
+  }
+
+  /**
    * AI 评论的**共用写入面**（T19 调用）：每条 finding 落一条评论。
    *
    * - `authorId` **强制 NULL**、`source='ai'`、`engine` 必填（调用方无从覆盖）；
@@ -198,17 +253,27 @@ export class ReviewCommentsService {
     return (await this.findViews(ids)) as ReviewCommentView[];
   }
 
-  /** 评审详情：评审行 + 同一 revision 的提交元数据（`commits` 行缺失时抛出，而不是回一个 undefined） */
+  /**
+   * 评审详情：评审行 + 同一 revision 的提交元数据。
+   *
+   * `commits` 行缺失时**降级为 null**（review-detail-ux）：详情页仍要能打开，
+   * 变更文件与影响面按空处理，提交信息块显示「暂无提交信息」——不能把「缓存没追上」
+   * 变成整页 500。
+   */
   async detail(reviewId: number): Promise<ReviewDetailView> {
     const review = await this.reviewRow(reviewId);
     const rows = (await this.ds.query(
-      `SELECT changed_files, impact FROM commits WHERE project_id = $1 AND revision = $2`,
+      `SELECT changed_files, impact, author, commit_date, message
+         FROM commits WHERE project_id = $1 AND revision = $2`,
       [review.project_id, review.revision],
-    )) as Array<{ changed_files: string[] | null; impact: CommitImpact | null }>;
-    const commit = rows[0];
-    if (!commit) {
-      throw new HttpException('该评审对应的提交记录不存在', HttpStatus.INTERNAL_SERVER_ERROR);
-    }
+    )) as Array<{
+      changed_files: string[] | null;
+      impact: CommitImpact | null;
+      author: string;
+      commit_date: string;
+      message: string;
+    }>;
+    const commit = rows[0] ?? null;
     // 逐人表态（多票共识）：按 created_at 升序（同刻按 id 稳定排序），整张表原样透出，聚合判定留给前端
     const verdictRows = (await this.ds.query(
       `SELECT v.user_id, v.verdict, v.created_at, u.username
@@ -238,9 +303,12 @@ export class ReviewCommentsService {
         aiError: (review.ai_error ?? null) as string | null,
         aiBatch: (review.ai_batch ?? null) as AiBatchSummary | null,
       },
-      changedFiles: (commit.changed_files ?? []) as string[],
+      changedFiles: (commit?.changed_files ?? []) as string[],
       // 未计算即 null（**不**套 /impact 那层 unavailable 合成，见 ReviewDetailView 注释）
-      impact: commit.impact ?? null,
+      impact: commit?.impact ?? null,
+      commit: commit
+        ? { author: commit.author, date: new Date(commit.commit_date).toISOString(), message: commit.message }
+        : null,
       verdicts: verdictRows.map((r) => ({
         userId: r.user_id,
         username: r.username ?? null,

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DiffFileDto } from '../api';
-import { TRUNCATE, buildRows, contentRowCount, isTruncated, rowsOf, visibleRows } from './diff-rows';
+import {
+  TRUNCATE, buildRows, contentRowCount, hasVisibleNewLine, isTruncated, rowsOf, visibleRows,
+} from './diff-rows';
 
 const hunk = (oldStart: number, newStart: number, lines: Array<[' ' | '-' | '+', string]>) => ({
   oldStart, oldLines: lines.length, newStart, newLines: lines.length,
@@ -68,5 +70,28 @@ describe('diff 行构建', () => {
   it('未超限的文件不截断', () => {
     expect(isTruncated(twoHunk, false)).toBe(false);
     expect(visibleRows(twoHunk, false)).toHaveLength(6);
+  });
+
+  it('hasVisibleNewLine：只认默认可显示的新增侧行号', () => {
+    expect(hasVisibleNewLine(twoHunk, 10)).toBe(true);   // 上下文行
+    expect(hasVisibleNewLine(twoHunk, 11)).toBe(true);   // -/+ 配对行
+    expect(hasVisibleNewLine(twoHunk, 500)).toBe(true);
+    expect(hasVisibleNewLine(twoHunk, 501)).toBe(true);
+    expect(hasVisibleNewLine(twoHunk, 12)).toBe(false);  // 不存在
+
+    // 纯删除行没有新增侧行号
+    const delOnly: DiffFileDto = {
+      path: 'd.c', additions: 0, deletions: 1,
+      hunks: [hunk(5, 5, [['-', 'gone']])],
+    };
+    expect(hasVisibleNewLine(delOnly, 5)).toBe(false);
+
+    // 超过 TRUNCATE 的内容行不渲染，定位不到
+    const many: DiffFileDto = {
+      path: 'big.c', additions: 0, deletions: 0,
+      hunks: [hunk(1, 1, Array.from({ length: TRUNCATE + 10 }, () => [' ', 'x'] as [' ', string]))],
+    };
+    expect(hasVisibleNewLine(many, TRUNCATE)).toBe(true);
+    expect(hasVisibleNewLine(many, TRUNCATE + 1)).toBe(false);
   });
 });

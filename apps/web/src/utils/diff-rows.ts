@@ -65,3 +65,13 @@ export function visibleRows(f: DiffFileDto, expanded: boolean): Row[] {
 export function isTruncated(f: DiffFileDto, expanded: boolean): boolean {
   return !expanded && contentRowCount(f) > TRUNCATE;
 }
+
+/**
+ * 该新增侧行号是否在**默认可显示**的 diff 行内。
+ *
+ * 定位前预检用：超过 `TRUNCATE` 的内容行不会渲染，即便数据里存在也定位不到；
+ * 纯删除行没有新增侧行号，返回 false。这样「定位失败只提示不跳转」才有可靠判据。
+ */
+export function hasVisibleNewLine(f: DiffFileDto, line: number): boolean {
+  return visibleRows(f, false).some((r) => r.lnAdd === line);
+}

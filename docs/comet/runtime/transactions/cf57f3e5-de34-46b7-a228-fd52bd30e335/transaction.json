@@ -1,0 +1,28 @@
+{
+  "schema": "comet.native.transaction.v2",
+  "id": "cf57f3e5-de34-46b7-a228-fd52bd30e335",
+  "kind": "archive",
+  "status": "committed",
+  "change": "review-detail-inline-comments",
+  "createdAt": "2026-11-18T07:54:39.752Z",
+  "preflightHash": "d0642ab448a6c888d4904c4553631d6fa352391506363a4fcef205e56643f306",
+  "operations": [
+    {
+      "id": "spec-1-review-detail-ux",
+      "type": "write",
+      "target": "specs/review-detail-ux/spec.md",
+      "staged": "runtime/transactions/cf57f3e5-de34-46b7-a228-fd52bd30e335/staged/specs/review-detail-ux/spec.md",
+      "backup": "runtime/transactions/cf57f3e5-de34-46b7-a228-fd52bd30e335/backups/specs/review-detail-ux/spec.md",
+      "expectedTargetHash": "f93c8add280c99067f0e8dfe84eb2d08b109475a0f7f3ff3af719aa14e24c0a3",
+      "stagedHash": "a6893f8c4143e834c5306dcd6e1e68d8593d08a5df33baba3f13baee6c1ec8ca"
+    },
+    {
+      "id": "archive-change",
+      "type": "move",
+      "source": "changes/review-detail-inline-comments",
+      "target": "archive/2026-11-18-review-detail-inline-comments",
+      "expectedSourceHash": "076a56a09ef803ff30527ec8eef56e7b3019c5f1063e5c4ee48c4fbb2ed68871",
+      "expectedTargetHash": null
+    }
+  ]
+}

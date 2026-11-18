@@ -1,0 +1,22 @@
+schema: comet.native.v3
+minimum_runtime_version: 3
+revision: 5
+name: review-detail-ux-improvements
+language: zh-CN
+phase: archive
+brief: brief.md
+approval: confirmed
+approved_contract_hash: 60f005f88c8d19858b93969daff61d29ea573d7e5e84a0617199b351ecdfed19
+spec_changes:
+  - capability: review-detail-ux
+    operation: create
+    source: specs/review-detail-ux/spec.md
+    base_hash: null
+verification_result: pass
+verification_report: verification.md
+implementation_scope: runtime/evidence/scopes/b54ada83e9234c0737055c3aaf85142618ecf5aeadedc6815fc844d5a3f6b922.json
+verification_evidence: runtime/evidence/verifications/cd6a57c3c669c80ef4333c779d2e731ecd78383ee46a7ed2dd703e869494d888.json
+partial_allowance: null
+archived: true
+created_at: 2026-11-18
+run_id: 637c3e1a-0c77-4c49-b86e-86990e44ce25

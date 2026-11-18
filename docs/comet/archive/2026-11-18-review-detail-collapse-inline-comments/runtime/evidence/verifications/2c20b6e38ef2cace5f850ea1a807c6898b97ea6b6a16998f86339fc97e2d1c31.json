@@ -1,0 +1,49 @@
+{
+  "schema": "comet.native.verification-evidence.v1",
+  "change": "review-detail-collapse-inline-comments",
+  "sourceRevision": 3,
+  "result": "pass",
+  "freshness": "complete",
+  "contractHash": "07e9db93524dd75b61e38e2a6df3389f0a552f7c9dbead2817ec5afd52e7f50c",
+  "acceptanceCriteriaHash": "9054003ced1429a4f76d18bbcd9a00a6780f6f85cd2699ba293e20881d0a0818",
+  "implementationScopeRef": "runtime/evidence/scopes/7e6b16b86a2a8d8fb0055ef911b111e5b771fa485bba2461e515771d44655e7e.json",
+  "implementationScopeHash": "7e6b16b86a2a8d8fb0055ef911b111e5b771fa485bba2461e515771d44655e7e",
+  "reportRef": "verification.md",
+  "reportHash": "276c8d985137934a9e7ef1465bad9f6943afd2e332d8a73caa2410839408d727",
+  "acceptanceTrace": {
+    "schema": "comet.native.acceptance-trace.v1",
+    "nativeRootRef": "docs/comet",
+    "criteriaHash": "9054003ced1429a4f76d18bbcd9a00a6780f6f85cd2699ba293e20881d0a0818",
+    "total": 2,
+    "evidenced": 2,
+    "skipped": 0,
+    "entries": [
+      {
+        "acceptanceId": "acceptance-2b74ec889f7851e3dbae53da1140d18b5a7972f0fb3482ab6e29e303849a355b",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-ec76f69af3bd8222c1a3cfca96134416466146cbf0b1367ba33b8cd40296ab4d",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      }
+    ],
+    "traceHash": "1c997fa14c5997eb8e2defc39588b94eec16865ad0ec45505c469499c7f4c941"
+  },
+  "partialAllowanceRef": null,
+  "partialAllowanceHash": null,
+  "receiptRef": "runtime/evidence/check-receipts/2e5cb5ffe5a59f4eae0c849776e5a9d9cf36a4c119e6eb0162a9e7f49d79bfcd.json",
+  "createdAt": "2026-11-18T08:11:27.223Z",
+  "envelopeHash": "2c20b6e38ef2cace5f850ea1a807c6898b97ea6b6a16998f86339fc97e2d1c31"
+}

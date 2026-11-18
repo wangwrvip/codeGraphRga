@@ -1,0 +1,61 @@
+{
+  "schema": "comet.native.implementation-scope.v2",
+  "contractHash": "b6c1fc9ae9872fcfce404bd49292f16e22da0783c4a044c7a19366b30da01b04",
+  "baselineProjectionRef": "runtime/evidence/snapshots/7bc3f68949e71b48e6ec9492344db7d39c179ce9df2a23be1d02b275c031a75a.json",
+  "baselineProjectionHash": "7bc3f68949e71b48e6ec9492344db7d39c179ce9df2a23be1d02b275c031a75a",
+  "currentProjectionRef": "runtime/evidence/snapshots/2de2e528ce76c8779bf380be6b7dc38872fed9361ee2a784debc32fbb2c790b8.json",
+  "currentProjectionHash": "2de2e528ce76c8779bf380be6b7dc38872fed9361ee2a784debc32fbb2c790b8",
+  "complete": true,
+  "declaredArtifacts": [
+    {
+      "path": "apps/web/src/components/ReviewCommentList.vue",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+      "kind": "file"
+    }
+  ],
+  "changes": [
+    {
+      "path": "apps/web/src/components/ReviewCommentList.vue",
+      "kind": "modified",
+      "before": {
+        "hash": "cddae0a06a59f2e9948d73b0f1115983d370bcc398146693937a2ba27cf8b669",
+        "size": 11725
+      },
+      "after": {
+        "hash": "aa9548d0770bfb1969c831490df9a3a14970af3ee280cbaf7c6b21e65974d2e6",
+        "size": 11169
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/components/ReviewCommentList.vue",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "ad85a42de4018ed12881fd712d2c94f2653ce8ede2b13c7abe02ab31b9fdfd75",
+        "size": 15197
+      },
+      "after": {
+        "hash": "2b96236a47c03be80cd70484783b54b78e34cda873e302ee44b49b425c63ef86",
+        "size": 15773
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+          "kind": "file"
+        }
+      ]
+    }
+  ],
+  "unattributed": [],
+  "unresolvedScopes": [],
+  "noCodeReason": null,
+  "scopeHash": "7da1177e2915cb03b1635bfba29090260656b6b6ffa35e0de724e5ca3fcaae1a"
+}

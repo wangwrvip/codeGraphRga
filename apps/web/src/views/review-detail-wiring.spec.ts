@@ -109,12 +109,11 @@ describe('评审详情页接线', () => {
 });
 
 /**
- * N-6：行级评论的入口接线。
+ * N-6：手动行级评论表单的接线。
  *
- * 原实现里 `anchorTargets()` 只从**已存在的人工行级评论**派生锚点 ⇒ 页面在首次使用前恒为空、
- * **没有任何 UI 路径能产生 `{path, line}`**（只能裸 REST 写），「文件+行号清单 + 锚点按钮」
- * 这条替代路径上根本没有可点的东西。本组把「表单真的存在、真的接进详情页」钉成断言：
- * 拆掉任何一半都会变红（组件不做渲染单测，理由见 review-detail-wiring.spec.ts 文件头）。
+ * 行级评论主入口是 diff 行尾「＋」；「文件 + 行号」表单保留给二进制文件、无 diff 内容
+ * 或存量评审——这些场景没有可点的行内入口。本组把「表单真的存在、真的接进详情页」
+ * 钉成断言：拆掉任何一半都会变红（组件不做渲染单测，理由见本文件开头）。
  */
 describe('行级评论输入表单的接线（N-6）', () => {
   const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
@@ -137,7 +136,7 @@ describe('行级评论输入表单的接线（N-6）', () => {
     expect(detailSrc).toMatch(/@comment=/);
   });
 
-  it('表单的提交口与锚点按钮共用同一个 addReviewComment（两处各写一份必然漂移）', () => {
+  it('手输表单与行内「＋」共用同一个 addReviewComment（两处各写一份必然漂移）', () => {
     const calls = detailSrc.match(/addReviewComment\s*\(/g) ?? [];
     expect(calls).toHaveLength(1);
   });
@@ -145,6 +144,23 @@ describe('行级评论输入表单的接线（N-6）', () => {
   it('文案不再声称「点 diff 行打开评论框」这条不存在的路径（口径与实现一致）', () => {
     expect(listSrc).not.toMatch(/本实现没有做/);
     expect(listSrc).not.toMatch(/退为这份/);
+  });
+
+  it('逐行评论索引已移除：只保留手动写行级评论表单，正文不重复展开', () => {
+    // 锚点列表、失效的「在这一行写评论」与 anchor 事件都已移除
+    expect(listSrc).not.toMatch(/commentsAt_\s*\(/);
+    expect(listSrc).not.toMatch(/在这一行写评论/);
+    expect(listSrc).not.toMatch(/emit\(\s*'anchor'/);
+    expect(listSrc).toMatch(/<b>手动写行级评论<\/b>/);
+    // 「评审建议」与「AI 意见」两个正文区仍在
+    expect(listSrc).toMatch(/<b>评审建议<\/b>/);
+    expect(listSrc).toMatch(/<b>AI 意见<\/b>/);
+  });
+
+  it('顶部锚点输入框已移除（旧入口会把输入框渲染到屏幕外，点了像没反应）', () => {
+    expect(detailSrc).not.toMatch(/openComposer/);
+    expect(detailSrc).not.toMatch(/class="composer"/);
+    expect(detailSrc).not.toMatch(/@anchor=/);
   });
 });
 
@@ -260,5 +276,114 @@ describe('评审页逐人表态（multi-reviewer-consensus）', () => {
   });
   it('403 文案直接回显服务端', () => {
     expect(src).toMatch(/仅被指派评审人可操作|response\?\.data\?\.message/);
+  });
+});
+
+/**
+ * 评论定位（review-detail-locate-comment）：AI 意见/评审建议的 file#L 可一键定位到
+ * 变更文件面板并高亮行；定位失败只提示、不改变当前视图。链路跨四个组件，任一环拆掉
+ * 都不会让其它测试变红，故按本文件惯例钉成源码断言。
+ */
+describe('评论定位接线', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const panelSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewFilesPanel.vue'), 'utf8');
+  const listSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewCommentList.vue'), 'utf8');
+  const diffSrc = readFileSync(join(__dirname, '..', 'components', 'DiffViewer.vue'), 'utf8');
+
+  it('AI 意见与评审建议都提供「定位」，只对带完整锚点的条目显示', () => {
+    expect(listSrc).toMatch(/@click="locate\(c\)"/);
+    expect(listSrc).toMatch(/v-if="c\.path && c\.line !== null"/);
+    expect(listSrc).toMatch(/emit\('locate'/);
+  });
+
+  it('详情页接住 locate：面板成功后滚到页面顶部，失败只弹提示', () => {
+    expect(detailSrc).toMatch(/@locate="locateComment"/);
+    expect(detailSrc).toMatch(/@located="onLocated"/);
+    expect(detailSrc).toMatch(/@locate-missed="onLocateMissed"/);
+    expect(detailSrc).toMatch(/window\.scrollTo\(\{ top: 0/);
+    expect(detailSrc).toMatch(/ElMessage\.warning\(message\)/);
+  });
+
+  it('面板先预检再切换文件：文件/行不可定位时只发提示，不改变当前选择', () => {
+    expect(panelSrc).toMatch(/hasVisibleNewLine\(/);
+    expect(panelSrc).toMatch(/emit\('locateMissed'/);
+    expect(panelSrc).toMatch(/emit\('located'/);
+    expect(panelSrc).toMatch(/:focus="focus"/);
+  });
+
+  it('DiffViewer 只在收到 focus 时滚动容器并高亮；未传时行为不变', () => {
+    expect(diffSrc).toMatch(/focus\?:/);
+    expect(diffSrc).toMatch(/:data-line="row\.lnAdd"/);
+    expect(diffSrc).toMatch(/locate-flash/);
+    expect(diffSrc).toMatch(/container\.scrollTo\(/);
+    expect(diffSrc).toMatch(/locateMissed/);
+  });
+});
+
+/**
+ * diff 行内评论（review-detail-inline-comments）：人工 + 当前可见 AI 直接贴在对应行下方；
+ * 作者可编辑/删除，其他可访问人员可「评论这一行」。AI 过滤/忽略状态提升到详情页，
+ * 保证行内与 AI 意见区是同一份可见集合。
+ */
+describe('diff 行内评论接线', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const panelSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewFilesPanel.vue'), 'utf8');
+  const diffSrc = readFileSync(join(__dirname, '..', 'components', 'DiffViewer.vue'), 'utf8');
+  const listSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewCommentList.vue'), 'utf8');
+  const vmSrc = readFileSync(join(__dirname, 'review-view-model.ts'), 'utf8');
+
+  it('详情页把「人工全集 + 当前可见 AI」传给面板，AI 状态提升为单一来源', () => {
+    expect(detailSrc).toMatch(/:comments="inlineComments"/);
+    expect(detailSrc).toMatch(/visibleAiComments\(/);
+    expect(detailSrc).toMatch(/:ai-filter="aiFilter"/);
+    expect(detailSrc).toMatch(/:ignored-ids="aiIgnored"/);
+    expect(detailSrc).toMatch(/@ai-filter-change="onAiFilter"/);
+    expect(detailSrc).toMatch(/@ignore="ignoreAi"/);
+  });
+
+  it('面板把评论与行内操作回调透传给 DiffViewer', () => {
+    expect(panelSrc).toMatch(/:comments="comments"/);
+    expect(panelSrc).toMatch(/:update-comment="updateComment"/);
+    expect(panelSrc).toMatch(/:remove-comment="removeComment"/);
+  });
+
+  it('DiffViewer 按锚点渲染行内评论：AI 带来源标签，作者可编辑/删除，其他人可评论这一行', () => {
+    expect(diffSrc).toMatch(/commentsByAnchor\(/);
+    expect(diffSrc).toMatch(/class="inline-comments"/);
+    expect(diffSrc).toMatch(/AI 生成（/);
+    expect(diffSrc).toMatch(/评论这一行/);
+    expect(diffSrc).toMatch(/canInlineEdit\(/);
+    expect(diffSrc).toMatch(/saveInlineEdit\(/);
+    expect(diffSrc).toMatch(/deleteInline\(/);
+  });
+
+  it('AI 过滤/忽略状态从列表提升为 props + 事件（不再有组件内私有 ref）', () => {
+    expect(listSrc).toMatch(/aiFilter\?:/);
+    expect(listSrc).toMatch(/ignoredIds\?:/);
+    expect(listSrc).toMatch(/'ai-filter-change'/);
+    expect(listSrc).toMatch(/'ignore'/);
+    expect(listSrc).not.toMatch(/const ignored = ref/);
+  });
+
+  it('评论按锚点分组的纯函数存在且被 DiffViewer 使用', () => {
+    expect(vmSrc).toMatch(/export function commentsByAnchor/);
+    expect(vmSrc).toMatch(/export function anchorKey/);
+    expect(diffSrc).toMatch(/from '\.\.\/views\/review-view-model'/);
+  });
+
+  it('行内评论默认折叠：有评论的行只显示条数提示，点击展开/再点收起', () => {
+    // 折叠状态默认空集（全部收起），提示条是唯一默认可见元素
+    expect(diffSrc).toMatch(/const expandedAnchors = ref<Set<string>>\(new Set\(\)\)/);
+    expect(diffSrc).toMatch(/class="inline-toggle"/);
+    expect(diffSrc).toMatch(/条评审建议 ·/);
+    expect(diffSrc).toMatch(/展开 ▸/);
+    expect(diffSrc).toMatch(/收起 ▴/);
+    expect(diffSrc).toMatch(/function toggleInline\(/);
+    expect(diffSrc).toMatch(/v-if="isInlineExpanded\(/);
+  });
+
+  it('新评论提交成功后自动展开该行，切换文件后回到默认折叠', () => {
+    expect(diffSrc).toMatch(/expandInline\(e\.path, e\.line\)/);
+    expect(diffSrc).toMatch(/expandedAnchors\.value = new Set\(\)/);
   });
 });

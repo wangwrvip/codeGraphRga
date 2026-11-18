@@ -71,6 +71,7 @@ export interface ReviewsPage { total: number; page: number; pageSize: number; it
 /** 评审详情（评审页首屏一次拿全，省掉前端多次往返）。
  *  `impact` 的类型来自 `@kb/shared`（`CommitImpact | null`）——**不得**退化成 `unknown`：
  *  那样「没算」（null）与「算了但算不出来」（level='unavailable'）在类型层就无法区分了。 */
+export interface ReviewCommitInfo { author: string; date: string; message: string }
 export interface ReviewDetail {
   review: {
     id: number; projectId: number; revision: number; status: string; assigneeIds: number[];
@@ -78,6 +79,8 @@ export interface ReviewDetail {
     aiState: string; aiEngine: string | null; aiError: string | null; aiBatch: AiBatchSummary | null;
   };
   changedFiles: string[];
+  /** 本次提交的作者 / 时间 / 说明；`commits` 缺行时为 null（页面显示「暂无提交信息」） */
+  commit: ReviewCommitInfo | null;
   impact: CommitImpact | null;
   /** 逐人表态行（api 侧按 created_at 升序；用户删号时 username 为 null） */
   verdicts: ReviewVerdictView[];
@@ -157,6 +160,20 @@ export function fetchReviewComments(id: number): Promise<ReviewComment[]> {
  */
 export function addReviewComment(id: number, body: { path?: string; line?: number; body: string }): Promise<ReviewComment> {
   return api.post<ReviewComment>(`/reviews/${id}/comments`, body).then((r) => r.data);
+}
+
+/**
+ * 编辑自己的人工评论正文（review-detail-ux）。只发 `body`：锚点是评论的位置身份，
+ * 作者与 source 由服务端决定。服务端对「不是作者」「评审已定稿」「评论不存在」分别给出
+ * 403 / 409 / 404，前端按 `response.data.message` 原样回显。
+ */
+export function updateReviewComment(id: number, commentId: number, body: string): Promise<ReviewComment> {
+  return api.patch<ReviewComment>(`/reviews/${id}/comments/${commentId}`, { body }).then((r) => r.data);
+}
+
+/** 删除自己的人工评论（硬删除）；权限与终态冻结规则同 `updateReviewComment`。 */
+export function deleteReviewComment(id: number, commentId: number): Promise<void> {
+  return api.delete(`/reviews/${id}/comments/${commentId}`).then(() => undefined);
 }
 
 /**

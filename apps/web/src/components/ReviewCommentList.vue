@@ -4,50 +4,76 @@
     <div class="group">
       <div class="group-head">
         <b>AI 意见</b>
-        <el-tag v-if="ai.length" size="small" type="warning">{{ ai.length }} 条</el-tag>
+        <el-tag v-if="aiAll.length" size="small" type="warning">{{ aiCountText }}</el-tag>
+        <!-- 过滤语义是「>= 所选等级」：选 warn 时 error + warn 显示，info 隐藏 -->
+        <el-select v-if="aiAll.length" :model-value="filter" size="small" class="sev-filter"
+          title="按等级过滤（显示所选等级及更高等级）" @update:model-value="setFilter">
+          <el-option label="全部等级" value="all" />
+          <el-option label="严重及以上" value="error" />
+          <el-option label="一般及以上" value="warn" />
+          <el-option label="建议及以上" value="info" />
+        </el-select>
       </div>
-      <el-alert v-if="ai.length" type="warning" :closable="false" show-icon
+      <el-alert v-if="aiAll.length" type="warning" :closable="false" show-icon
         :title="`以下判定由 AI 生成（${engines}），仅供参考，不代表评审结论`" />
-      <div v-if="ai.length === 0" class="none">{{ aiEmptyText }}</div>
-      <div v-for="c in ai" :key="c.id" class="item ai">
+      <div v-if="aiAll.length === 0" class="none">{{ aiEmptyText }}</div>
+      <div v-else-if="aiVisible.length === 0" class="none">当前过滤 / 忽略条件下没有 AI 意见</div>
+      <div v-for="c in aiVisible" :key="c.id" class="item ai">
         <div class="meta">
           <el-tag size="small" type="warning">AI 生成（{{ c.engine || '未知引擎' }}）</el-tag>
           <span v-if="c.path" class="anchor">{{ c.path }}#L{{ c.line }}</span>
           <span v-else class="anchor">整体判定</span>
           <span class="time">{{ localTime(c.createdAt) }}</span>
+          <el-button v-if="c.path && c.line !== null" link size="small" type="primary"
+            @click="locate(c)">定位</el-button>
+          <span class="ai-actions">
+            <el-button size="small" :disabled="adopted(c)" @click="emit('adopt', c)">
+              {{ adopted(c) ? '已采纳' : '采纳' }}
+            </el-button>
+            <el-button size="small" @click="ignore(c)">忽略</el-button>
+          </span>
         </div>
         <pre class="body">{{ c.body }}</pre>
       </div>
     </div>
 
-    <!-- 人工意见区在后 -->
+    <!-- 人工意见区（评审建议）在后；作者本人可在评审未终态时编辑/删除 -->
     <div class="group">
       <div class="group-head">
-        <b>人工意见</b>
+        <b>评审建议</b>
         <el-tag v-if="human.length" size="small">{{ human.length }} 条</el-tag>
       </div>
-      <div v-if="human.length === 0" class="none">还没有人工评论</div>
+      <div v-if="human.length === 0" class="none">还没有评审建议</div>
       <div v-for="c in human" :key="c.id" class="item">
         <div class="meta">
           <b>{{ c.authorName || '未知用户' }}</b>
           <span v-if="c.path" class="anchor">{{ c.path }}#L{{ c.line }}</span>
           <span v-else class="anchor">整体评论</span>
           <span class="time">{{ localTime(c.createdAt) }}</span>
+          <el-button v-if="c.path && c.line !== null" link size="small" type="primary"
+            @click="locate(c)">定位</el-button>
+          <template v-if="canEdit(c)">
+            <el-button link size="small" @click="startEdit(c)">编辑</el-button>
+            <el-button link size="small" type="danger" @click="emit('remove', c)">删除</el-button>
+          </template>
         </div>
-        <pre class="body">{{ c.body }}</pre>
+        <template v-if="editingId === c.id">
+          <el-input v-model="editingBody" type="textarea" :rows="2" maxlength="4000" class="edit-input" />
+          <div class="edit-actions">
+            <el-button size="small" type="primary" :disabled="!editingBody.trim()" @click="saveEdit(c)">保存</el-button>
+            <el-button size="small" @click="editingId = null">取消</el-button>
+          </div>
+        </template>
+        <pre v-else class="body">{{ c.body }}</pre>
       </div>
     </div>
 
-    <!-- 逐行锚点面板。
-         ⚠ **点击 diff 行本身仍然打不开评论框**（约束不得修改 DiffViewer.vue：它的行号是既无 DOM
-         锚点、也无点击事件的 `<span class="ln">`，而文件头的 @click(toggle) 正好在冒泡路径上）。
-         但「行级评论」这条路是**通的**：下面的小表单直接给出「文件 + 行号 + 正文」，提交即落成
-         {path, line} 锚点，并出现在同一个列表里。
-         N-6 之前这里只有一份**从已有人工行级评论派生**的清单 —— 首次使用前恒为空、页面上没有任何
-         可点的东西，等于行级评论只能靠裸 REST 写入（tasks.md 4.3 的「前端」一半是死路）。
-         要真正做到「点 diff 行打开评论框」，需另开任务允许改 DiffViewer（加行级 DOM 锚点）。 -->
+    <!-- 手动写行级评论。
+         行级评论的主入口是 diff 行尾的「＋」（DiffViewer 的行内编辑器）；这里只保留
+         「文件 + 行号 + 正文」表单作为兜底：二进制/未存差异/存量评审仍可手输定位。
+         页面不再提供锚点索引列表——评论正文已在「AI 意见」与「评审建议」区各呈现一次。 -->
     <div class="group">
-      <div class="group-head"><b>逐行评论</b></div>
+      <div class="group-head"><b>手动写行级评论</b></div>
       <div class="form">
         <div class="hint">按「文件 + 行号」写行级评论（行号与 diff 的行号列对应）</div>
         <!-- allow-create：评审没有变更文件记录时（4.4 的存量账）仍能手输路径，否则这里又变成死路 -->
@@ -62,22 +88,6 @@
           <el-button type="primary" size="small" :disabled="!draftReady" @click="submitDraft">写评论</el-button>
         </div>
       </div>
-      <div v-if="targets.length === 0" class="none">还没有行级评论</div>
-      <div v-for="t in targets" :key="`${t.path}#${t.line}`" class="anchor-row">
-        <div class="meta">
-          <code>{{ t.path }}</code>
-          <span class="anchor">#L{{ t.line }}</span>
-          <span class="time">{{ commentsAt(comments, t.path, t.line) }} 条评论</span>
-          <el-button link size="small" type="primary" @click="emit('anchor', t)">在这一行写评论</el-button>
-        </div>
-        <div v-for="c in commentsAt_(t.path, t.line)" :key="c.id" class="item nested" :class="{ ai: c.source === 'ai' }">
-          <div class="meta">
-            <el-tag v-if="c.source === 'ai'" size="small" type="warning">AI 生成（{{ c.engine || '未知引擎' }}）</el-tag>
-            <b v-else>{{ c.authorName || '未知用户' }}</b>
-          </div>
-          <pre class="body">{{ c.body }}</pre>
-        </div>
-      </div>
     </div>
   </div>
 </template>
@@ -85,7 +95,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { ReviewComment } from '../api';
-import { anchorTargets, commentsAt, parseAnchorInput, splitComments } from '../views/review-view-model';
+import {
+  canEditComment, isAiCommentAdopted, parseAnchorInput, splitComments,
+  visibleAiComments, type AiSeverityFilter,
+} from '../views/review-view-model';
 
 const props = defineProps<{
   comments: ReviewComment[];
@@ -93,18 +106,82 @@ const props = defineProps<{
   aiEmptyText?: string;
   /** 变更文件（下拉候选项）。允许为空数组：表单仍可手输路径，见模板里的 allow-create */
   files?: string[];
+  /** 当前登录用户 id：采纳判定与「编辑/删除」按钮的按人显隐都依赖它 */
+  myId?: number | null;
+  /** 评审状态：终态（approved/rejected）后隐藏编辑/删除（服务端仍会拒绝） */
+  reviewStatus?: string;
+  /** AI 等级过滤（由详情页持有，使 diff 行内与 AI 意见区共用同一状态） */
+  aiFilter?: AiSeverityFilter;
+  /** 已忽略的 AI 评论 id（由详情页持有，同上） */
+  ignoredIds?: ReadonlySet<number>;
 }>();
 
 const emit = defineEmits<{
-  anchor: [{ path: string; line: number }];
   comment: [{ path: string; line: number; body: string }];
+  locate: [{ path: string; line: number }];
+  adopt: [ReviewComment];
+  update: [{ id: number; body: string }];
+  remove: [ReviewComment];
+  'ai-filter-change': [AiSeverityFilter];
+  ignore: [ReviewComment];
 }>();
 
 const files = computed(() => props.files ?? []);
 const groups = computed(() => splitComments(props.comments));
-const ai = computed(() => groups.value.ai);
+const aiAll = computed(() => groups.value.ai);
 const human = computed(() => groups.value.human);
-const targets = computed(() => anchorTargets(props.comments));
+const myId = computed(() => props.myId ?? null);
+
+/**
+ * 等级过滤与忽略状态由详情页持有（review-detail-inline-comments）：
+ * AI 意见区与 diff 行内必须看到同一份可见集合，状态放在任一侧都会漂移。
+ */
+const filter = computed(() => props.aiFilter ?? 'all');
+const ignored = computed<ReadonlySet<number>>(() => props.ignoredIds ?? new Set<number>());
+/** 忽略后的全集：被忽略的条目退出列表，也退出「共 Y 条」的计数（spec：从计数中移除） */
+const aiRemaining = computed(() => aiAll.value.filter((c) => !ignored.value.has(c.id)));
+const aiVisible = computed(() => visibleAiComments(aiRemaining.value, { filter: filter.value, ignored: new Set() }));
+const filtering = computed(() => filter.value !== 'all' || ignored.value.size > 0);
+const aiCountText = computed(() =>
+  filtering.value ? `显示 ${aiVisible.value.length} / 共 ${aiRemaining.value.length} 条` : `${aiRemaining.value.length} 条`);
+
+function setFilter(value: AiSeverityFilter): void {
+  emit('ai-filter-change', value);
+}
+
+function ignore(c: ReviewComment): void {
+  emit('ignore', c);
+}
+
+function adopted(c: ReviewComment): boolean {
+  return isAiCommentAdopted(c, human.value, myId.value);
+}
+
+/** 编辑态：同一时间只编辑一条；保存只改正文（锚点是评论的位置身份，不随编辑变化） */
+const editingId = ref<number | null>(null);
+const editingBody = ref('');
+
+function canEdit(c: ReviewComment): boolean {
+  return canEditComment(c, props.reviewStatus ?? '', myId.value);
+}
+
+/** 定位只对带完整锚点的评论开放；整体意见没有可定位的位置 */
+function locate(c: ReviewComment): void {
+  if (c.path === null || c.line === null) return;
+  emit('locate', { path: c.path, line: c.line });
+}
+
+function startEdit(c: ReviewComment): void {
+  editingId.value = c.id;
+  editingBody.value = c.body;
+}
+
+function saveEdit(c: ReviewComment): void {
+  const body = editingBody.value.trim();
+  if (!body) return;
+  emit('update', { id: c.id, body });
+  editingId.value = null;
+}
 
 /** 表单草稿：`{path, line}` 的成形规则只有 `parseAnchorInput` 一处（与既有锚点同一套口径） */
 const draftPath = ref<string | null>(null);
@@ -126,13 +203,9 @@ function submitDraft(): void {
 
 /** 出现过的引擎名（多个引擎时用「、」连接，不假装只有一个） */
 const engines = computed(() => {
-  const names = [...new Set(ai.value.map((c) => c.engine).filter((e): e is string => !!e))];
+  const names = [...new Set(aiAll.value.map((c) => c.engine).filter((e): e is string => !!e))];
   return names.length ? names.join('、') : '未知引擎';
 });
-
-function commentsAt_(path: string, line: number): ReviewComment[] {
-  return props.comments.filter((c) => c.path === path && c.line === line);
-}
 
 function localTime(iso: string): string {
   return new Date(iso).toLocaleString();
@@ -143,18 +216,20 @@ function localTime(iso: string): string {
 .comments { display: flex; flex-direction: column; gap: 12px; }
 .group { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); padding: 10px; }
 .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sev-filter { width: 130px; margin-left: auto; }
 .hint { color: var(--kb-text-tertiary); font-size: 12px; margin-bottom: 6px; }
 .form { border-top: 1px dashed var(--kb-border); padding: 6px 0 8px; }
 .form-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .none { color: var(--kb-text-tertiary); font-size: 12px; }
 .item { border-top: 1px dashed var(--kb-border); padding: 6px 0; }
-.item.nested { margin-left: 16px; }
 .item.ai { border-left: 3px solid var(--el-color-warning); padding-left: 8px; }
 .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .anchor { color: var(--kb-text-secondary); }
 .time { color: var(--kb-text-tertiary); }
 .body { margin: 4px 0 0; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
-.anchor-row { border-top: 1px dashed var(--kb-border); padding: 6px 0; }
+.ai-actions { margin-left: auto; display: flex; gap: 6px; }
+.edit-input { margin-top: 6px; }
+.edit-actions { display: flex; gap: 6px; margin-top: 6px; }
 /* 表单件定宽（原内联 width 定值迁移） */
 .path-select { width: 100%; }
 .line-input { width: 110px; }

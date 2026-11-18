@@ -1,0 +1,171 @@
+{
+  "schema": "comet.native.implementation-scope.v2",
+  "contractHash": "105dbb50ea5ed1aeed9f4df19a449aa4bdf7f9a159088cb4f3dbac9651ea64b0",
+  "baselineProjectionRef": "runtime/evidence/snapshots/5555719cd8396f0dd2f76a5b235ab858fa56cd45720c6332c72476d44ebb1030.json",
+  "baselineProjectionHash": "5555719cd8396f0dd2f76a5b235ab858fa56cd45720c6332c72476d44ebb1030",
+  "currentProjectionRef": "runtime/evidence/snapshots/c3a32838e6736395f76ffbaa629257b7b7e9eab5474e6c612b577b070bd6145d.json",
+  "currentProjectionHash": "c3a32838e6736395f76ffbaa629257b7b7e9eab5474e6c612b577b070bd6145d",
+  "complete": true,
+  "declaredArtifacts": [
+    {
+      "path": "apps/web/src/components/DiffViewer.vue",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/components/ReviewCommentList.vue",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/components/ReviewFilesPanel.vue",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/utils/diff-rows.spec.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/utils/diff-rows.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/views/ReviewDetailView.vue",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+      "kind": "file"
+    }
+  ],
+  "changes": [
+    {
+      "path": "apps/web/src/components/DiffViewer.vue",
+      "kind": "modified",
+      "before": {
+        "hash": "d52de8762097ff14a21eda89334a8f6074dbee2f203c7e6125af6d0b126c91b4",
+        "size": 8438
+      },
+      "after": {
+        "hash": "2af0b7579c73dc38669b9f462445d677d5f31a0212672cdaf446a5d957b17713",
+        "size": 10515
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/components/DiffViewer.vue",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/components/ReviewCommentList.vue",
+      "kind": "modified",
+      "before": {
+        "hash": "226f0e7060a34a111a7992f64185f97c1fd51a1c1f6c8b63de3bff56dc237f8c",
+        "size": 10363
+      },
+      "after": {
+        "hash": "6b5f559856ee141fc3ac91491cebdde6ca9f4c45c407841dc549ce070d9b4bb1",
+        "size": 10915
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/components/ReviewCommentList.vue",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/components/ReviewFilesPanel.vue",
+      "kind": "modified",
+      "before": {
+        "hash": "76c72e60caa645f487f61ca266ae8d4dbb77a30341eb4cdba32530457fef32c5",
+        "size": 13784
+      },
+      "after": {
+        "hash": "d9766434127413cf9cba6451391a04d60c830901138f3de3e20236b807c9c3dc",
+        "size": 15910
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/components/ReviewFilesPanel.vue",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/utils/diff-rows.spec.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "cb10ff353fce92b0865bd5a6823e4785e1d0af00bda84b115db55b01d7e16df6",
+        "size": 3238
+      },
+      "after": {
+        "hash": "3f471e17a651accb85c8dc383362af35302584058fccb1e2cf66cfd2805d0f5d",
+        "size": 4273
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/utils/diff-rows.spec.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/utils/diff-rows.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "e345e0b63b20ba0b302396ca4ee933139cf0f9b9625d56f35a74f0c5a3803ce4",
+        "size": 2654
+      },
+      "after": {
+        "hash": "e6cb36c031c3fd19286eae8994408c9ef101b7a47b4bed9fc9f8caade8ba9e6d",
+        "size": 3100
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/utils/diff-rows.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/views/ReviewDetailView.vue",
+      "kind": "modified",
+      "before": {
+        "hash": "a1046c9de2090e547c96701e1bca6ba2fcdfb4a19ced1924b335cdb8327ac088",
+        "size": 18885
+      },
+      "after": {
+        "hash": "080e8322b172eb02917aa88597f2f94cadeac4ca74ae9bb53b686e1bcec959d7",
+        "size": 19720
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/views/ReviewDetailView.vue",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "2bf6ac3fddcf94d18a3b770f0e448d3b7d88eebc11ced6266cc489f8a08fa69a",
+        "size": 15933
+      },
+      "after": {
+        "hash": "ccdf853b95724f579c34034ece24a74254359c9b9ff04b61bee403d9ae1fb05b",
+        "size": 18022
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+          "kind": "file"
+        }
+      ]
+    }
+  ],
+  "unattributed": [],
+  "unresolvedScopes": [],
+  "noCodeReason": null,
+  "scopeHash": "85143bdcf99703f189e76b7832e328e197c7409a4ebde454ec30a941042727f0"
+}

@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { AiBatchSummary } from '@kb/shared';
 import type { CommitImpact, DiffFileDto, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 import {
+  adoptedCommentBody,
   aiBatchNotice,
-  anchorTargets,
+  aiCommentSeverity,
+  anchorKey,
   buildFileTree,
   buildReviewsQuery,
+  canEditComment,
   canVoteReview,
   collectDirPaths,
-  commentsAt,
+  commentsByAnchor,
   diffFilesToItems,
   fileDiffErrorText,
   fileDiffState,
@@ -17,12 +20,14 @@ import {
   filterFiles,
   flattenFileTree,
   impactSectionState,
+  isAiCommentAdopted,
   noContentReason,
   pageCount,
   parseAnchorInput,
   splitComments,
   statusLabel,
   verdictProgress,
+  visibleAiComments,
   voteAvailability,
 } from './review-view-model';
 
@@ -107,41 +112,12 @@ describe('评审页派生逻辑', () => {
     });
   });
 
-  describe('行级锚点', () => {
-    it('只取人工评论的行级锚点，AI 行级意见不在锚点面板里重复列', () => {
-      const list = [
-        comment({ id: 1, path: 'a.c', line: 3, source: 'human' }),
-        comment({ id: 2, path: 'a.c', line: 3, source: 'ai', authorId: null }),
-        comment({ id: 3, path: 'b.c', line: 9, source: 'human' }),
-        comment({ id: 4, source: 'human' }),
-      ];
-      expect(anchorTargets(list)).toEqual([{ path: 'a.c', line: 3 }, { path: 'b.c', line: 9 }]);
-    });
-
-    it('同一锚点出现多次只列一次（去重），首次出现的顺序即顺序', () => {
-      const list = [
-        comment({ id: 1, path: 'b.c', line: 1 }),
-        comment({ id: 2, path: 'a.c', line: 2 }),
-        comment({ id: 3, path: 'b.c', line: 1 }),
-      ];
-      expect(anchorTargets(list)).toEqual([{ path: 'b.c', line: 1 }, { path: 'a.c', line: 2 }]);
-    });
-
-    it('commentsAt 只数该锚点上的评论', () => {
-      const list = [comment({ id: 1, path: 'a.c', line: 3 }), comment({ id: 2, path: 'a.c', line: 3 }), comment({ id: 3, path: 'a.c', line: 4 })];
-      expect(commentsAt(list, 'a.c', 3)).toBe(2);
-      expect(commentsAt(list, 'a.c', 4)).toBe(1);
-      expect(commentsAt(list, 'z.c', 1)).toBe(0);
-    });
-  });
-
   /**
-   * N-6：行级评论的「降级方案」原本是**死路**。
+   * N-6：保留的手动行级评论表单。
    *
-   * `anchorTargets()` 只从**已存在的人工行级评论**派生锚点，而全仓没有任何 UI 路径能产生
-   * `{path, line}`（只能裸 REST 写）⇒ 面板在首次使用前恒为空、没有「可点的东西」，
-   * 「文件 + 行号清单 + 锚点按钮」这条替代路径上**根本没有入口**。
-   * 新表单要把「文件 + 行号」两个输入变成 `{path, line}`，这一步是纯逻辑，放在这里可测。
+   * 行级评论主入口是 diff 行尾「＋」；二进制文件、无 diff 内容或存量评审没有可点的
+   * 行内入口，仍需要「文件 + 行号」手输定位。把两个输入变成 `{path, line}` 是纯逻辑，
+   * 放在这里可测。
    */
   describe('行级锚点的表单输入（N-6）', () => {
     it('文件路径去掉首尾空格 + 行号为正整数 → 得到锚点', () => {
@@ -421,5 +397,79 @@ describe('aiBatchNotice（分批评审提示条，ai-review-batching）', () => 
   it('oversized 非空 → 追加「其中 K 个超大文件内容有截断」', () => {
     expect(aiBatchNotice(batch({ oversized: ['big.c'] })))
       .toBe('本提交改动较大，AI 分 3 批评审；其中 1 个超大文件内容有截断');
+  });
+});
+
+describe('AI 意见过滤 / 采纳 / 编辑权限（review-detail-ux）', () => {
+  const ai = (over: Partial<ReviewComment>) =>
+    comment({ source: 'ai', authorId: null, authorName: null, engine: 'llm-rag', ...over });
+  const human = (over: Partial<ReviewComment>) => comment({ source: 'human', ...over });
+
+  it('severity 从正文前缀解析；无前缀按 info 兜底', () => {
+    expect(aiCommentSeverity(ai({ body: '[error] boom' }))).toBe('error');
+    expect(aiCommentSeverity(ai({ body: '[warn] hm' }))).toBe('warn');
+    expect(aiCommentSeverity(ai({ body: '[info] tip' }))).toBe('info');
+    expect(aiCommentSeverity(ai({ body: '无前缀' }))).toBe('info');
+  });
+
+  it('过滤语义是 >=：选 warn 显示 error + warn，隐藏 info', () => {
+    const list = [
+      ai({ id: 1, body: '[error] e' }),
+      ai({ id: 2, body: '[warn] w' }),
+      ai({ id: 3, body: '[info] i' }),
+    ];
+    expect(visibleAiComments(list, { filter: 'warn', ignored: new Set() }).map((c) => c.id)).toEqual([1, 2]);
+    expect(visibleAiComments(list, { filter: 'error', ignored: new Set() }).map((c) => c.id)).toEqual([1]);
+    expect(visibleAiComments(list, { filter: 'all', ignored: new Set() }).map((c) => c.id)).toEqual([1, 2, 3]);
+  });
+
+  it('已忽略的条目退出可见集合；人工评论不进入 AI 过滤集合', () => {
+    const list = [ai({ id: 1, body: '[error] e' }), human({ id: 2, body: '[error] human' })];
+    expect(visibleAiComments(list, { filter: 'all', ignored: new Set([1]) })).toEqual([]);
+  });
+
+  it('采纳正文带来源前缀；超长时截断到 4000 并保留省略号', () => {
+    expect(adoptedCommentBody('llm-rag', '[warn] x')).toBe('采纳自 AI（llm-rag）：\n[warn] x');
+    expect(adoptedCommentBody(null, 'x')).toBe('采纳自 AI（未知引擎）：\nx');
+    const long = adoptedCommentBody('llm-rag', 'x'.repeat(4000));
+    expect(long).toHaveLength(4000);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('已采纳判定：同锚点 + 同正文 + 当前用户（AI 重跑换 id 后仍成立）', () => {
+    const a = ai({ id: 1, path: 'a.c', line: 3, body: '[warn] x' });
+    const adopted = human({
+      id: 2, authorId: 7, path: 'a.c', line: 3, body: adoptedCommentBody('llm-rag', '[warn] x'),
+    });
+    expect(isAiCommentAdopted(a, [adopted], 7)).toBe(true);
+    expect(isAiCommentAdopted(a, [adopted], 8)).toBe(false);
+    expect(isAiCommentAdopted(a, [], 7)).toBe(false);
+    expect(isAiCommentAdopted(a, [adopted], null)).toBe(false);
+  });
+
+  it('编辑权限：仅作者本人，且评审未终态', () => {
+    const c = human({ authorId: 7 });
+    expect(canEditComment(c, 'pending', 7)).toBe(true);
+    expect(canEditComment(c, 'reviewing', 7)).toBe(true);
+    expect(canEditComment(c, 'approved', 7)).toBe(false);
+    expect(canEditComment(c, 'rejected', 7)).toBe(false);
+    expect(canEditComment(c, 'pending', 8)).toBe(false);
+    expect(canEditComment(c, 'pending', null)).toBe(false);
+    expect(canEditComment(ai({ authorId: null }), 'pending', 7)).toBe(false);
+  });
+});
+
+describe('diff 行内评论分组（review-detail-inline-comments）', () => {
+  it('按 path#line 分组且保持写入顺序；整体评论不进入分组', () => {
+    const list = [
+      comment({ id: 1, path: 'a.c', line: 3, body: 'h1' }),
+      comment({ id: 2, path: 'a.c', line: 3, source: 'ai', authorId: null, body: 'ai1' }),
+      comment({ id: 3, path: 'a.c', line: 4, body: 'h2' }),
+      comment({ id: 4, path: null, line: null, body: 'overall' }),
+    ];
+    const map = commentsByAnchor(list);
+    expect(map.get(anchorKey('a.c', 3))?.map((c) => c.id)).toEqual([1, 2]);
+    expect(map.get(anchorKey('a.c', 4))?.map((c) => c.id)).toEqual([3]);
+    expect(map.size).toBe(2);
   });
 });

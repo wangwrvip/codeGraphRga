@@ -1,0 +1,116 @@
+{
+  "schema": "comet.native.verification-evidence.v1",
+  "change": "review-detail-inline-comments",
+  "sourceRevision": 3,
+  "result": "pass",
+  "freshness": "complete",
+  "contractHash": "adec8f3cbc85889277df6b2673aa638cd5608b91c099d576b6cef666ff7220ad",
+  "acceptanceCriteriaHash": "0b7184f0e98d860553e68482a752c0b3229d09d51f94b424f4871dc83e74440c",
+  "implementationScopeRef": "runtime/evidence/scopes/f05e91e7d686e8db57bb993dea4bd7ae1f5b74794bd0519508197e0d00807544.json",
+  "implementationScopeHash": "f05e91e7d686e8db57bb993dea4bd7ae1f5b74794bd0519508197e0d00807544",
+  "reportRef": "verification.md",
+  "reportHash": "1a4fc311edfae2e052fd17bee6daa94da38c07e7877879b114c1fe4a5ef2a88d",
+  "acceptanceTrace": {
+    "schema": "comet.native.acceptance-trace.v1",
+    "nativeRootRef": "docs/comet",
+    "criteriaHash": "0b7184f0e98d860553e68482a752c0b3229d09d51f94b424f4871dc83e74440c",
+    "total": 8,
+    "evidenced": 8,
+    "skipped": 0,
+    "entries": [
+      {
+        "acceptanceId": "acceptance-0679563b25e3437b323008ec1c2da9bc7dc4ef1a2f65993ae820c98b4de7f163",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/views/CommitDiffView.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-07e8e5143b3c8bfe60916f72292db811fa7560a4f5eb646a311b29418d265a45",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/views/ReviewDetailView.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-28e09575fe25e79e152c77dd023cb1203ba44a736be69e7edf26f4cc9962c128",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/views/review-view-model.spec.ts",
+          "apps/web/src/views/review-view-model.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-3ce97fae0ddaf60893ad08d28bfa07d62c55dcd0f2a9fe2bf2e40b8d348ed667",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-4ef956b698fbead74404e087f81495e16dd4ce844a24bbec966310481e9cb474",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/components/ReviewFilesPanel.vue",
+          "apps/web/src/views/ReviewDetailView.vue"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-5425afe43ffc039f0e53349d6657774e5c4bf8133ff11d2a4304aae0c03f061a",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/ReviewCommentList.vue",
+          "apps/web/src/views/ReviewDetailView.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-85230219013e29bbe4a9a6574c554d636d7f3533dc5717165b601c3cd014f0ed",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/views/ReviewDetailView.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-d9e2e9047207022949170790cd9a031a8f67ccc0086a7372aa9fd06ba8c56f0e",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/views/review-view-model.spec.ts",
+          "apps/web/src/views/review-view-model.ts"
+        ],
+        "skippedReason": null
+      }
+    ],
+    "traceHash": "07af144391993dac11e04eb8146089d893b7c4b2cc24fb553e9e674839fe8954"
+  },
+  "partialAllowanceRef": null,
+  "partialAllowanceHash": null,
+  "receiptRef": "runtime/evidence/check-receipts/7614d1471d4807424e91754fa84efce7639b0ae167e84d6e280fd2028688eea0.json",
+  "createdAt": "2026-11-18T07:53:59.553Z",
+  "envelopeHash": "d44d39cce098a128a1607df5f5977545134356e2e727770b39f6b2e14b040c62"
+}

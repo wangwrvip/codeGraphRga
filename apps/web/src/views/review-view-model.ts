@@ -11,7 +11,7 @@
  * 见文件末尾一节）也是先把可测逻辑搬出来再接线。
  */
 
-import type { AiBatchSummary } from '@kb/shared';
+import { parseAiCommentBody, type AiBatchSummary, type FindingSeverity } from '@kb/shared';
 import type { CommitImpact, DiffFileDto, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 
 /**
@@ -75,32 +75,102 @@ export function splitComments(comments: readonly ReviewComment[]): {
   };
 }
 
-/** 行级锚点面板要展示哪些「文件 + 行号」：只取人工评论里的行级锚点，AI 行级意见不在这里重复列 */
-export function anchorTargets(comments: readonly ReviewComment[]): Array<{ path: string; line: number }> {
-  const seen = new Set<string>();
-  const out: Array<{ path: string; line: number }> = [];
-  for (const c of comments) {
-    if (c.source === 'ai' || c.path === null || c.line === null) continue;
-    const key = `${c.path}#${c.line}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ path: c.path, line: c.line });
-  }
-  return out;
-}
-
-/** 某行锚点上的评论数 */
-export function commentsAt(comments: readonly ReviewComment[], path: string, line: number): number {
-  return comments.filter((c) => c.path === path && c.line === line).length;
+/** 评论锚点的稳定键：`path#line`（path/line 都非空才成立） */
+export function anchorKey(path: string, line: number): string {
+  return `${path}#${line}`;
 }
 
 /**
- * 「文件 + 行号」表单输入 → 锚点（N-6）。
+ * 按锚点分组评论（保持输入顺序，即 id 升序）。整体评论（无 path/line）不进入分组。
+ * diff 行内渲染用它做 O(1) 查找，避免每行线性扫描整份评论。
+ */
+export function commentsByAnchor(comments: readonly ReviewComment[]): Map<string, ReviewComment[]> {
+  const map = new Map<string, ReviewComment[]>();
+  for (const c of comments) {
+    if (c.path === null || c.line === null) continue;
+    const key = anchorKey(c.path, c.line);
+    const list = map.get(key);
+    if (list) list.push(c);
+    else map.set(key, [c]);
+  }
+  return map;
+}
+
+// ---------------------------------------------------------------------------
+// AI 意见的等级过滤 / 采纳 / 忽略，以及人工评论的编辑权限（review-detail-ux）
+// ---------------------------------------------------------------------------
+
+/** 过滤下拉的取值：`all` 或三个等级之一（等级语义是「>=」，见 visibleAiComments） */
+export type AiSeverityFilter = 'all' | FindingSeverity;
+
+/** 等级优先级：error > warn > info。过滤选 `warn` 时 error + warn 都显示。 */
+const SEVERITY_RANK: Record<FindingSeverity, number> = { info: 1, warn: 2, error: 3 };
+
+/**
+ * 一条 AI 意见的等级。等级没有单独的列，沿用落库口径的正文前缀 `[error]/[warn]/[info]`
+ * （`composeBody`），解析用 `@kb/shared` 的 `parseAiCommentBody`——与评审报告邮件同源，
+ * 不在这里另写一份正则。前缀缺失（历史数据/上游漂移）按 `info` 兜底。
+ */
+export function aiCommentSeverity(comment: ReviewComment): FindingSeverity {
+  return comment.source === 'ai' ? parseAiCommentBody(comment.body).severity : 'info';
+}
+
+/**
+ * AI 意见区实际显示的条目：排除已忽略（仅本页内存态），再按「>= 所选等级」过滤。
+ * 人工评论不进入这个集合——过滤只作用于 AI 意见区。
+ */
+export function visibleAiComments(
+  comments: readonly ReviewComment[],
+  opts: { filter: AiSeverityFilter; ignored: ReadonlySet<number> },
+): ReviewComment[] {
+  return comments.filter((c) => {
+    if (c.source !== 'ai' || opts.ignored.has(c.id)) return false;
+    if (opts.filter === 'all') return true;
+    return SEVERITY_RANK[aiCommentSeverity(c)] >= SEVERITY_RANK[opts.filter];
+  });
+}
+
+/** 评论正文上限（与服务端 `MAX_BODY` 同口径；采纳时超长截断而不是提交必失败） */
+export const MAX_COMMENT_BODY = 4000;
+
+/** 「采纳」生成的人工评论正文：`采纳自 AI（引擎名）：` + 原文（超长时截断并保留省略号） */
+export function adoptedCommentBody(engine: string | null, body: string): string {
+  const name = engine?.trim() || '未知引擎';
+  const text = `采纳自 AI（${name}）：\n${body}`;
+  return text.length <= MAX_COMMENT_BODY ? text : `${text.slice(0, MAX_COMMENT_BODY - 1)}…`;
+}
+
+/**
+ * 该 AI 意见是否已被当前用户采纳：同锚点 + 同正文（含来源前缀）。
  *
- * 为什么需要它：`anchorTargets()` 只从**已存在的人工行级评论**派生锚点，因此在本函数出现之前，
- * 行级评论面板在首次使用前恒为空、页面上**没有任何入口**能产生 `{path, line}` ——
- * tasks.md 4.3 的「文件 + 行号清单 + 锚点按钮」这条替代路径上根本没有可点的东西，
- * 只有裸 REST 能写进行级评论。
+ * 不落额外的「已采纳」表：AI 重跑会删除并重插评论（id 全变），按 id 记录必然失效；
+ * 用「当前用户是否已写过同文的人工评论」判定，刷新后仍成立，也不会重复生成。
+ */
+export function isAiCommentAdopted(
+  ai: ReviewComment,
+  human: readonly ReviewComment[],
+  myId: number | null,
+): boolean {
+  if (myId === null) return false;
+  const expected = adoptedCommentBody(ai.engine, ai.body);
+  return human.some((c) =>
+    c.authorId === myId && c.path === ai.path && c.line === ai.line && c.body === expected);
+}
+
+/**
+ * 编辑 / 删除按钮的体验层显隐：仅作者本人、且评审未终态。服务端对同一规则再做一次判定
+ * （403 / 409），这里只是不给用户一个必然失败的按钮。
+ */
+export function canEditComment(comment: ReviewComment, reviewStatus: string, myId: number | null): boolean {
+  if (myId === null || comment.source !== 'human' || comment.authorId !== myId) return false;
+  return reviewStatus !== 'approved' && reviewStatus !== 'rejected';
+}
+
+/**
+ * 「文件 + 行号」表单输入 → 锚点（手动写行级评论）。
+ *
+ * 行级评论的主入口是 diff 行尾「＋」；本函数只服务于保留的手输表单——二进制文件、
+ * 无 diff 内容或存量评审没有可点的行内入口，需要手输定位。
  *
  * 返回 `null` = 表单还没填完（按钮据此置灰），**不**在缺文件/行号时补一个默认值：
  * 服务端只按「path 与 line 是否给齐」区分行级评论与整体评论（`path`/`line` 均为 NULL），

@@ -62,6 +62,18 @@ export class CreateReviewCommentDto {
 }
 
 /**
+ * `PATCH /reviews/:id/comments/:commentId` 的请求体（**编辑**自己的人工评论）。
+ *
+ * 只声明 `body`：锚点（path/line）是评论的位置身份，编辑不改变位置；作者由控制器从
+ * session 取，请求体里没有身份字段的读处。
+ */
+export class UpdateReviewCommentDto {
+  @IsString()
+  @MaxLength(4000, { message: 'body 过长（上限 4000 字符）' })
+  body!: string;
+}
+
+/**
  * `GET /reviews` 的查询串（**同类请求体 DTO**，与上面两个写入口的 DTO 同族，故同文件）。
  *
  * 查询串的值一律是字符串，所以三个数值/布尔字段都要显式转型：全局 `ValidationPipe` 开了

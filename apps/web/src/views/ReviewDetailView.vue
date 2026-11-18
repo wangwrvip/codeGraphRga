@@ -7,14 +7,6 @@
           <el-tag>{{ detail.review.revision }}</el-tag>
           <el-tag :type="STATUS_TAG[detail.review.status] ?? 'info'">{{ statusLabel(detail.review.status) }}</el-tag>
         </template>
-        <!-- 客户端显隐**只是体验**：服务端对每一笔评审独立判定「非指派 → 403 仅被指派评审人可操作」
-             （admin 也不例外），前端隐藏按钮只是不给出一个必然失败的按钮，不作为鉴权依据。
-             1.2 后流转词表只收 approved/rejected（无「开始」语义），表态即投票。 -->
-        <template v-if="detail && vote.canVote">
-          <el-button type="success" :loading="voting" @click="doVote('approved')">通过</el-button>
-          <el-button type="danger" :loading="voting" @click="doVote('rejected')">驳回</el-button>
-        </template>
-        <span v-else-if="detail && !vote.canVote && vote.reason" class="loc">{{ vote.reason }}</span>
       </template>
     </PageHeader>
 
@@ -31,6 +23,18 @@
       </el-descriptions>
     </div>
 
+    <!-- 提交信息：只读库内 commits 缓存；缺行时显示「暂无提交信息」而不是整页报错 -->
+    <div v-if="detail" class="kb-card gap">
+      <div class="section-title">提交信息</div>
+      <el-descriptions v-if="detail.commit" :column="1" border size="small">
+        <el-descriptions-item label="修订号">r{{ detail.review.revision }}</el-descriptions-item>
+        <el-descriptions-item label="作者">{{ detail.commit.author }}</el-descriptions-item>
+        <el-descriptions-item label="提交时间">{{ commitTime }}</el-descriptions-item>
+        <el-descriptions-item label="提交说明"><pre class="commit-msg">{{ detail.commit.message }}</pre></el-descriptions-item>
+      </el-descriptions>
+      <el-alert v-else type="info" :closable="false" show-icon title="暂无提交信息" />
+    </div>
+
     <el-alert v-if="loadError" type="error" :title="loadError" :closable="false" show-icon />
     <el-alert v-if="opError" type="error" :title="opError" :closable="false" show-icon class="op-error" />
 
@@ -40,7 +44,10 @@
            清单/单文件的降级在面板内部各自呈现，与影响面互不遮蔽。 -->
       <div class="kb-card gap">
         <div class="section-title">变更文件</div>
-        <ReviewFilesPanel :review-id="reviewId" />
+        <ReviewFilesPanel :review-id="reviewId" commentable :submit-comment="submitLineComment"
+          :comments="inlineComments" :my-id="myId" :review-status="detail.review.status"
+          :update-comment="updateInlineComment" :remove-comment="removeComment"
+          :focus="locateTarget" @located="onLocated" @locate-missed="onLocateMissed" />
       </div>
 
       <!-- 影响面：**接口恒 200**（impact 为 null 即后端合成的「尚未计算」），是业务状态不是错误 -->
@@ -66,16 +73,24 @@
           <el-button size="small" type="primary" :loading="aiRerunning" @click="rerunAi">重新初审</el-button>
           <span v-if="detail.review.aiEngine" class="loc">上次引擎：{{ detail.review.aiEngine }}</span>
         </div>
-        <div v-if="anchor" class="composer">
-          <span class="anchor-hint">{{ anchor.path }}#L{{ anchor.line }}</span>
-          <el-input v-model="commentBody" type="textarea" :rows="2" placeholder="对这一行的意见…" />
-          <div class="composer-actions">
-            <el-button type="primary" size="small" :disabled="!commentBody.trim()" @click="submitComment">提交评论</el-button>
-            <el-button size="small" @click="anchor = null">取消</el-button>
-          </div>
-        </div>
         <ReviewCommentList :comments="comments" :files="detail.changedFiles" :ai-empty-text="aiEmptyText"
-          @anchor="openComposer" @comment="submitAtTarget" />
+          :my-id="myId" :review-status="detail.review.status"
+          :ai-filter="aiFilter" :ignored-ids="aiIgnored"
+          @comment="submitAtTarget" @locate="locateComment"
+          @ai-filter-change="onAiFilter" @ignore="ignoreAi"
+          @adopt="adoptAi" @update="updateComment" @remove="removeComment" />
+      </div>
+
+      <!-- 表态放在页面最底部：看完代码并在下方写完评审建议之后，提交动作就在手边。
+           客户端显隐**只是体验**：服务端对每一笔评审独立判定「非指派 → 403 仅被指派评审人可操作」
+           （admin 也不例外），前端隐藏按钮只是不给出一个必然失败的按钮，不作为鉴权依据。
+           1.2 后流转词表只收 approved/rejected（无「开始」语义），表态即投票。 -->
+      <div class="kb-card gap vote-bar">
+        <template v-if="detail && vote.canVote">
+          <el-button type="success" :loading="voting" @click="doVote('approved')">通过</el-button>
+          <el-button type="danger" :loading="voting" @click="doVote('rejected')">驳回</el-button>
+        </template>
+        <span v-else-if="detail && !vote.canVote && vote.reason" class="loc">{{ vote.reason }}</span>
       </div>
     </template>
 
@@ -88,8 +103,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  addReviewComment, api, fetchCommitImpact, fetchReview, fetchReviewComments,
-  rerunAiReview, transitionReview, type AiEngineName, type CommitImpact,
+  addReviewComment, api, deleteReviewComment, fetchCommitImpact, fetchReview, fetchReviewComments,
+  rerunAiReview, transitionReview, updateReviewComment, type AiEngineName, type CommitImpact,
   type ReviewComment, type ReviewDetail,
 } from '../api';
 import ImpactPanel from '../components/ImpactPanel.vue';
@@ -97,7 +112,10 @@ import PageHeader from '../components/PageHeader.vue';
 import ReviewCommentList from '../components/ReviewCommentList.vue';
 import ReviewFilesPanel from '../components/ReviewFilesPanel.vue';
 import { authState, ensureAuthState } from '../auth-state';
-import { aiBatchNotice, canVoteReview, impactSectionState, statusLabel, verdictProgress, voteAvailability } from './review-view-model';
+import {
+  adoptedCommentBody, aiBatchNotice, canVoteReview, impactSectionState, statusLabel, verdictProgress,
+  visibleAiComments, voteAvailability, type AiSeverityFilter,
+} from './review-view-model';
 
 const STATUS_TAG: Record<string, string> = { pending: 'warning', reviewing: '', approved: 'success', rejected: 'danger' };
 
@@ -125,8 +143,21 @@ const loading = ref(true);
 const loadError = ref('');
 const opError = ref('');
 const myId = ref<number | null>(null);
-const anchor = ref<{ path: string; line: number } | null>(null);
-const commentBody = ref('');
+/** 采纳中的 AI 评论 id：双击不能生成两条重复的人工评论 */
+const adoptingIds = ref<Set<number>>(new Set());
+/** 评论定位目标：path + 新增侧行号 + nonce（重复点同一锚点也要重新定位） */
+const locateTarget = ref<{ path: string; line: number; nonce: number } | null>(null);
+let locateNonce = 0;
+/** AI 意见的等级过滤与忽略状态：AI 意见区与 diff 行内共用（review-detail-inline-comments） */
+const aiFilter = ref<AiSeverityFilter>('all');
+const aiIgnored = ref<Set<number>>(new Set());
+/** diff 行内展示：全部人工评论 + 当前 AI 意见区可见的 AI 评论 */
+const inlineComments = computed(() => {
+  const visibleAi = new Set(
+    visibleAiComments(comments.value, { filter: aiFilter.value, ignored: aiIgnored.value }).map((c) => c.id),
+  );
+  return comments.value.filter((c) => c.source === 'human' || visibleAi.has(c.id));
+});
 
 /** 我的表态：detail.verdicts 里 userId 是我的那行（api 只有已落票的行）；未表态/未登录为 null */
 const myVerdict = computed(() => detail.value?.verdicts.find((v) => v.userId === myId.value)?.verdict ?? null);
@@ -155,6 +186,10 @@ const aiEmptyText = computed(() => {
 
 /** 分批评审提示条（ai_batch 非空才渲染；小提交与存量行不出现） */
 const aiNotice = computed(() => aiBatchNotice(detail.value?.review.aiBatch ?? null));
+
+/** 提交时间按本地时区展示；没有提交信息时不渲染（详情区已有「暂无提交信息」空态） */
+const commitTime = computed(() =>
+  detail.value?.commit ? new Date(detail.value.commit.date).toLocaleString() : '');
 
 onMounted(async () => {
   await Promise.all([loadDetail(), loadComments(), loadImpact(), loadMe()]);
@@ -244,11 +279,6 @@ async function loadMe(): Promise<void> {
   }
 }
 
-function openComposer(target: { path: string; line: number }): void {
-  anchor.value = target;
-  commentBody.value = '';
-}
-
 /**
  * 评论提交的**唯一出口**：锚点输入框（点「在这一行写评论」）与逐行评论表单（N-6 的
  * 「文件 + 行号 + 正文」小表单）都走这里，两处各写一份 addReviewComment 必然漂移。
@@ -266,16 +296,105 @@ async function postComment(target: { path?: string; line?: number }, body: strin
   }
 }
 
-async function submitComment(): Promise<void> {
-  if (!anchor.value || !commentBody.value.trim()) return;
-  if (!(await postComment(anchor.value, commentBody.value))) return;
-  anchor.value = null;
-  commentBody.value = '';
-}
-
-/** 逐行评论表单的提交（N-6）：表单自己带正文，直接落库，不经过上面的锚点输入框 */
+/** 手动写行级评论表单的提交（N-6）：表单自己带正文，直接落库 */
 async function submitAtTarget(target: { path: string; line: number; body: string }): Promise<void> {
   await postComment(target, target.body);
+}
+
+/**
+ * diff 行尾「＋」的内联编辑器提交：成功返回 true（编辑器收起），失败返回 false
+ * （保留用户输入）——是否保留输入由 DiffViewer 根据这个布尔值决定。
+ */
+async function submitLineComment(target: { path: string; line: number; body: string }): Promise<boolean> {
+  return postComment(target, target.body);
+}
+
+/**
+ * 采纳 AI 意见（D4）：写入一条属于当前用户的人工评论，正文带「采纳自 AI（引擎名）：」前缀。
+ * 「已采纳」的判定由评论列表按「同锚点 + 同正文」完成，不新增服务端状态。
+ */
+async function adoptAi(c: ReviewComment): Promise<void> {
+  if (adoptingIds.value.has(c.id)) return;   // 双击去重（评论列表刷新前按钮仍可点）
+  adoptingIds.value = new Set([...adoptingIds.value, c.id]);
+  try {
+    const ok = await postComment(
+      { path: c.path ?? undefined, line: c.line ?? undefined },
+      adoptedCommentBody(c.engine, c.body),
+    );
+    if (ok) ElMessage.success('已采纳');
+  } finally {
+    const next = new Set(adoptingIds.value);
+    next.delete(c.id);
+    adoptingIds.value = next;
+  }
+}
+
+function onAiFilter(value: AiSeverityFilter): void {
+  aiFilter.value = value;
+}
+
+function ignoreAi(c: ReviewComment): void {
+  aiIgnored.value = new Set([...aiIgnored.value, c.id]);
+}
+
+/** 编辑自己的人工评论：权限与终态由服务端判定，403 / 409 文案原样回显；返回是否成功 */
+async function updateComment(input: { id: number; body: string }): Promise<boolean> {
+  opError.value = '';
+  try {
+    await updateReviewComment(reviewId, input.id, input.body);
+    await loadComments();
+    return true;
+  } catch (e) {
+    opError.value = responseMessage(e, '编辑失败');
+    return false;
+  }
+}
+
+/** 行内编辑的回调形状（DiffViewer 只需 id + body） */
+function updateInlineComment(id: number, body: string): Promise<boolean> {
+  return updateComment({ id, body });
+}
+
+/** 删除自己的人工评论：二次确认后硬删除；返回是否删除成功（行内与底部共用） */
+async function removeComment(c: ReviewComment): Promise<boolean> {
+  try {
+    await ElMessageBox.confirm('删除后不可恢复，确认删除这条评审建议？', '删除评审建议', {
+      confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning',
+    });
+  } catch {
+    return false; // 用户取消
+  }
+  opError.value = '';
+  try {
+    await deleteReviewComment(reviewId, c.id);
+    await loadComments();
+    return true;
+  } catch (e) {
+    opError.value = responseMessage(e, '删除失败');
+    return false;
+  }
+}
+
+/**
+ * 评论定位：只把目标交给变更文件面板预检。**页面滚顶只在定位成功后执行**——
+ * 文件缺失/无文本差异/行不可见时保持当前视图，仅提示原因（D1）。
+ */
+function locateComment(target: { path: string; line: number }): void {
+  locateTarget.value = { ...target, nonce: ++locateNonce };
+}
+
+function onLocated(): void {
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function onLocateMissed(message: string): void {
+  ElMessage.warning(message);
+}
+
+/** 服务端拒绝原因优先（与表态同一口径：本地措辞与服务端原因各自表述会让人对不上规则） */
+function responseMessage(e: unknown, fallback: string): string {
+  const msg = (e as { response?: { data?: { message?: string } } }).response?.data?.message;
+  return msg || fallback;
 }
 
 /**
@@ -314,8 +433,9 @@ async function doVote(to: 'approved' | 'rejected'): Promise<void> {
   border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); background: var(--kb-bg-subtle); }
 .ai-bar-label { color: var(--kb-text-secondary); font-size: 13px; }
 .loc { color: var(--kb-text-tertiary); font-size: 12px; }
-.composer { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); padding: 8px; margin-bottom: 8px; }
-.anchor-hint { color: var(--kb-text-secondary); font-size: 12px; }
-.composer-actions { margin-top: 6px; display: flex; gap: 8px; }
 .ai-batch-notice { margin-bottom: var(--kb-space-2); }
+/* 提交说明保留换行（svn log 常见多行），不压缩空白 */
+.commit-msg { margin: 0; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+/* 底部表态条：按钮右对齐，与页头操作区的视觉权重一致，但不再占用首屏 */
+.vote-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 </style>

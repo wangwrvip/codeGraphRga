@@ -172,6 +172,14 @@ d('行级评论 API 与评审详情（集成，svnadmin 临时仓库）', () => 
     const r = request(app.getHttpServer()).post(path).send(body as object);
     return cookie ? r.set('Cookie', cookie) : r;
   };
+  const patch = (path: string, body: unknown, cookie?: string) => {
+    const r = request(app.getHttpServer()).patch(path).send(body as object);
+    return cookie ? r.set('Cookie', cookie) : r;
+  };
+  const del = (path: string, cookie?: string) => {
+    const r = request(app.getHttpServer()).delete(path);
+    return cookie ? r.set('Cookie', cookie) : r;
+  };
   const statusOf = async (id: number): Promise<{ status: string; ai_state: string }> =>
     (await ds.query(`SELECT status, ai_state FROM reviews WHERE id=$1`, [id]))[0];
 
@@ -186,6 +194,28 @@ d('行级评论 API 与评审详情（集成，svnadmin 临时仓库）', () => 
     expect(r.body.changedFiles).toEqual(['a.txt']);
     // commits.impact 未计算 → null（**不是** /impact 那个合成的 unavailable：详情页要能区分「没算」）
     expect(r.body.impact).toBeNull();
+    // review-detail-ux：详情带出本次提交的作者 / 时间 / 说明
+    expect(r.body.commit).toEqual({
+      author: 'alice', date: expect.any(String), message: 'r1 初始导入',
+    });
+  });
+
+  it('commits 缺行 → 详情降级（commit null / changedFiles [] / impact null），不 500', async () => {
+    const rows = await ds.query(
+      `INSERT INTO reviews (project_id, revision, status, assignee_ids, default_reviewer_ids, ai_state)
+       VALUES ($1, 999, 'pending', $2, $2, 'pending') RETURNING id`,
+      [projectId, [raId]],
+    );
+    const id = rows[0].id as number;
+    try {
+      const r = await get(`/reviews/${id}`, cookieRa);
+      expect(r.status).toBe(200);
+      expect(r.body.commit).toBeNull();
+      expect(r.body.changedFiles).toEqual([]);
+      expect(r.body.impact).toBeNull();
+    } finally {
+      await ds.query(`DELETE FROM reviews WHERE id=$1`, [id]);
+    }
   });
 
   it('GET /reviews/:id/diff 返回真实解析后的 DiffFile[]（文件数与 hunk 数）', async () => {
@@ -263,6 +293,37 @@ d('行级评论 API 与评审详情（集成，svnadmin 临时仓库）', () => 
     expect(boundary.status).toBe(201);
 
     expect((await ds.query(`SELECT count(*)::int AS n FROM review_comments WHERE review_id=$1`, [pendingId]))[0].n).toBe(1);
+  });
+
+  it('PATCH 编辑自己的人工评论：正文更新、锚点不变；非作者 403；终态 409', async () => {
+    const created = await post(`/reviews/${pendingId}/comments`, { path: 'src/a.c', line: 3, body: '原意见' }, cookieRa);
+    const id = created.body.id as number;
+
+    const ok = await patch(`/reviews/${pendingId}/comments/${id}`, { body: '改过的意见' }, cookieRa);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ id, path: 'src/a.c', line: 3, body: '改过的意见', authorId: raId });
+
+    // 只有作者本人：另一位评审人（含管理员角色）不能改他人意见
+    expect((await patch(`/reviews/${pendingId}/comments/${id}`, { body: 'x' }, cookieRb)).status).toBe(403);
+
+    // 评审定稿后冻结：意见是结论记录的一部分，不能再改写
+    await ds.query(`UPDATE reviews SET status='approved' WHERE id=$1`, [pendingId]);
+    const frozen = await patch(`/reviews/${pendingId}/comments/${id}`, { body: 'x' }, cookieRa);
+    expect(frozen.status).toBe(409);
+    expect(frozen.body.message).toMatch(/已定稿/);
+  });
+
+  it('DELETE 删除自己的人工评论：非作者 403；作者可硬删除，列表不再出现', async () => {
+    const created = await post(`/reviews/${pendingId}/comments`, { path: 'src/a.c', line: 3, body: '待删' }, cookieRa);
+    const id = created.body.id as number;
+
+    expect((await del(`/reviews/${pendingId}/comments/${id}`, cookieRb)).status).toBe(403);
+    const ok = await del(`/reviews/${pendingId}/comments/${id}`, cookieRa);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ deleted: true });
+
+    const list = await get(`/reviews/${pendingId}/comments`, cookieRa);
+    expect((list.body as Array<{ id: number }>).some((c) => c.id === id)).toBe(false);
   });
 
   it('GET comments 按 id 升序，含 AI 与人工混排，AI 的 authorName 为 null、engine 有值', async () => {

@@ -1,0 +1,11 @@
+{
+  "schema": "comet.native.archive-cas.v1",
+  "operationId": "spec-1-review-detail-ux",
+  "role": "post",
+  "hash": "6a64a7bb672ab1c8b5c5d68b0779da4b74911ed1902f8a79b69b5d07ce3657cb",
+  "identity": {
+    "dev": 2049,
+    "ino": 1237947,
+    "birthtimeMs": 1794971583124.8977
+  }
+}

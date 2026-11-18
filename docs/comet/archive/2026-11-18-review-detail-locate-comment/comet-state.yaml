@@ -1,0 +1,22 @@
+schema: comet.native.v3
+minimum_runtime_version: 3
+revision: 5
+name: review-detail-locate-comment
+language: zh-CN
+phase: archive
+brief: brief.md
+approval: confirmed
+approved_contract_hash: 105dbb50ea5ed1aeed9f4df19a449aa4bdf7f9a159088cb4f3dbac9651ea64b0
+spec_changes:
+  - capability: review-detail-ux
+    operation: replace
+    source: specs/review-detail-ux/spec.md
+    base_hash: 418863edd8e02874632cea22cf597e86d32f63c862b5e63dfd543ddf0a5b4864
+verification_result: pass
+verification_report: verification.md
+implementation_scope: runtime/evidence/scopes/85143bdcf99703f189e76b7832e328e197c7409a4ebde454ec30a941042727f0.json
+verification_evidence: runtime/evidence/verifications/4ae82eea47cca3c44d3a74d3e36211c5b7a37e5c1e73a1c4e8b90cd49f582ac0.json
+partial_allowance: null
+archived: true
+created_at: 2026-11-18
+run_id: 082d724f-9493-40b2-9637-b0eaa6f5fe7f

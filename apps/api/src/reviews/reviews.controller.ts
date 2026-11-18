@@ -1,4 +1,4 @@
-import { Body, BadRequestException, Controller, Get, HttpCode, HttpStatus, HttpException, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, BadRequestException, Controller, Delete, Get, HttpCode, HttpStatus, HttpException, Inject, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { DataSource } from 'typeorm';
 import type { DiffFile } from '@kb/shared';
@@ -11,7 +11,7 @@ import { HistoryService } from '../history/history.service';
 import { ReviewsService, type ReviewsPageView } from './reviews.service';
 import { ReviewCommentsService, type ReviewCommentView, type ReviewDetailView } from './review-comments.service';
 import { ReviewFilesService, type ReviewFileDiffView, type ReviewFilesView } from './review-files.service';
-import { CreateReviewCommentDto, ListReviewsQueryDto, RerunAiReviewDto, TransitionReviewDto } from './types';
+import { CreateReviewCommentDto, ListReviewsQueryDto, RerunAiReviewDto, TransitionReviewDto, UpdateReviewCommentDto } from './types';
 
 /**
  * 评审的写入口（**登录可读，不加 `@Roles`**）：谁能流转由 ReviewsService 按
@@ -85,6 +85,35 @@ export class ReviewsController {
     await this.assertReviewVisible(id, req.user as SessionUser);
     const authorId = req.session.userId as number;   // 全局 SessionsGuard 已保证存在
     return this.comments.addHuman(id, authorId, { path: dto.path, line: dto.line, body: dto.body });
+  }
+
+  /**
+   * 编辑自己的人工评论正文（review-detail-ux）。作者只取自 session；服务层判定
+   * 「评论属于该评审 / 作者是本人 / 评审未终态」，管理员也没有越权改他人意见的能力。
+   */
+  @Patch(':id/comments/:commentId')
+  @HttpCode(HttpStatus.OK)
+  async updateComment(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('commentId', ParseIntPipe) commentId: number,
+    @Body() dto: UpdateReviewCommentDto,
+  ): Promise<ReviewCommentView> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
+    return this.comments.updateHuman(id, commentId, req.session.userId as number, dto.body);
+  }
+
+  /** 删除自己的人工评论（硬删除）；权限与终态冻结规则同 `PATCH`。 */
+  @Delete(':id/comments/:commentId')
+  @HttpCode(HttpStatus.OK)
+  async deleteComment(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('commentId', ParseIntPipe) commentId: number,
+  ): Promise<{ deleted: true }> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
+    await this.comments.deleteHuman(id, commentId, req.session.userId as number);
+    return { deleted: true };
   }
 
   /**

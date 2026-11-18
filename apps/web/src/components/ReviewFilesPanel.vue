@@ -61,7 +61,10 @@
             <!-- 落库截断（256KB 上限丢尾部 hunk）与 DiffViewer 自己的 2000 行显示截断是两回事，分开提示 -->
             <el-alert v-if="file.isTruncated" type="warning" :closable="false" show-icon
               title="该文件差异超过单文件上限，尾部未存储；+N/-N 计数为全量" class="truncated-alert" />
-            <DiffViewer :files="[file]" />
+            <DiffViewer :files="[file]" :commentable="commentable" :submit-comment="submitComment"
+              :comments="comments" :my-id="myId" :review-status="reviewStatus"
+              :update-comment="updateComment" :remove-comment="removeComment"
+              :focus="focus" @locate-missed="emit('locateMissed', $event)" />
           </template>
         </div>
       </div>
@@ -74,17 +77,38 @@ import { computed, onMounted, ref, watch, watchEffect } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   fetchReviewFileDiff, fetchReviewFiles,
-  type ReviewFileDiffDto, type ReviewFileItem, type ReviewFilesView,
+  type ReviewComment, type ReviewFileDiffDto, type ReviewFileItem, type ReviewFilesView,
 } from '../api';
 import DiffViewer from './DiffViewer.vue';
 import TreeIcon from './TreeIcon.vue';
 import { buildBrowseUrl } from '../utils/linkify';
+import { hasVisibleNewLine } from '../utils/diff-rows';
 import {
   buildFileTree, collectDirPaths, fileDiffErrorText, fileDiffState, fileRowBadges, filesSummary,
   filterFiles, flattenFileTree, noContentReason, type FileTreeRow,
 } from '../views/review-view-model';
 
-const props = defineProps<{ reviewId: number }>();
+const props = defineProps<{
+  reviewId: number;
+  /** 评审页开启行级「＋」；历史/浏览场景不传即保持只读 */
+  commentable?: boolean;
+  /** 行级评论提交（由详情页提供，失败返回 false 以保留编辑器内容） */
+  submitComment?: (target: { path: string; line: number; body: string }) => Promise<boolean>;
+  /** 评论定位目标；nonce 变化即重新定位。未传时面板行为不变 */
+  focus?: { path: string; line: number; nonce: number } | null;
+  /** diff 行内展示的评论（详情页已按 AI 过滤/忽略状态筛好）；不传时行为不变 */
+  comments?: ReviewComment[];
+  myId?: number | null;
+  reviewStatus?: string;
+  /** 行内编辑 / 删除回调；返回是否成功（失败时行内编辑框保留内容） */
+  updateComment?: (id: number, body: string) => Promise<boolean>;
+  removeComment?: (c: ReviewComment) => Promise<boolean>;
+}>();
+
+const emit = defineEmits<{
+  located: [{ path: string; line: number }];
+  locateMissed: [string];
+}>();
 
 /** 已加载的单文件 diff（键 = 项目相对 path，与接口寻址同键）：停留期内切回不重拉 */
 const cache = new Map<string, ReviewFileDiffDto>();
@@ -188,6 +212,53 @@ async function open(f: ReviewFileItem): Promise<void> {
     if (selected.value?.path === f.path) loading.value = false;
   }
 }
+
+/**
+ * 评论定位（review-detail-locate-comment）：先预检文件与目标行是否可定位，
+ * 全部通过才切换选中文件并通知详情页滚到顶部；任何一步失败都只提示、不改变当前视图（D1）。
+ */
+let locateToken = 0;
+
+async function locate(focus: { path: string; line: number }): Promise<void> {
+  const token = ++locateToken;
+  const target = files.value.find((f) => f.path === focus.path);
+  if (!target) {
+    if (listLoading.value) return;              // 清单未加载完：等 files watcher 再试
+    if (listError.value) emit('locateMissed', listError.value);
+    else emit('locateMissed', `变更文件清单中找不到该文件：${focus.path}`);
+    return;
+  }
+  if (!target.stored || target.isBinary || target.skipped) {
+    emit('locateMissed', noContentReason(target, null));
+    return;
+  }
+  let d: ReviewFileDiffDto | null =
+    cache.get(target.path) ?? (selected.value?.path === target.path ? file.value : null);
+  if (!d) {
+    try {
+      d = await fetchReviewFileDiff(props.reviewId, target.path);
+      cache.set(target.path, d);
+    } catch (e) {
+      emit('locateMissed', fileDiffErrorText((e as { response?: { status?: number } }).response?.status));
+      return;
+    }
+  }
+  if (token !== locateToken) return;            // 连续点击时只保留最后一次
+  if (!hasVisibleNewLine(d, focus.line)) {
+    emit('locateMissed', '该行不在当前差异中（可能被截断或未存储）');
+    return;
+  }
+  selected.value = target;
+  error.value = '';
+  loading.value = false;
+  file.value = d;
+  emit('located', { path: focus.path, line: focus.line });
+}
+
+watch([() => props.focus, files], ([focus]) => {
+  if (!focus) return;
+  void locate(focus);
+});
 
 /** 展开态切换（目录行专用）：只在展开集合里加/删该目录路径，不触碰选中态 */
 function toggleDir(path: string): void {
