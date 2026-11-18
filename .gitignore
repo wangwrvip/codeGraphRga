@@ -20,3 +20,5 @@ dist/
 
 # Superpowers SDD 工作区（任务账本、brief、审查包，git-ignored 临时产物）
 .superpowers/
+# Comet Runtime 运行轨迹（锁与归档事务 journal：机器本地、可重建，不入版本库）
+docs/comet/runtime/

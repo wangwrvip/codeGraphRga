@@ -1,8 +1,0 @@
-{"sequence":1,"timestamp":"2026-11-18T07:27:20.816Z","type":"prepared"}
-{"sequence":2,"timestamp":"2026-11-18T07:27:22.619Z","type":"operation-started","operationId":"spec-1-review-detail-ux"}
-{"sequence":3,"timestamp":"2026-11-18T07:27:22.829Z","type":"operation-completed","operationId":"spec-1-review-detail-ux"}
-{"sequence":4,"timestamp":"2026-11-18T07:27:22.848Z","type":"operation-started","operationId":"archive-change"}
-{"sequence":5,"timestamp":"2026-11-18T07:27:23.218Z","type":"operation-completed","operationId":"archive-change"}
-{"sequence":6,"timestamp":"2026-11-18T07:27:23.393Z","type":"archive-finalization-started"}
-{"sequence":7,"timestamp":"2026-11-18T07:27:23.451Z","type":"archive-finalized"}
-{"sequence":8,"timestamp":"2026-11-18T07:27:23.522Z","type":"commit"}
