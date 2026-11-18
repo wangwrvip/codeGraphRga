@@ -3,8 +3,6 @@
 ambient_resume: true
 # Classic 工作流配置，不会改变 Native 的状态或行为。
 classic:
-  # Classic 产物布局；默认使用 docs，update 检测到根目录 legacy 产物时予以保留。
-  # 可选值：legacy | docs
   artifact_layout: legacy
   # Classic 工作流文档使用的产物语言。
   # 可选值：en | zh-CN
@@ -21,10 +19,10 @@ classic:
 # Comet 使用的配置格式版本，请勿修改此值。
 schema: comet.project.v1
 # `/comet` 默认进入的工作流；该值也必须出现在 workflows 中。
-default_workflow: classic
+default_workflow: native
 # 此项目启用的工作流，可填写 native、classic 或同时启用两者。
 workflows:
-  - classic
+  - native
 # Native 工作流配置，不会改变 Classic 的状态或行为。
 native:
   # Native 产物的存放根目录，包括规格、change 和运行时数据。
