@@ -84,9 +84,12 @@
       <!-- 表态放在页面最底部：看完代码并在下方写完评审建议之后，提交动作就在手边。
            客户端显隐**只是体验**：服务端对每一笔评审独立判定「非指派 → 403 仅被指派评审人可操作」
            （admin 也不例外），前端隐藏按钮只是不给出一个必然失败的按钮，不作为鉴权依据。
-           1.2 后流转词表只收 approved/rejected（无「开始」语义），表态即投票。 -->
+           1.2 后流转词表只收 approved/rejected（无「开始」语义），表态即投票。
+           「转派」（review-delegation）挂在同一分支：入口条件与表态**完全相同**（当前评审人 + 非终态 +
+           未表态），复用 vote.canVote 即可，不另写一份判定；服务端对转派独立判定 404/409/403/400。 -->
       <div class="kb-card gap vote-bar">
         <template v-if="detail && vote.canVote">
+          <el-button :loading="delegating" @click="openDelegate">转派</el-button>
           <el-button type="success" :loading="voting" @click="doVote('approved')">通过</el-button>
           <el-button type="danger" :loading="voting" @click="doVote('rejected')">驳回</el-button>
         </template>
@@ -95,6 +98,21 @@
     </template>
 
     <el-skeleton v-else-if="loading" :rows="6" animated />
+
+    <!-- 转派选人：只列可访问该项目的用户（服务端已过滤停用/customizer/自己/当前名单），远程按用户名搜索 -->
+    <el-dialog v-model="delegateOpen" title="转派评审" width="420px" append-to-body>
+      <div class="loc delegate-hint">把这笔评审转派给可访问本项目的其他用户；转派后你不再是评审人（不能表决），但仍可查看。</div>
+      <el-select v-model="delegatePick" filterable remote :remote-method="onSearchCandidates" :loading="candidateLoading"
+        placeholder="搜索用户名" class="delegate-select">
+        <el-option v-for="u in candidateOptions" :key="u.id" :label="u.username" :value="u.id" />
+      </el-select>
+      <el-alert v-if="candidateSearched && candidateOptions.length === 0 && !candidateLoading" type="info" :closable="false"
+        show-icon class="op-error" title="没有可转派的用户（需可访问本项目且不在当前名单）" />
+      <template #footer>
+        <el-button @click="delegateOpen = false">取消</el-button>
+        <el-button type="primary" :loading="delegating" :disabled="delegatePick === null" @click="doDelegate">确认转派</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -103,9 +121,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  addReviewComment, api, deleteReviewComment, fetchCommitImpact, fetchReview, fetchReviewComments,
-  rerunAiReview, transitionReview, updateReviewComment, type AiEngineName, type CommitImpact,
-  type ReviewComment, type ReviewDetail,
+  addReviewComment, api, delegateReview, deleteReviewComment, fetchCommitImpact, fetchDelegationCandidates, fetchReview,
+  fetchReviewComments, rerunAiReview, transitionReview, updateReviewComment,
+  type AiEngineName, type CommitImpact, type DelegationCandidate, type ReviewComment, type ReviewDetail,
 } from '../api';
 import ImpactPanel from '../components/ImpactPanel.vue';
 import PageHeader from '../components/PageHeader.vue';
@@ -195,7 +213,10 @@ onMounted(async () => {
   await Promise.all([loadDetail(), loadComments(), loadImpact(), loadMe()]);
 });
 
-onUnmounted(() => clearTimeout(aiPollTimer));
+onUnmounted(() => {
+  clearTimeout(aiPollTimer);
+  if (candidateTimer) clearTimeout(candidateTimer);
+});
 
 // —— AI 引擎切换（admin）：换引擎重跑做准确度对比 ——
 const isAdmin = computed(() => authState.role === 'admin');
@@ -421,6 +442,62 @@ async function doVote(to: 'approved' | 'rejected'): Promise<void> {
     voting.value = false;
   }
 }
+
+// —— 转派（review-delegation）：当前评审人把自己换成可访问本项目的其他用户 ——
+const delegateOpen = ref(false);
+const delegatePick = ref<number | null>(null);
+const candidateOptions = ref<DelegationCandidate[]>([]);
+const candidateLoading = ref(false);
+/** 至少完成过一次搜索（用于区分「还没搜」与「搜了但没有候选」的空态） */
+const candidateSearched = ref(false);
+const delegating = ref(false);
+let candidateTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 打开选人框即预取一页候选（不带关键字 = 前 N 个），并清掉上一次的选择 */
+function openDelegate(): void {
+  delegatePick.value = null;
+  candidateOptions.value = [];
+  candidateSearched.value = false;
+  delegateOpen.value = true;
+  onSearchCandidates('');
+}
+
+/** 候选远程搜索（300ms 防抖）；停用 / customizer / 自己 / 当前名单的过滤都在服务端 */
+function onSearchCandidates(q: string): void {
+  if (candidateTimer) clearTimeout(candidateTimer);
+  candidateTimer = setTimeout(async () => {
+    candidateLoading.value = true;
+    try {
+      candidateOptions.value = await fetchDelegationCandidates(reviewId, q.trim());
+    } catch {
+      candidateOptions.value = [];
+    } finally {
+      candidateLoading.value = false;
+      candidateSearched.value = true;
+    }
+  }, 300);
+}
+
+/**
+ * 转派的唯一出口：只发目标 userId（转派人由服务端从 session 取）。服务端拒绝原因
+ * （「仅被指派评审人可操作」「已表态过，不可转派」「目标用户已停用」等）经 opError 原样回显，
+ * 不做本地二次文案；成功后用响应里的最新详情刷新（名单已更新，表决按钮随 assigneeIds 变化自然消失）。
+ */
+async function doDelegate(): Promise<void> {
+  if (delegatePick.value === null) return;
+  opError.value = '';
+  delegating.value = true;
+  try {
+    await delegateReview(reviewId, delegatePick.value);
+    delegateOpen.value = false;
+    await loadDetail();
+    ElMessage.success('已转派');
+  } catch (e) {
+    opError.value = responseMessage(e, '转派失败');
+  } finally {
+    delegating.value = false;
+  }
+}
 </script>
 
 <style scoped>
@@ -438,4 +515,7 @@ async function doVote(to: 'approved' | 'rejected'): Promise<void> {
 .commit-msg { margin: 0; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 /* 底部表态条：按钮右对齐，与页头操作区的视觉权重一致，但不再占用首屏 */
 .vote-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+/* 转派选人框：说明一行 + 通栏搜索下拉 */
+.delegate-hint { margin-bottom: var(--kb-space-2); }
+.delegate-select { width: 100%; }
 </style>

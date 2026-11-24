@@ -224,7 +224,8 @@ describe('评审页 AI 引擎切换与重新初审', () => {
   it('提交后有界轮询：5s 一次，ai_state 离开 pending 即收手，卸载时清定时器', () => {
     expect(detailSrc).toMatch(/pollAi\(24\)/);
     expect(detailSrc).toMatch(/aiState !== 'pending'/);
-    expect(detailSrc).toMatch(/onUnmounted\(\(\) => clearTimeout\(aiPollTimer\)\)/);
+    // 卸载清定时器：AI 轮询与转派候选搜索的防抖定时器一起清（review-delegation 追加第二个）
+    expect(detailSrc).toMatch(/onUnmounted\(\(\) => \{\s*clearTimeout\(aiPollTimer\);\s*if \(candidateTimer\) clearTimeout\(candidateTimer\);\s*\}\)/);
   });
 
   it('默认选中上次用的引擎（watch detail 的 aiEngine），未跑过保持 llm-rag', () => {
@@ -246,6 +247,50 @@ describe('评审页 AI 引擎切换与重新初审', () => {
     expect(unavailableLine).toContain('AI 初审不可用');
     expect(unavailableLine).toContain('aiError');
     expect(detailSrc).not.toMatch(/未配置引擎/);
+  });
+});
+
+/**
+ * 评审转派（review-delegation）：评审页「转派」入口 + 选人框 + 提交的接线。
+ * 入口条件与表态完全相同（当前评审人 + 非终态 + 未表态 = vote.canVote），所以按钮挂在同一分支；
+ * 任何一环（按钮 → 候选接口 → 转派接口 → 刷新详情）被拆掉都不会有别的测试变红，按本文件惯例钉成源码断言。
+ */
+describe('评审页转派接线（review-delegation）', () => {
+  const src = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const api = readFileSync(join(__dirname, '..', 'api.ts'), 'utf8');
+
+  it('「转派」按钮与通过/驳回同在 vote.canVote 分支（当前评审人 + 非终态 + 未表态），不另写一份显隐判定', () => {
+    const branch = src.match(/<template v-if="detail && vote\.canVote">([\s\S]*?)<\/template>/)?.[1] ?? '';
+    expect(branch).toContain('@click="openDelegate"');
+    expect(branch).toContain('转派');
+    expect(branch).toContain('doVote(\'approved\')');
+    expect(src).not.toMatch(/canDelegate/);
+  });
+
+  it('选人框：远程搜索走 fetchDelegationCandidates(reviewId, q)，候选只来自服务端（前端不过滤名单）', () => {
+    expect(src).toMatch(/<el-dialog v-model="delegateOpen" title="转派评审"/);
+    expect(src).toMatch(/:remote-method="onSearchCandidates"/);
+    expect(src).toMatch(/fetchDelegationCandidates\(reviewId, q\.trim\(\)\)/);
+    // 下拉直接渲染服务端返回的 candidateOptions：停用/customizer/自己/当前名单的过滤全在服务端
+    expect(src).toMatch(/v-for="u in candidateOptions"/);
+    expect(src).not.toMatch(/candidateOptions\.filter|u\.disabled/);
+  });
+
+  it('提交只发目标 userId：delegateReview(reviewId, delegatePick.value)，成功后 loadDetail 刷新名单', () => {
+    expect(src).toMatch(/await delegateReview\(reviewId, delegatePick\.value\)/);
+    expect(src).toMatch(/delegateOpen\.value = false;\s*await loadDetail\(\)/);
+    // 服务端拒绝原因原样回显（403/409/400），不做本地二次文案
+    expect(src).toMatch(/responseMessage\(e, '转派失败'\)/);
+  });
+
+  it('api 层真的有这两个函数：候选 GET /reviews/:id/delegation-candidates，转派 POST /reviews/:id/delegate 只发 userId', () => {
+    expect(api).toMatch(/export function fetchDelegationCandidates\(/);
+    expect(api).toMatch(/\/reviews\/\$\{id\}\/delegation-candidates/);
+    expect(api).toMatch(/export function delegateReview\(id: number, userId: number\)/);
+    const call = api.match(/delegateReview[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(call).toContain('/delegate`');
+    expect(call).toMatch(/api\.post<ReviewDetail>\(`\/reviews\/\$\{id\}\/delegate`, \{ userId \}\)/);
+    expect(call).not.toMatch(/fromUserId|role/);
   });
 });
 

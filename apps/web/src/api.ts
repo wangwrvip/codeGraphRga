@@ -188,6 +188,30 @@ export function transitionReview(id: number, to: 'approved' | 'rejected', commen
 }
 
 // ---------------------------------------------------------------------------
+// 评审转派（review-delegation）
+// ---------------------------------------------------------------------------
+
+/** 转派候选的一行（服务端 DelegationCandidateView 的 web 镜像：只有 id/username） */
+export interface DelegationCandidate { id: number; username: string }
+
+/**
+ * 转派候选（GET /reviews/:id/delegation-candidates?q=）：可访问该项目、未停用、非 customizer、
+ * 非自己、不在当前名单的用户。服务端只对当前评审人开放（非评审人 403），评审不可见 404、终态 409。
+ */
+export function fetchDelegationCandidates(id: number, q: string): Promise<DelegationCandidate[]> {
+  return api.get<DelegationCandidate[]>(`/reviews/${id}/delegation-candidates`, { params: q ? { q } : {} }).then((r) => r.data);
+}
+
+/**
+ * 转派（POST /reviews/:id/delegate）：把当前用户在名单里换成 userId。**只发 userId**：转派人
+ * 由服务端从 session 取。非评审人 403 / 终态 409 / 已表态 409 / 目标非法 400 全在服务端，
+ * 前端按 `response.data.message` 原样回显。成功回最新详情（名单已更新）。
+ */
+export function delegateReview(id: number, userId: number): Promise<ReviewDetail> {
+  return api.post<ReviewDetail>(`/reviews/${id}/delegate`, { userId }).then((r) => r.data);
+}
+
+// ---------------------------------------------------------------------------
 // AI 初审引擎（llm-rag / claude-headless 对比）
 // ---------------------------------------------------------------------------
 

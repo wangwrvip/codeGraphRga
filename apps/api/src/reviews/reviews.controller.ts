@@ -4,14 +4,18 @@ import type { DataSource } from 'typeorm';
 import type { DiffFile } from '@kb/shared';
 import type { ReviewEntity } from '@kb/db';
 import type { UserRole } from '@kb/shared';
-import { canAccess } from '@kb/kb-core';
 import type { SessionUser } from '../auth/sessions.guard';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { HistoryService } from '../history/history.service';
 import { ReviewsService, type ReviewsPageView } from './reviews.service';
 import { ReviewCommentsService, type ReviewCommentView, type ReviewDetailView } from './review-comments.service';
 import { ReviewFilesService, type ReviewFileDiffView, type ReviewFilesView } from './review-files.service';
-import { CreateReviewCommentDto, ListReviewsQueryDto, RerunAiReviewDto, TransitionReviewDto, UpdateReviewCommentDto } from './types';
+import { assertReviewVisible as assertVisible } from './review-visibility';
+import { type DelegationCandidateView, ReviewDelegationService } from './review-delegation.service';
+import {
+  CreateReviewCommentDto, DelegationCandidatesQueryDto, DelegateReviewDto, ListReviewsQueryDto, RerunAiReviewDto,
+  TransitionReviewDto, UpdateReviewCommentDto,
+} from './types';
 
 /**
  * 评审的写入口（**登录可读，不加 `@Roles`**）：谁能流转由 ReviewsService 按
@@ -27,6 +31,7 @@ export class ReviewsController {
     private readonly reviews: ReviewsService,
     private readonly comments: ReviewCommentsService,
     private readonly reviewFiles: ReviewFilesService,
+    private readonly delegation: ReviewDelegationService,
     private readonly history: HistoryService,
     @Inject(DATA_SOURCE) private readonly ds: DataSource,
   ) {}
@@ -189,6 +194,38 @@ export class ReviewsController {
     return this.reviews.rerunAi(id, dto.engine);
   }
 
+  /**
+   * 转派候选（评审页「转派」选人器的数据源）：可访问该项目的用户，已过滤停用 / customizer /
+   * 自己 / 当前名单。登录可读，但**只有当前评审人**才拿得到（403，与转派接口同口径）——
+   * 名单不是公开信息，非评审人没有必要知道「谁可以被转派」。评审不可见 404、终态 409。
+   */
+  @Get(':id/delegation-candidates')
+  async delegationCandidates(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: DelegationCandidatesQueryDto,
+  ): Promise<DelegationCandidateView[]> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
+    return this.delegation.candidates(id, req.session.userId as number, query.q);
+  }
+
+  /**
+   * 评审转派（review-delegation）：当前评审人把自己替换成目标用户（`{ userId }`）。
+   * 转派人只取自 `req.session.userId`；权限 / 状态 / 已表态 / 目标合法性全在服务层按固定次序判定
+   * （404 → 终态 409 → 非评审人 403 → 已表态 409 → 目标非法 400）。成功回最新详情（名单已更新）。
+   */
+  @Post(':id/delegate')
+  @HttpCode(HttpStatus.OK)
+  async delegate(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: DelegateReviewDto,
+  ): Promise<ReviewDetailView> {
+    await this.assertReviewVisible(id, req.user as SessionUser);
+    await this.delegation.delegate(id, req.session.userId as number, dto.userId);
+    return this.comments.detail(id);
+  }
+
   /** 角色只从 session 用户查库得来（与 RolesGuard 同源的口径），请求体里的 role 一律不读 */
   private async actorRoleOf(userId: number): Promise<UserRole> {
     const rows = (await this.ds.query('SELECT role FROM users WHERE id=$1', [userId])) as Array<{ role: UserRole }>;
@@ -198,14 +235,9 @@ export class ReviewsController {
     return role;
   }
 
-  /** group-project-access：评审行 → 所属项目对请求者可见（404 同形，硬约束 2）。
-   *  admin 直放；评审行不存在时不拦——「评审不存在」的 404 语义留给既有服务层。 */
-  private async assertReviewVisible(reviewId: number, user: SessionUser): Promise<void> {
-    if (user.role === 'admin') return;
-    const rows = (await this.ds.query(`SELECT project_id FROM reviews WHERE id=$1`, [reviewId])) as Array<{ project_id: number }>;
-    if (!rows[0]) return;
-    if (!(await canAccess(this.ds, { id: user.id, role: user.role }, Number(rows[0].project_id)))) {
-      throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
-    }
+  /** 评审可见性（review-visibility）：未转派评审沿用项目级可见；转派评审仅历任转派人 ∪ 当前评审人 ∪ admin。
+   *  不可见 → 404「项目不存在」（与项目不可见同形）；评审行不存在时不拦——「评审不存在」的 404 语义留给既有服务层。 */
+  private assertReviewVisible(reviewId: number, user: SessionUser): Promise<void> {
+    return assertVisible(this.ds, user, reviewId);
   }
 }

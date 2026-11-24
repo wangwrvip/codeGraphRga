@@ -204,3 +204,69 @@ describe('ReviewsService.list（排序口径）', () => {
     expect(page.items[0].createdAt).toBe('2026-09-28T10:00:00.000Z');
   });
 });
+
+/** 可见性用例的 fake：visibleProjectIds 的名单查询按 SQL 文本单独回答，其余沿用 makeListDs 的分流 */
+function makeVisibleDs(visibleProjects: number[]) {
+  const calls: Array<{ sql: string; params: unknown[] }> = [];
+  const ds = {
+    query: vi.fn(async (sql: string, params: unknown[] = []) => {
+      calls.push({ sql, params });
+      if (sql.includes('SELECT project_id FROM project_user_access')) {
+        return visibleProjects.map((project_id) => ({ project_id }));
+      }
+      return sql.includes('count(*)') ? [{ total: 0 }] : [];
+    }),
+  };
+  return { ds, calls };
+}
+
+describe('ReviewsService.list（可见性 · review-delegation）', () => {
+  it('user：COUNT 与明细共用同一份 WHERE——可见项目集 $1 + actorId $2 进转派可见性片段，LIMIT/OFFSET 顺延为 $3/$4', async () => {
+    const { ds, calls } = makeVisibleDs([1, 2]);
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, {} as never);
+    await svc.list({ actorId: 7, viewer: { id: 7, role: 'user' } });
+    expect(calls[0]).toMatchObject({ sql: expect.stringContaining('project_user_access'), params: [7] });
+    const sqls = calls.filter((c) => c.sql.includes('FROM reviews r')).map((c) => c.sql);
+    expect(sqls).toHaveLength(2);
+    for (const sql of sqls) {
+      // 未转派按可见项目集（现状）；转派过的按参与关系（review_delegations 片段）——两组同一 WHERE
+      expect(sql).toContain('review_delegations');
+      expect(sql).toContain('r.project_id = ANY($1::int[])');
+      expect(sql).toContain('$2::int4 = ANY(r.assignee_ids)');
+    }
+    // 名单查询（visibleProjectIds）也带 ORDER BY project_id，所以按明细的排序列找
+    const detail = calls.find((c) => c.sql.includes('ORDER BY r.created_at'))!;
+    expect(detail.params).toEqual([[1, 2], 7, 20, 0]);
+  });
+
+  it('参数位随 projectId 过滤顺延：projectId $1 → 可见集 $2 → actorId $3 → status $4', async () => {
+    const { ds, calls } = makeVisibleDs([1]);
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, {} as never);
+    await svc.list({ actorId: 7, projectId: 1, status: 'pending', viewer: { id: 7, role: 'user' } });
+    const detail = calls.find((c) => c.sql.includes('ORDER BY r.created_at'))!;
+    expect(detail.params).toEqual([1, [1], 7, 'pending', 20, 0]);
+    expect(detail.sql).toContain('r.project_id = ANY($2::int[])');
+    expect(detail.sql).toContain('$3::int4 = ANY(r.assignee_ids)');
+  });
+
+  it('admin（viewer.role=admin）与未给 viewer：不拼转派片段、不查名单（全量可见）', async () => {
+    for (const input of [{ actorId: 1, viewer: { id: 1, role: 'admin' as const } }, { actorId: 1 }]) {
+      const { ds, calls } = makeVisibleDs([1]);
+      const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, {} as never);
+      await svc.list(input);
+      expect(calls.some((c) => c.sql.includes('project_user_access'))).toBe(false);
+      expect(calls.filter((c) => c.sql.includes('FROM reviews r')).every((c) => !c.sql.includes('review_delegations'))).toBe(true);
+    }
+  });
+
+  it('可见项目集为空仍查库：空集参数让未转派评审自然落空，只剩参与人身份命中的转派评审（被转派人事后被移出白名单也能在列表找到）', async () => {
+    const { ds, calls } = makeVisibleDs([]);
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, {} as never);
+    await svc.list({ actorId: 7, viewer: { id: 7, role: 'user' } });
+    expect(calls).toHaveLength(3);   // 名单 + COUNT + 明细：没有「空集直接空页」的短路
+    const detail = calls.find((c) => c.sql.includes('ORDER BY r.created_at'))!;
+    expect(detail.params[0]).toEqual([]);
+    expect(detail.sql).toContain('review_delegations');
+    expect(detail.sql).toContain('$2::int4 = ANY(r.assignee_ids)');
+  });
+});

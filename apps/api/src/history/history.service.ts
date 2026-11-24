@@ -2,8 +2,9 @@ import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Not
 import type { DataSource } from 'typeorm';
 import { loadPlatformConfig, COMMIT_DIFF_ERROR_RETRY_MS } from '@kb/shared';
 import { SvnClient } from '@kb/svn-client';
-import { queryAsOf, queryCommitsPage, queryMaxRevision } from '@kb/kb-core';
+import { queryAsOf, queryCommitsPage, queryMaxRevision, type Viewer } from '@kb/kb-core';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import { canViewReview, reviewVisibleInProjectSql } from '../reviews/review-visibility';
 import { getProjectRow } from '../common/project-row';
 import { SyncQueueService } from '../queue/sync-queue.service';
 import { CommitDiffQueueService } from '../queue/commit-diff-queue.service';
@@ -36,8 +37,9 @@ export class HistoryService {
   ) {}
 
   /** 列表：commits 缓存表为事实源（分页 SQL 委托 kb-core queryCommitsPage）；
-   *  滞后判定 best-effort，svn 失败一律吞掉 */
-  async commits(projectId: number, f: CommitFilter): Promise<CommitsPage> {
+   *  滞后判定 best-effort，svn 失败一律吞掉。
+   *  `viewer`（review-delegation）：转派过的评审只对参与人回 reviewId，非参与人的行与「未加入评审」同形。 */
+  async commits(projectId: number, f: CommitFilter, viewer?: Viewer): Promise<CommitsPage> {
     const row = await getProjectRow(this.ds, projectId);
     if (f.from && !/^\d{4}-\d{2}-\d{2}$/.test(f.from)) throw new BadRequestException('from 必须是 YYYY-MM-DD');
     if (f.to && !/^\d{4}-\d{2}-\d{2}$/.test(f.to)) throw new BadRequestException('to 必须是 YYYY-MM-DD');
@@ -46,10 +48,16 @@ export class HistoryService {
     // 该页各行已有的评审 id（历史页「加入评审」的行内状态源）：一次有界查询（≤pageSize 个
     // revision）走 ux_reviews_project_revision 索引。queryCommitsPage 在 kb-core（api/mcp
     // 共用），评审状态是 history 专属的展示面，不进 kb-core。
+    // admin / 未给 viewer 不拼可见性片段（项目守卫已过，未转派评审恒可见）。
+    const actorId = viewer && viewer.role !== 'admin' ? viewer.id : null;
+    const reviewParams: unknown[] = [projectId, items.map((r) => r.revision)];
+    if (actorId !== null) reviewParams.push(actorId);
     const reviewRows = items.length > 0
       ? ((await this.ds.query(
-        `SELECT revision, id FROM reviews WHERE project_id = $1 AND revision = ANY($2)`,
-        [projectId, items.map((r) => r.revision)],
+        `SELECT r.revision, r.id FROM reviews r
+          WHERE r.project_id = $1 AND r.revision = ANY($2)
+            ${actorId === null ? '' : `AND ${reviewVisibleInProjectSql('r', '$3')}`}`,
+        reviewParams,
       )) as Array<{ revision: number; id: number }>)
       : [];
     const reviewIds = new Map(reviewRows.map((r) => [r.revision, r.id]));
@@ -130,8 +138,12 @@ export class HistoryService {
    *   - 该 revision 已有评审 → 200 { reviewId, existed: true }（短路，不入队）；
    *   - commits 行不存在（尚未同步）→ 404；
    *   - 未有评审 → 入队 + 抛 202 { queued: true }（前端轮询列表接口等 reviewId 出现）。
+   *
+   * review-delegation：转派过的评审对非参与人不可见——已有的评审 id **不回给非参与人**，
+   * 也不替非参与人入队重放评审流程（worker 的补偿路径会给当前评审人补发指派通知），
+   * 而是按「已提交」回应但不入队，与「尚未加入」同形，不泄露存在性。
    */
-  async requestReview(projectId: number, rev: number): Promise<{ reviewId: number; existed: true }> {
+  async requestReview(projectId: number, rev: number, viewer?: Viewer): Promise<{ reviewId: number; existed: true }> {
     if (!Number.isInteger(rev) || rev < 1) throw new BadRequestException('revision 必须是正整数');
     await getProjectRow(this.ds, projectId);   // 项目不存在 → 404（与列表同口径）
 
@@ -145,13 +157,20 @@ export class HistoryService {
       `SELECT id FROM reviews WHERE project_id = $1 AND revision = $2`,
       [projectId, rev],
     ) as Array<{ id: number }>;
-    if (rows[0]) return { reviewId: rows[0].id, existed: true };
+    const existing = rows[0]?.id ?? null;
+    const queued = (): never => {
+      throw new HttpException(
+        { queued: true, reason: '评审任务已提交，正在按提交评审流程创建（含指派与 AI 初审），稍后刷新查看' },
+        HttpStatus.ACCEPTED,
+      );
+    };
+    if (existing !== null) {
+      if (!viewer || (await canViewReview(this.ds, viewer, existing))) return { reviewId: existing, existed: true };
+      return queued();
+    }
 
     await this.reviewQueue.enqueueManualReview(projectId, rev);
-    throw new HttpException(
-      { queued: true, reason: '评审任务已提交，正在按提交评审流程创建（含指派与 AI 初审），稍后刷新查看' },
-      HttpStatus.ACCEPTED,
-    );
+    return queued();
   }
 
   /** 单提交 diff：svn diff -c rev ≡ -r rev-1:rev（不改 svn-client）；LRU(50,60s) 缓存；失败 503。

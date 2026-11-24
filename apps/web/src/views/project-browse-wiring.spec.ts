@@ -414,7 +414,9 @@ describe('历史页「加入评审」接线', () => {
   });
 
   it('commits 列表带回每行的评审 id（历史页行内状态源；一次有界查询不进 kb-core）', () => {
-    expect(svcSrc).toMatch(/SELECT revision, id FROM reviews WHERE project_id = \$1 AND revision = ANY\(\$2\)/);
+    // review-delegation：同一查询带上可见性片段（转派评审仅参与人回 reviewId），admin 不拼片段
+    expect(svcSrc).toMatch(/SELECT r\.revision, r\.id FROM reviews r\s+WHERE r\.project_id = \$1 AND r\.revision = ANY\(\$2\)/);
+    expect(svcSrc).toMatch(/reviewVisibleInProjectSql\('r', '\$3'\)/);
     expect(svcSrc).toMatch(/reviewId: reviewIds\.get\(r\.revision\) \?\? null/);
   });
 

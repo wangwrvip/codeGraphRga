@@ -8,6 +8,7 @@ import { ReviewsController } from './reviews.controller';
 import { ReviewsService } from './reviews.service';
 import { ReviewCommentsService } from './review-comments.service';
 import { ReviewFilesService } from './review-files.service';
+import { REVIEW_DELEGATION_NOTIFIER, ReviewDelegationService, createReviewDelegationNotifier } from './review-delegation.service';
 import { HistoryService } from '../history/history.service';
 import { SyncQueueService } from '../queue/sync-queue.service';
 import { CommitDiffQueueService } from '../queue/commit-diff-queue.service';
@@ -150,6 +151,13 @@ function withFailFastRedis<T extends Queue>(
     ReviewCommentsService,
     // 评审页变更文件列表/单文件 diff 的读取面（读 review_files，回退走 HistoryService）
     ReviewFilesService,
+    // 评审转派（review-delegation）的写面 + 候选选人面；通知器同样投 QUEUE_NOTIFY（direct 载荷）
+    ReviewDelegationService,
+    {
+      provide: REVIEW_DELEGATION_NOTIFIER,
+      useFactory: (q: ReviewQueues) => createReviewDelegationNotifier(q.notify),
+      inject: [ReviewQueues],
+    },
     ReviewQueues,
     {
       provide: REVIEW_TIMEOUT_REMOVER,
@@ -183,6 +191,6 @@ function withFailFastRedis<T extends Queue>(
     CommitReviewQueueService,
     AiReviewQueueService,
   ],
-  exports: [ReviewsService, REVIEW_TIMEOUT_REMOVER, REVIEW_RESULT_NOTIFIER],
+  exports: [ReviewsService, REVIEW_TIMEOUT_REMOVER, REVIEW_RESULT_NOTIFIER, REVIEW_DELEGATION_NOTIFIER],
 })
 export class ReviewsModule {}

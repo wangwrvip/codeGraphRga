@@ -8,6 +8,7 @@ import { AiReviewQueueService } from '../queue/ai-review-queue.service';
 import { aggregate, isDecided, type TransitionTarget } from './state-machine';
 import { DEFAULT_REVIEW_PAGE_SIZE, MAX_REVIEW_PAGE_SIZE, REVIEW_TIMEOUT_REMOVER, type ReviewTimeoutRemover } from './types';
 import { REVIEW_RESULT_NOTIFIER, type ReviewResultNotifier } from './review-result';
+import { reviewVisibleInListSql } from './review-visibility';
 
 /**
  * 列表项（REST 响应形状）：评审行 + `projects.name` + `commits.author`。
@@ -152,9 +153,13 @@ export class ReviewsService {
   /**
    * 评审列表（T15 前端列表页的数据源）：过滤 + 分页 + 按 revision 倒序。
    *
-   * **权限口径沿用 T12/T14**：登录即可读（控制器不加 `@Roles`）。`mine=true` 是**当前登录用户**
+   * **权限口径**：登录即可读（控制器不加 `@Roles`）。`mine=true` 是**当前登录用户**
    * 的待办过滤（`assignee_ids @> ARRAY[me]`），`me` 由控制器从 `req.session.userId` 传入——
    * 查询串里没有用户 id，所以这不是「查别人的待办」的入口。
+   *
+   * 可见性（review-delegation）：未转派评审按可见项目集过滤（现状逐字保留）；**转派过的评审**
+   * 只对历任转派人 ∪ 当前评审人 ∪ admin 可见，不再叠加项目白名单——片段见
+   * `reviewVisibleInListSql`，与详情页 `canViewReview` 是同一条规则的 SQL 形态。admin 不拼片段。
    *
    * 两处容易写错的地方在这里一次性收口：
    * 1. **`%` 与 `_` 不是特殊字符**：这是「零个或多个任意字符」的过滤（子串匹配），不是 LIKE 模式，
@@ -175,13 +180,12 @@ export class ReviewsService {
     const page = clampInt(input.page, 1, Number.MAX_SAFE_INTEGER, 1);
     const pageSize = clampInt(input.pageSize, 1, MAX_REVIEW_PAGE_SIZE, DEFAULT_REVIEW_PAGE_SIZE);
 
-    // group-project-access：user 按可见项目集过滤（design §4.2）；可见集空 → 免查库直接空页
+    // group-project-access：user 按可见项目集过滤（design §4.2）。可见集为空**不再免查库**：
+    // 转派评审对参与人不叠加项目白名单（被转派人事后被移出白名单仍要能在列表里找到它），
+    // 空集 `= ANY('{}')` 让未转派评审自然全部落空，剩下的只会是参与人身份命中的转派评审。
     let visible: number[] | null = null;
     if (input.viewer && input.viewer.role !== 'admin') {
       visible = await visibleProjectIds(this.ds, input.viewer);
-      if (visible !== null && visible.length === 0) {
-        return { total: 0, page, pageSize, items: [] };
-      }
     }
 
     const cond: string[] = [];
@@ -192,7 +196,10 @@ export class ReviewsService {
     }
     if (visible !== null) {
       params.push(visible);
-      cond.push(`r.project_id = ANY($${params.length}::int[])`);
+      const projectParam = `$${params.length}`;
+      params.push(input.actorId);
+      // review-delegation：未转派评审沿用可见项目集；转派过的评审改按参与关系（不再叠加项目白名单）
+      cond.push(reviewVisibleInListSql('r', projectParam, `$${params.length}`));
     }
     if (input.status) {
       params.push(input.status);

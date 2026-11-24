@@ -1,9 +1,11 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { clampInt } from '../search/clamp';
 import { ProjectAccessGuard } from '../projects/access.guard';
+import type { SessionUser } from '../auth/sessions.guard';
 import { HistoryService } from './history.service';
 
-/** 登录可读；diff/compare 见 Task 7 */
+/** 登录可读；diff/compare 见 Task 7。评审相关读面带 viewer（review-delegation：转派评审仅参与人可见）。 */
 @Controller('projects')
 @UseGuards(ProjectAccessGuard)
 export class HistoryController {
@@ -29,15 +31,17 @@ export class HistoryController {
    * 历史页「加入评审」：手动把该 revision 挂进评审任务列表。已加入（评审已存在）→
    * 200 { reviewId, existed:true }；已提交创建中 → 202 { queued:true }（service 层判定）。
    * 登录可写（与评审流转同口径：不加 @Roles——评审是团队协作面，不是管理员专属操作）。
+   * 转派过的评审对非参与人不可见：非参与人拿到的是 202，不是评审 id（service 层判定）。
    */
   @Post(':id/commits/:rev/review')
   @HttpCode(HttpStatus.OK)
-  requestReview(@Param('id', ParseIntPipe) id: number, @Param('rev', ParseIntPipe) rev: number) {
-    return this.history.requestReview(id, rev);
+  requestReview(@Req() req: Request, @Param('id', ParseIntPipe) id: number, @Param('rev', ParseIntPipe) rev: number) {
+    return this.history.requestReview(id, rev, req.user as SessionUser);
   }
 
   @Get(':id/commits')
   commits(
+    @Req() req: Request,
     @Param('id', ParseIntPipe) id: number,
     @Query('author') author?: string,
     @Query('from') from?: string,
@@ -55,6 +59,6 @@ export class HistoryController {
       path: path?.trim() || undefined,
       page: clampInt(page, 1, 1, 1_000_000),
       pageSize: clampInt(pageSize, 50, 1, 100),
-    });
+    }, req.user as SessionUser);
   }
 }

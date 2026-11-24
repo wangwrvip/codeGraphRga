@@ -74,6 +74,27 @@ export class UpdateReviewCommentDto {
 }
 
 /**
+ * `POST /reviews/:id/delegate`（评审转派）的请求体：只声明目标用户一个字段。
+ *
+ * 转派人（是谁）不在这里——它只由控制器从 `req.session.userId` 取；请求体里塞 `fromUserId` /
+ * `role` 不构成任何表达能力（全局 ValidationPipe 的 whitelist 会先剥掉未声明字段）。
+ * 目标用户的合法性（存在 / 未停用 / 非 customizer / 有项目权限 / 不是自己 / 不在名单）在服务层判定。
+ */
+export class DelegateReviewDto {
+  @IsInt({ message: 'userId 必须是整数' })
+  @Min(1, { message: 'userId 必须是正整数' })
+  userId!: number;
+}
+
+/** `GET /reviews/:id/delegation-candidates?q=` 的查询串：按用户名子串检索（可省略 = 前 N 个候选） */
+export class DelegationCandidatesQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64, { message: 'q 过长（上限 64 字符）' })
+  q?: string;
+}
+
+/**
  * `GET /reviews` 的查询串（**同类请求体 DTO**，与上面两个写入口的 DTO 同族，故同文件）。
  *
  * 查询串的值一律是字符串，所以三个数值/布尔字段都要显式转型：全局 `ValidationPipe` 开了
