@@ -1018,8 +1018,8 @@ describe('NotifyProcessor.notifyEmail：报告邮件直发与兜底', () => {
   const mail = {
     address: 'wangwenrong@four-faith.com',
     title: '代码 Review 报告：项目「监控平台」r101 需修改后通过',
-    body: '【风险与阻塞项】\n  无',
-    url: 'https://kb.example.com/reviews/9',
+    body: '评审编号：#9（r101）\n仓库：项目「监控平台」（https://svn.example.com/monitor）\n变更范围：1 个提交 / 3 个变更文件\n审查人：wushichuan、AI 初审（llm-rag）\n审查时间：2026-09-29T02:00:00.000Z → 2026-09-29T03:30:00.000Z\n审查结论：需修改后通过',
+    url: 'https://kb.example.com/reviews/9?token=kbr_share',
   };
   const job = (over: Record<string, unknown> = {}) => ({
     data: { projectId: 7, revisions: [101], batchId: 'review-report:9', email: mail, ...over },
@@ -1066,6 +1066,7 @@ describe('NotifyProcessor.notifyEmail：报告邮件直发与兜底', () => {
     expect(inbox[0].body).toContain(mail.address);
     expect(inbox[0].body).toContain('项目未配置 email 渠道');
     expect(inbox[0].body).toContain(mail.body); // 报告正文随兜底走，admin 转达不必去平台翻评审
+    expect(inbox[0].body).toContain(`查看详情：${mail.url}`); // 分享 token 链接在兜底信里也不能丢
     expect(audits).toEqual([{ phase: 'review-report', address: mail.address, reason: 'no-email-channel' }]);
   });
 

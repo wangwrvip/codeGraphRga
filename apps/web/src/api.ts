@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { isShareView, shareTokenForRequest } from './share-token';
 import type { AiBatchSummary, BatchImportOutcome, CommitImpact, CustomizationDocView, CustomizationStatus, UserRole } from '@kb/shared';
 import type { QaCitation, QaDegradedHit, QaSseEvent } from '@kb/shared';
 // 唯一 SSE 拆包器（views/qa-view-model.ts）：askQuestion 的流式读取消费它，
@@ -7,10 +8,29 @@ import { createSseParser } from './views/qa-view-model';
 
 export const api = axios.create({ baseURL: '/api', withCredentials: true, timeout: 30_000 });
 
+// 评审分享 token（review-share-token）：仅 `/reviews/<id>` 系请求携带，按 URL 里的评审 id 精确匹配。
+// 其它接口（列表、项目、通知、auth/me 等）不带，服务端对它们也不认 token。
+api.interceptors.request.use((config) => {
+  const token = shareTokenForRequest(config.url);
+  if (token) {
+    config.headers = config.headers ?? {};
+    (config.headers as Record<string, string>)['X-Review-Share-Token'] = token;
+  }
+  return config;
+});
+
 api.interceptors.response.use(
   (r) => r,
   (err) => {
-    if (err.response?.status === 401 && location.pathname !== '/login') location.href = '/login';
+    // 分享只读模式不跳登录：token 失效时由评审页显示「链接无效或已失效」。
+    if (
+      err.response?.status === 401 &&
+      typeof location !== 'undefined' &&
+      location.pathname !== '/login' &&
+      !isShareView(location.pathname)
+    ) {
+      location.href = '/login';
+    }
     return Promise.reject(err);
   },
 );

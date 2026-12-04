@@ -1,8 +1,10 @@
 import { CanActivate, ExecutionContext, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { DataSource } from 'typeorm';
+import { verifyShareToken } from '@kb/kb-core';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import { REVIEW_SHARE_HEADER, REVIEW_SHARE_KEY, type ReviewShareGuest } from './review-share.decorator';
 import type { UserRole } from '@kb/shared';
 
 /** SessionsGuard 查库后挂到 req.user 的用户行（RolesGuard 与控制器只读它，不再二次查库） */
@@ -32,6 +34,27 @@ export class SessionsGuard implements CanActivate {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (isPublic) return true;
     const req = ctx.switchToHttp().getRequest();
+
+    // 评审分享只读分支（review-share-token）：标了 @ReviewShareAccess 的读接口先验请求头 token。
+    // token 对这四个只读接口是**权威凭据**——命中且路径 id 匹配即放行，不要求会话、不叠加项目白名单。
+    // 未命中时继续走会话逻辑（登录用户仍可按原权限访问；无会话则下面的 401 兜底）。
+    const shareAccess = this.reflector.getAllAndOverride<boolean>(REVIEW_SHARE_KEY, [ctx.getHandler(), ctx.getClass()]);
+    if (shareAccess) {
+      const raw = req.headers?.[REVIEW_SHARE_HEADER];
+      const token = Array.isArray(raw) ? raw[0] : raw;
+      if (typeof token === 'string' && token !== '') {
+        const shareReviewId = await verifyShareToken(this.ds, token);
+        if (shareReviewId !== null) {
+          const routeId = Number(req.params?.id);
+          if (!Number.isInteger(routeId) || routeId !== shareReviewId) {
+            throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
+          }
+          req.reviewGuest = { reviewId: shareReviewId } satisfies ReviewShareGuest;
+          return true;
+        }
+      }
+    }
+
     if (!req.session?.userId) throw new HttpException('未登录', HttpStatus.UNAUTHORIZED);
     const rows: Array<SessionUser & { disabled: boolean }> = await this.ds.query(
       'SELECT id, username, role, disabled FROM users WHERE id=$1',

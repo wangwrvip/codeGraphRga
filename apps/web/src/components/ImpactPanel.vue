@@ -28,9 +28,10 @@
           <div v-for="(s, i) in f.symbols ?? []" :key="i" class="item">
             <code>{{ s.name }}</code>
             <span class="kind">{{ s.kind }}</span>
-            <router-link :to="s.url">{{ s.path }}#L{{ s.line }}</router-link>
+            <router-link v-if="!readonly" :to="s.url">{{ s.path }}#L{{ s.line }}</router-link>
+            <span v-else class="anchor-text">{{ s.path }}#L{{ s.line }}</span>
             <!-- 「标记不准」本期只落 console，见设计 §10 已知限制（错误反馈闭环属 T22 文档范围） -->
-            <el-button link size="small" @click="markInaccurate(f.path, s)">标记不准</el-button>
+            <el-button v-if="!readonly" link size="small" @click="markInaccurate(f.path, s)">标记不准</el-button>
           </div>
           <div v-if="(f.symbols ?? []).length === 0" class="none">
             {{ f.level === 'file' ? (f.reason ?? '文件级降级，未取到符号') : '无变更符号' }}
@@ -42,7 +43,8 @@
           <div v-for="(c, i) in f.callers ?? []" :key="i" class="item">
             <code>{{ c.name }}</code>
             <span class="kind">{{ c.kind }}</span>
-            <router-link :to="c.url">{{ c.path }}#L{{ c.line }}</router-link>
+            <router-link v-if="!readonly" :to="c.url">{{ c.path }}#L{{ c.line }}</router-link>
+            <span v-else class="anchor-text">{{ c.path }}#L{{ c.line }}</span>
           </div>
           <!-- 空 callers 有两种语义：文件级降级（没取）vs 确实没有。用 callersNote 区分，切勿都写成「无调用方」。 -->
           <div v-if="callersNote(f).empty" class="none">{{ callersNote(f).text }}</div>
@@ -57,7 +59,11 @@ import { computed } from 'vue';
 import type { CommitImpact, ImpactFile, ImpactSymbol } from '../api';
 import { callersNote, fileTag, panelState, symbolCount } from './impact-rows';
 
-const props = defineProps<{ impact: CommitImpact | null }>();
+const props = defineProps<{
+  impact: CommitImpact | null;
+  /** 分享只读模式（review-share-token）：符号/调用方只显示文本，不提供浏览页跳转与反馈按钮 */
+  readonly?: boolean;
+}>();
 
 const state = computed(() => panelState(props.impact));
 const counts = computed(() => (props.impact ? symbolCount(props.impact) : { files: 0, symbols: 0, callers: 0 }));
@@ -85,5 +91,6 @@ function markInaccurate(path: string, s: ImpactSymbol): void {
 .section-title { color: var(--kb-text-secondary); font-size: 12px; margin: 4px 0; }
 .item { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 13px; }
 .kind { color: var(--kb-text-tertiary); font-size: 12px; }
+.anchor-text { color: var(--kb-text-secondary); font-size: 12px; font-family: Menlo, Consolas, monospace; }
 .none { color: var(--kb-text-tertiary); font-size: 12px; padding: 2px 0; }
 </style>

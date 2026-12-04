@@ -133,3 +133,5 @@ export const MCP_DIFF_MAX_CHARS_DEFAULT = 20000;
 export const MCP_PAT_PREFIX = 'kbp_';
 export const MCP_PAT_PREFIX_LEN = 8; // 库存 prefix = 明文前 8 位
 export const MCP_PAT_LAST_USED_THROTTLE_SEC = 60;
+/** 评审结果邮件分享 token：与 PAT 同款 256 位随机、不同前缀，便于日志/库里一眼区分用途 */
+export const REVIEW_SHARE_TOKEN_PREFIX = 'kbr_';

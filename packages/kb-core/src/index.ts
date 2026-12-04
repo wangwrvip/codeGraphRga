@@ -19,6 +19,8 @@ export { SvnUnreachableError, queryCommitsPage, queryMaxRevision, queryAsOf, svn
 export type { CommitFilterCore, CommitRowCore } from './history-core';
 export { generatePat, hashPat, verifyPat, createPatRow, listPatRows, revokePatRow } from './pat';
 export type { PatGenerated, PatIdentity, PatRowView } from './pat';
+export { generateShareToken, hashShareToken, verifyShareToken, rotateShareToken } from './review-share-token';
+export type { ShareTokenGenerated } from './review-share-token';
 export { listProjectMetas, resolveProject } from './projects-meta';
 export type { ProjectMeta } from './projects-meta';
 export { canAccess, visibleProjectIds } from './project-access';

@@ -55,13 +55,13 @@
                     </template>
                     <pre v-else class="inline-body">{{ c.body }}</pre>
                   </div>
-                  <div class="inline-reply">
+                  <div v-if="commentable" class="inline-reply">
                     <el-button link size="small" type="primary" @click="openEditor(f.path, row.lnAdd)">评论这一行</el-button>
                   </div>
                 </div>
               </template>
               <!-- 内联编辑器：挂在被评论行下方，随行内滚，不覆盖任何代码 -->
-              <div v-if="editor && editor.path === f.path && editor.line === row.lnAdd" class="editor-row">
+              <div v-if="commentable && editor && editor.path === f.path && editor.line === row.lnAdd" class="editor-row">
                 <div class="editor-anchor">{{ f.path }}#L{{ row.lnAdd }}</div>
                 <el-input v-model="editor.body" type="textarea" :rows="2" maxlength="4000"
                   placeholder="对这一行的意见…" class="editor-input" />
@@ -126,14 +126,16 @@ const inlineEditingBody = ref('');
 const inlineSaving = ref(false);
 
 function openEditor(path: string, line: number | undefined): void {
-  if (line === undefined) return;
+  // commentable=false（历史 diff / 邮件分享只读页）时连编辑器都不该打开：
+  // 「＋」本来就不渲染，但行内评论展开区的「评论这一行」必须同样被挡住。
+  if (!props.commentable || line === undefined) return;
   inlineEditingId.value = null;
   editor.value = { path, line, body: '', submitting: false, error: '' };
 }
 
 async function submitEditor(): Promise<void> {
   const e = editor.value;
-  if (!e || e.submitting) return;
+  if (!props.commentable || !e || e.submitting) return;
   const body = e.body.trim();
   if (!body) return;
   if (!props.submitComment) {
@@ -185,7 +187,7 @@ function expandInline(path: string, line: number): void {
 }
 
 function canInlineEdit(c: ReviewComment): boolean {
-  return canEditComment(c, props.reviewStatus ?? '', props.myId ?? null);
+  return props.commentable === true && canEditComment(c, props.reviewStatus ?? '', props.myId ?? null);
 }
 
 function startInlineEdit(c: ReviewComment): void {

@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { api } from './api';
 import { authState, ensureAuthState, resetAuthState } from './auth-state';
 import { routes } from './routes';
+import { rememberReviewShareToken, reviewIdFromPath, reviewShareToken } from './share-token';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -16,6 +17,17 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   if (to.meta.public) return true;
+  // 评审分享链接（review-share-token）：URL 自带 token 或该评审已存过 token 时跳过登录检查。
+  // token 的校验权在 API 侧；这里放行只是让页面能加载，接口失败时由页面显示「链接无效或已失效」。
+  const shareReviewId = reviewIdFromPath(to.path);
+  if (shareReviewId !== null) {
+    const queryToken = typeof to.query.token === 'string' ? to.query.token : null;
+    if (queryToken) {
+      rememberReviewShareToken(shareReviewId, queryToken);
+      return true;
+    }
+    if (reviewShareToken(shareReviewId)) return true;
+  }
   try {
     await api.get('/auth/me');   // 未登录 401 → 跳登录
   } catch {

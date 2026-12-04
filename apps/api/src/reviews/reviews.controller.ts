@@ -4,7 +4,8 @@ import type { DataSource } from 'typeorm';
 import type { DiffFile } from '@kb/shared';
 import type { ReviewEntity } from '@kb/db';
 import type { UserRole } from '@kb/shared';
-import type { SessionUser } from '../auth/sessions.guard';
+import { type SessionUser } from '../auth/sessions.guard';
+import { ReviewShareAccess, type ReviewShareGuest } from '../auth/review-share.decorator';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 import { HistoryService } from '../history/history.service';
 import { ReviewsService, type ReviewsPageView } from './reviews.service';
@@ -61,15 +62,17 @@ export class ReviewsController {
    * 登录可读（同 transition 口径：本控制器不加 `@Roles`）。
    */
   @Get(':id')
+  @ReviewShareAccess()
   async detail(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<ReviewDetailView> {
-    await this.assertReviewVisible(id, req.user as SessionUser);
+    await this.assertReviewReadable(req, id);
     return this.comments.detail(id);
   }
 
   /** 评论列表（按 id 升序，含 AI 与人工混排；AI 的 authorName 为 null）。评审不存在 → 404（服务层判定） */
   @Get(':id/comments')
+  @ReviewShareAccess()
   async listComments(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<ReviewCommentView[]> {
-    await this.assertReviewVisible(id, req.user as SessionUser);
+    await this.assertReviewReadable(req, id);
     return this.comments.list(id);
   }
 
@@ -141,8 +144,9 @@ export class ReviewsController {
    * 登录可读；评审不存在 404（服务层判定）。
    */
   @Get(':id/files')
+  @ReviewShareAccess()
   async files(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<ReviewFilesView> {
-    await this.assertReviewVisible(id, req.user as SessionUser);
+    await this.assertReviewReadable(req, id);
     return this.reviewFiles.files(id);
   }
 
@@ -151,12 +155,13 @@ export class ReviewsController {
    * path 是列表接口给的 `files[].path` 原值（项目相对，UNIQUE(review_id,path) 可寻址）。
    */
   @Get(':id/file-diff')
+  @ReviewShareAccess()
   fileDiff(
     @Req() req: Request,
     @Param('id', ParseIntPipe) id: number,
     @Query('path') path?: string,
   ): Promise<ReviewFileDiffView> {
-    return this.assertReviewVisible(id, req.user as SessionUser).then(() => {
+    return this.assertReviewReadable(req, id).then(() => {
       const p = path?.trim();
       if (!p) throw new BadRequestException('path 必填（取列表接口返回的 files[].path）');
       return this.reviewFiles.fileDiff(id, p);
@@ -239,5 +244,19 @@ export class ReviewsController {
    *  不可见 → 404「项目不存在」（与项目不可见同形）；评审行不存在时不拦——「评审不存在」的 404 语义留给既有服务层。 */
   private assertReviewVisible(reviewId: number, user: SessionUser): Promise<void> {
     return assertVisible(this.ds, user, reviewId);
+  }
+
+  /**
+   * 读面准入（review-share-token）：分享访客只校验 token 绑定的评审 id（守卫已验 token，
+   * 这里再兜一层，防御守卫顺序被改坏）；其余请求沿用既有可见性规则。
+   * 只用于四个标了 @ReviewShareAccess 的 GET，写接口不得调用。
+   */
+  private async assertReviewReadable(req: Request, reviewId: number): Promise<void> {
+    const guest = (req as Request & { reviewGuest?: ReviewShareGuest }).reviewGuest;
+    if (guest) {
+      if (guest.reviewId !== reviewId) throw new HttpException('项目不存在', HttpStatus.NOT_FOUND);
+      return;
+    }
+    await this.assertReviewVisible(reviewId, req.user as SessionUser);
   }
 }

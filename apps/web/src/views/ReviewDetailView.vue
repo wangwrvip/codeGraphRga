@@ -2,13 +2,17 @@
   <div class="kb-page">
     <PageHeader title="评审详情">
       <template #actions>
-        <el-button link @click="goBack">← 返回</el-button>
+        <el-button v-if="!shareMode" link @click="goBack">← 返回</el-button>
         <template v-if="detail">
           <el-tag>{{ detail.review.revision }}</el-tag>
           <el-tag :type="STATUS_TAG[detail.review.status] ?? 'info'">{{ statusLabel(detail.review.status) }}</el-tag>
         </template>
+        <el-tag v-if="shareMode" type="info">邮件链接只读</el-tag>
       </template>
     </PageHeader>
+
+    <el-alert v-if="shareMode" type="info" :closable="false" show-icon class="share-banner"
+      title="通过邮件链接查看，仅可浏览本条评审（不可评论、表决或转派）" />
 
     <!-- 评审进度（逐人表态一览）：行序 = 名单序（api 按用户 id 升序）；终态后本区只读，
          表态按钮随 vote.canVote=false 自然消失，不需要额外分支。 -->
@@ -44,7 +48,8 @@
            清单/单文件的降级在面板内部各自呈现，与影响面互不遮蔽。 -->
       <div class="kb-card gap">
         <div class="section-title">变更文件</div>
-        <ReviewFilesPanel :review-id="reviewId" commentable :submit-comment="submitLineComment"
+        <ReviewFilesPanel :review-id="reviewId" :commentable="!shareMode" :readonly="shareMode"
+          :submit-comment="submitLineComment"
           :comments="inlineComments" :my-id="myId" :review-status="detail.review.status"
           :update-comment="updateInlineComment" :remove-comment="removeComment"
           :focus="locateTarget" @located="onLocated" @locate-missed="onLocateMissed" />
@@ -55,7 +60,7 @@
         <div class="section-title">影响面</div>
         <el-alert v-if="impactState === 'unavailable'" type="info" :closable="false" show-icon title="影响面尚未计算" />
         <el-skeleton v-else-if="impactState === 'loading'" :rows="3" animated />
-        <ImpactPanel v-else :impact="impact" />
+        <ImpactPanel v-else :impact="impact" :readonly="shareMode" />
       </div>
 
       <!-- 行级评论锚点：点「在这一行写评论」打开输入框并带上 {path, line} -->
@@ -74,7 +79,7 @@
           <span v-if="detail.review.aiEngine" class="loc">上次引擎：{{ detail.review.aiEngine }}</span>
         </div>
         <ReviewCommentList :comments="comments" :files="detail.changedFiles" :ai-empty-text="aiEmptyText"
-          :my-id="myId" :review-status="detail.review.status"
+          :my-id="myId" :review-status="detail.review.status" :readonly="shareMode"
           :ai-filter="aiFilter" :ignored-ids="aiIgnored"
           @comment="submitAtTarget" @locate="locateComment"
           @ai-filter-change="onAiFilter" @ignore="ignoreAi"
@@ -87,7 +92,7 @@
            1.2 后流转词表只收 approved/rejected（无「开始」语义），表态即投票。
            「转派」（review-delegation）挂在同一分支：入口条件与表态**完全相同**（当前评审人 + 非终态 +
            未表态），复用 vote.canVote 即可，不另写一份判定；服务端对转派独立判定 404/409/403/400。 -->
-      <div class="kb-card gap vote-bar">
+      <div v-if="!shareMode" class="kb-card gap vote-bar">
         <template v-if="detail && vote.canVote">
           <el-button :loading="delegating" @click="openDelegate">转派</el-button>
           <el-button type="success" :loading="voting" @click="doVote('approved')">通过</el-button>
@@ -130,6 +135,7 @@ import PageHeader from '../components/PageHeader.vue';
 import ReviewCommentList from '../components/ReviewCommentList.vue';
 import ReviewFilesPanel from '../components/ReviewFilesPanel.vue';
 import { authState, ensureAuthState } from '../auth-state';
+import { reviewShareToken } from '../share-token';
 import {
   adoptedCommentBody, aiBatchNotice, canVoteReview, impactSectionState, statusLabel, verdictProgress,
   visibleAiComments, voteAvailability, type AiSeverityFilter,
@@ -140,6 +146,8 @@ const STATUS_TAG: Record<string, string> = { pending: 'warning', reviewing: '', 
 const route = useRoute();
 const router = useRouter();
 const reviewId = Number(route.params.id);
+/** 邮件分享只读模式（review-share-token）：有该评审 token 即成立；所有写操作/站内跳转隐藏 */
+const shareMode = computed(() => reviewShareToken(reviewId) !== null);
 
 /**
  * 返回「来的那一页」：正常从列表 push 进来，走 history.back（popstate）触发路由
@@ -210,16 +218,30 @@ const commitTime = computed(() =>
   detail.value?.commit ? new Date(detail.value.commit.date).toLocaleString() : '');
 
 onMounted(async () => {
-  await Promise.all([loadDetail(), loadComments(), loadImpact(), loadMe()]);
+  stripShareTokenQuery();
+  await Promise.all([
+    loadDetail(),
+    loadComments(),
+    shareMode.value ? Promise.resolve() : loadImpact(),
+    shareMode.value ? Promise.resolve() : loadMe(),
+  ]);
 });
+
+/** 地址栏 token 读取后移除（守卫已存入 sessionStorage），减少复制/日志暴露；刷新仍可用 */
+function stripShareTokenQuery(): void {
+  if (typeof route.query.token !== 'string') return;
+  const query = { ...route.query };
+  delete query.token;
+  void router.replace({ path: route.path, query });
+}
 
 onUnmounted(() => {
   clearTimeout(aiPollTimer);
   if (candidateTimer) clearTimeout(candidateTimer);
 });
 
-// —— AI 引擎切换（admin）：换引擎重跑做准确度对比 ——
-const isAdmin = computed(() => authState.role === 'admin');
+// —— AI 引擎切换（admin）：换引擎重跑做准确度对比；分享只读模式下不出现 ——
+const isAdmin = computed(() => !shareMode.value && authState.role === 'admin');
 const aiEngine = ref<AiEngineName>('llm-rag');
 const aiRerunning = ref(false);
 let aiPollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -263,8 +285,14 @@ async function loadDetail(): Promise<void> {
   loading.value = true;
   try {
     detail.value = await fetchReview(reviewId);
+    // 分享模式不调 /projects/:id/commits/:rev/impact，直接用详情里的 impact；
+    // null 仍是「尚未计算」业务状态（与登录首屏的口径一致）。
+    if (shareMode.value) {
+      impact.value = detail.value.impact ?? null;
+      impactLoading.value = false;
+    }
   } catch {
-    loadError.value = '评审详情加载失败';
+    loadError.value = shareMode.value ? '链接无效或已失效' : '评审详情加载失败';
   } finally {
     loading.value = false;
   }
@@ -306,6 +334,11 @@ async function loadMe(): Promise<void> {
  * 只发 path/line/body：作者与 source/engine 由服务端决定（whitelist 也会剥掉多余字段）。
  */
 async function postComment(target: { path?: string; line?: number }, body: string): Promise<boolean> {
+  // 防御：分享只读模式没有任何评论入口；即使将来有人误接按钮，也不向服务端发写请求。
+  if (shareMode.value) {
+    opError.value = '分享链接仅可查看，不能发表评论';
+    return false;
+  }
   opError.value = '';
   try {
     await addReviewComment(reviewId, { path: target.path, line: target.line, body });
@@ -504,6 +537,7 @@ async function doDelegate(): Promise<void> {
 /* 分区间距：评审进度卡后的 alert 与三张内容卡依次下移（Task 9 ProjectDetailView 同款口径） */
 .gap { margin-top: var(--kb-space-3); }
 .op-error { margin-top: var(--kb-space-2); }   /* 原内联 margin-top:6px 迁移，就近取 8px 令牌 */
+.share-banner { margin-bottom: var(--kb-space-2); }
 .section-title { margin: 0 0 var(--kb-space-2); color: var(--kb-text-secondary); font-size: 13px; }
 /* AI 引擎切换条：与下方 AI 意见区同一组的「操作面」，浅底横条与页面其它工具条同款视觉 */
 .ai-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 8px;

@@ -59,12 +59,15 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, fetchNotifications } from './api';
 import { authState, ensureAuthState, resetAuthState } from './auth-state';
 import { resolveActiveMenu } from './nav';
+import { isShareView } from './share-token';
 import { canUseEntry, roleLabel } from './views/entry-view-model';
 
 const route = useRoute();
 const router = useRouter();
-/** 登录页脱离壳层：整个侧栏不渲染（原 showNav 的语义扩展，web-nav-shell spec「登录页无导航」） */
-const showShell = computed(() => route.path !== '/login');
+/** 评审邮件分享页（review-share-token）：脱离登录壳层，不渲染侧边栏与用户区 */
+const shareMode = computed(() => isShareView(route.path));
+/** 登录页与分享页脱离壳层：整个侧栏不渲染（原 showNav 的语义扩展，web-nav-shell spec「登录页无导航」） */
+const showShell = computed(() => route.path !== '/login' && !shareMode.value);
 const isAdmin = ref(false);
 const role = ref('');
 const username = ref('');
@@ -77,7 +80,7 @@ const isCustomizer = computed(() => role.value === 'customizer');
 const activeMenu = computed(() => resolveActiveMenu(route.path));
 
 watchEffect(() => {
-  if (route.path !== '/login') void ensureAuthState().then(() => {
+  if (route.path !== '/login' && !shareMode.value) void ensureAuthState().then(() => {
     isAdmin.value = authState.role === 'admin';
     role.value = authState.role;
     username.value = authState.username;
@@ -91,7 +94,7 @@ watchEffect(() => {
  * 失败静默（角标是弱语义，取不到就不显示，不能因为通知服务抖动而在导航上弹错）。
  */
 watchEffect(() => {
-  if (route.path === '/login') return;
+  if (route.path === '/login' || shareMode.value) return;
   void fetchNotifications({ page: 1, pageSize: 1, unreadOnly: true })
     .then((r) => { unread.value = r.unread; })
     .catch(() => { unread.value = 0; });

@@ -301,26 +301,42 @@ pending ──首表态──▶ reviewing ──聚合──▶ approved（全�
    如 `wangwenrong260601` → `wangwenrong`）+ `@<域名>`，结果统一小写；
 2. 推导不出（author 全数字 / 空，如 `260601`）→ admin 站内信兜底 +
    审计 `review/info{reason:'author-email-empty', author}`；
-3. 推导出地址 → 汇总评审数据渲染**结构化「代码 Review 报告」**，投给 worker 经项目的
-   **email 渠道**直发到该地址（渠道解密与 SMTP 都在 worker，api 只投队列）。
+3. 推导出地址 → 汇总评审摘要渲染结果邮件，投给 worker 经项目的 **email 渠道**直发到该地址
+   （渠道解密与 SMTP 都在 worker，api 只投队列）。
 
-**报告字段**（收件人在平台外，正文是自包含的）：
+**报告字段**（review-share-token 起只保留六行摘要，收件人在平台外）：
 
-| 段 | 内容 |
+| 行 | 内容 |
 | --- | --- |
 | 标题 | `代码 Review 报告：项目「<名>」r<rev> <结论>`（通过 / 需修改后通过） |
-| 基本信息 | 评审编号 `#<id>（r<rev>）`、项目名 + svn_url、变更范围（1 提交 / N 文件）、审查人（被指派人 + `AI 初审（引擎）`）、审查时间（创建 → 终态）、审查结论 |
-| AI 审查意见 | 共 N 条（严重 X / 一般 Y / 建议 Z）+ 逐条明细（`[severity] 意见 @ 路径:行`）；`ai_state='unavailable'` 时本段省略、原因进风险段 |
-| 人工审查意见 | 人工评论（`作者：内容`）+ 各人表态（`用户=通过/需修改后通过`）；无评论且无表态时省略 |
-| 风险与阻塞项 | AI 严重级意见 + AI 不可用原因；恒出现（无风险写「无」） |
-| 查看详情 | 配了 `KB_WEB_BASE_URL` 才有绝对链接行；未配则缺席 |
+| 1 | 评审编号 `#<id>（r<rev>）` |
+| 2 | 项目名 + svn_url |
+| 3 | 变更范围（1 个提交 / N 个变更文件） |
+| 4 | 审查人（被指派人 + `AI 初审（引擎）`；为空写 `（无）`） |
+| 5 | 审查时间（创建 → 终态；未终态只有创建时间） |
+| 6 | 审查结论（通过 / 需修改后通过） |
+| 查看详情 | `<KB_WEB_BASE_URL>/reviews/<id>?token=<token>`；未配 `KB_WEB_BASE_URL` 时整行缺席 |
+
+邮件正文不再包含 AI 意见明细、人工意见、表态与风险段——这些统一放到只读评审页查看。
+
+### 6.3 免登录只读链接（review-share-token）
+
+- 发结果邮件时生成 `kbr_` + 256 位随机 token，库内 **只存 sha256**
+  （`reviews.share_token_hash`），明文只出现在邮件载荷；**永久有效**，重新生成或删除评审才失效。
+- 链接打开后前端进入**分享只读模式**：地址栏 token 被移除、按评审存入 sessionStorage、
+  请求自动带 `X-Review-Share-Token`；隐藏侧边栏、返回列表与全部写操作/站内跳转。
+- API 侧只有四个只读接口认这个 token：`GET /reviews/:id`、`/comments`、`/files`、
+  `/file-diff`。token 对它们**是权威凭据**（即使浏览器有会话也放行，不叠加项目白名单）；
+  路径 id 不匹配 → 404，其它接口（写接口、列表、项目/浏览/通知/`auth/me`）一律 401。
+- 邮件渠道缺失或发送失败时，admin 兜底站内信同样带上「查看详情」链接。
+- 指派、超时提醒、转派、批次通知不生成也不携带分享 token。
 
 **兜底纪律（绝不静默丢）**：项目未配 email 渠道 / 发送重试耗尽 → worker 给全部 admin
-写站内信（**附整份报告**，可直接人工转达）+ 审计 `notify/error{phase:'review-report',
-reason:'no-email-channel'|'send-failed', address}`；发送成功也留审计
-`notify/ok{phase:'review-report', address}`。直发**不受项目静默时段限制**（终态一次性
-事件，单人单封）。排查「报告没到」时：先查 `sync_events` 的 `author-email-empty`（推导
-失败），再查 `notify/error` 的 `phase='review-report'`（渠道失败）。
+写站内信（**附整份报告正文与带 token 的「查看详情」链接**，可直接人工转达）+ 审计
+`notify/error{phase:'review-report', reason:'no-email-channel'|'send-failed', address}`；
+发送成功也留审计 `notify/ok{phase:'review-report', address}`。直发**不受项目静默时段限制**
+（终态一次性事件，单人单封）。排查「报告没到」时：先查 `sync_events` 的 `author-email-empty`
+（推导失败），再查 `notify/error` 的 `phase='review-report'`（渠道失败）。
 
 回流与超时任务的取消都在**事务提交之后**执行、失败只告警：它们是外部副作用，
 不该占着行锁，更不该因为通知没发出去就把一次已经成立的评审结论回滚掉。

@@ -5,6 +5,10 @@ import type { AiBatchSummary, AiState, ReviewStatus } from '@kb/shared';
 @Entity('reviews')
 @Index('ux_reviews_project_revision', ['projectId', 'revision'], { unique: true })
 @Index('ix_reviews_status', ['status', 'id'])
+@Index('ux_reviews_share_token_hash', ['shareTokenHash'], {
+  unique: true,
+  where: '"share_token_hash" IS NOT NULL',
+})
 export class ReviewEntity {
   @PrimaryGeneratedColumn() id!: number;
   @Column({ name: 'project_id', type: 'int' }) projectId!: number;
@@ -20,4 +24,11 @@ export class ReviewEntity {
   @Column({ name: 'ai_error', type: 'text', nullable: true }) aiError!: string | null;
   /** 分批评审的批次摘要快照（design §5.2）；单次路径与小提交恒 NULL，旧行天然 NULL */
   @Column({ name: 'ai_batch', type: 'jsonb', nullable: true }) aiBatch!: AiBatchSummary | null;
+  /** 结果邮件分享 token 的 sha256；明文不落库。NULL = 无分享链接（review-share-token）。
+   *  `select: false`：实体响应（如 POST transition 回显 ReviewEntity）不带该列；
+   *  校验/写入都是 raw SQL，不依赖实体读取。 */
+  @Column({ name: 'share_token_hash', type: 'text', nullable: true, select: false })
+  shareTokenHash!: string | null;
+  @Column({ name: 'share_token_created_at', type: 'timestamptz', nullable: true })
+  shareTokenCreatedAt!: Date | null;
 }

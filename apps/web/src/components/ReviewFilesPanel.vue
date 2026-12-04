@@ -42,7 +42,7 @@
               <!-- 浏览页是工作副本**现状**，不是评审版本——title 里必须说清，避免被当成 diff 的另一形态。
                    链接用普通 <a> 而不是 router-link：两千行清单里逐行一个组件实例，展开/收起
                    批量挂载/销毁是大目录卡顿的主因之一；<a> + router.push 行为等价。 -->
-              <a class="browse" :href="browseUrl(row.file.path)"
+              <a v-if="!readonly" class="browse" :href="browseUrl(row.file.path)"
                 :title="`浏览页查看 ${row.path}（工作副本现状，非评审版本）`"
                 @click.stop.prevent="goBrowse(row.file.path)">↗</a>
             </template>
@@ -103,6 +103,8 @@ const props = defineProps<{
   /** 行内编辑 / 删除回调；返回是否成功（失败时行内编辑框保留内容） */
   updateComment?: (id: number, body: string) => Promise<boolean>;
   removeComment?: (c: ReviewComment) => Promise<boolean>;
+  /** 分享只读模式（review-share-token）：隐藏「↗ 浏览源码」等站内跳转；行内评论由 commentable 另行关闭 */
+  readonly?: boolean;
 }>();
 
 const emit = defineEmits<{

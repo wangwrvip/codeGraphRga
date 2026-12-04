@@ -32,21 +32,18 @@ interface Tables {
   commits?: Array<Record<string, unknown>>;
   usersByUsername?: Array<Record<string, unknown>>;
   usersById?: Array<Record<string, unknown>>;
-  comments?: Array<Record<string, unknown>>;
-  verdicts?: Array<Record<string, unknown>>;
 }
 
-/** SQL 特征串 → 预置行（首个命中返回）；INSERT 类必须排在含同名表的 SELECT 前 */
+/** SQL 特征串 → 预置行（首个命中返回）；INSERT/UPDATE 类必须排在含同名表的 SELECT 前 */
 function fakeDs(t: Tables = {}) {
   const routes: Array<[string, Array<Record<string, unknown>>]> = [
     ['INSERT INTO sync_events', []],
     ['INSERT INTO notifications', []],
+    ['UPDATE reviews SET share_token_hash', []],
     ['FROM projects', t.projects ?? [{ name: 'fgv100', svn_url: 'https://svn.example.com/fgv100' }]],
     ['FROM commits', t.commits ?? []],
     ['WHERE username=$1', t.usersByUsername ?? []],
     ['id = ANY', t.usersById ?? []],
-    ['FROM review_comments', t.comments ?? []],
-    ['FROM review_verdicts', t.verdicts ?? []],
   ];
   return {
     query: vi.fn(async (sql: string) => {
@@ -92,38 +89,57 @@ describe('createReviewResultNotifier 送达分流', () => {
     expect(sqls.some((s) => s.includes('INSERT INTO sync_events'))).toBe(true);
   });
 
-  it('配 domain：不查 users 匹配，投 email 载荷（规则地址 + 渲染报告）', async () => {
+  it('配 domain：不查 users 匹配，生成分享 token 并投 email 载荷（六行正文）', async () => {
     const ds = fakeDs({
       commits: [{ author: 'wangwenrong260601', changed_files: ['a.c', 'b.c'] }],
       usersById: [{ username: 'ra' }, { username: 'rb' }],
-      comments: [
-        { source: 'ai', body: '[error] 空指针风险', path: 'app/a.c', line: 5, author_name: null },
-        { source: 'ai', body: '[info] 建议补注释', path: null, line: null, author_name: null },
-        { source: 'human', body: '两处小问题见行级评论', path: null, line: null, author_name: 'wushichuan' },
-      ],
-      verdicts: [{ username: 'wushichuan', verdict: 'approved' }],
     });
     const { queue, jobs } = fakeQueue();
     await createReviewResultNotifier(ds, queue, { authorEmailDomain: 'four-faith.com', webBaseUrl: 'https://kb.example.com' })(
       baseReview(),
     );
 
-    // 只发规则邮箱：不与平台账号比对的查询一次都不发
-    expect(sqlOf(ds).some((s) => s.includes('WHERE username=$1'))).toBe(false);
+    // 只发规则邮箱：不与平台账号比对的查询一次都不发；评论/表态明细也不再查询
+    const sqls = sqlOf(ds);
+    expect(sqls.some((s) => s.includes('WHERE username=$1'))).toBe(false);
+    expect(sqls.some((s) => s.includes('review_comments'))).toBe(false);
+    expect(sqls.some((s) => s.includes('review_verdicts'))).toBe(false);
+    // token 落库（UPDATE reviews），明文只进载荷
+    expect(sqls.some((s) => s.includes('UPDATE reviews SET share_token_hash'))).toBe(true);
+
     expect(jobs).toHaveLength(1);
     expect(jobs[0].batchId).toBe('review-report:12');
     expect(jobs[0].direct).toBeUndefined();
-    expect(jobs[0].email).toMatchObject({ address: 'wangwenrong@four-faith.com', url: 'https://kb.example.com/reviews/12' });
+    expect(jobs[0].email!.address).toBe('wangwenrong@four-faith.com');
+    expect(jobs[0].email!.url).toMatch(/^https:\/\/kb\.example\.com\/reviews\/12\?token=kbr_[A-Za-z0-9_-]{43}$/);
     expect(jobs[0].email!.title).toBe('代码 Review 报告：项目「fgv100」r4156 通过');
     const body = jobs[0].email!.body;
-    expect(body).toContain('变更范围：1 个提交 / 2 个变更文件');
-    expect(body).toContain('审查人：ra、rb、AI 初审（llm-rag）');
-    expect(body).toContain('【AI 审查意见】共 2 条（严重 1 / 一般 0 / 建议 1）');
-    expect(body).toContain('[error] 空指针风险 @ app/a.c:5');
-    expect(body).toContain('wushichuan：两处小问题见行级评论');
-    expect(body).toContain('表态：wushichuan=通过');
+    expect(body).toBe([
+      '评审编号：#12（r4156）',
+      '仓库：项目「fgv100」（https://svn.example.com/fgv100）',
+      '变更范围：1 个提交 / 2 个变更文件',
+      '审查人：ra、rb、AI 初审（llm-rag）',
+      '审查时间：2026-09-29T02:00:00.000Z → 2026-09-29T03:30:00.000Z',
+      '审查结论：通过',
+    ].join('\n'));
+    expect(body).not.toContain('【AI 审查意见】');
+    expect(body).not.toContain('【人工审查意见】');
+    expect(body).not.toContain('【风险与阻塞项】');
     // 成功路径不写任何兜底（站内信/审计都是失败面的事）
-    expect(sqlOf(ds).some((s) => s.includes('INSERT INTO'))).toBe(false);
+    expect(sqls.some((s) => s.includes('INSERT INTO'))).toBe(false);
+  });
+
+  it('配 domain 但未配 webBaseUrl → 不生成 token、不落库，邮件载荷无 url', async () => {
+    const ds = fakeDs({
+      commits: [{ author: 'wangwenrong260601', changed_files: ['a.c'] }],
+      usersById: [{ username: 'ra' }],
+    });
+    const { queue, jobs } = fakeQueue();
+    await createReviewResultNotifier(ds, queue, { authorEmailDomain: 'four-faith.com' })(baseReview());
+
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].email!.url).toBeUndefined();
+    expect(sqlOf(ds).some((s) => s.includes('UPDATE reviews SET share_token_hash'))).toBe(false);
   });
 
   it('配 domain 且 author 剥数字后为空 → 不投 job，admin 兜底 + 审计 author-email-empty', async () => {

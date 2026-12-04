@@ -1,13 +1,12 @@
 import type { Queue } from 'bullmq';
 import type { DataSource } from 'typeorm';
+import { rotateShareToken } from '@kb/kb-core';
 import {
   deriveAuthorEmail,
   logWarn,
-  parseAiCommentBody,
   renderReviewReport,
   writeInboxToAdmins,
   type NotifyJobData,
-  type ReviewReportComment,
   type ReviewReportInput,
 } from '@kb/shared';
 import type { ReviewEntity } from '@kb/db';
@@ -137,26 +136,18 @@ async function reportByEmail(
     return;
   }
 
-  // 报告数据源三查：评论（AI+人工）、表态、被指派人用户名。都在终态后定型，无竞态窗口。
-  const comments = (await ds.query(
-    `SELECT c.source, c.body, c.path, c.line, u.username AS author_name
-       FROM review_comments c LEFT JOIN users u ON u.id = c.author_id
-      WHERE c.review_id=$1 ORDER BY c.id`,
-    [review.id],
-  )) as Array<{ source: string; body: string; path: string | null; line: number | null; author_name: string | null }>;
-  const verdictRows = (await ds.query(
-    `SELECT u.username, v.verdict FROM review_verdicts v JOIN users u ON u.id = v.user_id
-      WHERE v.review_id=$1 ORDER BY v.id`,
-    [review.id],
-  )) as Array<{ username: string; verdict: 'approved' | 'rejected' }>;
+  // 报告只需被指派人用户名；评论/表态明细已从邮件正文移除（review-share-token），不再查询。
   const assigneeRows = (await ds.query(
-    `SELECT username FROM users WHERE id = ANY($1)`,
+    `SELECT username FROM users WHERE id = ANY($1) ORDER BY id`,
     [review.assigneeIds ?? []],
   )) as Array<{ username: string }>;
 
-  const aiComments: ReviewReportComment[] = comments
-    .filter((c) => c.source === 'ai')
-    .map((c) => ({ ...parseAiCommentBody(c.body), path: c.path, line: c.line }));
+  // 分享 token：只在能生成绝对链接时生成并落库（未配 KB_WEB_BASE_URL 的部署不产生死 token）。
+  // 明文只进邮件载荷；库内只有 sha256（rotateShareToken 内部处理）。
+  const base = (opts.webBaseUrl ?? '').replace(/\/+$/, '');
+  const detailUrl = base
+    ? `${base}/reviews/${review.id}?token=${await rotateShareToken(ds, review.id)}`
+    : undefined;
 
   const input: ReviewReportInput = {
     reviewId: review.id,
@@ -166,17 +157,11 @@ async function reportByEmail(
     decidedAt: review.decidedAt ? new Date(review.decidedAt).toISOString() : null,
     aiState: review.aiState,
     aiEngine: review.aiEngine,
-    aiError: review.aiError,
     project: { name: project.name, svnUrl: project.svn_url ?? '' },
     changedFiles: Array.isArray(commit?.changed_files) ? commit.changed_files.length : 0,
     assignees: assigneeRows.map((r) => r.username),
-    aiComments,
-    humanComments: comments
-      .filter((c) => c.source === 'human' && c.author_name)
-      .map((c) => ({ author: c.author_name!, body: c.body })),
-    verdicts: verdictRows.map((v) => ({ username: v.username, verdict: v.verdict })),
   };
-  const msg = renderReviewReport(input, { webBaseUrl: opts.webBaseUrl });
+  const msg = renderReviewReport(input, { detailUrl });
 
   await queue.add(
     'notify',

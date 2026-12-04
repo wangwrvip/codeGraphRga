@@ -341,7 +341,10 @@ export class NotifyProcessor {
         this.ds,
         projectId,
         `评审报告邮件未发出：${msg.title}`,
-        `收件人 ${address} 的评审报告邮件未能发出（${why}），请人工转达。\n\n${clipForInbox(msg).markdown}`,
+        `收件人 ${address} 的评审报告邮件未能发出（${why}），请人工转达。\n\n${clipForInbox(msg).markdown}` +
+          // review-share-token：分享链接在 msg.url（带 token），兜底信同样带上，
+          // 否则「邮件没发出去」时 admin 连可转达的只读链接都没有。
+          (msg.url ? `\n\n查看详情：${msg.url}` : ''),
         null,
         'info',
       );

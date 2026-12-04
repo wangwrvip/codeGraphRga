@@ -2,22 +2,17 @@ import type { AiState, FindingSeverity } from '../constants';
 import type { RenderedMessage } from '../notify';
 
 /**
- * 评审终态「代码 Review 报告」邮件（review-result-email-report）。
+ * 评审终态「代码 Review 报告」邮件（review-result-email-report / review-share-token）。
  *
  * 收件人是**规则推导邮箱**（svn author 剥尾部数字 + 域名），不是平台用户——所以这里的
  * 产物走 worker 的「任意地址直发」分支（`NotifyJobData.email`），不进订阅/偏好/站内信。
  * 纯函数：全部输入显式传入（api 侧查库汇总后一次性喂进来），不从进程环境读任何东西。
+ *
+ * review-share-token 起正文只保留六行摘要（用户拍板：不再附 AI/人工意见与风险明细）；
+ * 评审详情交给带 token 的只读链接，纯函数不生成 token，只接收调用方拼好的 `detailUrl`。
  */
 
-/** AI 意见一条（api 侧从 `review_comments` source='ai' 的 body 前缀解析而来） */
-export interface ReviewReportComment {
-  severity: FindingSeverity;
-  message: string;
-  path: string | null;
-  line: number | null;
-}
-
-/** 报告的全部数据源（design D5 字段映射的输入形状） */
+/** 报告的全部数据源（字段只保留六行摘要所需；评论/表态明细不进邮件） */
 export interface ReviewReportInput {
   reviewId: number;
   revision: number;
@@ -27,21 +22,16 @@ export interface ReviewReportInput {
   decidedAt: string | null;
   aiState: AiState;
   aiEngine: string | null;
-  /** `ai_state='unavailable'` 时的原因（`reviews.ai_error`） */
-  aiError: string | null;
   project: { name: string; svnUrl: string };
   /** `commits.changed_files` 的长度 */
   changedFiles: number;
   /** 被指派评审人的用户名（`reviews.assignee_ids` → `users.username`） */
   assignees: string[];
-  aiComments: ReviewReportComment[];
-  humanComments: Array<{ author: string; body: string }>;
-  verdicts: Array<{ username: string; verdict: 'approved' | 'rejected' }>;
 }
 
-/** 渲染选项：`webBaseUrl` 配了才生成「查看详情」绝对链接（邮件收件人在平台外，相对路径无意义） */
+/** 渲染选项：`detailUrl` 由调用方拼好（含分享 token），纯函数不碰 token */
 export interface ReviewReportOpts {
-  webBaseUrl?: string;
+  detailUrl?: string;
 }
 
 /**
@@ -63,11 +53,8 @@ const CONCLUSION: Record<'approved' | 'rejected', string> = {
   rejected: '需修改后通过',
 };
 
-/** AI 意见严重度 → 报告统计口径 */
-const SEVERITY_LABEL: Record<FindingSeverity, string> = { error: '严重', warn: '一般', info: '建议' };
-
 /**
- * 远端/上游文本（评论文本、用户名、项目名、svn_url）进正文前的归一：控制字符换空格
+ * 远端/上游文本（用户名、项目名、svn_url）进正文前的归一：控制字符换空格
  * （CR/LF 不能在纯文本邮件里伪造新「段」）、连续空白折叠、超长截断。
  *
  * **不做 markdown 元字符转义**（与 `render-batch.ts` 的 `inline` 的差异是有意的）：本函数
@@ -83,16 +70,10 @@ function clean(value: unknown): string {
   return normalized.length > MAX_INLINE_CHARS ? `${normalized.slice(0, MAX_INLINE_CHARS)}…` : normalized;
 }
 
-/** 一条意见的明细行：`[severity] message` + 可选 `@ path:line` 锚点（与平台评论正文同前缀口径） */
-function commentLine(c: ReviewReportComment): string {
-  const anchor = c.path ? ` @ ${clean(c.path)}${c.line !== null ? `:${c.line}` : ''}` : '';
-  return `[${c.severity}] ${clean(c.message)}${anchor}`;
-}
-
 /**
  * AI 评论正文 → 严重度 + 意见文本。正文前缀 `[error]/[warn]/[info] ` 是落库口径
- * （`ai-review.processor` 的 `composeBody`），这里反向解析给报告统计用；前缀缺失
- * （历史数据/上游漂移）防御为 `info`，不抛错——统计宁可靠底不炸报告。
+ * （`ai-review.processor` 的 `composeBody`），前端 AI 分级与报告统计共用本解析；
+ * 前缀缺失（历史数据/上游漂移）防御为 `info`，不抛错。
  */
 export function parseAiCommentBody(body: string): { severity: FindingSeverity; message: string } {
   const text = body.trim();
@@ -102,12 +83,11 @@ export function parseAiCommentBody(body: string): { severity: FindingSeverity; m
 }
 
 /**
- * 汇总渲染一封报告。返回 `RenderedMessage`（`url` 为平台评审页绝对链接，未配 `webBaseUrl`
- * 时缺席——email 渠道只在 `url` 存在时才拼「查看详情」行）。
+ * 汇总渲染一封六行报告。返回 `RenderedMessage`（`url` 为带分享 token 的评审页绝对链接，
+ * 由调用方通过 `detailUrl` 传入；未传时缺席——email 渠道只在 `url` 存在时才拼「查看详情」行）。
  *
- * 段落省略规则（无数据不硬造空段）：AI 段在 `ai_state` 非 done 且非 unavailable 时整体省略
- * （终态理论上 ai 已出结果，pending 是竞态残留）；`unavailable` 时统计行省略、原因进风险段；
- * 人工段在评论与表态都空时省略；风险段恒出现（无风险写「无」——这是报告的结论性字段）。
+ * 正文顺序固定：编号、仓库、变更范围、审查人、审查时间、审查结论。
+ * 审查人 = 被指派评审人用户名，AI 初审完成且引擎已知时追加「AI 初审（<engine>）」。
  */
 export function renderReviewReport(input: ReviewReportInput, opts: ReviewReportOpts = {}): RenderedMessage {
   const conclusion = CONCLUSION[input.status];
@@ -126,36 +106,11 @@ export function renderReviewReport(input: ReviewReportInput, opts: ReviewReportO
     `审查结论：${conclusion}`,
   ];
 
-  if (input.aiState === 'done') {
-    const count = (sev: FindingSeverity) => input.aiComments.filter((c) => c.severity === sev).length;
-    const stat = `（${SEVERITY_LABEL.error} ${count('error')} / ${SEVERITY_LABEL.warn} ${count('warn')} / ${SEVERITY_LABEL.info} ${count('info')}）`;
-    lines.push('', `【AI 审查意见】共 ${input.aiComments.length} 条${stat}`);
-    for (const c of input.aiComments) lines.push(`  ${commentLine(c)}`);
-    if (input.aiComments.length === 0) lines.push('  （无意见）');
-  }
-
-  if (input.humanComments.length > 0 || input.verdicts.length > 0) {
-    lines.push('', '【人工审查意见】');
-    for (const h of input.humanComments) lines.push(`  ${clean(h.author)}：${clean(h.body)}`);
-    if (input.verdicts.length > 0) {
-      const votes = input.verdicts.map((v) => `${clean(v.username)}=${CONCLUSION[v.verdict]}`);
-      lines.push(`  表态：${votes.join('、')}`);
-    }
-  }
-
-  const risks: string[] = input.aiComments.filter((c) => c.severity === 'error').map(commentLine);
-  if (input.aiState === 'unavailable') {
-    risks.push(`AI 初审不可用：${clean(input.aiError ?? '原因未知')}`);
-  }
-  lines.push('', '【风险与阻塞项】');
-  if (risks.length === 0) lines.push('  无');
-  else for (const r of risks) lines.push(`  ${r}`);
-
-  const base = (opts.webBaseUrl ?? '').replace(/\/+$/, '');
+  const detailUrl = opts.detailUrl?.trim();
   return {
     title,
     markdown: lines.join('\n'),
-    ...(base ? { url: `${base}/reviews/${input.reviewId}` } : {}),
+    ...(detailUrl ? { url: detailUrl } : {}),
     level: 'info',
   };
 }

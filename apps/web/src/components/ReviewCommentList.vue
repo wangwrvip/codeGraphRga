@@ -26,7 +26,7 @@
           <span class="time">{{ localTime(c.createdAt) }}</span>
           <el-button v-if="c.path && c.line !== null" link size="small" type="primary"
             @click="locate(c)">定位</el-button>
-          <span class="ai-actions">
+          <span v-if="!readonly" class="ai-actions">
             <el-button size="small" :disabled="adopted(c)" @click="emit('adopt', c)">
               {{ adopted(c) ? '已采纳' : '采纳' }}
             </el-button>
@@ -52,7 +52,7 @@
           <span class="time">{{ localTime(c.createdAt) }}</span>
           <el-button v-if="c.path && c.line !== null" link size="small" type="primary"
             @click="locate(c)">定位</el-button>
-          <template v-if="canEdit(c)">
+          <template v-if="canEdit(c) && !readonly">
             <el-button link size="small" @click="startEdit(c)">编辑</el-button>
             <el-button link size="small" type="danger" @click="emit('remove', c)">删除</el-button>
           </template>
@@ -72,7 +72,7 @@
          行级评论的主入口是 diff 行尾的「＋」（DiffViewer 的行内编辑器）；这里只保留
          「文件 + 行号 + 正文」表单作为兜底：二进制/未存差异/存量评审仍可手输定位。
          页面不再提供锚点索引列表——评论正文已在「AI 意见」与「评审建议」区各呈现一次。 -->
-    <div class="group">
+    <div v-if="!readonly" class="group">
       <div class="group-head"><b>手动写行级评论</b></div>
       <div class="form">
         <div class="hint">按「文件 + 行号」写行级评论（行号与 diff 的行号列对应）</div>
@@ -114,6 +114,8 @@ const props = defineProps<{
   aiFilter?: AiSeverityFilter;
   /** 已忽略的 AI 评论 id（由详情页持有，同上） */
   ignoredIds?: ReadonlySet<number>;
+  /** 分享只读模式（review-share-token）：隐藏采纳/忽略、编辑/删除与手动写评论表单 */
+  readonly?: boolean;
 }>();
 
 const emit = defineEmits<{
