@@ -1,0 +1,289 @@
+schema: comet.native.v4
+name: notification-resend-email
+language: zh-CN
+phase: archive
+status: done
+state_version: 11
+brief: brief.md
+document_constraints_version: 3
+shape_confirmation_hash: a7c64b6a1aac06db3c13476a692aa3e7899d5697dfb47ed353c9a67ab30ab6e9
+spec_changes:
+  - capability: notification-resend-email
+    operation: create
+    source: specs/notification-resend-email/spec.md
+workspace:
+  isolation: current
+  change_branch: main
+  target_branch: main
+  finish: null
+loop:
+  stage: done
+  goal_cycle: 1
+  iteration: 2
+  attempt: 1
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: null
+acceptance:
+  - id: A1
+    source: brief.md
+    text: 评审报告邮件失败 → admin 收到「评审报告邮件未发出：…」通知；该行显示「重发」按钮。
+    result: passed
+    reason:
+      text: worker 兜底写入携带结构化载荷；列表 canResend=true；resendVisible(row,isAdmin) 纯函数 + 4
+        条显隐断言；集成用例以带载荷行验证 canResend。
+      truncated: false
+  - id: A2
+    source: brief.md
+    text: 点击「重发」→ 接口 202；worker 收到原地址、原标题、六行正文与 token 链接并尝试发送；成功写
+      `notify/ok`，该行正文出现「（已重发成功）」，再次重发不重复追加。
+    result: passed
+    reason:
+      text: 集成用例实测 202/{queued:true}，仅 spy Queue.add，断言 job 精确含
+        projectId/revisions:[]/resendOf/email{address,title,body,url}；worker 成功写
+        notify/ok，回写以 position 守卫幂等。
+      truncated: false
+  - id: A3
+    source: brief.md
+    text: 重发失败 → 原行不变；新增一条 admin 兜底通知（同样可重发），并写 `notify/error`。
+    result: passed
+    reason:
+      text: 失败分支复用 reportEmailFallback（新兜底同样带载荷，写 notify/error），成功标记只在成功分支；单测断言失败时
+        noteUpdates 为空且新增 1 条 admin 通知。
+      truncated: false
+  - id: A4
+    source: brief.md
+    text: 非 admin 调用重发接口 → 403；重发他人的通知 → 404。
+    result: passed
+    reason:
+      text: 集成用例在真实 RolesGuard 下实测：普通 user 403、另一 admin 重发他人行 404、不存在 404；服务层 WHERE id
+        AND user_id。
+      truncated: false
+  - id: A5
+    source: brief.md
+    text: 无载荷且无法按旧格式解析的通知 → 不显示按钮；直接调用接口 → 409。
+    result: passed
+    reason:
+      text: 集成用例实测无载荷普通通知 canResend=false 且直接调用 409；解析函数对缺失/截断/错误标题/空字段均返回 null。
+      truncated: false
+  - id: A6
+    source: brief.md
+    text: 旧通知正文含完整 `查看详情：http…?token=kbr_<43 位>` → 显示按钮并可重发；链接被截断或缺失 → 不显示。
+    result: passed
+    reason:
+      text: 集成用例以旧格式正文实测 202，入队 email 精确为解析出的地址/标题（剥前缀）/正文/链接；正则要求完整 kbr_+43 位，截断/缺失为
+        null。
+      truncated: false
+  - id: A7
+    source: brief.md
+    text: 通知列表响应只有 `canResend` 布尔，不含载荷、收件地址或 token。
+    result: passed
+    reason:
+      text: 集成断言响应行键集合恰含 canResend，序列化响应不含 resend_payload 与结构化载荷地址；SQL 只取布尔、实体
+        select:false。既有 legacy 正文仍含地址/token（变更前既有行为）。
+      truncated: false
+  - id: A8
+    source: brief.md
+    text: 其它类型通知（批次/指派/转派/超时提醒）不显示重发按钮。
+    result: passed
+    reason:
+      text: 全仓仅 reportEmailFallback 传第 7 参；集成/单测均验证普通通知 canResend=false；resendVisible
+        对 canResend=false 两种角色组合均为 false。
+      truncated: false
+builder_handoff:
+  candidate_id: 43a99046-9f2f-4c4f-9b36-38bdea126df0
+  identity_provider: skill-coordinated
+  builder_execution_ref: skill-coordinated:builder:2312d5b9-b423-464c-acc3-b007ffe4adcb
+  iteration: 2
+  summary:
+    text: 通知中心新增「重发」：兜底通知保存结构化载荷（旧行按正文解析），admin
+      原样重发；成功后回写发起行、失败沿用兜底链路。补充了通知中心集成用例（真实 HTTP/角色守卫/SQL，仅 mock 队列
+      add）与前端显隐纯函数用例，修正文档队列名/漏迁移症状。迁移已执行；单测 1694 项、集成用例 10 项、全仓构建均通过。
+    truncated: false
+  addressed_acceptance_ids:
+    - A1
+    - A2
+    - A3
+    - A4
+    - A5
+    - A6
+    - A7
+    - A8
+  acceptance_review:
+    - id: A1
+      status: implemented-with-evidence
+      evidence:
+        - apps/worker/src/notify/notify.processor.ts:reportEmailFallback 写 admin
+          兜底时携带 resend_payload
+        - apps/api/src/notifications/notifications.service.ts:list 映射 canResend
+        - apps/web/src/views/notification-list.ts:resendVisible(row,isAdmin)（NotificationsView.vue
+          使用）
+        - apps/web/src/views/notification-list.spec.ts:resendVisible 显隐用例
+        - apps/api/test/notifications-center.int.spec.ts:重发用例列表 canResend 映射
+      note: 兜底通知写入载荷；列表返回 canResend；仅 admin 显示按钮（纯函数有断言）。
+    - id: A2
+      status: implemented-with-evidence
+      evidence:
+        - apps/api/src/notifications/notifications-center.controller.ts:POST
+          :id/resend @Roles('admin') @HttpCode(202)
+        - apps/api/test/notifications-center.int.spec.ts:202 + 入队
+          email/resendOf（真实 SQL/守卫，仅 mock 队列 add）
+        - apps/api/src/notifications/notifications-resend.spec.ts:结构化载荷 → 原样入队
+        - apps/worker/src/notify/notify.processor.spec.ts:重发成功回写且幂等（position 守卫）
+      note: 接口 202；worker 复用原地址/标题/六行正文/token 链接；成功写 notify/ok 且重复不追加。
+    - id: A3
+      status: implemented-with-evidence
+      evidence:
+        - apps/worker/src/notify/notify.processor.ts:失败走 reportEmailFallback，成功才
+          markResendSucceeded
+        - apps/worker/src/notify/notify.processor.spec.ts:重发失败 → 不写成功标记、新增 admin
+          兜底通知
+      note: 失败时原行不变，新增带同类载荷的 admin 兜底通知并写 notify/error 审计。
+    - id: A4
+      status: implemented-with-evidence
+      evidence:
+        - apps/api/src/notifications/notifications-center.controller.ts:@Roles('admin')
+        - apps/api/src/notifications/notifications.service.ts:WHERE id=$1 AND
+          user_id=$2
+        - apps/api/test/notifications-center.int.spec.ts:普通 user 403；另一 admin
+          重发他人行 404；不存在 404
+        - apps/api/src/notifications/notifications-resend.spec.ts:非本人/不存在 → 404
+      note: 真实 RolesGuard 下非 admin 403；他人/不存在 404。
+    - id: A5
+      status: implemented-with-evidence
+      evidence:
+        - packages/shared/src/notify/resend.ts:解析任一条件不满足即 null
+        - packages/shared/src/notify/resend.spec.ts:完整/截断/缺失/错误标题/空正文
+        - apps/api/test/notifications-center.int.spec.ts:无载荷普通通知 409
+        - apps/api/src/notifications/notifications-resend.spec.ts:无载荷/损坏载荷 → 409
+      note: canResend=false 不显示按钮；直接调用接口 409。
+    - id: A6
+      status: implemented-with-evidence
+      evidence:
+        - packages/shared/src/notify/resend.ts:SHARE_URL_RE 要求完整 kbr_ + 43 位
+        - packages/shared/src/notify/resend.spec.ts:截断/缺失为 null
+        - apps/api/test/notifications-center.int.spec.ts:旧通知按正文解析入队（标题剥前缀、正文/链接原样）
+      note: 旧正文完整链接可重发；截断/缺失不显示。
+    - id: A7
+      status: implemented-with-evidence
+      evidence:
+        - apps/api/src/notifications/notifications.service.ts:只取 (resend_payload
+          IS NOT NULL) AS has_resend_payload
+        - packages/db/src/entities/notification.entity.ts:resendPayload
+          select:false
+        - apps/api/test/notifications-center.int.spec.ts:响应键集合含 canResend，且不含
+          resend_payload/结构化载荷地址
+        - apps/api/src/notifications/notifications-resend.spec.ts:列表映射
+      note: 列表只增加 canResend 布尔；载荷列不下发。注意既有兜底正文本身含地址与链接（本变更未新增泄露面）。
+    - id: A8
+      status: implemented-with-evidence
+      evidence:
+        - packages/shared/src/notify/resend.ts:仅固定标题前缀+正文+token 链接可解析
+        - apps/api/test/notifications-center.int.spec.ts:普通通知 canResend=false
+        - apps/api/src/notifications/notifications-resend.spec.ts:批次/普通通知 false
+      note: 批次/指派/转派/超时提醒无载荷且正文不匹配 → 无按钮。
+  checks:
+    - name:
+        text: pnpm test:unit
+        truncated: false
+      result: passed
+      note:
+        text: 153 个文件、1694 项通过（新增 resendVisible 显隐 4 项）
+        truncated: false
+    - name:
+        text: KB_IT=1 vitest run apps/api/test/notifications-center.int.spec.ts
+        truncated: false
+      result: passed
+      note:
+        text: 10 项通过：列表形状/分页/已读/越权 + 新增重发 202/403/404/409/载荷不泄露
+        truncated: false
+    - name:
+        text: pnpm -r build
+        truncated: false
+      result: passed
+      note:
+        text: 全部 workspace 构建成功（含 vue-tsc）
+        truncated: false
+    - name:
+        text: pnpm migrate
+        truncated: false
+      result: passed
+      note:
+        text: 1760000000022-NotificationResendPayload 已应用（resend_payload JSONB）
+        truncated: false
+  checks_truncated: false
+  known_limits:
+    - text: 未重建容器做浏览器级 UI 验证；按钮显隐由纯函数单测 + 代码审阅覆盖。
+      truncated: false
+    - text: 旧兜底通知正文本身含收件地址与 token 链接（既有行为，admin 转达所需）；列表不新增载荷字段。
+      truncated: false
+    - text: 并发重复点击的幂等依赖 UPDATE ... position(...) 守卫；已有单测参数断言与只读 SQL 语义验证，未做真实并发压测。
+      truncated: false
+  known_limits_truncated: false
+  review: null
+  submitted_at: 2026-12-04T04:04:56.903Z
+blockers: []
+verification:
+  candidate_id: 43a99046-9f2f-4c4f-9b36-38bdea126df0
+  identity_provider: skill-coordinated
+  verifier_execution_ref: skill-coordinated:verifier:606dbe79-1a08-4685-84f2-91638e36df33
+  iteration: 2
+  attempt: 1
+  assurance: skill-coordinated
+  verdict: pass
+  checks: []
+  summary:
+    text: 独立复核通过：A1–A8 均有代码与测试证据，A4/A5/A6/A7 由真实 HTTP + 真实 PG + 真实守卫的集成用例实际执行；全量单测
+      1694 项、集成 10 项、全仓构建均通过，无阻断问题。
+    truncated: false
+  risks:
+    - text: canResend 只判 resend_payload IS NOT NULL，不校验 JSON 结构；手工写坏载荷会显示按钮但点击后
+        409（正常写入路径不会产生，低风险）。
+      truncated: false
+    - text: 旧通知标题被 200 字截断时，legacy 重发的邮件标题为截断版（极端场景，低风险）。
+      truncated: false
+    - text: 并发重复点击的幂等依赖 UPDATE ... position(...) 守卫（行锁 + 单测参数断言），未做真实并发压测。
+      truncated: false
+    - text: 工作树混入与本 change 无关的未提交改动（ops/docker-compose.yml DNS、.gitignore 重排、runbook
+        既有段落），提交时应分离。
+      truncated: false
+  risks_truncated: false
+  completed_at: 2026-12-04T04:10:55.356Z
+history:
+  - goal_cycle: 1
+    iteration: 1
+    attempt: 1
+    outcome: recovery
+    unresolved_ids: []
+    summary:
+      text: Observed implementation write before
+        apps/web/src/views/notification-list.ts
+      truncated: false
+    completed_at: 2026-12-04T04:00:24.987Z
+  - goal_cycle: 1
+    iteration: 2
+    attempt: 1
+    outcome: pass
+    unresolved_ids: []
+    summary:
+      text: 独立复核通过：A1–A8 均有代码与测试证据，A4/A5/A6/A7 由真实 HTTP + 真实 PG + 真实守卫的集成用例实际执行；全量单测
+        1694 项、集成 10 项、全仓构建均通过，无阻断问题。
+      truncated: false
+    completed_at: 2026-12-04T04:10:55.356Z
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pass
+verification_report: verification.md
+archived: true
+created_at: 2026-12-04T02:20:06.642Z
