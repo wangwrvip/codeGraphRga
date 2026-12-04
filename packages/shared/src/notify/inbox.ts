@@ -1,4 +1,5 @@
 import type { NotifyLevel } from '../constants';
+import type { NotificationResendEmailPayload } from './resend';
 
 /**
  * 站内信写入面（api 与 worker 共用同一份实现）。
@@ -54,7 +55,10 @@ export async function writeInbox(
   return (rows[0] as { id: number }).id;
 }
 
-/** 广播给全部管理员（项目级配置无人订阅时的兜底收件人），返回写入行数 */
+/** 广播给全部管理员（项目级配置无人订阅时的兜底收件人），返回写入行数。
+ *
+ * `resend` 仅评审报告邮件失败兜底使用（notification-resend-email）：保存原始邮件载荷供
+ * 通知中心「重发」原样复用。其它调用方省略即不写该列（NULL）。 */
 export async function writeInboxToAdmins(
   ds: SqlExecutor,
   projectId: number | null,
@@ -62,10 +66,11 @@ export async function writeInboxToAdmins(
   body: string,
   link: string | null,
   level: NotifyLevel = 'info',
+  resend?: NotificationResendEmailPayload,
 ): Promise<number> {
   const rows = await ds.query(
-    `INSERT INTO notifications (user_id, project_id, title, body, link, level)
-     SELECT id, $1, $2, $3, $4, $5 FROM users WHERE role = 'admin'
+    `INSERT INTO notifications (user_id, project_id, title, body, link, level, resend_payload)
+     SELECT id, $1, $2, $3, $4, $5, $6::jsonb FROM users WHERE role = 'admin'
      RETURNING id`,
     [
       projectId,
@@ -73,6 +78,7 @@ export async function writeInboxToAdmins(
       clip(body, INBOX_MAX_BODY),
       link === null ? null : clip(link, INBOX_MAX_LINK),
       level,
+      resend === undefined ? null : JSON.stringify(resend),
     ],
   );
   return rows.length;

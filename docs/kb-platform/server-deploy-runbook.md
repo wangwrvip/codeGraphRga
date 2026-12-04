@@ -58,7 +58,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.50.32:15721/v1/models --
 ping -c 2 -W 2 192.168.7.208 && echo "SVN 可达"                                            # ② fgv100（接入阶段用，暂不通不阻塞部署）
 
 # ③ compose 给 api/worker 钉的 DNS 上游（见 §8 第 1 条）
-for d in 218.85.152.99 223.5.5.5; do ping -c1 -W2 $d >/dev/null && echo "$d 可达" || echo "$d 不可达 ⚠ 需改 ops/docker-compose.yml 的 dns:"; done
+for d in 223.5.5.5; do ping -c1 -W2 $d >/dev/null && echo "$d 可达" || echo "$d 不可达 ⚠ 需改 ops/docker-compose.yml 的 dns:"; done
 ```
 
 ## 2. 写 `.env`（在 `~/work/codeGraphRga`，写完 `chmod 600`）
@@ -232,9 +232,11 @@ docker compose --env-file .env -f ops/docker-compose.yml --profile full up -d   
 
 ## 8. 两处 dev 耦合，服务器侧需复核
 
-1. **DNS / extra_hosts 是按 dev 网络写的**：compose 给 api、worker 设了 `dns: [218.85.152.99, 223.5.5.5]`
-   和 `extra_hosts: ["opencode.ai:172.65.90.20"]`（原因见 compose 注释：内嵌 DNS 对 UDP53 丢包，
-   曾导致 LLM 调用偶发失败）。服务器上：若 §1 的 ③ 显示这两个 DNS 不可达，改成服务器实际可达的上游；
+1. **DNS / extra_hosts 是按 dev 网络写的**：compose 给 api、worker 只设了 `dns: [223.5.5.5]`
+   （2026-12-04 起移除了另一个在服务器网络不可达的公网上游；此前它会导致 worker 默认解析超时，
+   而显式 `nslookup qq.com 223.5.5.5` 正常）和
+   `extra_hosts: ["opencode.ai:172.65.90.20"]`（原因见 compose 注释：内嵌 DNS 对 UDP53 丢包，
+   曾导致 LLM 调用偶发失败）。服务器上：若 §1 的 ③ 显示 223.5.5.5 不可达，改成服务器实际可达的上游；
    若 LLM 端点保持 IP 形态（`http://192.168.50.32:15721`）则 `extra_hosts` 一行对 LLM 无作用，
    但换域名端点时要同步更新（`getent hosts <域名>` 取新 IP）。
 2. **端口暴露面**：`api 3100`、`mcp 3110`、`web 8080` 默认发布在 `0.0.0.0`（compose 里无 `127.0.0.1` 前缀），
@@ -271,3 +273,24 @@ openssl 3 默认 provider 读不出 RC2-40 老加密 p12，且 `openssl pkcs12 -
 - products/ 数据区只读原则不变：容器内只做 `svn update` / `svn cleanup`，不手工改其中代码。
 - 审计与日志均不含口令材料；管理端密码只在 seed 时经 `.env` 提供，之后走管理端改密。
 - 已泄漏进聊天记录的凭据（fgv100 客户端 p12 密码、SVN Basic 密码）交付后按流程换证；本文档与仓库任何文件、日志、工单中不得出现这两个值（以及 email auth code、admin 密码）的任何字符。
+
+> **review-share-token（2026-12-04）升级要点**：本迭代带 **1 个迁移**
+> `1760000000021-ReviewShareToken`（`reviews` 加 `share_token_hash`、`share_token_created_at`，
+> additive nullable + 非空 hash 的部分唯一索引，存量行全 NULL）。顺序 = **load 新镜像 → 重跑 migrate → up**；
+> **无新增环境变量**（继续使用 `KB_WEB_BASE_URL`、`KB_SVN_AUTHOR_EMAIL_DOMAIN`），compose 文件无变更。
+> 结果邮件正文精简为六行，链接为 `<KB_WEB_BASE_URL>/reviews/<id>?token=kbr_…`；收件人无需登录即可
+> 只读查看该评审，其它页面/接口仍不可用。漏跑 migrate 的直接症状 = 评审终态发信时报
+> `column "share_token_hash" does not exist`。
+>
+> 同轮修正：api/worker 的 `dns` 上游移除了在服务器网络不可达的公网 DNS，只保留 `223.5.5.5`
+> （此前 worker 默认解析会超时，显式指定 223.5.5.5 正常）。**compose 文件有变更**，需把
+> dev 机 `ops/docker-compose.yml` 覆盖到服务器后再 `up -d` 重建 api/worker。
+
+> **notification-resend-email（2026-12-04）升级要点**：本迭代带 **1 个迁移**
+> `1760000000022-NotificationResendPayload`（`notifications` 加 `resend_payload JSONB`，
+> additive nullable，存量行全 NULL）。顺序 = **load 新镜像 → 重跑 migrate → up**；
+> **无新增环境变量**，compose 无变更。功能：admin 在通知中心对「评审报告邮件未发出」兜底
+> 通知点「重发」，原样重发（同地址、同正文、同 token 链接）；旧通知无载荷时按正文解析，
+> 解析不出的不显示按钮。漏跑 migrate 的直接症状 = `GET /notifications` 报
+> `column "resend_payload" does not exist`；同时 `writeInboxToAdmins` 的 INSERT 也引用该列，
+> admin 兜底站内信（含同步失败告警）会写入失败（表现为日志报错、兜底通知缺失）。

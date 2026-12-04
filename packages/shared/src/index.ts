@@ -15,6 +15,7 @@ export * from './notify';
 export * from './notify/inbox';
 export * from './notify/channels';
 export * from './notify/review-report';
+export * from './notify/resend';
 export * from './glob';
 export * from './quiet-hours';
 export * from './render-batch';

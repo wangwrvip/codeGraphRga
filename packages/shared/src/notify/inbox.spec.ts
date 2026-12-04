@@ -62,14 +62,23 @@ describe('writeInbox：站内信单条写入', () => {
 });
 
 describe('writeInboxToAdmins：广播给全部管理员', () => {
-  it('INSERT … SELECT 按 role=admin 展开，返回写入行数，参数顺序为 project_id/title/body/link/level', async () => {
+  it('INSERT … SELECT 按 role=admin 展开，返回写入行数，参数顺序为 project_id/title/body/link/level/resend_payload', async () => {
     const { executor, calls } = fakeExecutor([[{ id: 1 }, { id: 2 }, { id: 3 }]]);
     const n = await writeInboxToAdmins(executor, 5, '广播', '正文', '/projects/5', 'alert');
 
     expect(n).toBe(3);
     expect(calls[0].sql).toMatch(/INSERT INTO notifications/);
     expect(calls[0].sql).toContain("FROM users WHERE role = 'admin'");
-    expect(calls[0].params).toEqual([5, '广播', '正文', '/projects/5', 'alert']);
+    expect(calls[0].params).toEqual([5, '广播', '正文', '/projects/5', 'alert', null]);
+  });
+
+  it('传入重发载荷时序列化成 JSON 写入 resend_payload', async () => {
+    const { executor, calls } = fakeExecutor([[{ id: 1 }]]);
+    const payload = { kind: 'email' as const, address: 'a@b.c', title: 't', body: 'b', url: 'http://x/reviews/1?token=kbr_x' };
+    await writeInboxToAdmins(executor, 5, '广播', '正文', null, 'info', payload);
+
+    expect(String(calls[0].sql)).toContain('resend_payload');
+    expect(calls[0].params[5]).toBe(JSON.stringify(payload));
   });
 
   it('同样做防御性截断', async () => {

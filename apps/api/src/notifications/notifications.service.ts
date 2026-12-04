@@ -1,9 +1,18 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { IsNull } from 'typeorm';
-import { writeInbox, writeInboxToAdmins, type NotifyLevel } from '@kb/shared';
+import {
+  isNotificationResendEmailPayload,
+  parseLegacyReviewReportFallback,
+  writeInbox,
+  writeInboxToAdmins,
+  type NotificationResendEmailPayload,
+  type NotifyJobData,
+  type NotifyLevel,
+} from '@kb/shared';
 import { NotificationEntity } from '@kb/db';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
+import { ReviewQueues } from '../reviews/reviews.module';
 
 /** 通知中心列表的一行（前端直接用；时间统一序列化成 ISO 字符串） */
 export interface NotificationView {
@@ -15,6 +24,8 @@ export interface NotificationView {
   readAt: string | null;
   createdAt: string;
   projectId: number | null;
+  /** 是否可重发（评审报告邮件兜底）；载荷本身绝不下发 */
+  canResend: boolean;
 }
 
 /** GET /notifications 的响应：分页 + **全量未读数**（角标与列表同源，前端不必再发一次请求） */
@@ -60,7 +71,11 @@ export function clampPage(raw: unknown): number {
  */
 @Injectable()
 export class NotificationsService {
-  constructor(@Inject(DATA_SOURCE) private readonly ds: DataSource) {}
+  constructor(
+    @Inject(DATA_SOURCE) private readonly ds: DataSource,
+    /** 复用 ReviewsModule 的 QUEUE_NOTIFY fail-fast 生产者（重发入队） */
+    private readonly queues: ReviewQueues,
+  ) {}
 
   /** 写一条站内信给单个用户，返回新行 id。link 为站内相对路径；level 默认 'info' */
   async write(
@@ -109,6 +124,7 @@ export class NotificationsService {
     // （第二页可能重复/漏掉第一页的行）。
     const rows = (await this.ds.query(
       `SELECT id, title, body, link, level, read_at, created_at, project_id,
+              (resend_payload IS NOT NULL) AS has_resend_payload,
               count(*) OVER () AS total
          FROM notifications
         WHERE ${where}
@@ -124,6 +140,7 @@ export class NotificationsService {
       read_at: Date | null;
       created_at: Date;
       project_id: number | null;
+      has_resend_payload: boolean;
       total: string | number;
     }>;
 
@@ -148,6 +165,8 @@ export class NotificationsService {
         readAt: r.read_at ? new Date(r.read_at).toISOString() : null,
         createdAt: new Date(r.created_at).toISOString(),
         projectId: r.project_id,
+        // 有结构化载荷，或旧兜底通知正文能解析出完整地址/报告/token 链接 → 可重发
+        canResend: r.has_resend_payload || parseLegacyReviewReportFallback(r.title, r.body) !== null,
       })),
     };
   }
@@ -178,5 +197,49 @@ export class NotificationsService {
       .getRepository(NotificationEntity)
       .update({ userId, readAt: IsNull() }, { readAt: () => 'now()' });
     return result.affected ?? 0;
+  }
+
+  /**
+   * 通知中心重发（notification-resend-email）：只允许重发**本人**通知行里的评审报告邮件兜底。
+   *
+   * 优先用结构化 `resend_payload`；功能上线前的旧兜底通知没有载荷，按正文解析。
+   * 原样复用地址/标题/正文/链接，不重新生成 token；入队后由 worker 直发。
+   * 失败（无载荷/无法解析/项目已删）明确拒绝，不猜测目标。
+   */
+  async resend(userId: number, id: number): Promise<void> {
+    const rows = (await this.ds.query(
+      `SELECT id, project_id, title, body, resend_payload
+         FROM notifications WHERE id=$1 AND user_id=$2`,
+      [id, userId],
+    )) as Array<{
+      id: number;
+      project_id: number | null;
+      title: string;
+      body: string;
+      resend_payload: unknown;
+    }>;
+    const row = rows[0];
+    if (!row) throw new HttpException('通知不存在', HttpStatus.NOT_FOUND);
+
+    const payload: NotificationResendEmailPayload | null = isNotificationResendEmailPayload(row.resend_payload)
+      ? row.resend_payload
+      : parseLegacyReviewReportFallback(row.title, row.body);
+    if (!payload) throw new HttpException('该通知没有可重发的邮件载荷', HttpStatus.CONFLICT);
+    if (row.project_id === null) throw new HttpException('通知关联的项目不存在', HttpStatus.CONFLICT);
+
+    const job: NotifyJobData = {
+      projectId: Number(row.project_id),
+      revisions: [],
+      // email 分支不使用 revisions/batchId，但载荷校验要求 batchId 为非空字符串
+      batchId: `notification-resend-${id}-${Date.now()}`,
+      email: {
+        address: payload.address,
+        title: payload.title,
+        body: payload.body,
+        ...(payload.url ? { url: payload.url } : {}),
+      },
+      resendOf: id,
+    };
+    await this.queues.notify.add('notify', job, { removeOnComplete: true });
   }
 }

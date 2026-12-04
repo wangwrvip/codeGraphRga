@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAllRead, applyRowRead, countUnread, hasUnread, markAllDisabled, type NotificationRowView,
+  applyAllRead, applyRowRead, countUnread, hasUnread, markAllDisabled, resendVisible, type NotificationRowView,
 } from './notification-list';
 
 const row = (over: Partial<NotificationRowView>): NotificationRowView => ({
-  id: 1, title: 't', body: 'b', link: null, level: 'info', readAt: null, createdAt: '2026-09-18T00:00:00.000Z', projectId: null,
+  id: 1, title: 't', body: 'b', link: null, level: 'info', readAt: null, createdAt: '2026-09-18T00:00:00.000Z', projectId: null, canResend: false,
   ...over,
 });
 
@@ -94,6 +94,24 @@ describe('通知列表本地状态同步', () => {
       const items = applyRowRead([row({ id: 1 }), row({ id: 2 })], 1, 'TS');
       expect(markAllDisabled(items)).toBe(false);
       expect(hasUnread(items)).toBe(true);
+    });
+  });
+
+  describe('resendVisible：「重发」按钮显隐', () => {
+    it('可重发 + admin → 显示', () => {
+      expect(resendVisible({ canResend: true }, true)).toBe(true);
+    });
+
+    it('不可重发（canResend=false）即使是 admin → 不显示', () => {
+      expect(resendVisible({ canResend: false }, true)).toBe(false);
+    });
+
+    it('可重发但非 admin → 不显示（接口另有 @Roles，按钮不展示必然 403 的操作）', () => {
+      expect(resendVisible({ canResend: true }, false)).toBe(false);
+    });
+
+    it('两者都不满足 → 不显示', () => {
+      expect(resendVisible({ canResend: false }, false)).toBe(false);
     });
   });
 });

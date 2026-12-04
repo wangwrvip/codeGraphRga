@@ -1,5 +1,6 @@
 import { Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
+import { Roles } from '../auth/roles.decorator';
 import { NotificationsService, type NotificationPage } from './notifications.service';
 
 /** GET /notifications 的查询串。全部字段可选且可能乱填，钳位在服务层（非法回落默认，不抛 400） */
@@ -45,6 +46,18 @@ export class NotificationsCenterController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async markRead(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<void> {
     await this.notes.markRead(this.userId(req), id);
+  }
+
+  /**
+   * 重发评审报告邮件（notification-resend-email）：**仅 admin**，且只能重发自己的通知行。
+   * 202 = 已入队；投递结果由 worker 写审计，成功时回写该行正文。
+   */
+  @Post(':id/resend')
+  @Roles('admin')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async resend(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<{ queued: true }> {
+    await this.notes.resend(this.userId(req), id);
+    return { queued: true };
   }
 
   @Post('read-all')

@@ -338,6 +338,20 @@ pending ──首表态──▶ reviewing ──聚合──▶ approved（全�
 （终态一次性事件，单人单封）。排查「报告没到」时：先查 `sync_events` 的 `author-email-empty`
 （推导失败），再查 `notify/error` 的 `phase='review-report'`（渠道失败）。
 
+### 6.4 通知中心「重发」（notification-resend-email）
+
+邮件重试耗尽后，站内信兜底通知在通知中心多一个**重发**按钮（仅 admin 可见可点；接口
+`POST /notifications/:id/resend` 同样只对 admin 开放，且只能重发**自己的**通知行）：
+
+- **原样重发**：沿用该兜底通知记录的收件地址、六行报告正文与同一条带 token 的「查看详情」
+  链接，**不重新生成 token**、不重新汇总评审内容。
+- **载荷来源**：新通知的 `notifications.resend_payload`（JSONB，`select: false`，接口只下发
+  `canResend` 布尔值）；该功能上线前的旧兜底通知没有载荷，按正文末行
+  `查看详情：http…?token=kbr_<43 位>` 解析。解析不出完整链接的旧通知不显示按钮（接口 409）。
+- **结果反馈**：重发成功 → 在发起重发的那条通知正文末尾追加一次「（已重发成功）」（重复点击
+  不重复追加）；重发失败 → 走既有兜底链路，给 admin 再写一条带链接的兜底通知（不写成功标记）。
+- 入队走 `commit-notify` 队列（常量 `QUEUE_NOTIFY`）的 `email` 分支（`resendOf` 标记发起行），投递结果仍以 worker 审计为准。
+
 回流与超时任务的取消都在**事务提交之后**执行、失败只告警：它们是外部副作用，
 不该占着行锁，更不该因为通知没发出去就把一次已经成立的评审结论回滚掉。
 

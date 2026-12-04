@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
-import type { NotifyLevel } from '@kb/shared';
+import type { NotificationResendEmailPayload, NotifyLevel } from '@kb/shared';
 
 /** 站内通知。project_id 为 NULL 表示与具体项目无关（项目删除时 SET NULL 保留通知）。 */
 @Entity('notifications')
@@ -14,4 +14,7 @@ export class NotificationEntity {
   @Column({ type: 'varchar', length: 16, default: 'info' }) level!: NotifyLevel;
   @Column({ name: 'read_at', type: 'timestamptz', nullable: true }) readAt!: Date | null;
   @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
+  /** 评审报告邮件失败兜底的重发载荷；只在服务端使用，默认不读出实体（避免 API 回显 token） */
+  @Column({ name: 'resend_payload', type: 'jsonb', nullable: true, select: false })
+  resendPayload!: NotificationResendEmailPayload | null;
 }

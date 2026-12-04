@@ -90,6 +90,11 @@ export interface NotifyJobData {
      */
     url?: string;
   };
+  /**
+   * 通知中心「重发」的通知行 id（notification-resend-email）：仅在 email 载荷重发时出现。
+   * worker 发送成功后把该行正文追加「（已重发成功）」；失败走既有兜底通知，不改该行。
+   */
+  resendOf?: number;
 }
 /**
  * 建评审批次载荷。

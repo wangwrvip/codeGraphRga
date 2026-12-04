@@ -298,7 +298,7 @@ export class NotifyProcessor {
    * 成功也写 `notify/ok` 审计（`{phase:'review-report', address}`）——「报告发给了谁」是事后
    * 唯一可查的事实（收件人不在平台里，没有站内信可对账）。
    */
-  async notifyEmail(projectId: number, address: string, msg: RenderedMessage): Promise<NotifyResult> {
+  async notifyEmail(projectId: number, address: string, msg: RenderedMessage, resendOf?: number): Promise<NotifyResult> {
     const project = await this.project(projectId);
     if (!project) {
       logWarn('notify', `项目 ${projectId} 不存在，跳过报告邮件直发（站内信/审计的外键会拒绝写入）`);
@@ -317,6 +317,8 @@ export class NotifyProcessor {
     const error = await this.push(channel, address, msg);
     if (error === null) {
       await this.audit(projectId, { phase: 'review-report', address });
+      // 通知中心重发：成功后在发起重发的那条通知正文追加标记（只写一次）。
+      if (resendOf !== undefined) await this.markResendSucceeded(resendOf);
       return { ...EMPTY, subscribers: 1, pushed: 1, quiet, failures: [] };
     }
     await this.reportEmailFallback(projectId, address, msg, 'send-failed', error);
@@ -347,6 +349,9 @@ export class NotifyProcessor {
           (msg.url ? `\n\n查看详情：${msg.url}` : ''),
         null,
         'info',
+        // notification-resend-email：保存完整邮件载荷（不受站内信正文 1000 字截断影响），
+        // 供通知中心「重发」原样复用。body 用未裁剪的 msg.markdown。
+        { kind: 'email', address, title: msg.title, body: msg.markdown, ...(msg.url ? { url: msg.url } : {}) },
       );
     } catch (e) {
       logWarn('notify', `项目 ${projectId} 报告邮件兜底站内信未写入：${errorText(e)}`);
@@ -360,6 +365,21 @@ export class NotifyProcessor {
       });
     } catch (e) {
       logWarn('notify', `项目 ${projectId} 报告邮件兜底审计未写入：${errorText(e)}`);
+    }
+  }
+
+  /**
+   * 通知中心重发成功后的回写：在发起重发的那条通知正文末尾追加「（已重发成功）」。
+   * 只写一次（正文已含标记则不再追加）；行不存在/DB 异常只告警，不影响已成功的邮件投递。
+   */
+  private async markResendSucceeded(notificationId: number): Promise<void> {
+    try {
+      await this.ds.query(
+        `UPDATE notifications SET body = body || $2 WHERE id = $1 AND position($3 in body) = 0`,
+        [notificationId, '\n\n（已重发成功）', '（已重发成功）'],
+      );
+    } catch (e) {
+      logWarn('notify', `重发成功标记写入失败（通知 ${notificationId}）：${errorText(e)}`);
     }
   }
 
@@ -534,18 +554,25 @@ export async function dispatchNotifyJob(
   processor: NotifyProcessor,
   job: { data?: unknown },
 ): Promise<NotifyResult> {
-  const { projectId, revisions, batchId, direct, email } = (job?.data ?? {}) as Partial<NotifyJobData>;
+  const { projectId, revisions, batchId, direct, email, resendOf } = (job?.data ?? {}) as Partial<NotifyJobData>;
   if (typeof projectId !== 'number' || !Array.isArray(revisions) || typeof batchId !== 'string') {
     throw new Error(`notify job 载荷非法：${JSON.stringify(job?.data)}`);
   }
+  // notification-resend-email：只有通知中心重发会带 resendOf（通知行 id），必须是正整数。
+  if (resendOf !== undefined && (typeof resendOf !== 'number' || !Number.isInteger(resendOf) || resendOf <= 0)) {
+    throw new Error(`notify job 的 resendOf 非法：${JSON.stringify(resendOf)}`);
+  }
   const mail = parseEmail(email);
   if (mail) {
-    return processor.notifyEmail(projectId, mail.address, {
+    const msg = {
       title: mail.title,
       markdown: mail.body,
-      level: 'info',
+      level: 'info' as const,
       ...(mail.url ? { url: mail.url } : {}),
-    });
+    };
+    return resendOf === undefined
+      ? processor.notifyEmail(projectId, mail.address, msg)
+      : processor.notifyEmail(projectId, mail.address, msg, resendOf);
   }
   const d = parseDirect(direct);
   if (d) {

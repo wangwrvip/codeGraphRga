@@ -191,6 +191,6 @@ function withFailFastRedis<T extends Queue>(
     CommitReviewQueueService,
     AiReviewQueueService,
   ],
-  exports: [ReviewsService, REVIEW_TIMEOUT_REMOVER, REVIEW_RESULT_NOTIFIER, REVIEW_DELEGATION_NOTIFIER],
+  exports: [ReviewsService, ReviewQueues, REVIEW_TIMEOUT_REMOVER, REVIEW_RESULT_NOTIFIER, REVIEW_DELEGATION_NOTIFIER],
 })
 export class ReviewsModule {}

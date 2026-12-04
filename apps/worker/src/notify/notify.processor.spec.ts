@@ -53,6 +53,8 @@ interface InboxRow {
   body: string;
   link: string | null;
   level: string;
+  /** writeInboxToAdmins 的第 6 个参数（JSON 字符串或 null）；单发 writeInbox 恒 null */
+  resendPayload?: string | null;
 }
 
 interface DsScript {
@@ -69,17 +71,25 @@ interface DsScript {
 function makeDs(script: DsScript) {
   const inbox: InboxRow[] = [];
   const audits: Array<Record<string, unknown>> = [];
+  /** 重发成功后对原通知正文的回写（notification-resend-email） */
+  const noteUpdates: Array<{ id: number; marker: string; guard: string }> = [];
   const query = vi.fn(async (sql: string, params: unknown[] = []) => {
     if (/FROM commits/i.test(sql)) return script.commits ?? [];
     if (/FROM projects/i.test(sql)) return script.project ?? [];
     if (/FROM subscriptions/i.test(sql)) return script.subs ?? [];
     if (/FROM user_notify_prefs/i.test(sql)) return script.prefs ?? [];
+    if (/UPDATE notifications SET body = body \|\|/i.test(sql)) {
+      noteUpdates.push({ id: Number(params[0]), marker: String(params[1]), guard: String(params[2]) });
+      return [];
+    }
     if (/INSERT INTO notifications/i.test(sql)) {
       // writeInboxToAdmins 是单条 INSERT…SELECT FROM users（无 userId 前缀，参数序不同）——
       // userId 记 0 表示「全体 admin 广播」，区别于 writeInbox 的单收件人形态
       if (/FROM users/i.test(sql)) {
-        const [projectId, title, body, link, level] = params as [number | null, string, string, string | null, string];
-        inbox.push({ userId: 0, projectId, title, body, link, level });
+        const [projectId, title, body, link, level, resendPayload] = params as [
+          number | null, string, string, string | null, string, string | null,
+        ];
+        inbox.push({ userId: 0, projectId, title, body, link, level, resendPayload });
         return [{ id: inbox.length }];
       }
       const [userId, projectId, title, body, link, level] = params as [number, number | null, string, string, string | null, string];
@@ -92,7 +102,7 @@ function makeDs(script: DsScript) {
     }
     throw new Error(`未脚本化的 SQL（测试夹具需要补一条分支）：${sql}`);
   });
-  return { ds: { query } as never, inbox, audits, query };
+  return { ds: { query } as never, inbox, audits, noteUpdates, query };
 }
 
 const commitRow = (revision: number, files: string[], over: Record<string, unknown> = {}) => ({
@@ -979,6 +989,29 @@ describe('dispatchNotifyJob：email 任意地址直发分支', () => {
     });
   });
 
+  it('email 带 resendOf（通知中心重发）→ 通知行 id 透传给 notifyEmail', async () => {
+    const notifyEmail = vi.fn(async () => result);
+    const processor = { notifyEmail } as unknown as NotifyProcessor;
+
+    await dispatchNotifyJob(processor, {
+      data: { projectId: 7, revisions: [], batchId: 'notification-resend-55', email, resendOf: 55 },
+    });
+
+    expect(notifyEmail).toHaveBeenCalledWith(7, email.address, expect.any(Object), 55);
+  });
+
+  it('resendOf 非法（0 / 非整数 / 字符串）→ 抛错，不投递', async () => {
+    const notifyEmail = vi.fn(async () => result);
+    const processor = { notifyEmail } as unknown as NotifyProcessor;
+    const bad = (resendOf: unknown) =>
+      dispatchNotifyJob(processor, { data: { projectId: 7, revisions: [], batchId: 'b', email, resendOf } });
+
+    await expect(bad(0)).rejects.toThrow(/resendOf/);
+    await expect(bad(1.5)).rejects.toThrow(/resendOf/);
+    await expect(bad('55')).rejects.toThrow(/resendOf/);
+    expect(notifyEmail).not.toHaveBeenCalled();
+  });
+
   it('email 与 direct 同给（契约说互斥，防御漂移）→ email 优先', async () => {
     const notifyUsers = vi.fn(async () => result);
     const notifyEmail = vi.fn(async () => result);
@@ -1067,7 +1100,42 @@ describe('NotifyProcessor.notifyEmail：报告邮件直发与兜底', () => {
     expect(inbox[0].body).toContain('项目未配置 email 渠道');
     expect(inbox[0].body).toContain(mail.body); // 报告正文随兜底走，admin 转达不必去平台翻评审
     expect(inbox[0].body).toContain(`查看详情：${mail.url}`); // 分享 token 链接在兜底信里也不能丢
+    // notification-resend-email：兜底写入时保存完整邮件载荷，供通知中心原样重发
+    expect(JSON.parse(inbox[0].resendPayload!)).toEqual({
+      kind: 'email',
+      address: mail.address,
+      title: mail.title,
+      body: mail.body,
+      url: mail.url,
+    });
     expect(audits).toEqual([{ phase: 'review-report', address: mail.address, reason: 'no-email-channel' }]);
+  });
+
+  it('重发成功（带 resendOf）→ 回写发起行「（已重发成功）」，不新增站内信', async () => {
+    const emailCh = fakeChannel('email');
+    const { processor, inbox, noteUpdates } = makeProcessor({ project: [projectRow()] }, new Map([['email', emailCh.channel]]));
+
+    const r = await processor.notifyEmail(7, mail.address, {
+      title: mail.title, markdown: mail.body, level: 'info', url: mail.url,
+    }, 55);
+
+    expect(r).toEqual({ subscribers: 1, pushed: 1, fallbackInbox: 0, quiet: false, failures: [] });
+    expect(inbox).toHaveLength(0);
+    expect(noteUpdates).toEqual([{ id: 55, marker: '\n\n（已重发成功）', guard: '（已重发成功）' }]);
+  });
+
+  it('重发失败（带 resendOf）→ 不写成功标记，沿用兜底链路新增 admin 通知', async () => {
+    const emailCh = fakeChannel('email', { fail: new Error('SMTP 535 认证失败') });
+    const { processor, inbox, noteUpdates } = makeProcessor({ project: [projectRow()] }, new Map([['email', emailCh.channel]]));
+
+    const r = await processor.notifyEmail(7, mail.address, {
+      title: mail.title, markdown: mail.body, level: 'info', url: mail.url,
+    }, 55);
+
+    expect(r.fallbackInbox).toBe(1);
+    expect(noteUpdates).toHaveLength(0);
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0].resendPayload).toBeTruthy();
   });
 
   it('email 渠道重试耗尽 → 兜底 admin 站内信 + 审计 send-failed（带最后一次错误文案）', async () => {

@@ -20,6 +20,7 @@ export interface NotificationRowView {
   readAt: string | null;
   createdAt: string;
   projectId: number | null;
+  canResend: boolean;
 }
 
 /** 未读数：**从行状态派生**，不再单独维护一个可能与行脱节的计数器 */
@@ -34,6 +35,17 @@ export function hasUnread(items: readonly NotificationRowView[]): boolean {
 /** 「全部已读」按钮：列表内没有未读就禁用（判据与行状态同源，不会在服务端仍有未读时被误禁用） */
 export function markAllDisabled(items: readonly NotificationRowView[]): boolean {
   return !hasUnread(items);
+}
+
+/**
+ * 某行是否显示「重发」按钮：**行可重发**（服务端 `canResend`）且当前用户是 admin。
+ *
+ * 两个条件缺一不可：`canResend` 由服务端推导（结构化载荷或旧正文可解析），角色由 `/auth/me` 决定；
+ * 服务端接口另有 `@Roles('admin')`，这里的角色判断只是避免给非 admin 展示一个必然 403 的按钮。
+ * 做成纯函数是为了让「显隐判据」有真实断言（`.vue` 在本仓不做单测）。
+ */
+export function resendVisible(row: Pick<NotificationRowView, 'canResend'>, isAdmin: boolean): boolean {
+  return row.canResend === true && isAdmin === true;
 }
 
 /**

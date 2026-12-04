@@ -332,6 +332,8 @@ export function deleteNotifyPref(kind: ChannelKind): Promise<void> {
 export interface NotificationView {
   id: number; title: string; body: string; link: string | null;
   level: 'info' | 'alert'; readAt: string | null; createdAt: string; projectId: number | null;
+  /** 可重发（评审报告邮件兜底）；载荷与 token 不在列表响应里 */
+  canResend: boolean;
 }
 
 /** 分页响应。`unread` 是**全量**未读数（与 `unreadOnly` 筛选无关）——导航角标与列表同源 */
@@ -352,6 +354,14 @@ export function markNotificationRead(id: number): Promise<void> {
 /** 返回**真正被标记的行数**（= 调用前的未读数；已无未读时为 0），前端据此提示 */
 export function markAllNotificationsRead(): Promise<{ updated: number }> {
   return api.post<{ updated: number }>('/notifications/read-all').then((r) => r.data);
+}
+
+/**
+ * 重发评审报告邮件（notification-resend-email）：admin 只能重发自己的通知行。
+ * 202 = 已入队；投递结果由 worker 异步写回。
+ */
+export function resendNotification(id: number): Promise<void> {
+  return api.post(`/notifications/${id}/resend`).then(() => undefined);
 }
 
 // ---------------------------------------------------------------------------

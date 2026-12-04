@@ -22,6 +22,8 @@
           <b>{{ n.title }}</b>
           <span class="spacer"></span>
           <span class="time">{{ new Date(n.createdAt).toLocaleString() }}</span>
+          <el-button v-if="resendVisible(n, isAdmin)" link type="primary" :loading="resendingId === n.id"
+            @click.stop="resend(n)">重发</el-button>
           <el-button v-if="!n.readAt" link type="primary" @click.stop="markOne(n.id)">标记已读</el-button>
         </div>
         <div class="body">{{ n.body }}</div>
@@ -38,8 +40,9 @@
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { fetchNotifications, markAllNotificationsRead, markNotificationRead, type NotificationPage, type NotificationView } from '../api';
-import { applyRowRead, countUnread } from './notification-list';
+import { fetchNotifications, markAllNotificationsRead, markNotificationRead, resendNotification, type NotificationPage, type NotificationView } from '../api';
+import { authState, ensureAuthState } from '../auth-state';
+import { applyRowRead, countUnread, resendVisible } from './notification-list';
 import PageHeader from '../components/PageHeader.vue';
 
 /** 服务端 pageSize 钳位上限 100、默认 20；这里取默认值，避免与钳位规则各写一份 */
@@ -57,8 +60,14 @@ const badgeUnread = ref(0);
 const loading = ref(false);
 const markingAll = ref(false);
 const error = ref('');
+/** 重发中的通知 id：请求期间禁用该行按钮，避免双击重复入队 */
+const resendingId = ref<number | null>(null);
+/** 重发接口仅 admin；按钮在 canResend 基础上再按角色收口（服务端仍会 403） */
+const isAdmin = ref(false);
 
-onMounted(() => {
+onMounted(async () => {
+  await ensureAuthState();
+  isAdmin.value = authState.role === 'admin';
   void load();
 });
 
@@ -120,6 +129,24 @@ async function markOne(id: number): Promise<void> {
     await load();
   } catch {
     error.value = '标记已读失败';
+  }
+}
+
+/**
+ * 重发评审报告邮件：入队成功即提示；worker 异步投递，延迟刷新一次以显示
+ * 成功回写的「（已重发成功）」或失败时新增的兜底通知。
+ */
+async function resend(n: NotificationView): Promise<void> {
+  if (resendingId.value !== null) return;
+  resendingId.value = n.id;
+  try {
+    await resendNotification(n.id);
+    ElMessage.success('已提交重发');
+    window.setTimeout(() => { void load(); }, 3000);
+  } catch {
+    ElMessage.error('重发提交失败');
+  } finally {
+    resendingId.value = null;
   }
 }
 

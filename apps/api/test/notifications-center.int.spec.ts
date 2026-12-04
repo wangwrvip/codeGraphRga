@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -11,6 +11,7 @@ import { createDataSource } from '@kb/db';
 import { AppModule } from '../src/app.module';
 import { DATA_SOURCE } from '../src/bootstrap/data-source.provider';
 import { PgSessionStore } from '../src/auth/pg-session.store';
+import { ReviewQueues } from '../src/reviews/reviews.module';
 
 const RUN = process.env.KB_IT === '1';
 const d = describe.skipIf(!RUN);
@@ -34,6 +35,13 @@ d('通知中心 API（集成）', () => {
   let u2Cookie: string;
   let u1Id: number;
   let u2Id: number;
+  /** 重发用例：两个 admin + 一个真实项目（重发要求 project_id 非空） */
+  let a1Cookie: string;
+  let a2Cookie: string;
+  let a1Id: number;
+  let a2Id: number;
+  let projectId: number;
+  const EXTRA_USERS = ['it-nc-a1', 'it-nc-a2'];
 
   const get = (p: string, c?: string) => {
     const r = request(app.getHttpServer()).get(p);
@@ -53,6 +61,21 @@ d('通知中心 API（集成）', () => {
       ids.push(rows[0].id);
     }
     return ids;
+  };
+
+  /** 插一条带可选重发载荷的通知（重发用例的夹具），返回 id */
+  const seedNote = async (
+    userId: number,
+    title: string,
+    body: string,
+    resendPayload?: unknown,
+  ): Promise<number> => {
+    const rows = (await ds.query(
+      `INSERT INTO notifications (user_id, project_id, title, body, link, level, resend_payload)
+       VALUES ($1, $2, $3, $4, NULL, 'info', $5::jsonb) RETURNING id`,
+      [userId, projectId, title, body, resendPayload === undefined ? null : JSON.stringify(resendPayload)],
+    )) as Array<{ id: number }>;
+    return rows[0].id;
   };
 
   /** 某用户某条通知的 read_at（undefined 表示行不存在） */
@@ -83,6 +106,29 @@ d('通知中心 API（集成）', () => {
     u1Id = ((await ds.query(`SELECT id FROM users WHERE username='it-nc-u1'`)) as Array<{ id: number }>)[0].id;
     u2Id = ((await ds.query(`SELECT id FROM users WHERE username='it-nc-u2'`)) as Array<{ id: number }>)[0].id;
 
+    // 重发用例：两个 admin（a1 = 通知所有者，a2 = 试图重发他人通知的第二个 admin）
+    await ds.query(
+      `INSERT INTO users (username, password_hash, role) VALUES ('it-nc-a1', $1, 'admin'), ('it-nc-a2', $2, 'admin')
+       ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'admin'`,
+      [await bcrypt.hash('pw-a1', 4), await bcrypt.hash('pw-a2', 4)],
+    );
+    a1Id = ((await ds.query(`SELECT id FROM users WHERE username='it-nc-a1'`)) as Array<{ id: number }>)[0].id;
+    a2Id = ((await ds.query(`SELECT id FROM users WHERE username='it-nc-a2'`)) as Array<{ id: number }>)[0].id;
+
+    // 通知行的 project_id 有外键；重发服务拒绝 NULL 项目，故造一个最小项目
+    await ds.query(
+      `INSERT INTO products (slug, name) VALUES ('it-nc-prod', 'IT 通知产品')
+       ON CONFLICT (slug) DO NOTHING`,
+    );
+    const prodId = ((await ds.query(`SELECT id FROM products WHERE slug='it-nc-prod'`)) as Array<{ id: number }>)[0].id;
+    await ds.query(
+      `INSERT INTO projects (product_id, slug, name, svn_url, has_cert, status, index_status)
+       VALUES ($1, 'it-nc-proj', 'IT 通知项目', 'http://svn.example/it-nc', false, 'idle', 'idle')
+       ON CONFLICT (product_id, slug) DO NOTHING`,
+      [prodId],
+    );
+    projectId = ((await ds.query(`SELECT id FROM projects WHERE slug='it-nc-proj'`)) as Array<{ id: number }>)[0].id;
+
     app = await NestFactory.create(AppModule, { logger: false });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.use(
@@ -98,14 +144,19 @@ d('通知中心 API（集成）', () => {
       (await request(app.getHttpServer()).post('/auth/login').send({ username: u, password: p })).headers['set-cookie'][0].split(';')[0];
     u1Cookie = await login('it-nc-u1', 'pw-1');
     u2Cookie = await login('it-nc-u2', 'pw-2');
+    a1Cookie = await login('it-nc-a1', 'pw-a1');
+    a2Cookie = await login('it-nc-a2', 'pw-a2');
   }, 120_000);
 
   afterAll(async () => {
     if (ds) {
       // 站内信随用户删除一并清理（notifications.user_id 外键 ON DELETE CASCADE 由迁移定义；
       // 这里仍显式删一遍，避免 CASCADE 缺失时残留夹具污染后续用例的分页计数）
-      await ds.query(`DELETE FROM notifications WHERE user_id = ANY($1)`, [[u1Id, u2Id]]).catch(() => undefined);
-      await ds.query(`DELETE FROM users WHERE username IN ('it-nc-u1','it-nc-u2')`).catch(() => undefined);
+      await ds.query(`DELETE FROM notifications WHERE user_id = ANY($1)`, [[u1Id, u2Id, a1Id, a2Id]]).catch(() => undefined);
+      await ds.query(`DELETE FROM notifications WHERE project_id = $1`, [projectId]).catch(() => undefined);
+      await ds.query(`DELETE FROM users WHERE username = ANY($1)`, [['it-nc-u1', 'it-nc-u2', ...EXTRA_USERS]]).catch(() => undefined);
+      await ds.query(`DELETE FROM projects WHERE slug = 'it-nc-proj'`).catch(() => undefined);
+      await ds.query(`DELETE FROM products WHERE slug = 'it-nc-prod'`).catch(() => undefined);
     }
     await app?.close();
     await ds?.destroy();
@@ -148,10 +199,10 @@ d('通知中心 API（集成）', () => {
     expect(r.body.total).toBe(28);   // 3（上一用例）+ 25
     expect(r.body.unread).toBe(28);
 
-    // 分页对象形状：不多不少这几个字段（body/link/level/readAt/createdAt/projectId 缺一不可）
+    // 分页对象形状：不多不少这几个字段（body/link/level/readAt/createdAt/projectId/canResend 缺一不可）
     expect(Object.keys(r.body as object).sort()).toEqual(['items', 'page', 'pageSize', 'total', 'unread']);
     expect(Object.keys(r.body.items[0] as object).sort()).toEqual(
-      ['body', 'createdAt', 'id', 'level', 'link', 'projectId', 'readAt', 'title'],
+      ['body', 'canResend', 'createdAt', 'id', 'level', 'link', 'projectId', 'readAt', 'title'],
     );
 
     // 第 2 页是剩余的 8 条，且两页不重叠
@@ -251,5 +302,63 @@ d('通知中心 API（集成）', () => {
     expect(Number.isNaN(Date.parse(item.createdAt))).toBe(false);
     expect(item.readAt).not.toBeNull();
     expect(Number.isNaN(Date.parse(String(item.readAt)))).toBe(false);
+  });
+
+  it('重发：202 原样入队、非 admin 403、他人 404、无载荷 409、列表只多 canResend', async () => {
+    const TOKEN = 'kbr_' + 'A'.repeat(43);
+    const url = `http://192.168.9.77:8080/reviews/999?token=${TOKEN}`;
+    const report = '评审编号：#999（r1）\n审查结论：通过';
+    const structured = {
+      kind: 'email', address: 'e2e@example.com',
+      title: '代码 Review 报告：项目「it」r999 通过', body: report, url,
+    };
+    const structuredId = await seedNote(a1Id, '评审报告邮件未发出：it', '正文', structured);
+    const legacyBody = `收件人 legacy@example.com 的评审报告邮件未能发出（email 渠道重试耗尽），请人工转达。\n\n${report}\n\n查看详情：${url}`;
+    const legacyId = await seedNote(a1Id, '评审报告邮件未发出：it-legacy', legacyBody);
+    const plainId = await seedNote(a1Id, '通知中心-普通', '正文');
+
+    // 列表映射：结构化与旧文可重发、普通通知不可；响应里没有载荷列，也没有结构化载荷的地址
+    const list = await get('/notifications?pageSize=100', a1Cookie);
+    const byId = new Map(
+      (list.body.items as Array<{ id: number; canResend: boolean }>).map((n) => [n.id, n]),
+    );
+    expect(byId.get(structuredId)?.canResend).toBe(true);
+    expect(byId.get(legacyId)?.canResend).toBe(true);
+    expect(byId.get(plainId)?.canResend).toBe(false);
+    const raw = JSON.stringify(list.body);
+    expect(raw).not.toContain('resend_payload');
+    expect(raw).not.toContain('e2e@example.com'); // 结构化载荷不出现在响应；legacy 行正文含地址属既有兜底正文
+
+    // 入队：真实 HTTP + 真实 RolesGuard + 真实 SQL，只把队列 add 换成 spy（不打扰真实 Redis）
+    const queues = app.get(ReviewQueues);
+    const add = vi.spyOn(queues.notify, 'add').mockResolvedValue({} as never);
+    try {
+      const r = await post(`/notifications/${structuredId}/resend`, a1Cookie);
+      expect(r.status).toBe(202);
+      expect(r.body).toEqual({ queued: true });
+      expect(add).toHaveBeenCalledTimes(1);
+      const [name, job] = add.mock.calls[0] as [string, Record<string, unknown>];
+      expect(name).toBe('notify');
+      expect(job).toMatchObject({
+        projectId, revisions: [], resendOf: structuredId,
+        email: { address: structured.address, title: structured.title, body: structured.body, url: structured.url },
+      });
+
+      // 旧通知：按正文解析出同一地址/正文/链接（标题剥掉兜底前缀）
+      const r2 = await post(`/notifications/${legacyId}/resend`, a1Cookie);
+      expect(r2.status).toBe(202);
+      const [, job2] = add.mock.calls[1] as [string, { email: Record<string, unknown> }];
+      expect(job2.email).toEqual({
+        address: 'legacy@example.com', title: 'it-legacy', body: report, url,
+      });
+    } finally {
+      add.mockRestore();
+    }
+
+    // 无载荷/无法解析 → 409；不存在 → 404；普通 user → 403；另一个 admin 重发他人行 → 404
+    expect((await post(`/notifications/${plainId}/resend`, a1Cookie)).status).toBe(409);
+    expect((await post('/notifications/999999999/resend', a1Cookie)).status).toBe(404);
+    expect((await post(`/notifications/${structuredId}/resend`, u1Cookie)).status).toBe(403);
+    expect((await post(`/notifications/${structuredId}/resend`, a2Cookie)).status).toBe(404);
   });
 });
