@@ -143,7 +143,7 @@ svn 服务器 ─post-commit hook（可选加速）→ POST /hooks/svn/:projectI
            commit-review：auto_review 开启则建评审（(project,revision) 唯一）；
                review_routes 按优先级 glob 路由指派（首个命中规则）；
                review-timeout 延迟提醒（默认 24h，可升级一次发 admin）；
-               评审终态经 api 结果回流通知提交人
+               评审判定为驳回时经 api 结果回流通知提交人；通过时静默
                        ▼
            ai-review：llm-rag（默认）/ claude-headless（可选）；
                Findings 落 review_comments(source='ai')；

@@ -10,6 +10,9 @@ import { createReviewResultNotifier } from './review-result';
  * 未配 domain 走现状平台账号映射；配了 domain 投 email 报告载荷（不查 users）；
  * 推导不出邮箱落 admin 兜底 + 审计。DB 与队列全部替身——真实 app 面由
  * `test/review-routes.int.spec.ts` 的「评审结果回流」节覆盖（未设 env 即现状路径）。
+ *
+ * review-result-email-reject-only 起，默认夹具状态改为 rejected（只有驳回才回流），
+ * 另设 approved 的「完全静默」用例覆盖两条路径。
  */
 
 const baseReview = (over: Partial<ReviewEntity> = {}): ReviewEntity =>
@@ -17,7 +20,7 @@ const baseReview = (over: Partial<ReviewEntity> = {}): ReviewEntity =>
     id: 12,
     projectId: 7,
     revision: 4156,
-    status: 'approved',
+    status: 'rejected',
     assigneeIds: [2, 3],
     createdAt: new Date('2026-09-29T02:00:00Z'),
     decidedAt: new Date('2026-09-29T03:30:00Z'),
@@ -66,6 +69,29 @@ function fakeQueue() {
 const sqlOf = (ds: DataSource) => (ds.query as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
 
 describe('createReviewResultNotifier 送达分流', () => {
+  it('approved（平台账号路径）：完全静默——不查库、不投队列、不写站内信/审计', async () => {
+    const ds = fakeDs({ commits: [{ author: 'wushichuan', changed_files: [] }], usersByUsername: [{ id: 9 }] });
+    const { queue, jobs } = fakeQueue();
+    await createReviewResultNotifier(ds, queue)(baseReview({ status: 'approved' }));
+
+    expect(jobs).toHaveLength(0);
+    expect(sqlOf(ds)).toHaveLength(0);
+  });
+
+  it('approved（规则邮箱路径）：不生成分享 token、不投 email、不落任何库', async () => {
+    const ds = fakeDs({ commits: [{ author: 'wangwenrong260601', changed_files: ['a.c'] }] });
+    const { queue, jobs } = fakeQueue();
+    await createReviewResultNotifier(ds, queue, {
+      authorEmailDomain: 'four-faith.com',
+      webBaseUrl: 'https://kb.example.com',
+    })(baseReview({ status: 'approved' }));
+
+    expect(jobs).toHaveLength(0);
+    const sqls = sqlOf(ds);
+    expect(sqls.some((s) => s.includes('UPDATE reviews SET share_token_hash'))).toBe(false);
+    expect(sqls.some((s) => s.includes('INSERT INTO'))).toBe(false);
+  });
+
   it('未配 domain（现状）：与 users.username 精确匹配 → 投 direct 载荷，不碰报告面', async () => {
     const ds = fakeDs({ commits: [{ author: 'wushichuan', changed_files: ['a.c'] }], usersByUsername: [{ id: 9 }] });
     const { queue, jobs } = fakeQueue();
@@ -112,7 +138,7 @@ describe('createReviewResultNotifier 送达分流', () => {
     expect(jobs[0].direct).toBeUndefined();
     expect(jobs[0].email!.address).toBe('wangwenrong@four-faith.com');
     expect(jobs[0].email!.url).toMatch(/^https:\/\/kb\.example\.com\/reviews\/12\?token=kbr_[A-Za-z0-9_-]{43}$/);
-    expect(jobs[0].email!.title).toBe('代码 Review 报告：项目「fgv100」r4156 通过');
+    expect(jobs[0].email!.title).toBe('代码 Review 报告：项目「fgv100」r4156 需修改后通过');
     const body = jobs[0].email!.body;
     expect(body).toBe([
       '评审编号：#12（r4156）',
@@ -120,7 +146,7 @@ describe('createReviewResultNotifier 送达分流', () => {
       '变更范围：1 个提交 / 2 个变更文件',
       '审查人：ra、rb、AI 初审（llm-rag）',
       '审查时间：2026-09-29T02:00:00.000Z → 2026-09-29T03:30:00.000Z',
-      '审查结论：通过',
+      '审查结论：需修改后通过',
     ].join('\n'));
     expect(body).not.toContain('【AI 审查意见】');
     expect(body).not.toContain('【人工审查意见】');

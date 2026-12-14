@@ -276,14 +276,16 @@ pending ──首表态──▶ reviewing ──聚合──▶ approved（全�
 
 ## 六、结果回流
 
-评审判定到终态后，**通知提交人**。按 `KB_SVN_AUTHOR_EMAIL_DOMAIN` 分两条**互斥**路径：
+评审判定为 **驳回（rejected）** 后，**通知提交人**；判定为**通过（approved）**时不发送任何结果通知
+（邮件、站内信、渠道都不发），也不生成分享 token（review-result-email-reject-only）。
+驳回时按 `KB_SVN_AUTHOR_EMAIL_DOMAIN` 分两条**互斥**路径：
 
 ### 6.1 未配置 domain（默认：平台账号映射）
 
 1. 取该 revision 的 `commits.author`（SVN 用户名）；
 2. 与 `users.username` **精确匹配**（**大小写敏感**，与 SVN 口径一致才映射）；
 3. 命中 → 定向通知给该用户（站内信 + 其配置的渠道），标题形如
-   `评审通过：<项目名> r<revision>`，站内信链接指向 `/reviews/<id>`；
+   `评审驳回：<项目名> r<revision>`，站内信链接指向 `/reviews/<id>`；
 4. **映射不到**（作者不在平台用户表里，或 `commits` 行缺失）→ **不投定向通知**，
    改为**给全部 admin 写一条站内信**「评审结果未能通知到提交人：…，请人工转达」，
    并写一条审计 `review/info{reason:'author-unmapped', author}`。
@@ -302,7 +304,7 @@ pending ──首表态──▶ reviewing ──聚合──▶ approved（全�
 2. 推导不出（author 全数字 / 空，如 `260601`）→ admin 站内信兜底 +
    审计 `review/info{reason:'author-email-empty', author}`；
 3. 推导出地址 → 汇总评审摘要渲染结果邮件，投给 worker 经项目的 **email 渠道**直发到该地址
-   （渠道解密与 SMTP 都在 worker，api 只投队列）。
+   （渠道解密与 SMTP 都在 worker，api 只投队列）。该路径同样只在**驳回**时触发。
 
 **报告字段**（review-share-token 起只保留六行摘要，收件人在平台外）：
 
@@ -321,8 +323,9 @@ pending ──首表态──▶ reviewing ──聚合──▶ approved（全�
 
 ### 6.3 免登录只读链接（review-share-token）
 
-- 发结果邮件时生成 `kbr_` + 256 位随机 token，库内 **只存 sha256**
+- 发结果邮件时（仅驳回）生成 `kbr_` + 256 位随机 token，库内 **只存 sha256**
   （`reviews.share_token_hash`），明文只出现在邮件载荷；**永久有效**，重新生成或删除评审才失效。
+  通过时不生成 token，评审详情仍按平台登录权限访问。
 - 链接打开后前端进入**分享只读模式**：地址栏 token 被移除、按评审存入 sessionStorage、
   请求自动带 `X-Review-Share-Token`；隐藏侧边栏、返回列表与全部写操作/站内跳转。
 - API 侧只有四个只读接口认这个 token：`GET /reviews/:id`、`/comments`、`/files`、

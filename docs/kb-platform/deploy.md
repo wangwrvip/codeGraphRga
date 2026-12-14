@@ -154,7 +154,7 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_MCP_PORT` | `3100` | **mcp** | MCP 监听端口。**容器内恒 `3100`**（compose 写死），宿主映射走本变量插值（`${KB_MCP_PORT:-3100}:3100`）；本地 dev 建议 `3110` 避开宿主 api 的 `KB_API_PORT=3100`——`ai-qa-and-mcp` 新增 |
 | `KB_MCP_RATE_LIMIT_PER_MIN` | `30` | **mcp** | MCP 用户级令牌桶限流（次/分钟，突发 10；超限 `429`，进程重启清零）——`ai-qa-and-mcp` 新增 |
 | `KB_MCP_DIFF_MAX_CHARS` | `20000` | **mcp** | `kb_svn_history` diff 输出截断阈值（字符，超限截断并附标注）——`ai-qa-and-mcp` 新增 |
-| `KB_SVN_AUTHOR_EMAIL_DOMAIN` | （无） | **api** | 评审终态「代码 Review 报告」邮件的规则推导域名：svn author 剥尾部数字 + `@本域名` 直发（收件人不依赖平台账号，命中账号也只发规则邮箱）。未设/空 = 功能关闭，维持平台账号映射通知；无 email 渠道/发送失败由 worker 落 admin 站内信兜底——`review-result-email-report` 新增 |
+| `KB_SVN_AUTHOR_EMAIL_DOMAIN` | （无） | **api** | 评审**驳回**时的「代码 Review 报告」邮件规则域名：svn author 剥尾部数字 + `@本域名` 直发（收件人不依赖平台账号，命中账号也只发规则邮箱）。未设/空 = 功能关闭，驳回时维持平台账号映射通知；**通过时不发送任何结果通知**（review-result-email-reject-only）。无 email 渠道/发送失败由 worker 落 admin 站内信兜底——`review-result-email-report` 新增 |
 | `KB_UPLOAD_ROOT` | `/data/uploads` | **api** | 平台上传件根目录（定制文档二进制：`.staging/` 暂存 + `customizations/` 最终键子树）。**容器内恒 `/data/uploads`**（compose 写死挂载 `../uploads:/data/uploads`，已入 appenv 锚），仅 api 读写（worker/mcp 不挂 uploads 卷，继承到也不读）；dev 未设时回退 `os.tmpdir()/kb-uploads-dev`，无配置也可跑。⚠ 数据落点由**卷挂载**决定，`.env` 里改本变量会与挂载脱节（同 `KB_PRODUCTS_ROOT` 陷阱，见 runbook §2），通常无需显式配置——customization-doc-upload 新增 |
 | `KB_DOC_EXT_WHITELIST` | （无 = 内置 30 后缀） | **api** | 上传件后缀白名单（逗号分隔，如 `docx,xlsx,pdf,jpg,bin`）。**空/全无效 = 内置 30 后缀默认**（办公/归档/图片/音视频/bin，全表见 customization-ledger.md）。仅影响校验与 `/customizations/doc-accept` 下发；批量导入的包根 `filetypes.txt` 可在其上追加（请求级，不持久化）。改后需重启 api 容器生效 |
 

@@ -84,7 +84,7 @@ KB_API_PORT=3100                  # new-api 占 3000。容器内恒 3000，这�
 KB_MCP_PORT=3110                  # 容器内恒 3100
 KB_WEB_PORT=8080
 KB_WEB_BASE_URL=http://<服务器IP>:8080   # 通知链接 / QA 引用绝对链接前缀；填错外链会指向 dev
-KB_SVN_AUTHOR_EMAIL_DOMAIN=four-faith.com   # 评审终态「代码 Review 报告」邮件的规则域名（svn author 剥尾部数字+@域名直发提交者）；不配=功能关闭。发信还需项目配 email 渠道（ops/set-email-channel.sh），无渠道/失败落 admin 站内信兜底
+KB_SVN_AUTHOR_EMAIL_DOMAIN=four-faith.com   # 评审驳回时「代码 Review 报告」邮件的规则域名（svn author 剥尾部数字+@域名直发提交者）；通过时不发任何结果通知；不配=功能关闭。发信还需项目配 email 渠道（ops/set-email-channel.sh），无渠道/失败落 admin 站内信兜底
 KB_LLM_BASE_URL=http://192.168.50.32:15721
 KB_LLM_API_KEY=<手工填>
 KB_LLM_MODEL=glm-5.3-flash

@@ -22,6 +22,10 @@ import type { ReviewEntity } from '@kb/db';
  * review-result-email-report 追加**第二条投递形态** `NotifyJobData.email`（任意地址直发）：
  * 配置 `KB_SVN_AUTHOR_EMAIL_DOMAIN` 时收件人改为规则推导邮箱（svn author 剥尾部数字 + 域名），
  * 报告的渲染在 `@kb/shared` 的 `renderReviewReport`（纯函数），api 侧仍只做「查库汇总 + 投队列」。
+ *
+ * review-result-email-reject-only：结果回流**只在驳回时**发生。通过是常态，通知提交人既没有
+ * 行动必要，也会额外生成分享 token 与通知/站内信记录；因此在入口按 `status` 短路，
+ * 两条路径（平台账号映射、规则邮箱直发）一起生效。
  */
 export type ReviewResultNotifier = (review: ReviewEntity) => void | Promise<void>;
 
@@ -43,7 +47,8 @@ export interface ReviewResultNotifierOpts {
 const LABEL: Record<string, string> = { approved: '通过', rejected: '驳回' };
 
 /**
- * 真实实现。分流（review-result-email-report 后是两条互斥路径）：
+ * 真实实现。先按终态过滤：**只有 rejected 才回流**；approved 在进入任何查询前直接返回。
+ * 分流（review-result-email-report 后是两条互斥路径）：
  *
  * A. 未配 `authorEmailDomain`（现状，逐字保留）：
  *   1. 取该提交的 `commits.author`（svn 用户名）；
@@ -70,6 +75,10 @@ export function createReviewResultNotifier(
 ): ReviewResultNotifier {
   const domain = opts.authorEmailDomain?.trim() || undefined;
   return async (review: ReviewEntity) => {
+    // 结果回流只针对驳回：通过不通知提交者，也不生成分享 token。
+    // 必须放在 projects/commits 查询之前——approved 不应产生任何 DB 写入、审计或队列副作用。
+    if (review.status !== 'rejected') return;
+
     const project = (
       await ds.query(`SELECT name, svn_url FROM projects WHERE id=$1`, [review.projectId])
     ) as Array<{ name: string; svn_url: string | null }>;
