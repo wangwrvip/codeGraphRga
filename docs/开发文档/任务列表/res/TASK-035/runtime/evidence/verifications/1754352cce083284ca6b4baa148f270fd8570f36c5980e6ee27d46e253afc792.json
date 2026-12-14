@@ -1,0 +1,120 @@
+{
+  "schema": "comet.native.verification-evidence.v1",
+  "change": "customization-doc-batch-zip-upload",
+  "sourceRevision": 3,
+  "result": "pass",
+  "freshness": "complete",
+  "contractHash": "f59bb0111cf10dd2f13eb0e289c347cc6a902bc93b112f8a0ced5fc467db836b",
+  "acceptanceCriteriaHash": "a42f0dd2d632048649d9fe4f04bfc7e9fb3f9af56379e18ad106314f9bb7c340",
+  "implementationScopeRef": "runtime/evidence/scopes/810771fa6e3075dc8a2c88361c9ded61066a1f953119a05e6502a25051ddbf13.json",
+  "implementationScopeHash": "810771fa6e3075dc8a2c88361c9ded61066a1f953119a05e6502a25051ddbf13",
+  "reportRef": "verification.md",
+  "reportHash": "d6ee0f327fd4140d2ec2665a80867ec1e2b66936e8b556ab8061c0179ee9b822",
+  "acceptanceTrace": {
+    "schema": "comet.native.acceptance-trace.v1",
+    "nativeRootRef": "docs/comet",
+    "criteriaHash": "a42f0dd2d632048649d9fe4f04bfc7e9fb3f9af56379e18ad106314f9bb7c340",
+    "total": 10,
+    "evidenced": 10,
+    "skipped": 0,
+    "entries": [
+      {
+        "acceptanceId": "acceptance-3d06ad6f84352badfb4296ba624c5b83bc0f03f83bad994358827ce98a811faf",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-40d095e7ead8f90e98d5b4df3bf02b45620878045b8732d9c2792e7950397fcf",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-412f0044dd6f2dc19551836db1d3d4a418557de5698246e1ad16116240f34c5e",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-73867a96be7d05a03b60259cb562b2f16e88e3b7dffac70c70e5c84d3de439d6",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-8c090d01d3b6aa3e9cfb530cb82567ff470baff066b2a51a93fc16e36d32ac37",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-9ab44a93481a945182988797a18a07bc48ed157aa2d17376f7cc86841a9a3276",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/web/src/views/batch-template.spec.ts",
+          "apps/web/src/views/batch-template.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-b983d5449c379a92af4ce7aa9cdbc6ab2dc336cea8d991e945db4c3099437ff3",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-cfe04c329d6064a4711afc86d286e8572812e2f01b867d2d9e8ec15018e71089",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-e0066709b125aa645677517fa92e1bbecf042022a376411c21d4f99700649687",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-ffb78d47f541480910d8786c3c202ef70cec6481161dadb063bca3a814461477",
+        "kind": "spec-scenario",
+        "source": "specs/customization-doc-batch-import/spec.md",
+        "evidenceRefs": [
+          "apps/api/src/customizations/customizations-batch.service.spec.ts"
+        ],
+        "skippedReason": null
+      }
+    ],
+    "traceHash": "d13316e6391c8dbd7ef019ba88d7621a83d759796a173d6d2e06825be59bcf45"
+  },
+  "partialAllowanceRef": null,
+  "partialAllowanceHash": null,
+  "receiptRef": null,
+  "createdAt": "2026-10-28T01:44:35.727Z",
+  "envelopeHash": "1754352cce083284ca6b4baa148f270fd8570f36c5980e6ee27d46e253afc792"
+}

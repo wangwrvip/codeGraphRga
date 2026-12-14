@@ -1,0 +1,22 @@
+schema: comet.native.v3
+minimum_runtime_version: 3
+revision: 5
+name: customization-doc-batch-zip-upload
+language: zh-CN
+phase: archive
+brief: brief.md
+approval: confirmed
+approved_contract_hash: f59bb0111cf10dd2f13eb0e289c347cc6a902bc93b112f8a0ced5fc467db836b
+spec_changes:
+  - capability: customization-doc-batch-import
+    operation: create
+    source: specs/customization-doc-batch-import/spec.md
+    base_hash: null
+verification_result: pass
+verification_report: verification.md
+implementation_scope: runtime/evidence/scopes/810771fa6e3075dc8a2c88361c9ded61066a1f953119a05e6502a25051ddbf13.json
+verification_evidence: runtime/evidence/verifications/1754352cce083284ca6b4baa148f270fd8570f36c5980e6ee27d46e253afc792.json
+partial_allowance: null
+archived: true
+created_at: 2026-10-28
+run_id: 6fdfb882-9253-466f-8082-f2ef87805ca7

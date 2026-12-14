@@ -1,0 +1,60 @@
+{
+  "schema": "comet.native.verification-evidence.v1",
+  "change": "review-detail-dedupe-line-comments",
+  "sourceRevision": 3,
+  "result": "pass",
+  "freshness": "complete",
+  "contractHash": "b6c1fc9ae9872fcfce404bd49292f16e22da0783c4a044c7a19366b30da01b04",
+  "acceptanceCriteriaHash": "19d633a523b2bab610172ce1b3b194ffa8552f077d78d74b8bb98f172c40a51a",
+  "implementationScopeRef": "runtime/evidence/scopes/7da1177e2915cb03b1635bfba29090260656b6b6ffa35e0de724e5ca3fcaae1a.json",
+  "implementationScopeHash": "7da1177e2915cb03b1635bfba29090260656b6b6ffa35e0de724e5ca3fcaae1a",
+  "reportRef": "verification.md",
+  "reportHash": "9a6f9fa25eae425f909c59a748ea118a35052d6f344370cac4885bd87e34b80d",
+  "acceptanceTrace": {
+    "schema": "comet.native.acceptance-trace.v1",
+    "nativeRootRef": "docs/comet",
+    "criteriaHash": "19d633a523b2bab610172ce1b3b194ffa8552f077d78d74b8bb98f172c40a51a",
+    "total": 3,
+    "evidenced": 3,
+    "skipped": 0,
+    "entries": [
+      {
+        "acceptanceId": "acceptance-1b7602a5be2a0cd91195b6cced98ec7cf1cb08135baf4b9351191de4a84f6911",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/ReviewCommentList.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-625eeba682b2f70cc10a453f08fedb58b248fb353212672ce394fca649902d12",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/ReviewCommentList.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts",
+          "apps/web/src/views/review-view-model.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-8ee856bfb3b5e4619bc1819aba15e1645f52c2ad43e1736eaf1c8875c40da07d",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/ReviewCommentList.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      }
+    ],
+    "traceHash": "3211694f1c2d9cf7fa4f6b3c58dc253279215abe17d60e95c1e593bba32348a8"
+  },
+  "partialAllowanceRef": null,
+  "partialAllowanceHash": null,
+  "receiptRef": "runtime/evidence/check-receipts/78f29255c362d36ef51c7bc1fcaddc5e83c8d0a2927f56e7faea50be0bfdbdc0.json",
+  "createdAt": "2026-11-18T03:12:34.106Z",
+  "envelopeHash": "e116125944d57b36632fc5675438de34baaefcf6d25b6ef58b4d69468cd12a43"
+}

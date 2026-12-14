@@ -27,3 +27,10 @@ docs/comet/runtime/
 /.comet/*
 !/.comet/config.yaml
 # <<< Comet managed project state <<<
+
+# >>> doc-kit begin >>>
+docs/开发文档/记忆/草稿本.md
+# doc-kit 脚本运行产生的 Python 缓存（机器本地、可重建）
+__pycache__/
+*.pyc
+# <<< doc-kit end <<<

@@ -1,10 +1,16 @@
+<!-- doc-kit:claude begin -->
+@AGENTS.md
+
+> 上面一行把 `AGENTS.md` 的规则引进本文件；这个块由 doc-kit 维护，安装后不再改动。下面是这个项目自己的补充内容。
+<!-- doc-kit:claude end -->
+
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## 仓库定位
 
-这是验证 Comet 工作流与 CodeGraph 配合的测试/沙箱仓库。仓库本身没有应用源码，也没有构建、lint、测试系统；主要内容是 Comet 安装产物（`.claude/skills/`、`.claude/rules/`、`.comet/`）和一个 CodeGraph 索引（`.codegraph/`）。这里不是 git 仓库。
+这是 codeGraphRga 产品线代码知识库平台（pnpm monorepo）：`apps/{api,worker,web,mcp}`、`packages/{shared,db,svn-client,codegraph-client,kb-core,llm-client}`、`ops/` 部署编排，以及 `products/` 只读代码数据区。平台侧有构建、单测、集成测试与冒烟脚本；开发文档套件位于 `docs/开发文档/`（入口 `index.md`），并由 doc-kit 的五个钩子守护。仓库是 git 仓库（`origin` 指向 GitHub）。
 
 ## 常用命令
 
@@ -101,3 +107,16 @@ comet state get <change> <key>       # 读取 Classic change 状态字段（如 
 - **读侧只标注不拦截**：`ProjectViewDto.disabledAt` + MCP `ProjectMeta.disabledAt`；QA 只在既有 SSE `notice` 事件族加 `project-disabled`（文案不带日期）；检索/浏览/历史/MCP 命中响应**逐字不变**。
 - **审计**：新 kind `'project-admin'`（13≤16 字符，`sync_events.kind` 无 CHECK 故免迁移），detail 白名单 `{action:'disable'|'restore', actor:{id,username,role}[, reason]}`；**停用原因不落列**（只进 detail）。
 - **边界**：停用不打断在途一轮（跑完并回写下游）；停用期间提交不跳过——恢复后作为**一批**处理；手动「加入评审」不闸。
+
+## 文档套件约定（doc-kit 初始化）
+
+本节只做索引；完整规则以 `AGENTS.md` 的「项目约定」为准：
+
+- **新任务工作方式**：新建任务、需求解析或任务分解前，先走 `superpowers:brainstorming` 一次一问澄清目标、边界与取舍。
+- **平台**：Linux + bash；不维护 PowerShell 流程。
+- **格式化**：不引入 Prettier/Ruff；仅 `eslint.config.mjs`，手写保持 2 空格、单引号、分号、中文注释。
+- **构建与测试**：`pnpm build` / `pnpm test:unit` / `KB_IT=1 pnpm test:int`（先 `pnpm dev:pg && pnpm migrate`）/ `bash ops/smoke.sh`；Node 用 nvm v24.18.0。
+- **提交**：Conventional Commits + 中文摘要；用户允许才提交。
+- **版本**：唯一版本号在根 `package.json`，更新说明在根 `CHANGELOG.md`；每次有应用代码修改的功能变更升 patch，升前向用户确认。
+- **文档入口**：`docs/开发文档/index.md`；进度与经验分别记在 `记忆/进度记忆.md`、`记忆/经验记忆.md`。
+- **工作流（2026-12-14 用户设定）**：后续一段时间不使用 Comet，统一走 doc-kit；不运行 `comet resume-probe`、不进入 Comet 阶段。现有 Native change 休眠保留，恢复 Comet 前先还原 Hook。

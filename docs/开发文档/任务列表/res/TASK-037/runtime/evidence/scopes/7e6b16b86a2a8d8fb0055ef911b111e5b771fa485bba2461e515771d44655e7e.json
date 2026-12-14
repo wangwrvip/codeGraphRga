@@ -1,0 +1,61 @@
+{
+  "schema": "comet.native.implementation-scope.v2",
+  "contractHash": "07e9db93524dd75b61e38e2a6df3389f0a552f7c9dbead2817ec5afd52e7f50c",
+  "baselineProjectionRef": "runtime/evidence/snapshots/c56d57008d1fa6de0a02b8f5cf6ad858a0bcae1b5c1bef9419cd000884ed2264.json",
+  "baselineProjectionHash": "c56d57008d1fa6de0a02b8f5cf6ad858a0bcae1b5c1bef9419cd000884ed2264",
+  "currentProjectionRef": "runtime/evidence/snapshots/3aa343af2ff23546da9cc23b349a030df23aa41f3b14fc3511a26c05110bdbd0.json",
+  "currentProjectionHash": "3aa343af2ff23546da9cc23b349a030df23aa41f3b14fc3511a26c05110bdbd0",
+  "complete": true,
+  "declaredArtifacts": [
+    {
+      "path": "apps/web/src/components/DiffViewer.vue",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+      "kind": "file"
+    }
+  ],
+  "changes": [
+    {
+      "path": "apps/web/src/components/DiffViewer.vue",
+      "kind": "modified",
+      "before": {
+        "hash": "7ddcb7d404b16cd6af6ac5a750d58bb3ca272f6de882d45aa92fad9e37783801",
+        "size": 15657
+      },
+      "after": {
+        "hash": "9b44b48c82e4cfe649762707852003ee88963b2755812087af085b552fb0afff",
+        "size": 17312
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/components/DiffViewer.vue",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "505121e7951cb15f34156183cae327b981398165423ce6d4e7019cdda991efed",
+        "size": 20671
+      },
+      "after": {
+        "hash": "a39d71855b48d269f4d5e4ab0ee43bd559f55f49c452f6e8c168c3663a75d5b3",
+        "size": 21503
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/views/review-detail-wiring.spec.ts",
+          "kind": "file"
+        }
+      ]
+    }
+  ],
+  "unattributed": [],
+  "unresolvedScopes": [],
+  "noCodeReason": null,
+  "scopeHash": "7e6b16b86a2a8d8fb0055ef911b111e5b771fa485bba2461e515771d44655e7e"
+}

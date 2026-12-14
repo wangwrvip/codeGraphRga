@@ -1,0 +1,22 @@
+schema: comet.native.v3
+minimum_runtime_version: 3
+revision: 5
+name: review-detail-collapse-inline-comments
+language: zh-CN
+phase: archive
+brief: brief.md
+approval: confirmed
+approved_contract_hash: 07e9db93524dd75b61e38e2a6df3389f0a552f7c9dbead2817ec5afd52e7f50c
+spec_changes:
+  - capability: review-detail-ux
+    operation: replace
+    source: specs/review-detail-ux/spec.md
+    base_hash: a6893f8c4143e834c5306dcd6e1e68d8593d08a5df33baba3f13baee6c1ec8ca
+verification_result: pass
+verification_report: verification.md
+implementation_scope: runtime/evidence/scopes/7e6b16b86a2a8d8fb0055ef911b111e5b771fa485bba2461e515771d44655e7e.json
+verification_evidence: runtime/evidence/verifications/2c20b6e38ef2cace5f850ea1a807c6898b97ea6b6a16998f86339fc97e2d1c31.json
+partial_allowance: null
+archived: true
+created_at: 2026-11-18
+run_id: e53085bd-1665-4a18-be6e-87f3cbe5f57b

@@ -1,0 +1,44 @@
+{
+  "schema": "comet.native.check-receipt.v1",
+  "change": "review-detail-locate-comment",
+  "sourceRevision": 3,
+  "checker": {
+    "policy": "scoped-text-safety",
+    "version": 1,
+    "hash": "0b8e0e9570269a64123ba2794f1f5125cf454695e1d7fda8f0acddf87ec4912f",
+    "limits": {
+      "maxFiles": 256,
+      "maxFileBytes": 1048576,
+      "maxTotalBytes": 8388608,
+      "maxIssues": 128
+    }
+  },
+  "inputHash": "adb3ec2fc1668fae19473df15692a8a663edd1179c519b867d5f7dbadec973de",
+  "status": "passed",
+  "startedAt": "2026-11-18T07:25:43.872Z",
+  "endedAt": "2026-11-18T07:25:45.289Z",
+  "contract": {
+    "expectedHash": "105dbb50ea5ed1aeed9f4df19a449aa4bdf7f9a159088cb4f3dbac9651ea64b0",
+    "beforeHash": "105dbb50ea5ed1aeed9f4df19a449aa4bdf7f9a159088cb4f3dbac9651ea64b0",
+    "afterHash": "105dbb50ea5ed1aeed9f4df19a449aa4bdf7f9a159088cb4f3dbac9651ea64b0"
+  },
+  "implementation": {
+    "scopeHash": "85143bdcf99703f189e76b7832e328e197c7409a4ebde454ec30a941042727f0",
+    "expectedSnapshotHash": "c3a32838e6736395f76ffbaa629257b7b7e9eab5474e6c612b577b070bd6145d",
+    "beforeSnapshotHash": "c3a32838e6736395f76ffbaa629257b7b7e9eab5474e6c612b577b070bd6145d",
+    "afterSnapshotHash": "c3a32838e6736395f76ffbaa629257b7b7e9eab5474e6c612b577b070bd6145d"
+  },
+  "counts": {
+    "filesSelected": 7,
+    "filesScanned": 7,
+    "binaryFilesSkipped": 0,
+    "bytesScanned": 82455,
+    "issueCount": 0,
+    "recordedIssueCount": 0
+  },
+  "issues": [],
+  "issuesTruncated": false,
+  "stale": false,
+  "staleReasons": [],
+  "receiptHash": "bc7414d2bd090463755ae09de4d70a996192fdebc808fb72f23e70b7fcbf88a0"
+}

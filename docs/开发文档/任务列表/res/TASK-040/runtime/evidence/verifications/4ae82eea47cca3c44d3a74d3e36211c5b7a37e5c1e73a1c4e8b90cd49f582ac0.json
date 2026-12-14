@@ -1,0 +1,73 @@
+{
+  "schema": "comet.native.verification-evidence.v1",
+  "change": "review-detail-locate-comment",
+  "sourceRevision": 3,
+  "result": "pass",
+  "freshness": "complete",
+  "contractHash": "105dbb50ea5ed1aeed9f4df19a449aa4bdf7f9a159088cb4f3dbac9651ea64b0",
+  "acceptanceCriteriaHash": "d9fe05d8c15994fdcf352a8b9eaadc95c201431e8d78317cd11bd61504effcf3",
+  "implementationScopeRef": "runtime/evidence/scopes/85143bdcf99703f189e76b7832e328e197c7409a4ebde454ec30a941042727f0.json",
+  "implementationScopeHash": "85143bdcf99703f189e76b7832e328e197c7409a4ebde454ec30a941042727f0",
+  "reportRef": "verification.md",
+  "reportHash": "069233bf66b2b0efbfde19ce45a892e2313fa7c40d29fadf687b115286436c6f",
+  "acceptanceTrace": {
+    "schema": "comet.native.acceptance-trace.v1",
+    "nativeRootRef": "docs/comet",
+    "criteriaHash": "d9fe05d8c15994fdcf352a8b9eaadc95c201431e8d78317cd11bd61504effcf3",
+    "total": 4,
+    "evidenced": 4,
+    "skipped": 0,
+    "entries": [
+      {
+        "acceptanceId": "acceptance-1811b748351c304815c4239c66565d1a3f3dfff4919c47cd7ff626715841d5d6",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/ReviewCommentList.vue",
+          "apps/web/src/views/review-detail-wiring.spec.ts"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-5a0fecfe86666eead5f9718c3328aa77f56a99a74f8284bf2060c2b7ecd8977b",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/components/ReviewFilesPanel.vue",
+          "apps/web/src/views/ReviewDetailView.vue"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-7c965c4446b55cbfd5dfd1df74556700835617f49ed00b335f730c8ccbdf3e8c",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/components/ReviewFilesPanel.vue",
+          "apps/web/src/views/ReviewDetailView.vue"
+        ],
+        "skippedReason": null
+      },
+      {
+        "acceptanceId": "acceptance-d4d4c43d903a052d235a8523ae11dcb16dfa16fb842d2f0a835b0b39813fc9d0",
+        "kind": "brief-example",
+        "source": "brief.md",
+        "evidenceRefs": [
+          "apps/web/src/components/DiffViewer.vue",
+          "apps/web/src/components/ReviewFilesPanel.vue",
+          "apps/web/src/utils/diff-rows.spec.ts",
+          "apps/web/src/utils/diff-rows.ts"
+        ],
+        "skippedReason": null
+      }
+    ],
+    "traceHash": "05faf4a636a490171cb8e91cc6827e7e68509a9c52f8e54284c6f59a8653675e"
+  },
+  "partialAllowanceRef": null,
+  "partialAllowanceHash": null,
+  "receiptRef": "runtime/evidence/check-receipts/bc7414d2bd090463755ae09de4d70a996192fdebc808fb72f23e70b7fcbf88a0.json",
+  "createdAt": "2026-11-18T07:26:41.690Z",
+  "envelopeHash": "4ae82eea47cca3c44d3a74d3e36211c5b7a37e5c1e73a1c4e8b90cd49f582ac0"
+}

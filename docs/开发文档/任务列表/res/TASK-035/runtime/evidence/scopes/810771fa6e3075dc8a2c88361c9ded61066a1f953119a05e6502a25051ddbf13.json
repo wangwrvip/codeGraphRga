@@ -1,0 +1,307 @@
+{
+  "schema": "comet.native.implementation-scope.v2",
+  "contractHash": "f59bb0111cf10dd2f13eb0e289c347cc6a902bc93b112f8a0ced5fc467db836b",
+  "baselineProjectionRef": "runtime/evidence/snapshots/7b3892543c8878739dc3c831662e3458429e2bb16a2544706583fb5c42779839.json",
+  "baselineProjectionHash": "7b3892543c8878739dc3c831662e3458429e2bb16a2544706583fb5c42779839",
+  "currentProjectionRef": "runtime/evidence/snapshots/3a3397884da11a57fa602c75adb4587ac1fde991511bd682a404669a61b54748.json",
+  "currentProjectionHash": "3a3397884da11a57fa602c75adb4587ac1fde991511bd682a404669a61b54748",
+  "complete": true,
+  "declaredArtifacts": [
+    {
+      "path": "apps/api/src/customizations/customizations-batch.service.spec.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/api/src/customizations/customizations.controller.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/api/src/customizations/customizations.service.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/api/src/customizations/doc-batch-http.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/api.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/components/CustomizationBatchImportDialog.vue",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/views/CustomizationLedgerView.vue",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/views/batch-template.spec.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/views/batch-template.ts",
+      "kind": "file"
+    },
+    {
+      "path": "apps/web/src/views/ledger-csv.ts",
+      "kind": "file"
+    },
+    {
+      "path": "docs/kb-platform/customization-ledger.md",
+      "kind": "file"
+    },
+    {
+      "path": "packages/shared/src/customization-csv.ts",
+      "kind": "file"
+    },
+    {
+      "path": "packages/shared/src/customizations.ts",
+      "kind": "file"
+    },
+    {
+      "path": "packages/shared/src/index.ts",
+      "kind": "file"
+    }
+  ],
+  "changes": [
+    {
+      "path": "apps/api/src/customizations/customizations-batch.service.spec.ts",
+      "kind": "added",
+      "before": null,
+      "after": {
+        "hash": "e044616a9ed2485b1f18a4e7097dd3a4949569135e6e81b0eecd59d5741128ea",
+        "size": 12982
+      },
+      "attributedTo": [
+        {
+          "path": "apps/api/src/customizations/customizations-batch.service.spec.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/api/src/customizations/customizations.controller.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "873da35a3f55d9bb40525fd856e8c18e40b60d84deb1befd0258fc963ade1a6c",
+        "size": 6607
+      },
+      "after": {
+        "hash": "4ea704680d0f5d2c91d152b101624c6880ce04fafb878b0a6855dd4be6f998f5",
+        "size": 9287
+      },
+      "attributedTo": [
+        {
+          "path": "apps/api/src/customizations/customizations.controller.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/api/src/customizations/customizations.service.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "e62a11b6a38391adf6305a4839ee2deb607a9dae6a4d9eb41871d170d28af851",
+        "size": 46113
+      },
+      "after": {
+        "hash": "6ecb0413406984e6ad99d5dd3f36358f9f52c30948a4fd9f8776343c719d7bc9",
+        "size": 54256
+      },
+      "attributedTo": [
+        {
+          "path": "apps/api/src/customizations/customizations.service.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/api/src/customizations/doc-batch-http.ts",
+      "kind": "added",
+      "before": null,
+      "after": {
+        "hash": "548976551749fab4a4ca9e0c8aeae055c64f951a294aa402d50d583cafe03f6e",
+        "size": 2374
+      },
+      "attributedTo": [
+        {
+          "path": "apps/api/src/customizations/doc-batch-http.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/api.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "9f9da7c648aca477193c03af95abc925228df9d782b594dfa3120bfbc7d26d87",
+        "size": 35318
+      },
+      "after": {
+        "hash": "828d51685dddf732f0b66135c5fa206dea84d7d3ddf750dcb5db65de93510ba6",
+        "size": 36279
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/api.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/components/CustomizationBatchImportDialog.vue",
+      "kind": "added",
+      "before": null,
+      "after": {
+        "hash": "6802ae155b1e1e3b5439c2b0b50c0ee2faaebca33f056ae2c537f033573fa348",
+        "size": 7623
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/components/CustomizationBatchImportDialog.vue",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/views/CustomizationLedgerView.vue",
+      "kind": "modified",
+      "before": {
+        "hash": "75d5240f9fd74bad1b24a56a0c31667ed2613f30ebc28dd0fe5c15d22f6d3b60",
+        "size": 18256
+      },
+      "after": {
+        "hash": "ccd982d9a813b1f2a335c589a6ebc82956746adf4847a43f9138918bc95adfca",
+        "size": 18584
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/views/CustomizationLedgerView.vue",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/views/batch-template.spec.ts",
+      "kind": "added",
+      "before": null,
+      "after": {
+        "hash": "033880691982bdc90a0db2aba52501d60d86e4fe0b14a15e151e4e08e0d46691",
+        "size": 4565
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/views/batch-template.spec.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/views/batch-template.ts",
+      "kind": "added",
+      "before": null,
+      "after": {
+        "hash": "76ab93d257d081ccc72cf39108943e40db5b97a02485cf5e4dc32bb427b6604f",
+        "size": 5601
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/views/batch-template.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "apps/web/src/views/ledger-csv.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "6e99e444fe8b8d88f7d86c2da7bef02beda0e4da9a18823826c9e797b79e8805",
+        "size": 5270
+      },
+      "after": {
+        "hash": "c7589a9bd824c218b8ff5d6597076a767a6e73a0f3576ad7e8a73d9d20729c95",
+        "size": 1457
+      },
+      "attributedTo": [
+        {
+          "path": "apps/web/src/views/ledger-csv.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "docs/kb-platform/customization-ledger.md",
+      "kind": "modified",
+      "before": {
+        "hash": "2e65beab904abf8de5cbeafc52faba096b845e1c5c5210b391147ec510339a01",
+        "size": 11918
+      },
+      "after": {
+        "hash": "0f4cfb39001a3b7b30a436450696e5469fa3f6a21712e502b25b57f62d37c307",
+        "size": 13536
+      },
+      "attributedTo": [
+        {
+          "path": "docs/kb-platform/customization-ledger.md",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "packages/shared/src/customization-csv.ts",
+      "kind": "added",
+      "before": null,
+      "after": {
+        "hash": "1f2b1bb56cdd9d2256deebdd2f623a7205411ca1e82c4a24dbba60c4f5bc6d3c",
+        "size": 4490
+      },
+      "attributedTo": [
+        {
+          "path": "packages/shared/src/customization-csv.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "packages/shared/src/customizations.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "ac3e4798a02339334d9c53033a8af72c26b3bed858f246f0f5dc336b01f10bd2",
+        "size": 1861
+      },
+      "after": {
+        "hash": "816a1ee25d1b08b287f820bc7a9b518d682f7ab92287f3c2d196a7f428f4fc50",
+        "size": 3137
+      },
+      "attributedTo": [
+        {
+          "path": "packages/shared/src/customizations.ts",
+          "kind": "file"
+        }
+      ]
+    },
+    {
+      "path": "packages/shared/src/index.ts",
+      "kind": "modified",
+      "before": {
+        "hash": "dbb66fe74c9f1fbfe8daf78efbd10fbfb56d9f33feea2a91424ff4f3707a4f19",
+        "size": 711
+      },
+      "after": {
+        "hash": "5b0318769b77bbe14285225c72a01fe4e77074a6e78aa0ba8fe4afb442aba954",
+        "size": 748
+      },
+      "attributedTo": [
+        {
+          "path": "packages/shared/src/index.ts",
+          "kind": "file"
+        }
+      ]
+    }
+  ],
+  "unattributed": [],
+  "unresolvedScopes": [],
+  "noCodeReason": null,
+  "scopeHash": "810771fa6e3075dc8a2c88361c9ded61066a1f953119a05e6502a25051ddbf13"
+}
