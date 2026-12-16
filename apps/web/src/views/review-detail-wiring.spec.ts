@@ -432,3 +432,52 @@ describe('diff 行内评论接线', () => {
     expect(diffSrc).toMatch(/expandedAnchors\.value = new Set\(\)/);
   });
 });
+
+/**
+ * OPT-01 / OPT-02（TASK-049）：AI 意见区折叠 + 采纳即评论 + 直接评论 AI 意见。
+ * 组件不做渲染单测，这里仍用源码断言钉住接线与只读边界。
+ */
+describe('AI 意见折叠与采纳即评论（OPT-01/02）', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+  const listSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewCommentList.vue'), 'utf8');
+
+  it('AI 意见默认折叠并展示摘要条：默认收起的展开态 + 严重度统计 + 展开/收起按钮', () => {
+    expect(listSrc).toMatch(/const aiExpanded = ref\(false\)/);
+    expect(listSrc).toMatch(/aiSeveritySummary\(/);
+    expect(listSrc).toMatch(/aiSummaryText/);
+    expect(listSrc).toMatch(/严重 \$\{aiSummary\.value\.error\} · 警告/);
+    expect(listSrc).toMatch(/v-if="!aiExpanded" class="none ai-collapsed-hint"/);
+    expect(listSrc).toMatch(/展开 ▾/);
+    expect(listSrc).toMatch(/收起 ▴/);
+    expect(listSrc).toMatch(/function toggleAi\(/);
+  });
+
+  it('AI 警示始终保留，且 AI 意见区仍在评审建议之前（不破坏设计 §6）', () => {
+    expect(listSrc).toMatch(/以下判定由 AI 生成/);
+    expect(listSrc.indexOf('<b>AI 意见</b>')).toBeGreaterThan(-1);
+    expect(listSrc.indexOf('<b>评审建议</b>')).toBeGreaterThan(listSrc.indexOf('<b>AI 意见</b>'));
+  });
+
+  it('采纳改为打开预填编辑框：可补充/修改后提交，成功才收起', () => {
+    expect(listSrc).toMatch(/adoptEditor = ref<\{ id: number; body: string \} \| null>\(null\)/);
+    expect(listSrc).toMatch(/adoptedCommentBody\(c\.engine, c\.body\)/);
+    expect(listSrc).toMatch(/确认采纳/);
+    expect(listSrc).toMatch(/await props\.adoptComment\(c, body\)/);
+    expect(detailSrc).toMatch(/:adopt-comment="adoptAi"/);
+    expect(detailSrc).not.toMatch(/@adopt=/);
+    expect(detailSrc).toMatch(/async function adoptAi\(c: ReviewComment, body: string\): Promise<boolean>/);
+  });
+
+  it('每条 AI 意见有「评论」入口，提交为普通人工评论（锚点跟随 AI 意见，整体意见则整体评论）', () => {
+    expect(listSrc).toMatch(/@click="openReply\(c\)">评论/);
+    expect(listSrc).toMatch(/replyEditor = ref<\{ id: number; body: string \} \| null>\(null\)/);
+    expect(listSrc).toMatch(/emit\('comment', \{ path: c\.path \?\? undefined, line: c\.line \?\? undefined, body \}\)/);
+    expect(detailSrc).toMatch(/async function submitAtTarget\(target: \{ path\?: string; line\?: number; body: string \}\)/);
+  });
+
+  it('分享只读模式隐藏采纳/评论/忽略及两个编辑框（写入口不出现）', () => {
+    expect(listSrc).toMatch(/<span v-if="!readonly" class="ai-actions">/);
+    expect(listSrc).toMatch(/v-if="!readonly && adoptEditor && adoptEditor\.id === c\.id"/);
+    expect(listSrc).toMatch(/v-if="!readonly && replyEditor && replyEditor\.id === c\.id"/);
+  });
+});

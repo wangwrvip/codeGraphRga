@@ -1,40 +1,75 @@
 <template>
   <div class="comments">
-    <!-- AI 意见区在前：设计 §6 要求显著标注，避免把机器判定读成人写的结论 -->
+    <!-- AI 意见区在前：设计 §6 要求显著标注，避免把机器判定读成人写的结论。
+         OPT-01：AI 意见默认折叠为摘要条（保留警示与严重度统计），避免长 AI 意见把
+         下方的「评审建议」与表态推得很远；点击「展开」后恢复完整列表与等级过滤。 -->
     <div class="group">
       <div class="group-head">
         <b>AI 意见</b>
         <el-tag v-if="aiAll.length" size="small" type="warning">{{ aiCountText }}</el-tag>
-        <!-- 过滤语义是「>= 所选等级」：选 warn 时 error + warn 显示，info 隐藏 -->
-        <el-select v-if="aiAll.length" :model-value="filter" size="small" class="sev-filter"
-          title="按等级过滤（显示所选等级及更高等级）" @update:model-value="setFilter">
-          <el-option label="全部等级" value="all" />
-          <el-option label="严重及以上" value="error" />
-          <el-option label="一般及以上" value="warn" />
-          <el-option label="建议及以上" value="info" />
-        </el-select>
+        <span v-if="aiAll.length" class="ai-summary">{{ aiSummaryText }}</span>
+        <span v-if="aiAll.length" class="ai-head-actions">
+          <!-- 过滤语义是「>= 所选等级」：选 warn 时 error + warn 显示，info 隐藏 -->
+          <el-select v-if="aiExpanded" :model-value="filter" size="small" class="sev-filter"
+            title="按等级过滤（显示所选等级及更高等级）" @update:model-value="setFilter">
+            <el-option label="全部等级" value="all" />
+            <el-option label="严重及以上" value="error" />
+            <el-option label="一般及以上" value="warn" />
+            <el-option label="建议及以上" value="info" />
+          </el-select>
+          <el-button link size="small" @click="toggleAi">{{ aiExpanded ? '收起 ▴' : '展开 ▾' }}</el-button>
+        </span>
       </div>
       <el-alert v-if="aiAll.length" type="warning" :closable="false" show-icon
         :title="`以下判定由 AI 生成（${engines}），仅供参考，不代表评审结论`" />
       <div v-if="aiAll.length === 0" class="none">{{ aiEmptyText }}</div>
-      <div v-else-if="aiVisible.length === 0" class="none">当前过滤 / 忽略条件下没有 AI 意见</div>
-      <div v-for="c in aiVisible" :key="c.id" class="item ai">
-        <div class="meta">
-          <el-tag size="small" type="warning">AI 生成（{{ c.engine || '未知引擎' }}）</el-tag>
-          <span v-if="c.path" class="anchor">{{ c.path }}#L{{ c.line }}</span>
-          <span v-else class="anchor">整体判定</span>
-          <span class="time">{{ localTime(c.createdAt) }}</span>
-          <el-button v-if="c.path && c.line !== null" link size="small" type="primary"
-            @click="locate(c)">定位</el-button>
-          <span v-if="!readonly" class="ai-actions">
-            <el-button size="small" :disabled="adopted(c)" @click="emit('adopt', c)">
-              {{ adopted(c) ? '已采纳' : '采纳' }}
-            </el-button>
-            <el-button size="small" @click="ignore(c)">忽略</el-button>
-          </span>
+      <template v-else>
+        <div v-if="!aiExpanded" class="none ai-collapsed-hint">
+          AI 意见已折叠（{{ aiRemaining.length }} 条），点击右上角「展开」查看；人工评审建议见下方。
         </div>
-        <pre class="body">{{ c.body }}</pre>
-      </div>
+        <template v-else>
+          <div v-if="aiVisible.length === 0" class="none">当前过滤 / 忽略条件下没有 AI 意见</div>
+          <div v-for="c in aiVisible" :key="c.id" class="item ai">
+            <div class="meta">
+              <el-tag size="small" type="warning">AI 生成（{{ c.engine || '未知引擎' }}）</el-tag>
+              <span v-if="c.path" class="anchor">{{ c.path }}#L{{ c.line }}</span>
+              <span v-else class="anchor">整体判定</span>
+              <span class="time">{{ localTime(c.createdAt) }}</span>
+              <el-button v-if="c.path && c.line !== null" link size="small" type="primary"
+                @click="locate(c)">定位</el-button>
+              <span v-if="!readonly" class="ai-actions">
+                <el-button size="small" :disabled="adopted(c)" @click="openAdopt(c)">
+                  {{ adopted(c) ? '已采纳' : '采纳' }}
+                </el-button>
+                <el-button size="small" @click="openReply(c)">评论</el-button>
+                <el-button size="small" @click="ignore(c)">忽略</el-button>
+              </span>
+            </div>
+            <pre class="body">{{ c.body }}</pre>
+            <!-- OPT-02：采纳不是一次性写入，先打开预填编辑框，允许补充/修改自己的意见后提交 -->
+            <div v-if="!readonly && adoptEditor && adoptEditor.id === c.id" class="ai-editor">
+              <div class="hint">已预填采纳内容，可补充或修改你的意见后提交（提交后写入一条人工评审建议）。</div>
+              <el-input v-model="adoptEditor.body" type="textarea" :rows="4" maxlength="4000" class="edit-input" />
+              <div class="edit-actions">
+                <el-button size="small" type="primary" :loading="adopting"
+                  :disabled="!adoptEditor.body.trim() || adopting" @click="submitAdopt(c)">确认采纳</el-button>
+                <el-button size="small" :disabled="adopting" @click="adoptEditor = null">取消</el-button>
+              </div>
+            </div>
+            <!-- OPT-02：不采纳也可以直接对这条 AI 意见发表人工评论（锚点与 AI 意见一致） -->
+            <div v-if="!readonly && replyEditor && replyEditor.id === c.id" class="ai-editor">
+              <div class="hint">针对这条 AI 意见写一条人工评论（{{ aiAnchorLabel(c) }}）</div>
+              <el-input v-model="replyEditor.body" type="textarea" :rows="2" maxlength="4000" class="edit-input"
+                placeholder="写下你的看法…" />
+              <div class="edit-actions">
+                <el-button size="small" type="primary" :disabled="!replyEditor.body.trim()"
+                  @click="submitReply(c)">提交评论</el-button>
+                <el-button size="small" @click="replyEditor = null">取消</el-button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </template>
     </div>
 
     <!-- 人工意见区（评审建议）在后；作者本人可在评审未终态时编辑/删除 -->
@@ -96,7 +131,7 @@
 import { computed, ref } from 'vue';
 import type { ReviewComment } from '../api';
 import {
-  canEditComment, isAiCommentAdopted, parseAnchorInput, splitComments,
+  adoptedCommentBody, aiSeveritySummary, canEditComment, isAiCommentAdopted, parseAnchorInput, splitComments,
   visibleAiComments, type AiSeverityFilter,
 } from '../views/review-view-model';
 
@@ -114,14 +149,20 @@ const props = defineProps<{
   aiFilter?: AiSeverityFilter;
   /** 已忽略的 AI 评论 id（由详情页持有，同上） */
   ignoredIds?: ReadonlySet<number>;
-  /** 分享只读模式（review-share-token）：隐藏采纳/忽略、编辑/删除与手动写评论表单 */
+  /** 分享只读模式（review-share-token）：隐藏采纳/评论/忽略、编辑/删除与手动写评论表单 */
   readonly?: boolean;
+  /**
+   * 采纳 AI 意见的提交回调（OPT-02）：入参是编辑框里用户确认后的完整正文
+   * （默认预填 `采纳自 AI（引擎）：原文`，可补充/修改），返回是否提交成功。
+   * 由详情页提供——评论组件不直接调 API，保持与其它写操作同一出口。
+   */
+  adoptComment?: (c: ReviewComment, body: string) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
-  comment: [{ path: string; line: number; body: string }];
+  /** 人工评论（手动表单 / 针对 AI 意见的评论）；整体评论时 path/line 省略 */
+  comment: [{ path?: string; line?: number; body: string }];
   locate: [{ path: string; line: number }];
-  adopt: [ReviewComment];
   update: [{ id: number; body: string }];
   remove: [ReviewComment];
   'ai-filter-change': [AiSeverityFilter];
@@ -146,17 +187,76 @@ const aiVisible = computed(() => visibleAiComments(aiRemaining.value, { filter: 
 const filtering = computed(() => filter.value !== 'all' || ignored.value.size > 0);
 const aiCountText = computed(() =>
   filtering.value ? `显示 ${aiVisible.value.length} / 共 ${aiRemaining.value.length} 条` : `${aiRemaining.value.length} 条`);
+/** AI 意见默认折叠（OPT-01）：摘要条已给出条数与严重度分布，人工评审建议紧随其后 */
+const aiExpanded = ref(false);
+const aiSummary = computed(() => aiSeveritySummary(aiRemaining.value));
+const aiSummaryText = computed(
+  () => `严重 ${aiSummary.value.error} · 警告 ${aiSummary.value.warn} · 建议 ${aiSummary.value.info}`,
+);
+
+function toggleAi(): void {
+  aiExpanded.value = !aiExpanded.value;
+}
 
 function setFilter(value: AiSeverityFilter): void {
   emit('ai-filter-change', value);
 }
 
 function ignore(c: ReviewComment): void {
+  // 关闭针对该条 AI 意见打开的编辑框，避免留下指向已忽略条目的草稿
+  if (adoptEditor.value?.id === c.id) adoptEditor.value = null;
+  if (replyEditor.value?.id === c.id) replyEditor.value = null;
   emit('ignore', c);
 }
 
 function adopted(c: ReviewComment): boolean {
   return isAiCommentAdopted(c, human.value, myId.value);
+}
+
+/** 采纳编辑框：同一时间只开一条；正文预填 `采纳自 AI（引擎）：原文`，可直接提交或补充/修改 */
+const adoptEditor = ref<{ id: number; body: string } | null>(null);
+const adopting = ref(false);
+/** 直接评论编辑框：同一时间只开一条；提交为普通人工评论（锚点与 AI 意见一致，整体意见则整体评论） */
+const replyEditor = ref<{ id: number; body: string } | null>(null);
+
+function openAdopt(c: ReviewComment): void {
+  if (adopted(c) || props.readonly) return;
+  replyEditor.value = null;
+  adoptEditor.value = { id: c.id, body: adoptedCommentBody(c.engine, c.body) };
+}
+
+function openReply(c: ReviewComment): void {
+  if (props.readonly) return;
+  adoptEditor.value = null;
+  replyEditor.value = { id: c.id, body: '' };
+}
+
+async function submitAdopt(c: ReviewComment): Promise<void> {
+  const editor = adoptEditor.value;
+  if (!editor || editor.id !== c.id || adopting.value) return;
+  const body = editor.body.trim();
+  if (!body || !props.adoptComment) return;
+  adopting.value = true;
+  try {
+    // 成功才收起编辑框；失败保留用户输入（详情页的 opError 展示服务端/网络原因）
+    if (await props.adoptComment(c, body)) adoptEditor.value = null;
+  } finally {
+    adopting.value = false;
+  }
+}
+
+function submitReply(c: ReviewComment): void {
+  const editor = replyEditor.value;
+  if (!editor || editor.id !== c.id) return;
+  const body = editor.body.trim();
+  if (!body) return;
+  emit('comment', { path: c.path ?? undefined, line: c.line ?? undefined, body });
+  replyEditor.value = null;
+}
+
+/** AI 意见锚点文案（评论编辑框提示用；与列表 meta 的锚点展示同口径） */
+function aiAnchorLabel(c: ReviewComment): string {
+  return c.path ? `${c.path}#L${c.line}` : '整体评论';
 }
 
 /** 编辑态：同一时间只编辑一条；保存只改正文（锚点是评论的位置身份，不随编辑变化） */
@@ -218,7 +318,10 @@ function localTime(iso: string): string {
 .comments { display: flex; flex-direction: column; gap: 12px; }
 .group { border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm); padding: 10px; }
 .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.sev-filter { width: 130px; margin-left: auto; }
+.ai-head-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.ai-summary { color: var(--kb-text-tertiary); font-size: 12px; }
+.ai-collapsed-hint { padding: 4px 0 2px; }
+.sev-filter { width: 130px; }
 .hint { color: var(--kb-text-tertiary); font-size: 12px; margin-bottom: 6px; }
 .form { border-top: 1px dashed var(--kb-border); padding: 6px 0 8px; }
 .form-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
@@ -230,6 +333,7 @@ function localTime(iso: string): string {
 .time { color: var(--kb-text-tertiary); }
 .body { margin: 4px 0 0; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 .ai-actions { margin-left: auto; display: flex; gap: 6px; }
+.ai-editor { border-top: 1px dashed var(--kb-border); margin-top: 6px; padding-top: 6px; }
 .edit-input { margin-top: 6px; }
 .edit-actions { display: flex; gap: 6px; margin-top: 6px; }
 /* 表单件定宽（原内联 width 定值迁移） */

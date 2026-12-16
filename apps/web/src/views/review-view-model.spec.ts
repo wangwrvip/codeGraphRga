@@ -3,8 +3,10 @@ import type { AiBatchSummary } from '@kb/shared';
 import type { CommitImpact, DiffFileDto, ReviewComment, ReviewFileDiffDto, ReviewFileItem } from '../api';
 import {
   adoptedCommentBody,
+  adoptedCommentPrefix,
   aiBatchNotice,
   aiCommentSeverity,
+  aiSeveritySummary,
   anchorKey,
   buildFileTree,
   buildReviewsQuery,
@@ -431,12 +433,14 @@ describe('AI 意见过滤 / 采纳 / 编辑权限（review-detail-ux）', () => 
   it('采纳正文带来源前缀；超长时截断到 4000 并保留省略号', () => {
     expect(adoptedCommentBody('llm-rag', '[warn] x')).toBe('采纳自 AI（llm-rag）：\n[warn] x');
     expect(adoptedCommentBody(null, 'x')).toBe('采纳自 AI（未知引擎）：\nx');
+    expect(adoptedCommentPrefix('llm-rag')).toBe('采纳自 AI（llm-rag）：');
+    expect(adoptedCommentPrefix(null)).toBe('采纳自 AI（未知引擎）：');
     const long = adoptedCommentBody('llm-rag', 'x'.repeat(4000));
     expect(long).toHaveLength(4000);
     expect(long.endsWith('…')).toBe(true);
   });
 
-  it('已采纳判定：同锚点 + 同正文 + 当前用户（AI 重跑换 id 后仍成立）', () => {
+  it('已采纳判定：同锚点 + 同正文前缀 + 当前用户（AI 重跑换 id 后仍成立）', () => {
     const a = ai({ id: 1, path: 'a.c', line: 3, body: '[warn] x' });
     const adopted = human({
       id: 2, authorId: 7, path: 'a.c', line: 3, body: adoptedCommentBody('llm-rag', '[warn] x'),
@@ -445,6 +449,36 @@ describe('AI 意见过滤 / 采纳 / 编辑权限（review-detail-ux）', () => 
     expect(isAiCommentAdopted(a, [adopted], 8)).toBe(false);
     expect(isAiCommentAdopted(a, [], 7)).toBe(false);
     expect(isAiCommentAdopted(a, [adopted], null)).toBe(false);
+  });
+
+  it('已采纳判定：补充/修改过正文（保留来源前缀）仍算已采纳；前缀不符或锚点不同不算', () => {
+    const a = ai({ id: 1, path: 'a.c', line: 3, engine: 'llm-rag', body: '[warn] x' });
+    const supplemented = human({
+      id: 2, authorId: 7, path: 'a.c', line: 3,
+      body: `${adoptedCommentBody('llm-rag', '[warn] x')}\n\n补充：这里还要看空指针`,
+    });
+    expect(isAiCommentAdopted(a, [supplemented], 7)).toBe(true);
+    // 不同引擎的前缀不算（避免另一引擎的采纳误判为本条）
+    const otherEngine = human({ id: 3, authorId: 7, path: 'a.c', line: 3, body: '采纳自 AI（claude-headless）：\nx' });
+    expect(isAiCommentAdopted(a, [otherEngine], 7)).toBe(false);
+    // 普通人工评论不算已采纳
+    expect(isAiCommentAdopted(a, [human({ id: 4, authorId: 7, path: 'a.c', line: 3, body: '我自己的意见' })], 7)).toBe(false);
+    // 同前缀但锚点不同不算
+    const otherAnchor = human({ id: 5, authorId: 7, path: 'b.c', line: 3, body: adoptedCommentBody('llm-rag', '[warn] x') });
+    expect(isAiCommentAdopted(a, [otherAnchor], 7)).toBe(false);
+  });
+
+  it('AI 意见严重度摘要：按条数统计 error/warn/info，非 AI 评论不计入', () => {
+    const list = [
+      ai({ id: 1, body: '[error] e' }),
+      ai({ id: 2, body: '[warn] w' }),
+      ai({ id: 3, body: '[warn] w2' }),
+      ai({ id: 4, body: '[info] i' }),
+      ai({ id: 5, body: '无前缀按 info 兜底' }),
+      human({ id: 6, body: '[error] 人工的 error 不计入' }),
+    ];
+    expect(aiSeveritySummary(list)).toEqual({ total: 5, error: 1, warn: 2, info: 2 });
+    expect(aiSeveritySummary([])).toEqual({ total: 0, error: 0, warn: 0, info: 0 });
   });
 
   it('编辑权限：仅作者本人，且评审未终态', () => {

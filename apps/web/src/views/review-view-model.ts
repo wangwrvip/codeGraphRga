@@ -133,18 +133,24 @@ export function visibleAiComments(
 /** 评论正文上限（与服务端 `MAX_BODY` 同口径；采纳时超长截断而不是提交必失败） */
 export const MAX_COMMENT_BODY = 4000;
 
+/** 「采纳」评论的来源前缀（引擎名缺失时用「未知引擎」，与显示口径一致） */
+export function adoptedCommentPrefix(engine: string | null): string {
+  const name = engine?.trim() || '未知引擎';
+  return `采纳自 AI（${name}）：`;
+}
+
 /** 「采纳」生成的人工评论正文：`采纳自 AI（引擎名）：` + 原文（超长时截断并保留省略号） */
 export function adoptedCommentBody(engine: string | null, body: string): string {
-  const name = engine?.trim() || '未知引擎';
-  const text = `采纳自 AI（${name}）：\n${body}`;
+  const text = `${adoptedCommentPrefix(engine)}\n${body}`;
   return text.length <= MAX_COMMENT_BODY ? text : `${text.slice(0, MAX_COMMENT_BODY - 1)}…`;
 }
 
 /**
- * 该 AI 意见是否已被当前用户采纳：同锚点 + 同正文（含来源前缀）。
+ * 该 AI 意见是否已被当前用户采纳：同锚点 + 当前用户写过以「采纳自 AI（引擎）：」开头的人工评论。
  *
- * 不落额外的「已采纳」表：AI 重跑会删除并重插评论（id 全变），按 id 记录必然失效；
- * 用「当前用户是否已写过同文的人工评论」判定，刷新后仍成立，也不会重复生成。
+ * 不落额外的「已采纳」表：AI 重跑会删除并重插评论（id 全变），按 id 记录必然失效。
+ * 按前缀而非完整正文判定（OPT-02）：采纳编辑框允许用户在预填正文上补充/修改自己的意见，
+ * 只要保留了来源前缀就仍算已采纳；刷新后仍成立，也不会因为编辑而让「采纳」按钮复活。
  */
 export function isAiCommentAdopted(
   ai: ReviewComment,
@@ -152,9 +158,31 @@ export function isAiCommentAdopted(
   myId: number | null,
 ): boolean {
   if (myId === null) return false;
-  const expected = adoptedCommentBody(ai.engine, ai.body);
+  const prefix = adoptedCommentPrefix(ai.engine);
   return human.some((c) =>
-    c.authorId === myId && c.path === ai.path && c.line === ai.line && c.body === expected);
+    c.authorId === myId && c.path === ai.path && c.line === ai.line && c.body.startsWith(prefix));
+}
+
+/** AI 意见严重度摘要（供折叠摘要条展示；忽略项由调用方传入前先排除） */
+export interface AiSeveritySummary {
+  total: number;
+  error: number;
+  warn: number;
+  info: number;
+}
+
+/**
+ * 统计一组评论里的 AI 意见条数与各等级数量（非 AI 评论不计入）。
+ * 等级解析复用 `aiCommentSeverity`（与过滤器同一来源，不另写正则）。
+ */
+export function aiSeveritySummary(comments: readonly ReviewComment[]): AiSeveritySummary {
+  const out: AiSeveritySummary = { total: 0, error: 0, warn: 0, info: 0 };
+  for (const c of comments) {
+    if (c.source !== 'ai') continue;
+    out.total += 1;
+    out[aiCommentSeverity(c)] += 1;
+  }
+  return out;
 }
 
 /**

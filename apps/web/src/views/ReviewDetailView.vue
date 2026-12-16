@@ -80,10 +80,10 @@
         </div>
         <ReviewCommentList :comments="comments" :files="detail.changedFiles" :ai-empty-text="aiEmptyText"
           :my-id="myId" :review-status="detail.review.status" :readonly="shareMode"
-          :ai-filter="aiFilter" :ignored-ids="aiIgnored"
+          :ai-filter="aiFilter" :ignored-ids="aiIgnored" :adopt-comment="adoptAi"
           @comment="submitAtTarget" @locate="locateComment"
           @ai-filter-change="onAiFilter" @ignore="ignoreAi"
-          @adopt="adoptAi" @update="updateComment" @remove="removeComment" />
+          @update="updateComment" @remove="removeComment" />
       </div>
 
       <!-- 表态放在页面最底部：看完代码并在下方写完评审建议之后，提交动作就在手边。
@@ -137,7 +137,7 @@ import ReviewFilesPanel from '../components/ReviewFilesPanel.vue';
 import { authState, ensureAuthState } from '../auth-state';
 import { reviewShareToken } from '../share-token';
 import {
-  adoptedCommentBody, aiBatchNotice, canVoteReview, impactSectionState, statusLabel, verdictProgress,
+  aiBatchNotice, canVoteReview, impactSectionState, statusLabel, verdictProgress,
   visibleAiComments, voteAvailability, type AiSeverityFilter,
 } from './review-view-model';
 
@@ -169,8 +169,6 @@ const loading = ref(true);
 const loadError = ref('');
 const opError = ref('');
 const myId = ref<number | null>(null);
-/** 采纳中的 AI 评论 id：双击不能生成两条重复的人工评论 */
-const adoptingIds = ref<Set<number>>(new Set());
 /** 评论定位目标：path + 新增侧行号 + nonce（重复点同一锚点也要重新定位） */
 const locateTarget = ref<{ path: string; line: number; nonce: number } | null>(null);
 let locateNonce = 0;
@@ -350,8 +348,8 @@ async function postComment(target: { path?: string; line?: number }, body: strin
   }
 }
 
-/** 手动写行级评论表单的提交（N-6）：表单自己带正文，直接落库 */
-async function submitAtTarget(target: { path: string; line: number; body: string }): Promise<void> {
+/** 手动写行级评论表单 / AI 意见「评论」按钮的提交：表单自己带正文，直接落库；整体评论无锚点 */
+async function submitAtTarget(target: { path?: string; line?: number; body: string }): Promise<void> {
   await postComment(target, target.body);
 }
 
@@ -364,23 +362,17 @@ async function submitLineComment(target: { path: string; line: number; body: str
 }
 
 /**
- * 采纳 AI 意见（D4）：写入一条属于当前用户的人工评论，正文带「采纳自 AI（引擎名）：」前缀。
- * 「已采纳」的判定由评论列表按「同锚点 + 同正文」完成，不新增服务端状态。
+ * 采纳 AI 意见（OPT-02）：评论组件先在编辑框里预填 `采纳自 AI（引擎）：原文`，用户可补充/修改后
+ * 提交；这里写入一条属于当前用户的人工评论并返回是否成功（评论组件据此决定是否收起编辑框）。
+ * 「已采纳」由评论组件按「同锚点 + 同前缀」判定，不新增服务端状态。
  */
-async function adoptAi(c: ReviewComment): Promise<void> {
-  if (adoptingIds.value.has(c.id)) return;   // 双击去重（评论列表刷新前按钮仍可点）
-  adoptingIds.value = new Set([...adoptingIds.value, c.id]);
-  try {
-    const ok = await postComment(
-      { path: c.path ?? undefined, line: c.line ?? undefined },
-      adoptedCommentBody(c.engine, c.body),
-    );
-    if (ok) ElMessage.success('已采纳');
-  } finally {
-    const next = new Set(adoptingIds.value);
-    next.delete(c.id);
-    adoptingIds.value = next;
-  }
+async function adoptAi(c: ReviewComment, body: string): Promise<boolean> {
+  const ok = await postComment(
+    { path: c.path ?? undefined, line: c.line ?? undefined },
+    body,
+  );
+  if (ok) ElMessage.success('已采纳');
+  return ok;
 }
 
 function onAiFilter(value: AiSeverityFilter): void {
