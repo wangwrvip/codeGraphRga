@@ -520,4 +520,14 @@ describe('TASK-050 确定性缺陷接线', () => {
   it('OPT-11：重跑失败回显服务端 message（项目未开启 AI 初审等 400），不再只给笼统文案', () => {
     expect(detailSrc).toMatch(/responseMessage\(e, '重新初审提交失败'\)/);
   });
+
+  it('OPT-09 回归：影响面请求在详情加载完成后发起，刷新时不会因 detail 为空误报失败', () => {
+    const onMountedBody = detailSrc.slice(detailSrc.indexOf('onMounted(async () => {'));
+    // onMounted 内先 await loadDetail，再在 Promise.all 里调用 loadImpact
+    expect(onMountedBody).toMatch(/await loadDetail\(\);[\s\S]{0,300}loadImpact\(\)/);
+    // loadImpact 对 detail 为空有防御，不再用非空断言直接解引用
+    const loadImpactBody = detailSrc.slice(detailSrc.indexOf('async function loadImpact'));
+    expect(loadImpactBody).not.toContain('detail.value!.review');
+    expect(loadImpactBody).toMatch(/if \(!d\) \{ impactLoading\.value = false; return; \}/);
+  });
 });

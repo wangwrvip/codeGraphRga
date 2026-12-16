@@ -259,8 +259,11 @@ const commitTime = computed(() =>
 
 onMounted(async () => {
   stripShareTokenQuery();
+  // 影响面接口要读 detail 里的 projectId/revision：必须先等详情完成再发起。
+  // 之前与 loadDetail 并行时，首次渲染/刷新时 detail 还是 null，loadImpact 会抛错并
+  // 误显示「影响面加载失败」；点重试时详情已回来，所以出现「重试能显示、刷新又失败」。
+  await loadDetail();
   await Promise.all([
-    loadDetail(),
     loadComments(),
     shareMode.value ? Promise.resolve() : loadImpact(),
     shareMode.value ? Promise.resolve() : loadMe(),
@@ -353,9 +356,13 @@ async function loadComments(): Promise<void> {
 /** 影响面接口恒 200：null 是后端合成的「尚未计算」（业务状态，不是错误）；网络/5xx 才进 impactError */
 async function loadImpact(): Promise<void> {
   impactError.value = '';
+  const d = detail.value;
+  // 防御：详情尚未加载成功时没有 projectId/revision，不发请求也不报「影响面加载失败」
+  // （页面此时被 loadError/loading 覆盖，重试入口也不会出现）。
+  if (!d) { impactLoading.value = false; return; }
   impactLoading.value = true;
   try {
-    impact.value = await fetchCommitImpact(detail.value!.review.projectId, detail.value!.review.revision);
+    impact.value = await fetchCommitImpact(d.review.projectId, d.review.revision);
   } catch {
     impact.value = null;
     impactError.value = '影响面加载失败';
