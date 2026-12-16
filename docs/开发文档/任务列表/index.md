@@ -69,6 +69,7 @@
 | TASK-047 | 构建并打包 Docker 镜像与部署包 | — | — | — | — | ops | 已完成 | full | — |
 | TASK-048 | 评审全链路检查与优化建议 | — | — | — | — | api/web/worker | 已完成 | tweak | [计划](plans/TASK-048.md) |
 | TASK-049 | 评审详情页 AI 意见折叠与采纳即评论（OPT-01/02） | — | — | — | — | web | 已完成 | tweak | [计划](plans/TASK-049.md) |
+| TASK-050 | 修复评审链路确定性缺陷（OPT-03/04/05/06/07/09/11） | — | — | — | — | api/web/worker | 已完成 | tweak | [计划](plans/TASK-050.md) |
 
 ### 按实施顺序
 
@@ -123,6 +124,7 @@
 | TASK-047 | 构建并打包 Docker 镜像与部署包 | 已完成 | — |
 | TASK-048 | 评审全链路检查与优化建议 | 已完成 | [计划](plans/TASK-048.md) |
 | TASK-049 | 评审详情页 AI 意见折叠与采纳即评论（OPT-01/02） | 已完成 | [计划](plans/TASK-049.md) |
+| TASK-050 | 修复评审链路确定性缺陷（OPT-03/04/05/06/07/09/11） | 已完成 | [计划](plans/TASK-050.md) |
 
 ### 按模块
 
@@ -175,9 +177,10 @@
 | worker/svn-client | TASK-014 | proposal: svn-weak-mtls-compat | 已完成 |
 | — | TASK-019 | claude-headless-container | 已完成 |
 | — | TASK-023 | hide-im-subscription-inputs | 已完成 |
-
 | api/web/worker | TASK-048 | 评审全链路检查与优化建议 | 已完成 |
 | web | TASK-049 | 评审详情页 AI 意见折叠与采纳即评论（OPT-01/02） | 已完成 |
+| api/web/worker | TASK-050 | 修复评审链路确定性缺陷（OPT-03/04/05/06/07/09/11） | 已完成 |
+
 ### 按阶段
 
 | 阶段 | 编号 | 标题 | 状态 |
@@ -231,3 +234,4 @@
 | 实施中 | TASK-047 | 构建并打包 Docker 镜像与部署包 | 已完成 |
 | 实施中 | TASK-048 | 评审全链路检查与优化建议 | 已完成 |
 | 实施中 | TASK-049 | 评审详情页 AI 意见折叠与采纳即评论（OPT-01/02） | 已完成 |
+| 实施中 | TASK-050 | 修复评审链路确定性缺陷（OPT-03/04/05/06/07/09/11） | 已完成 |

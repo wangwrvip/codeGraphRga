@@ -245,7 +245,7 @@ CSV 导入：UTF-8 严格优先 → GBK 回退；日期 YYYY-MM-DD / YYYY/M/D / 
 | | `subscriptions` | user×project×path_pattern（空＝订阅整个项目；glob 按项目相对路径，与评审路由共用匹配器） |
 | | `user_notify_prefs` | (user_id,kind) 唯一；用户在某渠道的投递地址 |
 | | `notifications` | 站内信——**永远写入的兜底落点**（无论渠道成败），通知中心页读它 |
-| 评审 | `reviews` | (project_id,revision) 唯一；status（pending→reviewing→approved/rejected）与 ai_state（pending/done/partial/unavailable）**相互独立**；ai_batch jsonb＝分批评审批次摘要、ai_error＝失败原因（页面不展示，排障查库） |
+| 评审 | `reviews` | (project_id,revision) 唯一；status（pending→reviewing→approved/rejected）与 ai_state（pending/done/partial/unavailable）**相互独立**；ai_batch jsonb＝分批评审批次摘要、ai_error＝失败原因（`unavailable`/`pending` 且有旧意见时详情页顶部提示条会展示，排障仍以库内为准） |
 | | `review_comments` | source ∈ human/ai；source='ai' 当且仅当 author_id 为 NULL；行级评论要求 path 与 line 同时非空 |
 | | `review_routes` | pattern（项目相对 glob）＋reviewer_ids＋priority；首个命中规则指派 |
 | | `review_files` | 评审×文件一行（(review_id,path) 唯一）；hunks jsonb、path 项目相对；is_truncated/skipped 标注截尾与超预算跳过 |
@@ -354,7 +354,7 @@ worker 服务的代码注释——同项目 svn 互抢带宽、codegraph 进程�
 | 2 | claude CLI 2.1.270 只向模型转发 structuredContent：`kb_svn_history diff` 的 diff 正文在 Claude Code 会话内不可见（HTTP 裸响应双形态齐全，服务端符合契约）；CLI 升级后应复测 | [`e2e-ai-qa-and-mcp.md`](./e2e-ai-qa-and-mcp.md) §七.2 |
 | 3 | 中文全文检索受 FTS5 tokenizer 限制：连续 CJK 视为单一 token，只能按标点切段**整段精确匹配**，无分词/子串/跨标点；符号检索与路径定位不受影响 | [`e2e-search-browse.md`](./e2e-search-browse.md) §4 |
 | 4 | `claude-headless` 引擎仅冒烟、不作验收依据；大提交上 `spawn E2BIG`（prompt 走 argv 的硬限制，实测 r4155 约 300k 字符触发） | [`ai-engine-setup.md`](./ai-engine-setup.md) §7.2 |
-| 5 | `GET /reviews/:id` 的 changedFiles 仍回仓库根锚定形态（仅展示用）；管理端订阅 pattern 与评审路由必须按项目相对路径书写 | CLAUDE.md 速览、`apps/api/src/reviews/review-comments.service.ts` |
+| 5 | `commits.changed_files` 库内原始形态仍是仓库根锚定；`GET /reviews/:id` 的 changedFiles 已归一为项目相对（TASK-050 / OPT-06），管理端订阅 pattern 与评审路由必须按项目相对路径书写 | CLAUDE.md 速览、`apps/api/src/reviews/review-comments.service.ts` |
 | 6 | 行级评论入口是「表单＋锚点按钮」而非「点击 diff 行」——DiffViewer 无行级 DOM 锚点，字面达成须另立任务改组件 | [设计 §11.3](../superpowers/specs/2026-09-18-svn-commit-notify-review-design.md) |
 | 7 | MCP 限流与 QA 并发护栏均为进程内状态：重启清零（单进程部署可接受）；QA 不依赖 nginx 限流区 | [设计 §5.6/§6.2](../superpowers/specs/2026-09-20-ai-qa-and-mcp-design.md) |
 | 8 | 密钥轮换不可逆：需先清除项目凭据再换钥；换钥工具属后续 change | [`deploy.md`](./deploy.md) |

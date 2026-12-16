@@ -221,9 +221,13 @@ describe('评审页 AI 引擎切换与重新初审', () => {
     expect(detailSrc).toMatch(/仅管理员可重新初审/);
   });
 
-  it('提交后有界轮询：5s 一次，ai_state 离开 pending 即收手，卸载时清定时器', () => {
-    expect(detailSrc).toMatch(/pollAi\(24\)/);
+  it('有界轮询：5s 一次（上限常量），ai_state 离开 pending 即收手，卸载时清定时器；OPT-04 首次 pending 也启动', () => {
+    expect(detailSrc).toMatch(/const AI_POLL_INTERVAL_MS = 5_000/);
+    expect(detailSrc).toMatch(/const AI_POLL_MAX_ATTEMPTS = 60/);
+    expect(detailSrc).toMatch(/pollAi\(AI_POLL_MAX_ATTEMPTS\)/);
     expect(detailSrc).toMatch(/aiState !== 'pending'/);
+    // OPT-04：首次加载完成后若仍 pending，也要启动同一轮询
+    expect(detailSrc).toMatch(/if \(detail\.value\?\.review\.aiState === 'pending'\) pollAi\(AI_POLL_MAX_ATTEMPTS\)/);
     // 卸载清定时器：AI 轮询与转派候选搜索的防抖定时器一起清（review-delegation 追加第二个）
     expect(detailSrc).toMatch(/onUnmounted\(\(\) => \{\s*clearTimeout\(aiPollTimer\);\s*if \(candidateTimer\) clearTimeout\(candidateTimer\);\s*\}\)/);
   });
@@ -479,5 +483,41 @@ describe('AI 意见折叠与采纳即评论（OPT-01/02）', () => {
     expect(listSrc).toMatch(/<span v-if="!readonly" class="ai-actions">/);
     expect(listSrc).toMatch(/v-if="!readonly && adoptEditor && adoptEditor\.id === c\.id"/);
     expect(listSrc).toMatch(/v-if="!readonly && replyEditor && replyEditor\.id === c\.id"/);
+  });
+});
+
+/**
+ * TASK-050 确定性缺陷（OPT-03/04/05/09/11）：表态后刷新评论、AI 状态提示不被旧意见掩盖、
+ * 加载失败不再静默吞成空态、重跑 AI 回显服务端原因。
+ */
+describe('TASK-050 确定性缺陷接线', () => {
+  const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
+
+  it('OPT-03：表态成功后同时刷新详情与评论列表（附带的整体评论立即可见）', () => {
+    expect(detailSrc).toMatch(/transitionReview\(reviewId, to, value\?\.trim\(\) \|\| undefined\);[\s\S]{0,200}Promise\.all\(\[loadDetail\(\), loadComments\(\)\]\)/);
+  });
+
+  it('OPT-05：已有 AI 意见且本轮 aiState 为 pending/unavailable/failed 时渲染状态提示条', () => {
+    expect(detailSrc).toMatch(/aiStatusNotice/);
+    expect(detailSrc).toMatch(/comments\.value\.some\(\(c\) => c\.source === 'ai'\)/);
+    expect(detailSrc).toMatch(/AI 初审不可用：/);
+    expect(detailSrc).toMatch(/AI 初审进行中/);
+    expect(detailSrc).toMatch(/v-if="aiStatusNotice"/);
+  });
+
+  it('OPT-09：评论/影响面/当前用户加载失败各自有错误态与重试，不再静默吞掉', () => {
+    expect(detailSrc).toMatch(/const commentsError = ref\(''\)/);
+    expect(detailSrc).toMatch(/const impactError = ref\(''\)/);
+    expect(detailSrc).toMatch(/const meError = ref\(''\)/);
+    expect(detailSrc).toMatch(/commentsError\.value = '评论加载失败'/);
+    expect(detailSrc).toMatch(/impactError\.value = '影响面加载失败'/);
+    expect(detailSrc).toMatch(/meError\.value = '当前用户信息加载失败，无法判断你的评审权限'/);
+    expect(detailSrc).toMatch(/v-if="commentsError"/);
+    expect(detailSrc).toMatch(/v-if="impactError"/);
+    expect(detailSrc).toMatch(/v-if="meError"/);
+  });
+
+  it('OPT-11：重跑失败回显服务端 message（项目未开启 AI 初审等 400），不再只给笼统文案', () => {
+    expect(detailSrc).toMatch(/responseMessage\(e, '重新初审提交失败'\)/);
   });
 });

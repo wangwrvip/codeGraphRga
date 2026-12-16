@@ -74,8 +74,16 @@ export class ReviewsService {
    * （`ai_batch`）同样清掉——重跑期间与重跑后提示条不会显示旧一轮的「分 N 批评审」数据。
    */
   async rerunAi(reviewId: number, engine: AiEngine): Promise<{ queued: true; jobId: string }> {
-    const rows = (await this.ds.query(`SELECT id FROM reviews WHERE id=$1`, [reviewId])) as Array<{ id: number }>;
+    // OPT-11：项目关闭 AI 初审时直接 400，不重置 ai_state、不投无意义的 AI 任务
+    // （否则 worker 立刻落 unavailable，用户只会看到一次莫名其妙的失败）。
+    const rows = (await this.ds.query(
+      `SELECT r.id, p.ai_review_enabled
+         FROM reviews r JOIN projects p ON p.id = r.project_id
+        WHERE r.id=$1`,
+      [reviewId],
+    )) as Array<{ id: number; ai_review_enabled: boolean }>;
     if (!rows[0]) throw new HttpException('评审不存在', HttpStatus.NOT_FOUND);
+    if (!rows[0].ai_review_enabled) throw new HttpException('项目未开启 AI 初审', HttpStatus.BAD_REQUEST);
     await this.ds.query(
       `UPDATE reviews SET ai_state='pending', ai_error=NULL, ai_batch=NULL, ai_engine=$2 WHERE id=$1`,
       [reviewId, engine],

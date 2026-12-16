@@ -41,6 +41,9 @@
 
     <el-alert v-if="loadError" type="error" :title="loadError" :closable="false" show-icon />
     <el-alert v-if="opError" type="error" :title="opError" :closable="false" show-icon class="op-error" />
+    <el-alert v-if="meError" type="warning" :title="meError" :closable="false" show-icon class="op-error">
+      <el-button size="small" @click="loadMe">重试</el-button>
+    </el-alert>
 
     <template v-if="detail">
       <!-- 变更文件 + 差异合并为一个面板（原始需求：文件可点击，点开后左右分栏显示新旧文件、带行号）。
@@ -55,10 +58,14 @@
           :focus="locateTarget" @located="onLocated" @locate-missed="onLocateMissed" />
       </div>
 
-      <!-- 影响面：**接口恒 200**（impact 为 null 即后端合成的「尚未计算」），是业务状态不是错误 -->
+      <!-- 影响面：**接口恒 200**（impact 为 null 即后端合成的「尚未计算」），是业务状态不是错误；
+           网络/5xx 失败另有 impactError 错误态（不再被误显示为「尚未计算」） -->
       <div class="kb-card gap">
         <div class="section-title">影响面</div>
-        <el-alert v-if="impactState === 'unavailable'" type="info" :closable="false" show-icon title="影响面尚未计算" />
+        <el-alert v-if="impactError" type="error" :closable="false" show-icon :title="impactError">
+          <el-button size="small" @click="loadImpact">重试</el-button>
+        </el-alert>
+        <el-alert v-else-if="impactState === 'unavailable'" type="info" :closable="false" show-icon title="影响面尚未计算" />
         <el-skeleton v-else-if="impactState === 'loading'" :rows="3" animated />
         <ImpactPanel v-else :impact="impact" :readonly="shareMode" />
       </div>
@@ -67,6 +74,9 @@
       <div class="kb-card gap">
         <div class="section-title">意见</div>
         <el-alert v-if="aiNotice" type="info" :closable="false" show-icon class="ai-batch-notice" :title="aiNotice" />
+        <!-- OPT-05：已有旧 AI 意见但本轮状态是 pending/unavailable 时，状态提示不被旧意见掩盖 -->
+        <el-alert v-if="aiStatusNotice" :type="aiStatusNotice.type" :closable="false" show-icon
+          class="ai-batch-notice" :title="aiStatusNotice.title" />
         <!-- AI 引擎切换（admin）：「llm-rag / Claude 哪个评得准」的对比入口。重跑会**替换所选
              引擎**的旧意见、保留另一引擎的意见，两份结论在下方各自带引擎标签并列展示。 -->
         <div v-if="isAdmin" class="ai-bar">
@@ -78,6 +88,10 @@
           <el-button size="small" type="primary" :loading="aiRerunning" @click="rerunAi">重新初审</el-button>
           <span v-if="detail.review.aiEngine" class="loc">上次引擎：{{ detail.review.aiEngine }}</span>
         </div>
+        <!-- OPT-09：评论加载失败不再静默显示成「还没有评审建议」 -->
+        <el-alert v-if="commentsError" type="error" :closable="false" show-icon class="ai-batch-notice" :title="commentsError">
+          <el-button size="small" @click="loadComments">重试</el-button>
+        </el-alert>
         <ReviewCommentList :comments="comments" :files="detail.changedFiles" :ai-empty-text="aiEmptyText"
           :my-id="myId" :review-status="detail.review.status" :readonly="shareMode"
           :ai-filter="aiFilter" :ignored-ids="aiIgnored" :adopt-comment="adoptAi"
@@ -168,6 +182,10 @@ const impactLoading = ref(true);
 const loading = ref(true);
 const loadError = ref('');
 const opError = ref('');
+/** OPT-09：三类独立加载失败各自留错误态，不再静默退化成空态/未计算/非评审人 */
+const commentsError = ref('');
+const impactError = ref('');
+const meError = ref('');
 const myId = ref<number | null>(null);
 /** 评论定位目标：path + 新增侧行号 + nonce（重复点同一锚点也要重新定位） */
 const locateTarget = ref<{ path: string; line: number; nonce: number } | null>(null);
@@ -211,6 +229,30 @@ const aiEmptyText = computed(() => {
 /** 分批评审提示条（ai_batch 非空才渲染；小提交与存量行不出现） */
 const aiNotice = computed(() => aiBatchNotice(detail.value?.review.aiBatch ?? null));
 
+/**
+ * OPT-05：已有 AI 意见但本轮状态是 pending/unavailable/failed 时的显式提示。
+ * 不改变「意见列表照常展示」的行为，只在列表上方提示这些意见可能来自更早一轮，
+ * 避免旧意见把 unavailable/pending 状态完全掩盖（之前不可用文案只在零意见时显示）。
+ */
+const aiStatusNotice = computed<{ type: 'info' | 'warning'; title: string } | null>(() => {
+  const r = detail.value?.review;
+  if (!r || !comments.value.some((c) => c.source === 'ai')) return null;
+  if (r.aiState === 'pending') {
+    return { type: 'info', title: 'AI 初审进行中，完成后自动刷新；下方可能为更早一轮的意见' };
+  }
+  if (r.aiState === 'unavailable') {
+    return { type: 'warning', title: `AI 初审不可用：${r.aiError ?? '原因未知'}（下方为更早一轮的意见）` };
+  }
+  if (r.aiState === 'failed') {
+    return { type: 'warning', title: `AI 初审失败：${r.aiError ?? '原因未知'}（下方为更早一轮的意见）` };
+  }
+  return null;
+});
+
+/** OPT-04：AI 初审轮询（首次加载 pending 与手动重跑共用）：5s 一次、最多 60 次（5 分钟） */
+const AI_POLL_INTERVAL_MS = 5_000;
+const AI_POLL_MAX_ATTEMPTS = 60;
+
 /** 提交时间按本地时区展示；没有提交信息时不渲染（详情区已有「暂无提交信息」空态） */
 const commitTime = computed(() =>
   detail.value?.commit ? new Date(detail.value.commit.date).toLocaleString() : '');
@@ -223,6 +265,8 @@ onMounted(async () => {
     shareMode.value ? Promise.resolve() : loadImpact(),
     shareMode.value ? Promise.resolve() : loadMe(),
   ]);
+  // OPT-04：首次打开时若 AI 初审还在排队/进行中，主动有界轮询，AI 完成后自动刷新
+  if (detail.value?.review.aiState === 'pending') pollAi(AI_POLL_MAX_ATTEMPTS);
 });
 
 /** 地址栏 token 读取后移除（守卫已存入 sessionStorage），减少复制/日志暴露；刷新仍可用 */
@@ -250,10 +294,10 @@ watch(() => detail.value?.review.aiEngine, (e) => {
 });
 
 /**
- * 重新初审：服务端重置 ai_state 后入队（202）。此后轮询刷新——claude CLI 一次跑几十秒，
- * 5s 一次、最多 24 次（2 分钟）；ai_state 离开 pending 即收手（判断是泛化的
- * !== 'pending'，done/partial/unavailable 等任何非 pending 值都停）。
- * 到点仍未出结果就停在「按钮可再点」状态，用户手动刷新也能看到（评论列表独立于轮询）。
+ * 重新初审：服务端重置 ai_state 后入队（202）。此后轮询刷新——claude CLI 一次可能跑几十秒到
+ * 两三分钟（含分批），统一用 `AI_POLL_INTERVAL_MS`/`AI_POLL_MAX_ATTEMPTS`（5s × 60 = 5 分钟）；
+ * ai_state 离开 pending 即收手（判断是泛化的 !== 'pending'，done/partial/unavailable 等任何非
+ * pending 值都停）。到点仍未出结果就停在「按钮可再点」状态，用户手动刷新也能看到。
  */
 async function rerunAi(): Promise<void> {
   opError.value = '';
@@ -261,12 +305,12 @@ async function rerunAi(): Promise<void> {
     await rerunAiReview(reviewId, aiEngine.value);
   } catch (e) {
     const status = (e as { response?: { status?: number } }).response?.status;
-    opError.value = status === 403 ? '仅管理员可重新初审' : '重新初审提交失败';
+    opError.value = status === 403 ? '仅管理员可重新初审' : responseMessage(e, '重新初审提交失败');
     return;
   }
   ElMessage.success(`已提交（${aiEngine.value}），初审进行中，稍候自动刷新`);
   aiRerunning.value = true;
-  pollAi(24);
+  pollAi(AI_POLL_MAX_ATTEMPTS);
 }
 
 function pollAi(attempts: number): void {
@@ -276,7 +320,7 @@ function pollAi(attempts: number): void {
     await Promise.all([loadDetail(), loadComments()]);
     if (detail.value?.review.aiState !== 'pending') { aiRerunning.value = false; return; }
     pollAi(attempts - 1);
-  }, 5_000);
+  }, AI_POLL_INTERVAL_MS);
 }
 
 async function loadDetail(): Promise<void> {
@@ -297,20 +341,24 @@ async function loadDetail(): Promise<void> {
 }
 
 async function loadComments(): Promise<void> {
+  commentsError.value = '';
   try {
     comments.value = await fetchReviewComments(reviewId);
   } catch {
-    comments.value = [];
+    // 保留已有列表（若之前成功加载过），同时明确报错，不伪装成「还没有评审建议」
+    commentsError.value = '评论加载失败';
   }
 }
 
-/** 影响面接口恒 200：null 是后端合成的「尚未计算」（业务状态，不是错误） */
+/** 影响面接口恒 200：null 是后端合成的「尚未计算」（业务状态，不是错误）；网络/5xx 才进 impactError */
 async function loadImpact(): Promise<void> {
+  impactError.value = '';
   impactLoading.value = true;
   try {
     impact.value = await fetchCommitImpact(detail.value!.review.projectId, detail.value!.review.revision);
   } catch {
     impact.value = null;
+    impactError.value = '影响面加载失败';
   } finally {
     impactLoading.value = false;
   }
@@ -318,11 +366,13 @@ async function loadImpact(): Promise<void> {
 
 /** 当前用户 id：`mine` 的服务端过滤与按钮显隐都要用它（角色已在 App.vue 侧缓存） */
 async function loadMe(): Promise<void> {
+  meError.value = '';
   try {
     await ensureAuthState();
     myId.value = (await api.get<{ id: number }>('/auth/me')).data.id ?? null;
   } catch {
     myId.value = null;
+    meError.value = '当前用户信息加载失败，无法判断你的评审权限';
   }
 }
 
@@ -458,7 +508,8 @@ async function doVote(to: 'approved' | 'rejected'): Promise<void> {
     });
     voting.value = true;
     await transitionReview(reviewId, to, value?.trim() || undefined);
-    await loadDetail();
+    // OPT-03：表态弹窗可附带整体评论（服务端同事务写入），必须连评论一起刷新，否则新评论不显示
+    await Promise.all([loadDetail(), loadComments()]);
   } catch (e) {
     if (e === 'cancel' || e === 'close') return;   // 用户取消确认框
     const msg = (e as { response?: { data?: { message?: string } } }).response?.data?.message;

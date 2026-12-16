@@ -227,6 +227,16 @@ describe('ClaudeHeadlessReviewer：stdout 解析', () => {
     expect(rec.calls).toHaveLength(1);
   });
 
+  it('行号越界 / path 不在本次 diff → line 置 null（与 llm-rag 共用锚点校验，OPT-07）', async () => {
+    const rec = new Recorder(envelope(JSON.stringify([
+      finding(999), // 不在 513..514 与 600 内
+      { ...finding(1), path: 'other.c' }, // path 不在 diff 内
+      finding(600), // 命中第二处变更行
+    ])));
+    const findings = await make({ run: rec.run }).review(input());
+    expect(findings.map((f) => f.line)).toEqual([null, null, 600]);
+  });
+
   it('复用 parseFindings 的 dropped 口径：severity 不在词表 → 两次都坏则抛错（不静默返回 []）', async () => {
     const rec = new Recorder(envelope(JSON.stringify([{ path: 'a.c', line: 1, severity: 'fatal', message: 'x' }])));
     const reviewer = make({ run: rec.run, timeoutMs: 1000 });

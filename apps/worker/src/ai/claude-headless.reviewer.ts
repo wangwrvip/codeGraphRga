@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AI_IMPACT_DEFAULT_BUDGET, type AIReviewer, type Finding, type ReviewInput } from '@kb/shared';
+import { AI_IMPACT_DEFAULT_BUDGET, logInfo, type AIReviewer, type Finding, type ReviewInput } from '@kb/shared';
+import { anchorFindings } from './anchor-findings';
 import { flattenDiff, formatImpact } from './budget';
 import { parseFindings } from './parse-findings';
 
@@ -112,7 +113,12 @@ export class ClaudeHeadlessReviewer implements AIReviewer {
           const raw = await this.invoke(['-p', prompt, '--output-format', 'json', '--mcp-config', configPath]);
           const { findings, emptyArrayAnswer } = parseFindings(extractResult(raw));
           if (findings.length === 0 && !emptyArrayAnswer) throw new Error('claude 输出里没有任何合法 Finding');
-          return findings;
+          // 与 llm-rag 同一道锚点校验（OPT-07）：越界/非变更文件的路径行号退化为整体意见
+          const { findings: anchored, dropped } = anchorFindings(input.diff, findings);
+          if (dropped > 0) {
+            logInfo('ai', `项目 ${input.projectId} claude-headless 解析：${findings.length} 条意见中 ${dropped} 条行号未命中变更区间，退化为整体意见`);
+          }
+          return anchored;
         } catch (e) {
           lastError = e;
         }

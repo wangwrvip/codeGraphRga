@@ -22,6 +22,9 @@ function makeDs(opts?: {
   noCommit?: boolean;
   /** 编辑/删除用例里的评论行（SELECT 前置校验用） */
   comment?: { id: number; review_id: number; author_id: number | null; source: 'human' | 'ai' } | null;
+  /** OPT-06：commits.changed_files 的原始值（默认 ['a.c']）与项目 svn_url */
+  changedFiles?: string[];
+  svnUrl?: string;
 }) {
   const reviewRow = {
     ...REVIEW_ROW,
@@ -37,10 +40,13 @@ function makeDs(opts?: {
   const exec = async (sql: string, params?: unknown[]): Promise<unknown> => {
     queries.push(sql);
     if (/FROM reviews WHERE id/.test(sql)) return [reviewRow];
+    if (/SELECT svn_url FROM projects WHERE id/.test(sql)) {
+      return [{ svn_url: opts?.svnUrl ?? 'file:///repo/trunk/project' }];
+    }
     if (/FROM commits WHERE project_id/.test(sql)) {
       if (opts?.noCommit) return [];
       return [{
-        changed_files: ['a.c'], impact: null,
+        changed_files: opts?.changedFiles ?? ['a.c'], impact: null,
         author: 'alice', commit_date: '2026-09-20T00:00:00Z', message: 'r30 修改',
       }];
     }
@@ -138,6 +144,14 @@ describe('detail() 提交信息（review-detail-ux）', () => {
     expect(view.commit).toBeNull();
     expect(view.changedFiles).toEqual([]);
     expect(view.impact).toBeNull();
+  });
+
+  it('OPT-06：changedFiles 按项目 svn_url 归一为项目相对路径（仓库根锚定 → 项目相对）', async () => {
+    const view = await makeSvc(makeDs({
+      changedFiles: ['/trunk/NVR_APP/branches/projectMixmultiple/libStore/x.c', 'a.c', '\\trunk\\NVR_APP\\branches\\projectMixmultiple\\web\\y.ts'],
+      svnUrl: 'ssh://svn.example.com/trunk/NVR_APP/branches/projectMixmultiple',
+    })).detail(5);
+    expect(view.changedFiles).toEqual(['libStore/x.c', 'a.c', 'web/y.ts']);
   });
 });
 

@@ -2,7 +2,6 @@ import {
   AI_IMPACT_DEFAULT_BUDGET,
   AI_OUTPUT_DEFAULT_BUDGET_TOKENS,
   AI_REQUEST_DEFAULT_TIMEOUT_MS,
-  changedRanges,
   logInfo,
   logWarn,
   type AIReviewer,
@@ -11,6 +10,7 @@ import {
   type ReviewInput,
 } from '@kb/shared';
 import { newSessionId, type LlmClient } from '@kb/llm-client';
+import { anchorFindings } from './anchor-findings';
 import { flattenDiff, formatImpact, pickContext } from './budget';
 import { parseFindings } from './parse-findings';
 
@@ -72,10 +72,9 @@ export class LlmRagReviewer implements AIReviewer {
         // **能通过解析的**坏输出（实测反例 `'[{"findings":[]}]'`：正则命中、解析层判 false，
         // 见 `parseFindings` 的 docstring，修复轮 I-2）。
         if (findings.length === 0 && !emptyArrayAnswer) throw new Error('LLM 未产出任何合法 Finding');
-        const anchored = this.anchor(input.diff, findings);
+        const { findings: anchored, dropped } = anchorFindings(input.diff, findings);
         // 行号没锚住的（模型给了「看起来像」的行号）：退化为整体意见。数量多意味着模型在
         // 对着旧版本行号猜，值得在日志里直接看见，而不是到评审页上逐条点开才发现全是无锚点意见
-        const dropped = findings.filter((f, i) => f.line !== null && anchored[i].line === null).length;
         if (dropped > 0) {
           logInfo('ai', `项目 ${input.projectId} llm-rag 解析：${findings.length} 条意见中 ${dropped} 条行号未命中变更区间，退化为整体意见`);
         }
@@ -157,29 +156,6 @@ export class LlmRagReviewer implements AIReviewer {
       return 2;
     };
     return [...snippets].sort((a, b) => rank(a) - rank(b));
-  }
-
-  /**
-   * 行号锚定校验：`line` 必须落在该文件 diff 的**变更行区间**内，否则置 `null`。
-   *
-   * 这是防幻觉的最后一道：模型经常给一个「看起来像」的行号（比如 change 之前的旧行号、
-   * 或同文件里相邻的函数），而评审页会把 `line` 直接当锚点渲染。宁可退化成整体性意见
-   * （`line=null`，仍显示在评审页上），也不能锚到错误的代码位置——那比没有锚点更有害。
-   *
-   * `path` 不在本次变更文件里时同样置 null（区间无从谈起）。
-   * 区间口径复用 `changedRanges`（跳过 `newLines===0` 的纯删除 hunk），与影响面计算同源。
-   */
-  private anchor(diff: ReviewInput['diff'], findings: Finding[]): Finding[] {
-    const ranges = new Map<string, Array<{ from: number; to: number }>>();
-    for (const f of diff) ranges.set(f.path, changedRanges(f));
-
-    return findings.map((f) => {
-      if (f.line === null) return f;
-      const rs = ranges.get(f.path);
-      if (rs === undefined) return { ...f, line: null };
-      const hit = rs.some((r) => f.line! >= r.from && f.line! <= r.to);
-      return hit ? f : { ...f, line: null };
-    });
   }
 }
 

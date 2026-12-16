@@ -140,14 +140,16 @@ function makeListDs(rows: Record<string, unknown>[] = [], total = 0) {
 const makeListService = (d: ReturnType<typeof makeListDs>) =>
   new ReviewsService(d.ds as never, vi.fn() as never, vi.fn() as never, {} as never);
 
-/** rerunAi() 同走**顶层 ds.query**（存在性检查 + 重置两连发，按 SQL 文本分流）；
+/** rerunAi() 同走**顶层 ds.query**（存在性/开关检查 + 重置两连发，按 SQL 文本分流）；
  *  aiQueue 是第 4 个构造注入，直接给可断言的 fake。 */
-function makeRerunDs() {
+function makeRerunDs(opts: { exists?: boolean; enabled?: boolean } = {}) {
   const calls: Array<{ sql: string; params: unknown[] }> = [];
+  const exists = opts.exists ?? true;
+  const enabled = opts.enabled ?? true;
   const ds = {
     query: vi.fn(async (sql: string, params: unknown[] = []) => {
       calls.push({ sql, params });
-      return sql.includes('SELECT id FROM reviews') ? [{ id: 11 }] : [];
+      return sql.includes('JOIN projects') ? (exists ? [{ id: 11, ai_review_enabled: enabled }] : []) : [];
     }),
   };
   const enqueueRerun = vi.fn(async () => 'job-ai-1');
@@ -166,6 +168,22 @@ describe('ReviewsService.rerunAi（重置口径）', () => {
     expect(reset!.params).toEqual([11, 'llm-rag']);
     expect(enqueueRerun).toHaveBeenCalledWith(11, 'llm-rag');
     expect(r).toEqual({ queued: true, jobId: 'job-ai-1' });
+  });
+
+  it('OPT-11：项目未开启 AI 初审 → 400「项目未开启 AI 初审」，不重置状态、不入队', async () => {
+    const { ds, calls, enqueueRerun } = makeRerunDs({ enabled: false });
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, { enqueueRerun } as never);
+    expect(await httpError(svc.rerunAi(11, 'llm-rag'))).toEqual({ status: 400, message: '项目未开启 AI 初审' });
+    expect(calls.some((c) => c.sql.includes('UPDATE reviews SET'))).toBe(false);
+    expect(enqueueRerun).not.toHaveBeenCalled();
+  });
+
+  it('评审不存在 → 404，不重置状态、不入队', async () => {
+    const { ds, calls, enqueueRerun } = makeRerunDs({ exists: false });
+    const svc = new ReviewsService(ds as never, vi.fn() as never, vi.fn() as never, { enqueueRerun } as never);
+    expect(await httpError(svc.rerunAi(11, 'llm-rag'))).toEqual({ status: 404, message: '评审不存在' });
+    expect(calls.some((c) => c.sql.includes('UPDATE reviews SET'))).toBe(false);
+    expect(enqueueRerun).not.toHaveBeenCalled();
   });
 });
 

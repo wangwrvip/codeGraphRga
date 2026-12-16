@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { ReviewCommentEntity } from '@kb/db';
-import { FINDING_SEVERITIES, type AiBatchSummary, type CommitImpact, type FindingSeverity } from '@kb/shared';
+import { FINDING_SEVERITIES, toProjectRelativePath, type AiBatchSummary, type CommitImpact, type FindingSeverity } from '@kb/shared';
 import { DATA_SOURCE } from '../bootstrap/data-source.provider';
 
 /**
@@ -49,9 +49,10 @@ export interface ReviewCommitView { author: string; date: string; message: strin
 /**
  * 评审详情（评审页首屏一次拿全，省掉前端三次往返）。
  *
- * `changedFiles` 取自 `commits.changed_files`，`impact` 取自 `commits.impact`——
- * **未计算时为 `null`**，与 `/impact` 接口合成的 `{level:'unavailable', reason:'尚未计算'}`
- * 是两种不同语义（这里要能区分「没算」与「算了但算不出来」），所以不在这里套那层合成。
+ * `changedFiles` 取自 `commits.changed_files` 并按项目 `svn_url` 归一为项目相对路径（OPT-06），
+ * `impact` 取自 `commits.impact`——**未计算时为 `null`**，与 `/impact` 接口合成的
+ * `{level:'unavailable', reason:'尚未计算'}` 是两种不同语义（这里要能区分「没算」与「算了但算不出来」），
+ * 所以不在这里套那层合成。
  */
 export interface ReviewDetailView {
   review: {
@@ -274,6 +275,13 @@ export class ReviewCommentsService {
       message: string;
     }>;
     const commit = rows[0] ?? null;
+    // OPT-06：commits.changed_files 是 svn log 的仓库根锚定路径，而评审页的 diff/评论/定位
+    // 都是项目相对坐标系；这里按项目 svn_url 归一，手工评论表单的文件下拉才与 diff 对得上。
+    const projectRows = (await this.ds.query(
+      `SELECT svn_url FROM projects WHERE id = $1`,
+      [review.project_id],
+    )) as Array<{ svn_url: string | null }>;
+    const svnUrl = projectRows[0]?.svn_url ?? '';
     // 逐人表态（多票共识）：按 created_at 升序（同刻按 id 稳定排序），整张表原样透出，聚合判定留给前端
     const verdictRows = (await this.ds.query(
       `SELECT v.user_id, v.verdict, v.created_at, u.username
@@ -303,7 +311,7 @@ export class ReviewCommentsService {
         aiError: (review.ai_error ?? null) as string | null,
         aiBatch: (review.ai_batch ?? null) as AiBatchSummary | null,
       },
-      changedFiles: (commit?.changed_files ?? []) as string[],
+      changedFiles: ((commit?.changed_files ?? []) as string[]).map((p) => toProjectRelativePath(svnUrl, p)),
       // 未计算即 null（**不**套 /impact 那层 unavailable 合成，见 ReviewDetailView 注释）
       impact: commit?.impact ?? null,
       commit: commit
