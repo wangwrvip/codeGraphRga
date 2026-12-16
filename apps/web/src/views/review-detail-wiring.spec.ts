@@ -394,9 +394,12 @@ describe('diff 行内评论接线', () => {
     expect(panelSrc).toMatch(/:comments="comments"/);
     expect(panelSrc).toMatch(/:update-comment="updateComment"/);
     expect(panelSrc).toMatch(/:remove-comment="removeComment"/);
+    expect(panelSrc).toMatch(/:adopt-comment="adoptComment"/);
+    expect(panelSrc).toMatch(/adoptComment\?:/);
+    expect(detailSrc).toMatch(/<ReviewFilesPanel[\s\S]{0,600}:adopt-comment="adoptAi"/);
   });
 
-  it('DiffViewer 按锚点渲染行内评论：AI 带来源标签，作者可编辑/删除，其他人可评论这一行', () => {
+  it('DiffViewer 按锚点渲染行内评论：AI 带来源标签且可采纳（与 AI 意见区同款合并编辑框）', () => {
     expect(diffSrc).toMatch(/commentsByAnchor\(/);
     expect(diffSrc).toMatch(/class="inline-comments"/);
     expect(diffSrc).toMatch(/AI 生成（/);
@@ -404,6 +407,15 @@ describe('diff 行内评论接线', () => {
     expect(diffSrc).toMatch(/canInlineEdit\(/);
     expect(diffSrc).toMatch(/saveInlineEdit\(/);
     expect(diffSrc).toMatch(/deleteInline\(/);
+    expect(diffSrc).toMatch(/c\.source === 'ai' && commentable/);
+    expect(diffSrc).toMatch(/@click="openAdopt\(c\)"/);
+    expect(diffSrc).toMatch(/adoptEditor = ref<\{ id: number; comment: string \} \| null>\(null\)/);
+    expect(diffSrc).toMatch(/isAiCommentAdopted\(c, props\.comments \?\? \[\], props\.myId \?\? null\)/);
+    expect(diffSrc).toMatch(/<pre class="inline-quote">\{\{ c\.body \}\}<\/pre>/);
+    expect(diffSrc).toMatch(/v-model="adoptEditor\.comment"/);
+    expect(diffSrc).toMatch(/adoptedCommentBody\(c\.engine, c\.body, ed\.comment\)/);
+    expect(diffSrc).toMatch(/await props\.adoptComment\(c, body\)/);
+    expect(diffSrc).toMatch(/adoptComment\?: \(c: ReviewComment, body: string\) => Promise<boolean>/);
   });
 
   it('AI 过滤/忽略状态从列表提升为 props + 事件（不再有组件内私有 ref）', () => {
@@ -462,9 +474,11 @@ describe('AI 意见折叠与采纳即评论（OPT-01/02）', () => {
     expect(listSrc.indexOf('<b>评审建议</b>')).toBeGreaterThan(listSrc.indexOf('<b>AI 意见</b>'));
   });
 
-  it('采纳改为打开预填编辑框：可补充/修改后提交，成功才收起', () => {
-    expect(listSrc).toMatch(/adoptEditor = ref<\{ id: number; body: string \} \| null>\(null\)/);
-    expect(listSrc).toMatch(/adoptedCommentBody\(c\.engine, c\.body\)/);
+  it('采纳改为打开内联编辑框：只读引用 AI 原文 + 可选采纳评论输入，成功才收起', () => {
+    expect(listSrc).toMatch(/adoptEditor = ref<\{ id: number; comment: string \} \| null>\(null\)/);
+    expect(listSrc).toMatch(/<pre class="ai-quote">\{\{ c\.body \}\}<\/pre>/);
+    expect(listSrc).toMatch(/v-model="adoptEditor\.comment"/);
+    expect(listSrc).toMatch(/adoptedCommentBody\(c\.engine, c\.body, editor\.comment\)/);
     expect(listSrc).toMatch(/确认采纳/);
     expect(listSrc).toMatch(/await props\.adoptComment\(c, body\)/);
     expect(detailSrc).toMatch(/:adopt-comment="adoptAi"/);
@@ -472,17 +486,16 @@ describe('AI 意见折叠与采纳即评论（OPT-01/02）', () => {
     expect(detailSrc).toMatch(/async function adoptAi\(c: ReviewComment, body: string\): Promise<boolean>/);
   });
 
-  it('每条 AI 意见有「评论」入口，提交为普通人工评论（锚点跟随 AI 意见，整体意见则整体评论）', () => {
-    expect(listSrc).toMatch(/@click="openReply\(c\)">评论/);
-    expect(listSrc).toMatch(/replyEditor = ref<\{ id: number; body: string \} \| null>\(null\)/);
-    expect(listSrc).toMatch(/emit\('comment', \{ path: c\.path \?\? undefined, line: c\.line \?\? undefined, body \}\)/);
+  it('采纳与评论已合并：不再渲染独立的「评论」按钮与回复编辑框', () => {
+    expect(listSrc).not.toMatch(/openReply/);
+    expect(listSrc).not.toMatch(/replyEditor/);
+    expect(listSrc).not.toMatch(/>评论</);
     expect(detailSrc).toMatch(/async function submitAtTarget\(target: \{ path\?: string; line\?: number; body: string \}\)/);
   });
 
-  it('分享只读模式隐藏采纳/评论/忽略及两个编辑框（写入口不出现）', () => {
+  it('分享只读模式隐藏采纳/忽略及采纳编辑框（写入口不出现）', () => {
     expect(listSrc).toMatch(/<span v-if="!readonly" class="ai-actions">/);
     expect(listSrc).toMatch(/v-if="!readonly && adoptEditor && adoptEditor\.id === c\.id"/);
-    expect(listSrc).toMatch(/v-if="!readonly && replyEditor && replyEditor\.id === c\.id"/);
   });
 });
 

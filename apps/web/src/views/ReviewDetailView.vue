@@ -54,7 +54,7 @@
         <ReviewFilesPanel :review-id="reviewId" :commentable="!shareMode" :readonly="shareMode"
           :submit-comment="submitLineComment"
           :comments="inlineComments" :my-id="myId" :review-status="detail.review.status"
-          :update-comment="updateInlineComment" :remove-comment="removeComment"
+          :update-comment="updateInlineComment" :remove-comment="removeComment" :adopt-comment="adoptAi"
           :focus="locateTarget" @located="onLocated" @locate-missed="onLocateMissed" />
       </div>
 
@@ -419,8 +419,9 @@ async function submitLineComment(target: { path: string; line: number; body: str
 }
 
 /**
- * 采纳 AI 意见（OPT-02）：评论组件先在编辑框里预填 `采纳自 AI（引擎）：原文`，用户可补充/修改后
- * 提交；这里写入一条属于当前用户的人工评论并返回是否成功（评论组件据此决定是否收起编辑框）。
+ * 采纳 AI 意见（OPT-02）：评论组件在编辑框里只读引用 AI 原文，并收集可选的采纳评论，
+ * 组合成「采纳自 AI（引擎）：原文 + 采纳评论」的正文后交这里提交；写入一条属于当前用户的
+ * 人工评论并返回是否成功（评论组件据此决定是否收起编辑框）。
  * 「已采纳」由评论组件按「同锚点 + 同前缀」判定，不新增服务端状态。
  */
 async function adoptAi(c: ReviewComment, body: string): Promise<boolean> {

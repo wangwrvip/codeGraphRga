@@ -40,6 +40,11 @@
                       </el-tag>
                       <b v-else>{{ c.authorName || '未知用户' }}</b>
                       <span class="inline-time">{{ localTime(c.createdAt) }}</span>
+                      <!-- 行内 AI 意见与 AI 意见区一致：可采纳（合并编辑框：只读引用原文 + 采纳评论） -->
+                      <el-button v-if="c.source === 'ai' && commentable" size="small"
+                        :disabled="adopted(c)" @click="openAdopt(c)">
+                        {{ adopted(c) ? '已采纳' : '采纳' }}
+                      </el-button>
                       <template v-if="canInlineEdit(c)">
                         <el-button link size="small" @click="startInlineEdit(c)">编辑</el-button>
                         <el-button link size="small" type="danger" :disabled="inlineSaving" @click="deleteInline(c)">删除</el-button>
@@ -54,6 +59,18 @@
                       </div>
                     </template>
                     <pre v-else class="inline-body">{{ c.body }}</pre>
+                    <!-- 行内采纳编辑框（与 AI 意见区同款）：AI 原文只读引用，下方输入可选采纳评论 -->
+                    <div v-if="commentable && adoptEditor && adoptEditor.id === c.id" class="inline-adopt">
+                      <div class="inline-adopt-hint">AI 原文（引用内容，不可修改）：</div>
+                      <pre class="inline-quote">{{ c.body }}</pre>
+                      <el-input v-model="adoptEditor.comment" type="textarea" :rows="2" maxlength="4000"
+                        class="inline-edit-input" placeholder="输入采纳评论内容（可选）…" />
+                      <div class="inline-edit-actions">
+                        <el-button size="small" type="primary" :loading="adopting" :disabled="adopting"
+                          @click="submitAdopt(c)">确认采纳</el-button>
+                        <el-button size="small" :disabled="adopting" @click="adoptEditor = null">取消</el-button>
+                      </div>
+                    </div>
                   </div>
                   <div v-if="commentable" class="inline-reply">
                     <el-button link size="small" type="primary" @click="openEditor(f.path, row.lnAdd)">评论这一行</el-button>
@@ -88,7 +105,7 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import type { DiffFileDto, ReviewComment } from '../api';
 import { TRUNCATE, contentRowCount, isTruncated, visibleRows } from '../utils/diff-rows';
-import { anchorKey, canEditComment, commentsByAnchor } from '../views/review-view-model';
+import { anchorKey, adoptedCommentBody, canEditComment, commentsByAnchor, isAiCommentAdopted } from '../views/review-view-model';
 
 const props = defineProps<{
   files: DiffFileDto[];
@@ -106,6 +123,8 @@ const props = defineProps<{
   /** 行内编辑 / 删除回调；返回是否成功 */
   updateComment?: (id: number, body: string) => Promise<boolean>;
   removeComment?: (c: ReviewComment) => Promise<boolean>;
+  /** 采纳行内 AI 意见的回调（与 AI 意见区共用 adoptAi）；返回是否提交成功 */
+  adoptComment?: (c: ReviewComment, body: string) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{ locateMissed: [string] }>();
@@ -125,11 +144,41 @@ const inlineEditingId = ref<number | null>(null);
 const inlineEditingBody = ref('');
 const inlineSaving = ref(false);
 
+/** 行内采纳编辑态：同一时间只开一条；与行内新增评论编辑器互斥 */
+const adoptEditor = ref<{ id: number; comment: string } | null>(null);
+const adopting = ref(false);
+
+/** 行内 AI 意见是否已被当前用户采纳（同锚点 + 来源前缀；评论全集由 comments prop 提供） */
+function adopted(c: ReviewComment): boolean {
+  return isAiCommentAdopted(c, props.comments ?? [], props.myId ?? null);
+}
+
+function openAdopt(c: ReviewComment): void {
+  if (!props.commentable || adopted(c)) return;
+  editor.value = null;
+  inlineEditingId.value = null;
+  adoptEditor.value = { id: c.id, comment: '' };
+}
+
+async function submitAdopt(c: ReviewComment): Promise<void> {
+  const ed = adoptEditor.value;
+  if (!ed || ed.id !== c.id || adopting.value) return;
+  const body = adoptedCommentBody(c.engine, c.body, ed.comment);
+  if (!body || !props.adoptComment) return;
+  adopting.value = true;
+  try {
+    if (await props.adoptComment(c, body)) adoptEditor.value = null;
+  } finally {
+    adopting.value = false;
+  }
+}
+
 function openEditor(path: string, line: number | undefined): void {
   // commentable=false（历史 diff / 邮件分享只读页）时连编辑器都不该打开：
   // 「＋」本来就不渲染，但行内评论展开区的「评论这一行」必须同样被挡住。
   if (!props.commentable || line === undefined) return;
   inlineEditingId.value = null;
+  adoptEditor.value = null;
   editor.value = { path, line, body: '', submitting: false, error: '' };
 }
 
@@ -192,6 +241,7 @@ function canInlineEdit(c: ReviewComment): boolean {
 
 function startInlineEdit(c: ReviewComment): void {
   editor.value = null;                 // 与「新增评论」编辑器互斥
+  adoptEditor.value = null;            // 与行内采纳编辑器互斥
   inlineEditingId.value = c.id;
   inlineEditingBody.value = c.body;
 }
@@ -228,6 +278,9 @@ watch(() => props.comments, (list) => {
   if (inlineEditingId.value !== null && !(list ?? []).some((c) => c.id === inlineEditingId.value)) {
     inlineEditingId.value = null;
   }
+  if (adoptEditor.value && !(list ?? []).some((c) => c.id === adoptEditor.value!.id)) {
+    adoptEditor.value = null;
+  }
 });
 
 // 默认仅展开第一个文件，其余折叠（大 diff 分文件折叠，design doc 第 7 节）
@@ -236,6 +289,7 @@ watch(() => props.files, (fs) => {
   expandedAll.value = new Set();
   editor.value = null;
   inlineEditingId.value = null;
+  adoptEditor.value = null;
   expandedAnchors.value = new Set();   // 换文件后回到默认折叠
   // 面板内滚动（本组件限高 80vh）：换文件后沿用上一个文件的滚动偏移会让人以为内容错了位，
   // 回到顶才是「新的一份内容从第一行开始」的直觉
@@ -333,6 +387,22 @@ onUnmounted(() => { if (flashTimer) clearTimeout(flashTimer); });
 .inline-edit-input { margin-top: 6px; }
 .inline-edit-actions { display: flex; gap: 6px; margin-top: 6px; }
 .inline-reply { border-top: 1px dashed var(--kb-border); padding-top: 4px; }
+.inline-adopt { border-top: 1px dashed var(--kb-border); margin-top: 6px; padding-top: 6px; }
+.inline-adopt-hint { color: var(--kb-text-tertiary); font-size: 12px; margin-bottom: 6px; }
+/* 行内采纳引用的 AI 原文：只读内容框，与下方可输入的采纳评论明显区分 */
+.inline-quote {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--kb-border);
+  border-radius: var(--kb-radius-sm);
+  background: var(--el-fill-color-light);
+  font-family: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow: auto;
+}
 /* 定位命中行的短暂高亮（2s 后由脚本移除） */
 .row.locate-flash { outline: 2px solid var(--kb-primary); outline-offset: -2px; background: var(--kb-primary-light-9); }
 </style>

@@ -430,14 +430,21 @@ describe('AI 意见过滤 / 采纳 / 编辑权限（review-detail-ux）', () => 
     expect(visibleAiComments(list, { filter: 'all', ignored: new Set([1]) })).toEqual([]);
   });
 
-  it('采纳正文带来源前缀；超长时截断到 4000 并保留省略号', () => {
+  it('采纳正文带来源前缀；带采纳评论时追加在原文后；超长时截断到 4000 并保留省略号', () => {
     expect(adoptedCommentBody('llm-rag', '[warn] x')).toBe('采纳自 AI（llm-rag）：\n[warn] x');
     expect(adoptedCommentBody(null, 'x')).toBe('采纳自 AI（未知引擎）：\nx');
     expect(adoptedCommentPrefix('llm-rag')).toBe('采纳自 AI（llm-rag）：');
     expect(adoptedCommentPrefix(null)).toBe('采纳自 AI（未知引擎）：');
+    expect(adoptedCommentBody('llm-rag', '[warn] x', '  请修复空指针问题  '))
+      .toBe('采纳自 AI（llm-rag）：\n[warn] x\n\n请修复空指针问题');
     const long = adoptedCommentBody('llm-rag', 'x'.repeat(4000));
     expect(long).toHaveLength(4000);
     expect(long.endsWith('…')).toBe(true);
+    // 带评论且原文过长：优先保留评论，只裁剪原文
+    const longWithNote = adoptedCommentBody('llm-rag', 'x'.repeat(4000), '请修复');
+    expect(longWithNote).toHaveLength(4000);
+    expect(longWithNote.endsWith('\n\n请修复')).toBe(true);
+    expect(longWithNote).toContain('…\n\n请修复');
   });
 
   it('已采纳判定：同锚点 + 同正文前缀 + 当前用户（AI 重跑换 id 后仍成立）', () => {

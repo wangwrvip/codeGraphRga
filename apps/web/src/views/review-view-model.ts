@@ -139,9 +139,27 @@ export function adoptedCommentPrefix(engine: string | null): string {
   return `采纳自 AI（${name}）：`;
 }
 
-/** 「采纳」生成的人工评论正文：`采纳自 AI（引擎名）：` + 原文（超长时截断并保留省略号） */
-export function adoptedCommentBody(engine: string | null, body: string): string {
-  const text = `${adoptedCommentPrefix(engine)}\n${body}`;
+/**
+ * 「采纳」生成的人工评论正文：`采纳自 AI（引擎名）：` + AI 原文（超长时截断并保留省略号）。
+ * 传入 `comment` 时在引用原文后空一行追加采纳评论（评论为空则只保留引用原文）。
+ *
+ * 截断策略：带评论时优先保住用户评论，只裁剪 AI 原文（保留省略号）；只有连评论本身都超过
+ * 4000 上限时才整体截断。这样 AI 原文很长时用户写的采纳评论不会被挤掉。
+ */
+export function adoptedCommentBody(engine: string | null, body: string, comment = ''): string {
+  const head = `${adoptedCommentPrefix(engine)}\n`;
+  const note = comment.trim();
+  if (!note) {
+    const text = `${head}${body}`;
+    return text.length <= MAX_COMMENT_BODY ? text : `${text.slice(0, MAX_COMMENT_BODY - 1)}…`;
+  }
+  const tail = `\n\n${note}`;
+  const quoteBudget = MAX_COMMENT_BODY - head.length - tail.length;
+  if (quoteBudget > 0) {
+    const quote = body.length <= quoteBudget ? body : `${body.slice(0, Math.max(0, quoteBudget - 1))}…`;
+    return `${head}${quote}${tail}`;
+  }
+  const text = `${head}${body}${tail}`;
   return text.length <= MAX_COMMENT_BODY ? text : `${text.slice(0, MAX_COMMENT_BODY - 1)}…`;
 }
 

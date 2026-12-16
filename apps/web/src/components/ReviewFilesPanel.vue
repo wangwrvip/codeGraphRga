@@ -63,7 +63,7 @@
               title="该文件差异超过单文件上限，尾部未存储；+N/-N 计数为全量" class="truncated-alert" />
             <DiffViewer :files="[file]" :commentable="commentable" :submit-comment="submitComment"
               :comments="comments" :my-id="myId" :review-status="reviewStatus"
-              :update-comment="updateComment" :remove-comment="removeComment"
+              :update-comment="updateComment" :remove-comment="removeComment" :adopt-comment="adoptComment"
               :focus="focus" @locate-missed="emit('locateMissed', $event)" />
           </template>
         </div>
@@ -103,6 +103,8 @@ const props = defineProps<{
   /** 行内编辑 / 删除回调；返回是否成功（失败时行内编辑框保留内容） */
   updateComment?: (id: number, body: string) => Promise<boolean>;
   removeComment?: (c: ReviewComment) => Promise<boolean>;
+  /** 采纳行内 AI 意见的回调（由详情页提供，与 AI 意见区共用 adoptAi） */
+  adoptComment?: (c: ReviewComment, body: string) => Promise<boolean>;
   /** 分享只读模式（review-share-token）：隐藏「↗ 浏览源码」等站内跳转；行内评论由 commentable 另行关闭 */
   readonly?: boolean;
 }>();

@@ -41,30 +41,20 @@
                 <el-button size="small" :disabled="adopted(c)" @click="openAdopt(c)">
                   {{ adopted(c) ? '已采纳' : '采纳' }}
                 </el-button>
-                <el-button size="small" @click="openReply(c)">评论</el-button>
                 <el-button size="small" @click="ignore(c)">忽略</el-button>
               </span>
             </div>
             <pre class="body">{{ c.body }}</pre>
-            <!-- OPT-02：采纳不是一次性写入，先打开预填编辑框，允许补充/修改自己的意见后提交 -->
+            <!-- 采纳与评论合并为一个入口：AI 原文框起只读引用，下方输入采纳评论内容 -->
             <div v-if="!readonly && adoptEditor && adoptEditor.id === c.id" class="ai-editor">
-              <div class="hint">已预填采纳内容，可补充或修改你的意见后提交（提交后写入一条人工评审建议）。</div>
-              <el-input v-model="adoptEditor.body" type="textarea" :rows="4" maxlength="4000" class="edit-input" />
+              <div class="hint">AI 原文（引用内容，不可修改）：</div>
+              <pre class="ai-quote">{{ c.body }}</pre>
+              <el-input v-model="adoptEditor.comment" type="textarea" :rows="3" maxlength="4000"
+                class="edit-input" placeholder="输入采纳评论内容（可选）…" />
               <div class="edit-actions">
                 <el-button size="small" type="primary" :loading="adopting"
-                  :disabled="!adoptEditor.body.trim() || adopting" @click="submitAdopt(c)">确认采纳</el-button>
+                  :disabled="adopting" @click="submitAdopt(c)">确认采纳</el-button>
                 <el-button size="small" :disabled="adopting" @click="adoptEditor = null">取消</el-button>
-              </div>
-            </div>
-            <!-- OPT-02：不采纳也可以直接对这条 AI 意见发表人工评论（锚点与 AI 意见一致） -->
-            <div v-if="!readonly && replyEditor && replyEditor.id === c.id" class="ai-editor">
-              <div class="hint">针对这条 AI 意见写一条人工评论（{{ aiAnchorLabel(c) }}）</div>
-              <el-input v-model="replyEditor.body" type="textarea" :rows="2" maxlength="4000" class="edit-input"
-                placeholder="写下你的看法…" />
-              <div class="edit-actions">
-                <el-button size="small" type="primary" :disabled="!replyEditor.body.trim()"
-                  @click="submitReply(c)">提交评论</el-button>
-                <el-button size="small" @click="replyEditor = null">取消</el-button>
               </div>
             </div>
           </div>
@@ -152,15 +142,14 @@ const props = defineProps<{
   /** 分享只读模式（review-share-token）：隐藏采纳/评论/忽略、编辑/删除与手动写评论表单 */
   readonly?: boolean;
   /**
-   * 采纳 AI 意见的提交回调（OPT-02）：入参是编辑框里用户确认后的完整正文
-   * （默认预填 `采纳自 AI（引擎）：原文`，可补充/修改），返回是否提交成功。
-   * 由详情页提供——评论组件不直接调 API，保持与其它写操作同一出口。
+   * 采纳 AI 意见的提交回调（OPT-02）：入参是组件按「来源前缀 + 只读引用的 AI 原文 + 采纳评论」
+   * 组合好的完整正文，返回是否提交成功。由详情页提供——评论组件不直接调 API，保持与其它写操作同一出口。
    */
   adoptComment?: (c: ReviewComment, body: string) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
-  /** 人工评论（手动表单 / 针对 AI 意见的评论）；整体评论时 path/line 省略 */
+  /** 人工评论（手动表单 / diff 行内编辑）；整体评论时 path/line 省略 */
   comment: [{ path?: string; line?: number; body: string }];
   locate: [{ path: string; line: number }];
   update: [{ id: number; body: string }];
@@ -205,7 +194,6 @@ function setFilter(value: AiSeverityFilter): void {
 function ignore(c: ReviewComment): void {
   // 关闭针对该条 AI 意见打开的编辑框，避免留下指向已忽略条目的草稿
   if (adoptEditor.value?.id === c.id) adoptEditor.value = null;
-  if (replyEditor.value?.id === c.id) replyEditor.value = null;
   emit('ignore', c);
 }
 
@@ -213,28 +201,22 @@ function adopted(c: ReviewComment): boolean {
   return isAiCommentAdopted(c, human.value, myId.value);
 }
 
-/** 采纳编辑框：同一时间只开一条；正文预填 `采纳自 AI（引擎）：原文`，可直接提交或补充/修改 */
-const adoptEditor = ref<{ id: number; body: string } | null>(null);
+/**
+ * 采纳编辑框（合并原「采纳」「评论」两个入口）：同一时间只开一条；上方只读引用 AI 原文，
+ * 下方 `comment` 为可选的采纳评论输入，提交时由 `adoptedCommentBody` 拼接成最终人工评论正文。
+ */
+const adoptEditor = ref<{ id: number; comment: string } | null>(null);
 const adopting = ref(false);
-/** 直接评论编辑框：同一时间只开一条；提交为普通人工评论（锚点与 AI 意见一致，整体意见则整体评论） */
-const replyEditor = ref<{ id: number; body: string } | null>(null);
 
 function openAdopt(c: ReviewComment): void {
   if (adopted(c) || props.readonly) return;
-  replyEditor.value = null;
-  adoptEditor.value = { id: c.id, body: adoptedCommentBody(c.engine, c.body) };
-}
-
-function openReply(c: ReviewComment): void {
-  if (props.readonly) return;
-  adoptEditor.value = null;
-  replyEditor.value = { id: c.id, body: '' };
+  adoptEditor.value = { id: c.id, comment: '' };
 }
 
 async function submitAdopt(c: ReviewComment): Promise<void> {
   const editor = adoptEditor.value;
   if (!editor || editor.id !== c.id || adopting.value) return;
-  const body = editor.body.trim();
+  const body = adoptedCommentBody(c.engine, c.body, editor.comment);
   if (!body || !props.adoptComment) return;
   adopting.value = true;
   try {
@@ -243,20 +225,6 @@ async function submitAdopt(c: ReviewComment): Promise<void> {
   } finally {
     adopting.value = false;
   }
-}
-
-function submitReply(c: ReviewComment): void {
-  const editor = replyEditor.value;
-  if (!editor || editor.id !== c.id) return;
-  const body = editor.body.trim();
-  if (!body) return;
-  emit('comment', { path: c.path ?? undefined, line: c.line ?? undefined, body });
-  replyEditor.value = null;
-}
-
-/** AI 意见锚点文案（评论编辑框提示用；与列表 meta 的锚点展示同口径） */
-function aiAnchorLabel(c: ReviewComment): string {
-  return c.path ? `${c.path}#L${c.line}` : '整体评论';
 }
 
 /** 编辑态：同一时间只编辑一条；保存只改正文（锚点是评论的位置身份，不随编辑变化） */
@@ -334,6 +302,20 @@ function localTime(iso: string): string {
 .body { margin: 4px 0 0; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 .ai-actions { margin-left: auto; display: flex; gap: 6px; }
 .ai-editor { border-top: 1px dashed var(--kb-border); margin-top: 6px; padding-top: 6px; }
+/* 采纳编辑框内的 AI 原文引用：只读内容框，与下方可输入的采纳评论明显区分 */
+.ai-quote {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--kb-border);
+  border-radius: var(--kb-radius-sm);
+  background: var(--el-fill-color-light);
+  font-family: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow: auto;
+}
 .edit-input { margin-top: 6px; }
 .edit-actions { display: flex; gap: 6px; margin-top: 6px; }
 /* 表单件定宽（原内联 width 定值迁移） */

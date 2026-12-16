@@ -21,8 +21,6 @@
 | 编号 | 标题 | 需求 | 设计 | 用例 | 审核 | 模块 | 状态 | 档位 | 文档 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-001 | setup-product-kb-import-fgv100 | — | — | — | — | worker/db | 已完成 | full | [详情](tasks/TASK-001.setup-product-kb-import-fgv100任务.md) |
-| TASK-002 | web-code-search-browse | — | — | — | — | web | 已完成 | full | [详情](tasks/TASK-002.web-code-search-browse任务.md) |
-| TASK-003 | web-kb-platform-foundation | — | — | — | — | web | 已完成 | full | [详情](tasks/TASK-003.web-kb-platform-foundation任务.md) |
 | TASK-004 | svn-commit-notify-review | — | — | — | — | api/web/worker | 已完成 | full | [详情](tasks/TASK-004.svn-commit-notify-review任务.md) |
 | TASK-005 | ai-qa-and-mcp | — | — | — | — | worker/api | 已完成 | full | [详情](tasks/TASK-005.ai-qa-and-mcp任务.md) |
 | TASK-006 | admin-user-management | — | — | — | — | api/web | 已完成 | full | [详情](tasks/TASK-006.admin-user-management任务.md) |
@@ -70,14 +68,14 @@
 | TASK-048 | 评审全链路检查与优化建议 | — | — | — | — | api/web/worker | 已完成 | tweak | [计划](plans/TASK-048.md) |
 | TASK-049 | 评审详情页 AI 意见折叠与采纳即评论（OPT-01/02） | — | — | — | — | web | 已完成 | tweak | [计划](plans/TASK-049.md) |
 | TASK-050 | 修复评审链路确定性缺陷（OPT-03/04/05/06/07/09/11） | — | — | — | — | api/web/worker | 已完成 | tweak | [计划](plans/TASK-050.md) |
+| TASK-051 | AI 评审「采纳」与「评论」合并为单一采纳编辑框 | — | — | — | — | web | 已完成 | tweak | [计划](plans/TASK-051.md) |
+| TASK-052 | 变更文件 diff 行内 AI 意见补齐「采纳」入口 | — | — | — | — | web | 已完成 | tweak | [计划](plans/TASK-052.md) |
 
 ### 按实施顺序
 
 | 编号 | 标题 | 状态 | 文档 |
 | --- | --- | --- | --- |
 | TASK-001 | setup-product-kb-import-fgv100 | 已完成 | [详情](tasks/TASK-001.setup-product-kb-import-fgv100任务.md) |
-| TASK-002 | web-code-search-browse | 已完成 | [详情](tasks/TASK-002.web-code-search-browse任务.md) |
-| TASK-003 | web-kb-platform-foundation | 已完成 | [详情](tasks/TASK-003.web-kb-platform-foundation任务.md) |
 | TASK-004 | svn-commit-notify-review | 已完成 | [详情](tasks/TASK-004.svn-commit-notify-review任务.md) |
 | TASK-005 | ai-qa-and-mcp | 已完成 | [详情](tasks/TASK-005.ai-qa-and-mcp任务.md) |
 | TASK-006 | admin-user-management | 已完成 | [详情](tasks/TASK-006.admin-user-management任务.md) |
@@ -125,6 +123,8 @@
 | TASK-048 | 评审全链路检查与优化建议 | 已完成 | [计划](plans/TASK-048.md) |
 | TASK-049 | 评审详情页 AI 意见折叠与采纳即评论（OPT-01/02） | 已完成 | [计划](plans/TASK-049.md) |
 | TASK-050 | 修复评审链路确定性缺陷（OPT-03/04/05/06/07/09/11） | 已完成 | [计划](plans/TASK-050.md) |
+| TASK-051 | AI 评审「采纳」与「评论」合并为单一采纳编辑框 | 已完成 | [计划](plans/TASK-051.md) |
+| TASK-052 | 变更文件 diff 行内 AI 意见补齐「采纳」入口 | 已完成 | [计划](plans/TASK-052.md) |
 
 ### 按模块
 
@@ -180,6 +180,8 @@
 | api/web/worker | TASK-048 | 评审全链路检查与优化建议 | 已完成 |
 | web | TASK-049 | 评审详情页 AI 意见折叠与采纳即评论（OPT-01/02） | 已完成 |
 | api/web/worker | TASK-050 | 修复评审链路确定性缺陷（OPT-03/04/05/06/07/09/11） | 已完成 |
+| web | TASK-051 | AI 评审「采纳」与「评论」合并为单一采纳编辑框 | 已完成 |
+| web | TASK-052 | 变更文件 diff 行内 AI 意见补齐「采纳」入口 | 已完成 |
 
 ### 按阶段
 
@@ -235,3 +237,9 @@
 | 实施中 | TASK-048 | 评审全链路检查与优化建议 | 已完成 |
 | 实施中 | TASK-049 | 评审详情页 AI 意见折叠与采纳即评论（OPT-01/02） | 已完成 |
 | 实施中 | TASK-050 | 修复评审链路确定性缺陷（OPT-03/04/05/06/07/09/11） | 已完成 |
+| 实施中 | TASK-051 | AI 评审「采纳」与「评论」合并为单一采纳编辑框 | 已完成 |
+| 实施中 | TASK-052 | 变更文件 diff 行内 AI 意见补齐「采纳」入口 | 已完成 |
+
+## 归档
+
+- [2026](归档/2026.md)
