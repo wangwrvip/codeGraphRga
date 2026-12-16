@@ -64,6 +64,7 @@
             <DiffViewer :files="[file]" :commentable="commentable" :submit-comment="submitComment"
               :comments="comments" :my-id="myId" :review-status="reviewStatus"
               :update-comment="updateComment" :remove-comment="removeComment" :adopt-comment="adoptComment"
+              :known-ai-bodies="knownAiBodies"
               :focus="focus" @locate-missed="emit('locateMissed', $event)" />
           </template>
         </div>
@@ -105,6 +106,8 @@ const props = defineProps<{
   removeComment?: (c: ReviewComment) => Promise<boolean>;
   /** 采纳行内 AI 意见的回调（由详情页提供，与 AI 意见区共用 adoptAi） */
   adoptComment?: (c: ReviewComment, body: string) => Promise<boolean>;
+  /** 当前评审的全部 AI 原文（用于解析旧格式采纳评论的 AI 引用与采纳评论边界） */
+  knownAiBodies?: string[];
   /** 分享只读模式（review-share-token）：隐藏「↗ 浏览源码」等站内跳转；行内评论由 commentable 另行关闭 */
   readonly?: boolean;
 }>();

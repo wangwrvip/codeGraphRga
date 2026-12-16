@@ -55,6 +55,7 @@
           :submit-comment="submitLineComment"
           :comments="inlineComments" :my-id="myId" :review-status="detail.review.status"
           :update-comment="updateInlineComment" :remove-comment="removeComment" :adopt-comment="adoptAi"
+          :known-ai-bodies="allAiBodies"
           :focus="locateTarget" @located="onLocated" @locate-missed="onLocateMissed" />
       </div>
 
@@ -200,6 +201,9 @@ const inlineComments = computed(() => {
   );
   return comments.value.filter((c) => c.source === 'human' || visibleAi.has(c.id));
 });
+/** 全部 AI 原文：供行内采纳评论解析（包括被等级过滤/忽略隐藏的 AI 意见，保证旧格式能拆出 AI 引用） */
+const allAiBodies = computed(() =>
+  comments.value.filter((c) => c.source === 'ai').map((c) => c.body));
 
 /** 我的表态：detail.verdicts 里 userId 是我的那行（api 只有已落票的行）；未表态/未登录为 null */
 const myVerdict = computed(() => detail.value?.verdicts.find((v) => v.userId === myId.value)?.verdict ?? null);

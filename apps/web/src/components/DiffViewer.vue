@@ -33,41 +33,66 @@
                   {{ isInlineExpanded(f.path, row.lnAdd) ? '收起 ▴' : '展开 ▸' }}
                 </div>
                 <div v-if="isInlineExpanded(f.path, row.lnAdd)" class="inline-comments">
-                  <div v-for="c in commentsFor(f.path, row.lnAdd)" :key="c.id" class="inline-comment">
+                  <div v-for="item in inlineItemsFor(f.path, row.lnAdd)" :key="item.comment.id" class="inline-comment">
                     <div class="inline-meta">
-                      <el-tag v-if="c.source === 'ai'" size="small" type="warning">
-                        AI 生成（{{ c.engine || '未知引擎' }}）
+                      <el-tag v-if="item.comment.source === 'ai'" size="small" type="warning">
+                        AI 生成（{{ item.comment.engine || '未知引擎' }}）
                       </el-tag>
-                      <b v-else>{{ c.authorName || '未知用户' }}</b>
-                      <span class="inline-time">{{ localTime(c.createdAt) }}</span>
+                      <b v-else>{{ item.comment.authorName || '未知用户' }}</b>
+                      <span class="inline-time">{{ localTime(item.comment.createdAt) }}</span>
                       <!-- 行内 AI 意见与 AI 意见区一致：可采纳（合并编辑框：只读引用原文 + 采纳评论） -->
-                      <el-button v-if="c.source === 'ai' && commentable" size="small"
-                        :disabled="adopted(c)" @click="openAdopt(c)">
-                        {{ adopted(c) ? '已采纳' : '采纳' }}
+                      <el-button v-if="item.comment.source === 'ai' && commentable" size="small"
+                        :disabled="adopted(item.comment)" @click="openAdopt(item.comment)">
+                        {{ adopted(item.comment) ? '已采纳' : '采纳' }}
                       </el-button>
-                      <template v-if="canInlineEdit(c)">
-                        <el-button link size="small" @click="startInlineEdit(c)">编辑</el-button>
-                        <el-button link size="small" type="danger" :disabled="inlineSaving" @click="deleteInline(c)">删除</el-button>
+                      <template v-if="canInlineEdit(item.comment)">
+                        <el-button link size="small" @click="startInlineEdit(item.comment)">编辑</el-button>
+                        <el-button link size="small" type="danger" :disabled="inlineSaving"
+                          @click="deleteInline(item.comment)">删除</el-button>
                       </template>
                     </div>
-                    <template v-if="inlineEditingId === c.id">
-                      <el-input v-model="inlineEditingBody" type="textarea" :rows="2" maxlength="4000" class="inline-edit-input" />
-                      <div class="inline-edit-actions">
-                        <el-button size="small" type="primary" :loading="inlineSaving"
-                          :disabled="!inlineEditingBody.trim()" @click="saveInlineEdit(c)">保存</el-button>
-                        <el-button size="small" :disabled="inlineSaving" @click="inlineEditingId = null">取消</el-button>
-                      </div>
+                    <template v-if="inlineEditingId === item.comment.id">
+                      <!-- 编辑采纳评论：AI 引用只读，只编辑下方采纳评论 -->
+                      <template v-if="inlineEditingParsed">
+                        <div class="inline-adopt-hint">AI 原文（引用内容，不可修改）：</div>
+                        <pre class="inline-quote">{{ inlineEditingParsed.aiBody }}</pre>
+                        <el-input v-model="inlineEditingBody" type="textarea" :rows="2" maxlength="4000"
+                          class="inline-edit-input" placeholder="输入采纳评论内容（可选）…" />
+                        <div class="inline-edit-actions">
+                          <el-button size="small" type="primary" :loading="inlineSaving"
+                            @click="saveInlineEdit(item.comment)">保存</el-button>
+                          <el-button size="small" :disabled="inlineSaving" @click="inlineEditingId = null">取消</el-button>
+                        </div>
+                      </template>
+                      <template v-else>
+                        <el-input v-model="inlineEditingBody" type="textarea" :rows="2" maxlength="4000" class="inline-edit-input" />
+                        <div class="inline-edit-actions">
+                          <el-button size="small" type="primary" :loading="inlineSaving"
+                            :disabled="!inlineEditingBody.trim()" @click="saveInlineEdit(item.comment)">保存</el-button>
+                          <el-button size="small" :disabled="inlineSaving" @click="inlineEditingId = null">取消</el-button>
+                        </div>
+                      </template>
                     </template>
-                    <pre v-else class="inline-body">{{ c.body }}</pre>
+                    <!-- 采纳评论分区展示：AI 原文引用框 + 其下采纳评论，不把两层内容混成一段 -->
+                    <template v-else-if="item.adopted">
+                      <div class="inline-adopted-prefix">{{ item.adopted.prefix }}</div>
+                      <div class="inline-adopt-hint">AI 原文（引用内容）：</div>
+                      <pre class="inline-quote">{{ item.adopted.aiBody }}</pre>
+                      <template v-if="item.adopted.comment">
+                        <div class="inline-adopt-hint">采纳评论：</div>
+                        <pre class="inline-body">{{ item.adopted.comment }}</pre>
+                      </template>
+                    </template>
+                    <pre v-else class="inline-body">{{ item.comment.body }}</pre>
                     <!-- 行内采纳编辑框（与 AI 意见区同款）：AI 原文只读引用，下方输入可选采纳评论 -->
-                    <div v-if="commentable && adoptEditor && adoptEditor.id === c.id" class="inline-adopt">
+                    <div v-if="commentable && adoptEditor && adoptEditor.id === item.comment.id" class="inline-adopt">
                       <div class="inline-adopt-hint">AI 原文（引用内容，不可修改）：</div>
-                      <pre class="inline-quote">{{ c.body }}</pre>
+                      <pre class="inline-quote">{{ item.comment.body }}</pre>
                       <el-input v-model="adoptEditor.comment" type="textarea" :rows="2" maxlength="4000"
                         class="inline-edit-input" placeholder="输入采纳评论内容（可选）…" />
                       <div class="inline-edit-actions">
                         <el-button size="small" type="primary" :loading="adopting" :disabled="adopting"
-                          @click="submitAdopt(c)">确认采纳</el-button>
+                          @click="submitAdopt(item.comment)">确认采纳</el-button>
                         <el-button size="small" :disabled="adopting" @click="adoptEditor = null">取消</el-button>
                       </div>
                     </div>
@@ -105,7 +130,10 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import type { DiffFileDto, ReviewComment } from '../api';
 import { TRUNCATE, contentRowCount, isTruncated, visibleRows } from '../utils/diff-rows';
-import { anchorKey, adoptedCommentBody, canEditComment, commentsByAnchor, isAiCommentAdopted } from '../views/review-view-model';
+import {
+  anchorKey, adoptedCommentBody, buildAdoptedCommentBody, canEditComment, commentsByAnchor, isAiCommentAdopted,
+  parseAdoptedCommentBody, type ParsedAdoptedComment,
+} from '../views/review-view-model';
 
 const props = defineProps<{
   files: DiffFileDto[];
@@ -125,6 +153,8 @@ const props = defineProps<{
   removeComment?: (c: ReviewComment) => Promise<boolean>;
   /** 采纳行内 AI 意见的回调（与 AI 意见区共用 adoptAi）；返回是否提交成功 */
   adoptComment?: (c: ReviewComment, body: string) => Promise<boolean>;
+  /** 当前评审的全部 AI 原文（用于解析旧格式采纳评论；不传时退回 comments 里的 AI 原文） */
+  knownAiBodies?: string[];
 }>();
 
 const emit = defineEmits<{ locateMissed: [string] }>();
@@ -143,6 +173,8 @@ const editor = ref<LineEditor | null>(null);
 const inlineEditingId = ref<number | null>(null);
 const inlineEditingBody = ref('');
 const inlineSaving = ref(false);
+/** 正在编辑已采纳评论时为解析结果：AI 引用只读，编辑框只绑定采纳评论 */
+const inlineEditingParsed = ref<ParsedAdoptedComment | null>(null);
 
 /** 行内采纳编辑态：同一时间只开一条；与行内新增评论编辑器互斥 */
 const adoptEditor = ref<{ id: number; comment: string } | null>(null);
@@ -210,12 +242,26 @@ async function submitEditor(): Promise<void> {
 
 // —— diff 行内评论：按锚点分组，默认折叠；展开后行内展示 + 作者编辑/删除 + 其他人评论 ——
 const byAnchor = computed(() => commentsByAnchor(props.comments ?? []));
+/** 解析旧格式采纳评论所需的 AI 原文全集（详情页传入全部 AI 意见；未传时用当前可见 AI） */
+const knownAiBodies = computed(() =>
+  props.knownAiBodies ?? (props.comments ?? []).filter((c) => c.source === 'ai').map((c) => c.body));
 /** 已展开的锚点（默认空 = 全部折叠）；折叠是纯展示态，不持久化，换文件即重置 */
 const expandedAnchors = ref<Set<string>>(new Set());
 
 function commentsFor(path: string, line: number | undefined): ReviewComment[] {
   if (line === undefined) return [];
   return byAnchor.value.get(anchorKey(path, line)) ?? [];
+}
+
+/** 行内展示项：把采纳评论拆成 AI 原文引用 + 采纳评论两块，编辑时也能只读 AI 部分 */
+function inlineItemsFor(
+  path: string,
+  line: number | undefined,
+): Array<{ comment: ReviewComment; adopted: ParsedAdoptedComment | null }> {
+  return commentsFor(path, line).map((comment) => ({
+    comment,
+    adopted: parseAdoptedCommentBody(comment.body, knownAiBodies.value),
+  }));
 }
 
 function isInlineExpanded(path: string, line: number): boolean {
@@ -242,18 +288,23 @@ function canInlineEdit(c: ReviewComment): boolean {
 function startInlineEdit(c: ReviewComment): void {
   editor.value = null;                 // 与「新增评论」编辑器互斥
   adoptEditor.value = null;            // 与行内采纳编辑器互斥
+  inlineEditingParsed.value = parseAdoptedCommentBody(c.body, knownAiBodies.value);
   inlineEditingId.value = c.id;
-  inlineEditingBody.value = c.body;
+  inlineEditingBody.value = inlineEditingParsed.value ? inlineEditingParsed.value.comment : c.body;
 }
 
 async function saveInlineEdit(c: ReviewComment): Promise<void> {
-  const body = inlineEditingBody.value.trim();
-  if (!body || !props.updateComment) return;
+  const parsed = inlineEditingParsed.value;
+  const body = parsed
+    ? buildAdoptedCommentBody(parsed.prefix, parsed.aiBody, inlineEditingBody.value)
+    : inlineEditingBody.value.trim();
+  if (!body.trim() || !props.updateComment) return;
   inlineSaving.value = true;
   try {
     if (await props.updateComment(c.id, body)) {
       inlineEditingId.value = null;
       inlineEditingBody.value = '';
+      inlineEditingParsed.value = null;
     }
   } finally {
     inlineSaving.value = false;
@@ -277,6 +328,7 @@ function localTime(iso: string): string {
 watch(() => props.comments, (list) => {
   if (inlineEditingId.value !== null && !(list ?? []).some((c) => c.id === inlineEditingId.value)) {
     inlineEditingId.value = null;
+    inlineEditingParsed.value = null;
   }
   if (adoptEditor.value && !(list ?? []).some((c) => c.id === adoptEditor.value!.id)) {
     adoptEditor.value = null;
@@ -289,6 +341,7 @@ watch(() => props.files, (fs) => {
   expandedAll.value = new Set();
   editor.value = null;
   inlineEditingId.value = null;
+  inlineEditingParsed.value = null;
   adoptEditor.value = null;
   expandedAnchors.value = new Set();   // 换文件后回到默认折叠
   // 面板内滚动（本组件限高 80vh）：换文件后沿用上一个文件的滚动偏移会让人以为内容错了位，
@@ -389,6 +442,7 @@ onUnmounted(() => { if (flashTimer) clearTimeout(flashTimer); });
 .inline-reply { border-top: 1px dashed var(--kb-border); padding-top: 4px; }
 .inline-adopt { border-top: 1px dashed var(--kb-border); margin-top: 6px; padding-top: 6px; }
 .inline-adopt-hint { color: var(--kb-text-tertiary); font-size: 12px; margin-bottom: 6px; }
+.inline-adopted-prefix { color: var(--kb-text-secondary); font-size: 12px; margin-top: 4px; }
 /* 行内采纳引用的 AI 原文：只读内容框，与下方可输入的采纳评论明显区分 */
 .inline-quote {
   margin: 0;

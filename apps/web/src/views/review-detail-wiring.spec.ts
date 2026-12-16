@@ -407,11 +407,11 @@ describe('diff 行内评论接线', () => {
     expect(diffSrc).toMatch(/canInlineEdit\(/);
     expect(diffSrc).toMatch(/saveInlineEdit\(/);
     expect(diffSrc).toMatch(/deleteInline\(/);
-    expect(diffSrc).toMatch(/c\.source === 'ai' && commentable/);
-    expect(diffSrc).toMatch(/@click="openAdopt\(c\)"/);
+    expect(diffSrc).toMatch(/item\.comment\.source === 'ai' && commentable/);
+    expect(diffSrc).toMatch(/@click="openAdopt\(item\.comment\)"/);
     expect(diffSrc).toMatch(/adoptEditor = ref<\{ id: number; comment: string \} \| null>\(null\)/);
     expect(diffSrc).toMatch(/isAiCommentAdopted\(c, props\.comments \?\? \[\], props\.myId \?\? null\)/);
-    expect(diffSrc).toMatch(/<pre class="inline-quote">\{\{ c\.body \}\}<\/pre>/);
+    expect(diffSrc).toMatch(/<pre class="inline-quote">\{\{ item\.comment\.body \}\}<\/pre>/);
     expect(diffSrc).toMatch(/v-model="adoptEditor\.comment"/);
     expect(diffSrc).toMatch(/adoptedCommentBody\(c\.engine, c\.body, ed\.comment\)/);
     expect(diffSrc).toMatch(/await props\.adoptComment\(c, body\)/);
@@ -456,6 +456,8 @@ describe('diff 行内评论接线', () => {
 describe('AI 意见折叠与采纳即评论（OPT-01/02）', () => {
   const detailSrc = readFileSync(join(__dirname, 'ReviewDetailView.vue'), 'utf8');
   const listSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewCommentList.vue'), 'utf8');
+  const diffSrc = readFileSync(join(__dirname, '..', 'components', 'DiffViewer.vue'), 'utf8');
+  const panelSrc = readFileSync(join(__dirname, '..', 'components', 'ReviewFilesPanel.vue'), 'utf8');
 
   it('AI 意见默认折叠并展示摘要条：默认收起的展开态 + 严重度统计 + 展开/收起按钮', () => {
     expect(listSrc).toMatch(/const aiExpanded = ref\(false\)/);
@@ -491,6 +493,24 @@ describe('AI 意见折叠与采纳即评论（OPT-01/02）', () => {
     expect(listSrc).not.toMatch(/replyEditor/);
     expect(listSrc).not.toMatch(/>评论</);
     expect(detailSrc).toMatch(/async function submitAtTarget\(target: \{ path\?: string; line\?: number; body: string \}\)/);
+  });
+
+  it('采纳评论显示与编辑接线：评审建议/diff 行内分区展示，编辑时 AI 引用只读只改采纳评论', () => {
+    expect(listSrc).toMatch(/parseAdoptedCommentBody\(comment\.body, knownAiBodies\.value\)/);
+    expect(listSrc).toMatch(/editingParsed = ref<ParsedAdoptedComment \| null>\(null\)/);
+    expect(listSrc).toMatch(/buildAdoptedCommentBody\(parsed\.prefix, parsed\.aiBody, editingBody\.value\)/);
+    expect(listSrc).toMatch(/<div class="hint">AI 原文（引用内容）：<\/div>/);
+    expect(listSrc).toMatch(/<div class="hint adopted-note-label">采纳评论：<\/div>/);
+    expect(listSrc).toMatch(/<pre class="ai-quote">\{\{ editingParsed\.aiBody \}\}<\/pre>/);
+    expect(diffSrc).toMatch(/parseAdoptedCommentBody\(comment\.body, knownAiBodies\.value\)/);
+    expect(diffSrc).toMatch(/inlineEditingParsed = ref<ParsedAdoptedComment \| null>\(null\)/);
+    expect(diffSrc).toMatch(/buildAdoptedCommentBody\(parsed\.prefix, parsed\.aiBody, inlineEditingBody\.value\)/);
+    expect(diffSrc).toMatch(/<div class="inline-adopt-hint">AI 原文（引用内容）：<\/div>/);
+    expect(diffSrc).toMatch(/<div class="inline-adopt-hint">采纳评论：<\/div>/);
+    expect(diffSrc).toMatch(/<pre class="inline-quote">\{\{ inlineEditingParsed\.aiBody \}\}<\/pre>/);
+    expect(detailSrc).toMatch(/const allAiBodies = computed/);
+    expect(detailSrc).toMatch(/:known-ai-bodies="allAiBodies"/);
+    expect(panelSrc).toMatch(/:known-ai-bodies="knownAiBodies"/);
   });
 
   it('分享只读模式隐藏采纳/忽略及采纳编辑框（写入口不出现）', () => {

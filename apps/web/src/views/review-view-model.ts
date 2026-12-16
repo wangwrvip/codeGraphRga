@@ -139,28 +139,90 @@ export function adoptedCommentPrefix(engine: string | null): string {
   return `采纳自 AI（${name}）：`;
 }
 
+/** 把 AI 原文逐行转成 `> ` 引用行；空行保留 `> `，避免在正文里形成与采纳评论分隔的空行 */
+function quoteAiBodyLines(body: string): string[] {
+  return body.split('\n').map((line) => `> ${line}`);
+}
+
 /**
- * 「采纳」生成的人工评论正文：`采纳自 AI（引擎名）：` + AI 原文（超长时截断并保留省略号）。
- * 传入 `comment` 时在引用原文后空一行追加采纳评论（评论为空则只保留引用原文）。
- *
- * 截断策略：带评论时优先保住用户评论，只裁剪 AI 原文（保留省略号）；只有连评论本身都超过
- * 4000 上限时才整体截断。这样 AI 原文很长时用户写的采纳评论不会被挤掉。
+ * 按「来源前缀 + 空行 + AI 原文引用块 + 空行后的采纳评论」拼人工评论正文，并保证不超过 4000 字符。
+ * 带评论时优先保住用户评论，只裁剪 AI 原文引用（保留省略号）。
  */
-export function adoptedCommentBody(engine: string | null, body: string, comment = ''): string {
-  const head = `${adoptedCommentPrefix(engine)}\n`;
+export function buildAdoptedCommentBody(prefix: string, body: string, comment = ''): string {
+  const head = `${prefix}\n\n`;
   const note = comment.trim();
-  if (!note) {
-    const text = `${head}${body}`;
+  const tail = note ? `\n\n${note}` : '';
+  const fullQuote = quoteAiBodyLines(body).join('\n');
+  const budget = MAX_COMMENT_BODY - head.length - tail.length;
+  if (budget <= 0) {
+    const text = `${head}${fullQuote}${tail}`;
     return text.length <= MAX_COMMENT_BODY ? text : `${text.slice(0, MAX_COMMENT_BODY - 1)}…`;
   }
-  const tail = `\n\n${note}`;
-  const quoteBudget = MAX_COMMENT_BODY - head.length - tail.length;
-  if (quoteBudget > 0) {
-    const quote = body.length <= quoteBudget ? body : `${body.slice(0, Math.max(0, quoteBudget - 1))}…`;
-    return `${head}${quote}${tail}`;
+  let quote = fullQuote;
+  if (quote.length > budget) {
+    const sliced = fullQuote.slice(0, Math.max(0, budget - 1)).replace(/\n+$/, '');
+    quote = sliced ? `${sliced}…` : '> …';
+    if (quote.length > budget) quote = quote.slice(0, budget);
   }
-  const text = `${head}${body}${tail}`;
-  return text.length <= MAX_COMMENT_BODY ? text : `${text.slice(0, MAX_COMMENT_BODY - 1)}…`;
+  return `${head}${quote}${tail}`;
+}
+
+/**
+ * 「采纳」生成的人工评论正文：`采纳自 AI（引擎名）：` + 引用格式的 AI 原文 + 可选采纳评论。
+ * 引用格式（`> ` 行 + 空行分隔）让评审建议区能可靠拆分 AI 原文与人工评论，并把 AI 引用做成只读框。
+ */
+export function adoptedCommentBody(engine: string | null, body: string, comment = ''): string {
+  return buildAdoptedCommentBody(adoptedCommentPrefix(engine), body, comment);
+}
+
+/** 解析后的采纳评论结构：展示与编辑时用 prefix/aiBody/comment 分离渲染与回写 */
+export interface ParsedAdoptedComment {
+  /** 首行来源前缀（`采纳自 AI（引擎）：`） */
+  prefix: string;
+  /** AI 原文（已去掉引用标记） */
+  aiBody: string;
+  /** 采纳评论（可为空） */
+  comment: string;
+}
+
+/**
+ * 解析「采纳自 AI」人工评论正文：
+ * - 新格式：prefix 后空行 + 连续 `> ` 引用行，再空行后为采纳评论；
+ * - 旧格式（0.1.5 及以前）：prefix 后直接是 AI 原文，无引用标记；传入当前评审的已知 AI 原文列表
+ *   才能精确切出采纳评论。找不到匹配时整段按 AI 原文兜底、评论为空，绝不把旧格式当普通评论。
+ * 普通人工评论返回 null。
+ */
+export function parseAdoptedCommentBody(
+  body: string,
+  knownAiBodies: readonly string[] = [],
+): ParsedAdoptedComment | null {
+  const nl = body.indexOf('\n');
+  if (nl <= 0) return null;
+  const prefix = body.slice(0, nl);
+  if (!/^采纳自 AI（.+）：$/.test(prefix)) return null;
+  const rest = body.slice(nl + 1);
+  const lines = rest.split('\n');
+  // 新格式：prefix 后紧跟一个空行，再以 > 引用行块开头
+  if (lines.length >= 2 && lines[0] === '' && lines[1].startsWith('>')) {
+    const quote: string[] = [];
+    let i = 1;
+    while (i < lines.length && lines[i].startsWith('>')) {
+      const line = lines[i];
+      quote.push(line === '>' ? '' : line.startsWith('> ') ? line.slice(2) : line.slice(1));
+      i += 1;
+    }
+    while (i < lines.length && lines[i] === '') i += 1;
+    return { prefix, aiBody: quote.join('\n'), comment: lines.slice(i).join('\n').trim() };
+  }
+  // 兼容旧格式：按已知 AI 原文长度从长到短精确匹配
+  const candidates = [...knownAiBodies].filter((b) => b.length > 0).sort((a, b) => b.length - a.length);
+  for (const ai of candidates) {
+    if (rest === ai) return { prefix, aiBody: ai, comment: '' };
+    if (rest.startsWith(`${ai}\n\n`)) {
+      return { prefix, aiBody: ai, comment: rest.slice(ai.length + 2).trim() };
+    }
+  }
+  return { prefix, aiBody: rest, comment: '' };
 }
 
 /**

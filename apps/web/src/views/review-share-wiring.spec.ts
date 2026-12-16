@@ -66,7 +66,7 @@ describe('评审分享只读模式接线', () => {
     expect(panelSrc).toMatch(/<a v-if="!readonly" class="browse"/);
     expect(listSrc).toMatch(/readonly\?: boolean/);
     expect(listSrc).toMatch(/<span v-if="!readonly" class="ai-actions">/);
-    expect(listSrc).toMatch(/v-if="canEdit\(c\) && !readonly"/);
+    expect(listSrc).toMatch(/v-if="canEdit\(item\.comment\) && !readonly"/);
     expect(listSrc).toMatch(/<div v-if="!readonly" class="group">/);
   });
 

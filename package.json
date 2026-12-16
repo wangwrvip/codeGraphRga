@@ -1,6 +1,6 @@
 {
   "name": "kb-platform",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "engines": { "node": ">=22.5" },

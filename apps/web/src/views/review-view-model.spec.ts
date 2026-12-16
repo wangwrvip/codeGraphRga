@@ -8,6 +8,7 @@ import {
   aiCommentSeverity,
   aiSeveritySummary,
   anchorKey,
+  buildAdoptedCommentBody,
   buildFileTree,
   buildReviewsQuery,
   canEditComment,
@@ -25,6 +26,7 @@ import {
   isAiCommentAdopted,
   noContentReason,
   pageCount,
+  parseAdoptedCommentBody,
   parseAnchorInput,
   splitComments,
   statusLabel,
@@ -430,13 +432,13 @@ describe('AI 意见过滤 / 采纳 / 编辑权限（review-detail-ux）', () => 
     expect(visibleAiComments(list, { filter: 'all', ignored: new Set([1]) })).toEqual([]);
   });
 
-  it('采纳正文带来源前缀；带采纳评论时追加在原文后；超长时截断到 4000 并保留省略号', () => {
-    expect(adoptedCommentBody('llm-rag', '[warn] x')).toBe('采纳自 AI（llm-rag）：\n[warn] x');
-    expect(adoptedCommentBody(null, 'x')).toBe('采纳自 AI（未知引擎）：\nx');
+  it('采纳正文带来源前缀，AI 原文用引用格式并以空行分隔采纳评论；超长时截断到 4000 并保留省略号', () => {
+    expect(adoptedCommentBody('llm-rag', '[warn] x')).toBe('采纳自 AI（llm-rag）：\n\n> [warn] x');
+    expect(adoptedCommentBody(null, 'x')).toBe('采纳自 AI（未知引擎）：\n\n> x');
     expect(adoptedCommentPrefix('llm-rag')).toBe('采纳自 AI（llm-rag）：');
     expect(adoptedCommentPrefix(null)).toBe('采纳自 AI（未知引擎）：');
     expect(adoptedCommentBody('llm-rag', '[warn] x', '  请修复空指针问题  '))
-      .toBe('采纳自 AI（llm-rag）：\n[warn] x\n\n请修复空指针问题');
+      .toBe('采纳自 AI（llm-rag）：\n\n> [warn] x\n\n请修复空指针问题');
     const long = adoptedCommentBody('llm-rag', 'x'.repeat(4000));
     expect(long).toHaveLength(4000);
     expect(long.endsWith('…')).toBe(true);
@@ -445,6 +447,35 @@ describe('AI 意见过滤 / 采纳 / 编辑权限（review-detail-ux）', () => 
     expect(longWithNote).toHaveLength(4000);
     expect(longWithNote.endsWith('\n\n请修复')).toBe(true);
     expect(longWithNote).toContain('…\n\n请修复');
+    // 任意前缀重建（编辑已采纳评论时保留原来源前缀，不重新猜引擎）
+    expect(buildAdoptedCommentBody('采纳自 AI（claude-headless）：', 'a\nb', 'c'))
+      .toBe('采纳自 AI（claude-headless）：\n\n> a\n> b\n\nc');
+  });
+
+  it('采纳正文解析：新格式可按引用块还原多行 AI 原文与采纳评论，普通评论不是采纳评论', () => {
+    const raw = '[warn] 第一行\n\n第二行 > 保留';
+    const body = adoptedCommentBody('llm-rag', raw, '请修复\n注意空指针');
+    expect(parseAdoptedCommentBody(body)).toEqual({
+      prefix: '采纳自 AI（llm-rag）：', aiBody: raw, comment: '请修复\n注意空指针',
+    });
+    expect(parseAdoptedCommentBody(adoptedCommentBody('llm-rag', raw))).toEqual({
+      prefix: '采纳自 AI（llm-rag）：', aiBody: raw, comment: '',
+    });
+    expect(parseAdoptedCommentBody('普通评论\n> 不是采纳')).toBeNull();
+    expect(parseAdoptedCommentBody('采纳自 AI（llm-rag）：没有换行')).toBeNull();
+  });
+
+  it('采纳正文解析：兼容旧格式（无引用标记）按已知 AI 原文切分，无匹配时整段兜底为 AI 引用', () => {
+    const legacyWithNote = '采纳自 AI（llm-rag）：\n[warn] x\n\n补充：这里还要看空指针';
+    expect(parseAdoptedCommentBody(legacyWithNote, ['[warn] x'])).toEqual({
+      prefix: '采纳自 AI（llm-rag）：', aiBody: '[warn] x', comment: '补充：这里还要看空指针',
+    });
+    expect(parseAdoptedCommentBody('采纳自 AI（llm-rag）：\n[warn] x', ['[warn] x'])).toEqual({
+      prefix: '采纳自 AI（llm-rag）：', aiBody: '[warn] x', comment: '',
+    });
+    expect(parseAdoptedCommentBody('采纳自 AI（llm-rag）：\n旧内容', [])).toEqual({
+      prefix: '采纳自 AI（llm-rag）：', aiBody: '旧内容', comment: '',
+    });
   });
 
   it('已采纳判定：同锚点 + 同正文前缀 + 当前用户（AI 重跑换 id 后仍成立）', () => {

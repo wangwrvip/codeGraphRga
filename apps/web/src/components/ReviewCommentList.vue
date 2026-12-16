@@ -69,27 +69,50 @@
         <el-tag v-if="human.length" size="small">{{ human.length }} 条</el-tag>
       </div>
       <div v-if="human.length === 0" class="none">还没有评审建议</div>
-      <div v-for="c in human" :key="c.id" class="item">
+      <div v-for="item in humanItems" :key="item.comment.id" class="item">
         <div class="meta">
-          <b>{{ c.authorName || '未知用户' }}</b>
-          <span v-if="c.path" class="anchor">{{ c.path }}#L{{ c.line }}</span>
+          <b>{{ item.comment.authorName || '未知用户' }}</b>
+          <span v-if="item.comment.path" class="anchor">{{ item.comment.path }}#L{{ item.comment.line }}</span>
           <span v-else class="anchor">整体评论</span>
-          <span class="time">{{ localTime(c.createdAt) }}</span>
-          <el-button v-if="c.path && c.line !== null" link size="small" type="primary"
-            @click="locate(c)">定位</el-button>
-          <template v-if="canEdit(c) && !readonly">
-            <el-button link size="small" @click="startEdit(c)">编辑</el-button>
-            <el-button link size="small" type="danger" @click="emit('remove', c)">删除</el-button>
+          <span class="time">{{ localTime(item.comment.createdAt) }}</span>
+          <el-button v-if="item.comment.path && item.comment.line !== null" link size="small" type="primary"
+            @click="locate(item.comment)">定位</el-button>
+          <template v-if="canEdit(item.comment) && !readonly">
+            <el-button link size="small" @click="startEdit(item.comment)">编辑</el-button>
+            <el-button link size="small" type="danger" @click="emit('remove', item.comment)">删除</el-button>
           </template>
         </div>
-        <template v-if="editingId === c.id">
-          <el-input v-model="editingBody" type="textarea" :rows="2" maxlength="4000" class="edit-input" />
-          <div class="edit-actions">
-            <el-button size="small" type="primary" :disabled="!editingBody.trim()" @click="saveEdit(c)">保存</el-button>
-            <el-button size="small" @click="editingId = null">取消</el-button>
-          </div>
+        <template v-if="editingId === item.comment.id">
+          <!-- 编辑采纳评论：AI 原文只读引用不可改，只编辑下方的采纳评论 -->
+          <template v-if="editingParsed">
+            <div class="hint">AI 原文（引用内容，不可修改）：</div>
+            <pre class="ai-quote">{{ editingParsed.aiBody }}</pre>
+            <el-input v-model="editingBody" type="textarea" :rows="2" maxlength="4000" class="edit-input"
+              placeholder="输入采纳评论内容（可选）…" />
+            <div class="edit-actions">
+              <el-button size="small" type="primary" @click="saveEdit(item.comment)">保存</el-button>
+              <el-button size="small" @click="editingId = null">取消</el-button>
+            </div>
+          </template>
+          <template v-else>
+            <el-input v-model="editingBody" type="textarea" :rows="2" maxlength="4000" class="edit-input" />
+            <div class="edit-actions">
+              <el-button size="small" type="primary" :disabled="!editingBody.trim()" @click="saveEdit(item.comment)">保存</el-button>
+              <el-button size="small" @click="editingId = null">取消</el-button>
+            </div>
+          </template>
         </template>
-        <pre v-else class="body">{{ c.body }}</pre>
+        <!-- 采纳评论分区展示：AI 原文引用框 + 其下采纳评论，不把两层内容混成一段 -->
+        <template v-else-if="item.adopted">
+          <div class="adopted-prefix">{{ item.adopted.prefix }}</div>
+          <div class="hint">AI 原文（引用内容）：</div>
+          <pre class="ai-quote">{{ item.adopted.aiBody }}</pre>
+          <template v-if="item.adopted.comment">
+            <div class="hint adopted-note-label">采纳评论：</div>
+            <pre class="body">{{ item.adopted.comment }}</pre>
+          </template>
+        </template>
+        <pre v-else class="body">{{ item.comment.body }}</pre>
       </div>
     </div>
 
@@ -121,8 +144,9 @@
 import { computed, ref } from 'vue';
 import type { ReviewComment } from '../api';
 import {
-  adoptedCommentBody, aiSeveritySummary, canEditComment, isAiCommentAdopted, parseAnchorInput, splitComments,
-  visibleAiComments, type AiSeverityFilter,
+  adoptedCommentBody, aiSeveritySummary, buildAdoptedCommentBody, canEditComment, isAiCommentAdopted,
+  parseAdoptedCommentBody, parseAnchorInput, splitComments, visibleAiComments, type AiSeverityFilter,
+  type ParsedAdoptedComment,
 } from '../views/review-view-model';
 
 const props = defineProps<{
@@ -163,6 +187,13 @@ const groups = computed(() => splitComments(props.comments));
 const aiAll = computed(() => groups.value.ai);
 const human = computed(() => groups.value.human);
 const myId = computed(() => props.myId ?? null);
+/** 当前评审的全部 AI 原文：解析 0.1.5 及以前无引用标记的采纳评论，用于切分 AI 原文与采纳评论 */
+const knownAiBodies = computed(() => aiAll.value.map((c) => c.body));
+/** 评审建议的展示项：普通人工评论或已采纳评论（解析出 AI 原文引用与采纳评论分别渲染） */
+const humanItems = computed(() => human.value.map((comment) => ({
+  comment,
+  adopted: parseAdoptedCommentBody(comment.body, knownAiBodies.value),
+})));
 
 /**
  * 等级过滤与忽略状态由详情页持有（review-detail-inline-comments）：
@@ -230,6 +261,8 @@ async function submitAdopt(c: ReviewComment): Promise<void> {
 /** 编辑态：同一时间只编辑一条；保存只改正文（锚点是评论的位置身份，不随编辑变化） */
 const editingId = ref<number | null>(null);
 const editingBody = ref('');
+/** 正在编辑已采纳评论时为解析结果：AI 引用只读，编辑框只绑定采纳评论 */
+const editingParsed = ref<ParsedAdoptedComment | null>(null);
 
 function canEdit(c: ReviewComment): boolean {
   return canEditComment(c, props.reviewStatus ?? '', myId.value);
@@ -242,15 +275,21 @@ function locate(c: ReviewComment): void {
 }
 
 function startEdit(c: ReviewComment): void {
+  const parsed = parseAdoptedCommentBody(c.body, knownAiBodies.value);
   editingId.value = c.id;
-  editingBody.value = c.body;
+  editingParsed.value = parsed;
+  editingBody.value = parsed ? parsed.comment : c.body;
 }
 
 function saveEdit(c: ReviewComment): void {
-  const body = editingBody.value.trim();
-  if (!body) return;
+  const parsed = editingParsed.value;
+  const body = parsed
+    ? buildAdoptedCommentBody(parsed.prefix, parsed.aiBody, editingBody.value)
+    : editingBody.value.trim();
+  if (!body.trim()) return;
   emit('update', { id: c.id, body });
   editingId.value = null;
+  editingParsed.value = null;
 }
 
 /** 表单草稿：`{path, line}` 的成形规则只有 `parseAnchorInput` 一处（与既有锚点同一套口径） */
@@ -300,6 +339,8 @@ function localTime(iso: string): string {
 .anchor { color: var(--kb-text-secondary); }
 .time { color: var(--kb-text-tertiary); }
 .body { margin: 4px 0 0; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.adopted-prefix { color: var(--kb-text-secondary); font-size: 12px; margin-top: 4px; }
+.adopted-note-label { margin-top: 6px; }
 .ai-actions { margin-left: auto; display: flex; gap: 6px; }
 .ai-editor { border-top: 1px dashed var(--kb-border); margin-top: 6px; padding-top: 6px; }
 /* 采纳编辑框内的 AI 原文引用：只读内容框，与下方可输入的采纳评论明显区分 */
