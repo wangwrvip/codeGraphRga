@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { DATA_SOURCE, dataSourceProvider } from '@kb/db';
+import { dataSourceProvider } from '@kb/db';
 import { SyncWorkerService } from './sync/worker.service';
 import { WatchWorkerService } from './watch/watch-worker.service';
 import { ImpactWorkerService } from './impact/impact-worker.service';
@@ -7,6 +7,7 @@ import { NotifyWorkerService } from './notify/notify-worker.service';
 import { ReviewWorkerService } from './review/review-worker.service';
 import { AiReviewWorkerService } from './ai/ai-review-worker.service';
 import { CommitDiffWorkerService } from './commitdiff/commit-diff-worker.service';
+import { IndexSyncWorkerService } from './sync/index-sync-worker.service';
 
 /**
  * providers 只登记 Nest 能自行构造的服务（构造参数必须是可注入 token）。
@@ -43,6 +44,8 @@ import { CommitDiffWorkerService } from './commitdiff/commit-diff-worker.service
     ReviewWorkerService,
     AiReviewWorkerService,
     CommitDiffWorkerService,
+    // TASK-053：每日凌晨 2 点 codegraph 增量索引队列（独立于 SVN watch）
+    IndexSyncWorkerService,
   ],
 })
 export class AppModule {}

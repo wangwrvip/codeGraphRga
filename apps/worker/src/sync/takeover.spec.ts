@@ -37,7 +37,7 @@ const project = (): ProjectEntity => ({
   id: 9, productId: 1, slug: 'fgv100', name: 'FGV100', svnUrl: 'https://192.168.7.208/svn/x',
   credEnc: null, credIv: null, credTag: null, credUsernameMasked: null,
   hasCert: false, certEnc: null, certIv: null, certTag: null,
-  lastSyncedRev: 4160, status: 'syncing', indexStatus: 'ready', errorMsg: null,
+  lastSyncedRev: 4160, status: 'syncing', indexStatus: 'pending', errorMsg: null,
   createdAt: new Date(), updatedAt: new Date(),
 } as ProjectEntity);
 

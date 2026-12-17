@@ -289,7 +289,15 @@ export class SvnSyncProcessor {
     return auth;
   }
 
-  /** 健康索引跳过（FGV100 接管路径）；有变更或欠同步时走增量 sync；reindex 或缺失时 init+indexAll 重建 */
+  /**
+   * 索引步骤（TASK-053 起与 SVN watch 解耦）：
+   *
+   * - `mode=auto` 的常规 SVN 同步**不调用 `codegraph sync`**：发现工作副本有变更只由调用方先落
+   *   `index_dirty=true`，真正的增量同步交给每日 02:00 的 `index-sync` 任务；
+   * - 新建项目首次建索引（`index_status='pending'`）与显式 `mode=reindex` 仍即时执行（保留接管探针）；
+   * - 已建过索引但索引缺失/异常（ready 但 db 缺失、error 等）不在 watch 里自动重建（避免 SVN 更新
+   *   期间长时间跑 codegraph）；由管理端 reindex 处理（每日任务也只在索引 ready 且 db 存在时跑增量）。
+   */
   private async stepIndex(
     project: ProjectEntity,
     workdir: string,
@@ -298,26 +306,35 @@ export class SvnSyncProcessor {
   ): Promise<void> {
     const repo = this.ds.getRepository(ProjectEntity);
     if (mode === 'auto') {
-      // 常规轮不得每轮跑 `codegraph status`（缺陷 E）：它要扫描整个工作副本算 pendingChanges
-      // ——fgv100（3k 文件）实测 6s，fg100（216k 文件 / 16G）远超 status() 的 60s 超时；
-      // 超时被这里当成「索引不健康」→ 每轮全量重建（实测 24.6 分钟一轮、下一轮再来一次）。
-      // `index_status=ready` 是**本管道上一次完整建索引成功**的既成事实，db 文件在即可信；
-      // status 只留给「状态未知」的场景（首次接管、上次在 building 中途被杀）作健康探测。
-      let healthy = project.indexStatus === 'ready' && existsSync(join(workdir, '.codegraph', 'codegraph.db'));
-      if (!healthy) {
+      const dbExists = existsSync(join(workdir, '.codegraph', 'codegraph.db'));
+      let healthy = project.indexStatus === 'ready' && dbExists;
+      if (!healthy && project.indexStatus === 'pending') {
+        // 仅首次接管（pending）允许跑 status 探针：已有健康 .codegraph 则直接接管为 ready
         const st = await this.codegraph.status(workdir);
         if (st.ok) {
           await repo.update(project.id, { indexStatus: 'ready' });
-          healthy = true; // FGV100 接管路径
+          healthy = true;
         }
       }
       if (healthy) {
-        // 空闲轮（svn 无变更且不欠同步）零成本：不跑 status、不跑 sync。fg100 上哪怕无变更
-        // 的 sync 也要 18.6s（216k 文件 stat 全树），不能每轮白付。
-        if (svnChanged || project.indexDirty) return this.syncIndex(project, workdir);
+        if (svnChanged) {
+          // 已有变更：runPipeline 已置 index_dirty=true；这里只留审计，不跑 codegraph
+          await writeAudit(this.ds, project.id, 'index', 'info', { op: 'defer', reason: 'daily-sync' });
+          return;
+        }
+        if (project.indexDirty) {
+          // 历史上欠同步：等待每日 02:00 的 index-sync 任务（无变更不重复刷审计）
+          return;
+        }
         await writeAudit(this.ds, project.id, 'index', 'info', { op: 'skip-healthy' });
         return;
       }
+      if (project.indexStatus !== 'pending') {
+        // 已建过索引但当前不可用：watch 不跑 codegraph，留待管理端 reindex；每日增量任务也会跳过
+        await writeAudit(this.ds, project.id, 'index', 'info', { op: 'skip', skip: 'index-unavailable' });
+        return;
+      }
+      // pending 且 status 探针失败 → 落到下方首次全量建索引
     }
     await repo.update(project.id, { indexStatus: 'building' });
     await this.codegraph.init(workdir);
@@ -325,26 +342,6 @@ export class SvnSyncProcessor {
     // 全量建完就不再欠增量同步：dirty 一并清零
     await repo.update(project.id, { indexStatus: 'ready', indexDirty: false });
     await writeAudit(this.ds, project.id, 'index', 'ok', { op: mode === 'reindex' ? 'rebuild' : 'build' });
-  }
-
-  /**
-   * 让索引追上工作副本（`codegraph sync`，只处理上次索引之后的变更）。
-   *
-   * 失败**不抛、不改 index_status**：sync 失败只说明索引暂时落后，下一轮凭 index_dirty 重试即可。
-   * 若把 index_status 置 error，下一轮会退回 `status` 探针——fg100（216k 文件）上必然 60s 超时，
-   * 被误判为索引不健康而触发全量重建，重新变成 24 分钟一轮的死循环（缺陷 E 的回头路）。
-   */
-  private async syncIndex(project: ProjectEntity, workdir: string): Promise<void> {
-    const repo = this.ds.getRepository(ProjectEntity);
-    try {
-      await this.codegraph.sync(workdir);
-      await repo.update(project.id, { indexDirty: false });
-      await writeAudit(this.ds, project.id, 'index', 'ok', { op: 'sync' });
-    } catch (err) {
-      const message = String((err as Error).message).slice(0, 300);
-      await writeAudit(this.ds, project.id, 'index', 'error', { op: 'sync', message });
-      logWarn('worker', `项目 ${project.id}（${project.slug}）索引增量同步失败（保持 dirty，下轮重试）：${message}`);
-    }
   }
 
   private async productSlug(productId: number): Promise<string> {

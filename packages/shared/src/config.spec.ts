@@ -10,13 +10,13 @@ import {
   AI_OUTPUT_DEFAULT_BUDGET_TOKENS,
   AI_REQUEST_DEFAULT_TIMEOUT_MS,
   AI_ENGINES,
-  AI_STATES,
-  CHANNEL_KINDS,
+  AI_STATES,  CHANNEL_KINDS,
   COMMENT_SOURCES,
   FINDING_SEVERITIES,
   HOOK_WAKE_KEY_PREFIX,
   HOOK_WAKE_TTL_SEC,
   IMPACT_LEVELS,
+  INDEX_SYNC_TIMEOUT_DEFAULT_MS,
   LLM_BUDGET_MULTIPLIER,
   LLM_DEFAULT_MAX_TOKENS,
   LLM_REQUEST_TIMEOUT_MS,
@@ -177,6 +177,19 @@ describe('loadPlatformConfig：watch/notify/review/ai/llm/claude/webBaseUrl 追�
     for (const bad of ['0', '-1', 'abc', '  ']) {
       process.env.KB_AI_REVIEW_MAX_BATCHES = bad;
       expect(loadPlatformConfig(emptyCwd).ai.reviewMaxBatches).toBe(4);
+    }
+  });
+
+  it('TASK-053：KB_INDEX_SYNC_TIMEOUT_MS 默认 4h；合法正数覆盖；0/负/非法回退默认', () => {
+    expect(loadPlatformConfig(emptyCwd).indexSync.timeoutMs).toBe(INDEX_SYNC_TIMEOUT_DEFAULT_MS);
+    expect(INDEX_SYNC_TIMEOUT_DEFAULT_MS).toBe(4 * 60 * 60 * 1000);
+
+    process.env.KB_INDEX_SYNC_TIMEOUT_MS = '7200000';
+    expect(loadPlatformConfig(emptyCwd).indexSync.timeoutMs).toBe(7_200_000);
+
+    for (const bad of ['0', '-1', 'abc', '  ']) {
+      process.env.KB_INDEX_SYNC_TIMEOUT_MS = bad;
+      expect(loadPlatformConfig(emptyCwd).indexSync.timeoutMs).toBe(INDEX_SYNC_TIMEOUT_DEFAULT_MS);
     }
   });
 

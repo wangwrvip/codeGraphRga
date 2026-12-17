@@ -35,6 +35,15 @@ export const QUEUE_NOTIFY = 'commit-notify';
 export const QUEUE_REVIEW = 'commit-review';
 export const QUEUE_AI_REVIEW = 'ai-review';
 export const QUEUE_REVIEW_TIMEOUT = 'review-timeout';
+/** 每日 codegraph 增量索引队列（与 SVN watch 解耦；concurrency=1 单项目串行） */
+export const QUEUE_INDEX_SYNC = 'index-sync';
+/** 每日索引同步调度：凌晨 2 点（北京时间，避免容器 UTC 错位） */
+export const INDEX_SYNC_CRON = '0 2 * * *';
+export const INDEX_SYNC_TIMEZONE = 'Asia/Shanghai';
+export const INDEX_SYNC_SCHEDULER_ID = 'index-sync:daily';
+export const INDEX_SYNC_JOB_NAME = 'daily-index-sync';
+/** 每日 codegraph sync 单次超时默认值：4 小时（大仓库深夜批量同步；可由 KB_INDEX_SYNC_TIMEOUT_MS 覆盖） */
+export const INDEX_SYNC_TIMEOUT_DEFAULT_MS = 4 * 60 * 60 * 1000;
 /** 历史页「查看 diff / 对比」按需落库（api 容器 svn 必败 E230001，diff 只能由宿主 worker 拉） */
 export const QUEUE_COMMIT_DIFF = 'commit-diff';
 /** 单个 diff 落库上限（序列化 utf-8 字节）：比评审的 32MB 预算宽（历史 diff 无评审截断语义，

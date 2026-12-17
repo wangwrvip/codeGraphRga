@@ -4,11 +4,29 @@ import { join } from 'node:path';
 import { killTree } from './kill-tree';
 import type { CodegraphClient, CodegraphIndexOptions, CodegraphStatusResult } from './types';
 
-const DEFAULT_TIMEOUT_MS = 30 * 60_000; // 索引是长任务，给足时间（FGV100 实测 <30 分钟）
+const DEFAULT_TIMEOUT_MS = 30 * 60_000; // init/index 是长任务，给足时间（FGV100 实测 <30 分钟）
+/** 增量 sync 的默认超时：每日凌晨批量跑，允许大仓库跑完（4 小时；由 worker 配置覆盖） */
+export const DEFAULT_SYNC_TIMEOUT_MS = 4 * 60 * 60_000;
 const SYNC_LOCK_RETRY_DELAY_MS = 2_000;
 
+/** CliCodegraphClient 的可选参数（测试/不同调用方按需覆盖 sync 超时） */
+export interface CliCodegraphClientOptions {
+  /** 单次 codegraph sync 超时（ms）；非正数回退 DEFAULT_SYNC_TIMEOUT_MS */
+  syncTimeoutMs?: number;
+}
+
 export class CliCodegraphClient implements CodegraphClient {
-  constructor(private readonly binary = 'codegraph') {}
+  private readonly syncTimeoutMs: number;
+
+  constructor(
+    private readonly binary = 'codegraph',
+    options: CliCodegraphClientOptions = {},
+  ) {
+    const configured = options.syncTimeoutMs;
+    this.syncTimeoutMs = typeof configured === 'number' && Number.isFinite(configured) && configured > 0
+      ? configured
+      : DEFAULT_SYNC_TIMEOUT_MS;
+  }
 
   async init(dir: string): Promise<void> {
     await this.run(['init', dir], DEFAULT_TIMEOUT_MS);
@@ -27,12 +45,15 @@ export class CliCodegraphClient implements CodegraphClient {
    * 退避后重试一次；其余失败（未初始化、参数错）重试无意义，原样上抛。
    */
   async sync(dir: string): Promise<void> {
+    // 不再传 `-q`：codegraph 的 quiet 分支会把 sync 抛出的真实错误吞掉后直接 exit(1)，
+    // worker 只能收到底层空 stderr（历史失败无法排查）；非 quiet 会把 `Failed to sync: ...`
+    // 写到 stderr，既保留真实失败原因，也让下面的锁冲突重试能够命中消息。
     try {
-      await this.run(['sync', '-q', dir], DEFAULT_TIMEOUT_MS);
+      await this.run(['sync', dir], this.syncTimeoutMs);
     } catch (err) {
       if (!/database is locked|file lock/i.test(String((err as Error).message))) throw err;
       await new Promise((r) => setTimeout(r, SYNC_LOCK_RETRY_DELAY_MS));
-      await this.run(['sync', '-q', dir], DEFAULT_TIMEOUT_MS);
+      await this.run(['sync', dir], this.syncTimeoutMs);
     }
   }
 

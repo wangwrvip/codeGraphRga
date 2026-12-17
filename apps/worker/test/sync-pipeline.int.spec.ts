@@ -86,7 +86,6 @@ d('同步管道全链路（集成：真实 PG + Redis + svnadmin 临时仓库）
   });
 
   const processorWith = (cipherKey?: Buffer) => {
-    const cfg = loadPlatformConfig(root);
     const cipher = cipherKey ? createCredentialCipher(cipherKey.toString('base64')) : null;
     return new SvnSyncProcessor(ds, cipher, new SvnClient({ timeoutMs: 60_000 }), new CliCodegraphClient(), join(root, 'products'));
   };
@@ -117,14 +116,15 @@ d('同步管道全链路（集成：真实 PG + Redis + svnadmin 临时仓库）
     expect(proj.last_synced_rev).toBe(3);
     const n = await ds.query(`SELECT count(*)::int AS n FROM commits WHERE project_id=$1`, [projectRow.id]);
     expect(n[0].n).toBe(3);
-    // 真实 svn 输出（U 状态行 + Updated to revision）必须被闸门识别为「有变更」→ 走 codegraph sync
-    // 而不是 skip-healthy；sync 成功后 dirty 清零
+    // 真实 svn 输出（U 状态行 + Updated to revision）必须被闸门识别为「有变更」→ 只置 index_dirty=true
+    // 并写 defer 审计；codegraph sync 由每日 02:00 的 index-sync 任务负责，不在 watch 管道里跑
     const idx = await ds.query(
       `SELECT status, detail FROM sync_events WHERE project_id=$1 AND kind='index' ORDER BY id`,
       [projectRow.id],
     );
-    expect(idx.some((e: { status: string; detail: { op?: string } }) => e.status === 'ok' && e.detail?.op === 'sync')).toBe(true);
-    expect(proj.index_dirty).toBe(false);
+    expect(idx.some((e: { status: string; detail: { op?: string } }) => e.status === 'info' && e.detail?.op === 'defer')).toBe(true);
+    expect(idx.some((e: { detail: { op?: string } }) => e.detail?.op === 'sync')).toBe(false);
+    expect(proj.index_dirty).toBe(true);
   }, 300_000);
 
   /** 索引行读取：按 path 升序（目录行与文件行同表同序，便于逐字比对） */

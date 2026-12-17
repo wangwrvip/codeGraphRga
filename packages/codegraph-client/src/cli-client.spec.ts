@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 const spawnMock = vi.fn();
 vi.mock('node:child_process', () => ({ spawn: (...a: unknown[]) => spawnMock(...a) }));
 
-import { CliCodegraphClient } from './cli-client';
+import { CliCodegraphClient, DEFAULT_SYNC_TIMEOUT_MS } from './cli-client';
 
 function ok(stdout: string): ChildProcess {
   const p = new EventEmitter() as ChildProcess;
@@ -91,11 +91,25 @@ describe('CliCodegraphClient', () => {
     expect(spawnMock.mock.calls[0][1]).toEqual(['init', '/x']);
   });
 
-  it('sync：调用 codegraph sync -q <dir>（-q 面向钩子静默；只追变更，不重建）', async () => {
+  it('sync：调用 codegraph sync <dir>（不传 -q，保留底层失败 stderr；只追变更，不重建）', async () => {
     // 实测：fgv100 无变更 1.06s、fg100（216k 文件）18.63s，且持写者锁时在线查询仍 OK。
+    // 不传 -q：quiet 分支会吞掉真实错误后直接 exit(1)，失败日志只剩空 stderr。
     spawnMock.mockImplementation(() => ok(''));
     await new CliCodegraphClient('codegraph').sync('/repo/x');
-    expect(spawnMock.mock.calls[0][1]).toEqual(['sync', '-q', '/repo/x']);
+    expect(spawnMock.mock.calls[0][1]).toEqual(['sync', '/repo/x']);
+  });
+
+  it('sync：默认超时 4 小时，可通过 syncTimeoutMs 覆盖（每日凌晨批量任务默认窗口）', async () => {
+    expect(DEFAULT_SYNC_TIMEOUT_MS).toBe(4 * 60 * 60_000);
+    vi.useFakeTimers();
+    const groupKill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const child = hang(4243);
+    spawnMock.mockImplementation(() => child);
+    const p = new CliCodegraphClient('codegraph', { syncTimeoutMs: 1_000 }).sync('/repo/x');
+    const failure = expect(p).rejects.toThrow(/超时/);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await failure;
+    expect(groupKill).toHaveBeenCalledWith(-4243, 'SIGKILL');
   });
 
   it('sync：撞上索引写者锁 → 退避后重试一次（实测 fgv100 上会短暂撞锁，直接失败会白欠一轮）', async () => {

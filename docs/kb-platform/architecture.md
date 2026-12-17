@@ -64,7 +64,7 @@ AI 初审、检索先行的 RAG 问答，并经 MCP 协议向外部 AI 工具（
 | 模块 | 职责（一句话） |
 |---|---|
 | `apps/api` | NestJS HTTP 服务：鉴权与管理端 REST、检索/浏览/历史、QA（SSE）、评审流转、PAT 自服务、hook 端点 |
-| `apps/worker` | BullMQ 消费者：svn-sync 同步管线 + watch/impact/notify/review/ai/commitdiff 处理器（七组，全部 concurrency=1） |
+| `apps/worker` | BullMQ 消费者：svn-sync 同步管线 + index-sync 每日索引同步 + watch/impact/notify/review/ai/commitdiff 处理器（全部 concurrency=1） |
 | `apps/web` | Vue3 管理端：产品/项目管理、检索/浏览/历史、评审、订阅、通知中心、问答、个人设置（PAT） |
 | `apps/mcp` | 独立进程：HTTP streamable MCP 服务，三只读工具，PAT 鉴权＋令牌桶限流 |
 | `packages/shared` | DTO/类型/常量/配置装载（`loadPlatformConfig`）；零运行时依赖，防循环依赖 |
@@ -98,23 +98,24 @@ api（管理员 import/sync、历史回源、watch 链）
 worker 同步处理器：
   ① 解密凭据（如有）＋ cred 审计
   ② svn checkout（无副本）｜ svn update（有副本）——超时 600s，错误四分类
-  ③ codegraph 索引维护：
-     - 空闲轮（svn 输出无变更、`index_dirty=false`、`index_status=ready` 且 db 在）→ 跳过，
-       零成本（不跑 status、不跑 sync）；
+  ③ codegraph 索引维护（TASK-053 起与 watch 解耦）：
      - 有变更（`updateHasChanges(svn 输出)`：`Updated to revision` / 状态行 / 冲突摘要 / Restored）
-       → 先置 `index_dirty=true` 再 `codegraph sync`（只追上次索引之后的变更，fg100 无变更实测
-       18.6s），成功清 dirty；
-     - `index_dirty=true` 而本轮无变更（上轮 sync 失败遗留）→ 同样补一次 sync；
-     - sync 失败**不置 index_status=error**（否则下一轮退回 status 探针 → 60s 超时 → 全量重建），
-       只保持 dirty 并在下一轮重试；
-     - 全量 build/reindex 成功同时清 dirty。
-     只有状态未知（首次接管 / 上次停在 building）才用 `codegraph status` 探测。**常规轮不得跑
-     status**：它会扫描整个工作副本，fg100（216k 文件）超过其 60s 超时会被误判为不健康而每轮
-     24 分钟全量重建
+       → 只置 `index_dirty=true` 并写 `defer` 审计，本轮不跑 `codegraph sync`；
+     - 常规轮不跑 `codegraph sync` 也不跑 `codegraph status`；健康索引（`index_status=ready` 且
+       `.codegraph/codegraph.db` 在）无变更时只写 `skip-healthy` 审计；索引不可用且非 `pending`
+       时跳过并写 `index-unavailable` 审计（避免每轮退化成 status 探针/全量重建）；
+     - 仅首次待建（`index_status=pending`，状态未知时才用 `codegraph status` 探测）与管理员
+       `reindex` 仍在本轮立即执行全量 `codegraph init` + `codegraph index --force`，成功清 dirty；
+     - 每日 02:00（`Asia/Shanghai`）独立队列 `index-sync`（`concurrency=1`）扫描
+       `index_dirty=true AND disabled_at IS NULL` 的项目：逐项目取 `SVN_PROJECT_LOCK_KEY` 咨询锁、
+       复核停用/dirty/`index_status=ready`/db 存在，并探测 `.codegraph/{codegraph.lock,rebuild.pid,
+       writer.pid}` 是否有活跃 codegraph 写者（PID 存活且命令行含 codegraph；在途任务不打断、
+       不删锁文件），满足才执行 `codegraph sync`（非静默，超时默认 4h，`KB_INDEX_SYNC_TIMEOUT_MS`）；
+       成功清 `index_dirty`，失败保持 dirty 并写含真实错误的 error 审计（不改 `index_status`）
   ④ svn log last_synced_rev+1:HEAD → commits upsert → 游标推进
   ⑤ projects.status / index_status / index_dirty 回写；每步写 sync_events
 失败语义：② 重试耗尽 → status=error＋error_msg；③ 全量索引失败 → index_status=error
-（svn 数据不回滚；索引可单独重建：POST /admin/projects/:id/reindex）；增量 sync 失败只记审计、
+（svn 数据不回滚；索引可单独重建：POST /admin/projects/:id/reindex）；每日 sync 失败只记审计、
 保持 index_dirty，不阻断同步也不触发重建
 ```
 
@@ -309,12 +310,13 @@ CSV 导入：UTF-8 严格优先 → GBK 回退；日期 YYYY-MM-DD / YYYY/M/D / 
 
 ## 6. 队列与并发
 
-BullMQ 九条队列（`packages/shared/src/constants.ts`），**全部 concurrency=1**（串行化理由见各
+BullMQ 十条队列（`packages/shared/src/constants.ts`），**全部 concurrency=1**（串行化理由见各
 worker 服务的代码注释——同项目 svn 互抢带宽、codegraph 进程互抢索引库、批次内互抢唯一约束等）：
 
 | 队列 | 用途 | 生产者 → 消费者 |
 |---|---|---|
 | `svn-sync` | 同步管线（jobId 幂等，同项目单飞行） | api → worker sync |
+| `index-sync` | 每日 02:00（`Asia/Shanghai`）扫描 `index_dirty` 项目并执行 `codegraph sync`（非静默、超时 4h 可配；不打断在途写者） | worker index-sync 调度 → worker index-sync |
 | `svn-watch` | 提交轮询（repeatable，每项目一个） | worker watch 自调度 → worker watch |
 | `svn-watch-scan` | 唤醒扫描 tick（每 `KB_WATCH_WAKE_TICK_SEC` 一次：消费 `kb:hook:wake:*` + 调度对账）。**独立队列**：项目轮被大仓库索引长期占住时，扫描仍必须准点跑 | worker watch 自调度 → worker watch |
 | `commit-impact` | 影响面计算 | worker watch → worker impact |

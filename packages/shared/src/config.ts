@@ -8,6 +8,7 @@ import {
   AI_OUTPUT_DEFAULT_BUDGET_TOKENS,
   AI_REQUEST_DEFAULT_TIMEOUT_MS,
   AI_REVIEW_MAX_BATCHES_DEFAULT,
+  INDEX_SYNC_TIMEOUT_DEFAULT_MS,
   LLM_DEFAULT_MAX_TOKENS,
   NOTIFY_MAX_REVS_PER_MESSAGE,
   REVIEW_DEFAULT_TIMEOUT_HOURS,
@@ -57,6 +58,8 @@ export interface PlatformConfig {
   claude: { proxy?: string; binary: string };
   /** 通知里绝对链接的前缀；未配置 → 通知使用相对链接 */
   webBaseUrl?: string;
+  // —— TASK-053：每日凌晨 2 点 codegraph 增量索引同步 ——
+  indexSync: { timeoutMs: number };
   // —— ai-qa-and-mcp 追加：代码问答与 MCP 服务配置段，均带默认值 ——
   qa: { contextBudget: number; maxConcurrent: number; cacheTtlDays: number; termDict: QaTermDictEntry[] };
   mcp: { port: number; rateLimitPerMin: number; diffMaxChars: number };
@@ -182,6 +185,10 @@ export function loadPlatformConfig(cwd: string): PlatformConfig {
       binary: emptyToUndefined(process.env.KB_CLAUDE_BINARY) ?? 'claude',
     },
     webBaseUrl: emptyToUndefined(process.env.KB_WEB_BASE_URL?.replace(/\/+$/, '')),
+    indexSync: {
+      // 每日 codegraph sync 单次超时：非正/非法回退 4h（与 AI 超时同款 positiveFromEnv 口径）
+      timeoutMs: positiveFromEnv(process.env.KB_INDEX_SYNC_TIMEOUT_MS, INDEX_SYNC_TIMEOUT_DEFAULT_MS),
+    },
     // qa/mcp 六个数值项统一走 budgetFromEnv（非法/负值回退默认）：限流与截断守卫若是
     // 被非法配置静默关掉，比响亮失败更危险——与 AI 预算同一条教训，不各写一份口径。
     qa: {

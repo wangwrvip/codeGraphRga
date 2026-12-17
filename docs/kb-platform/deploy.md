@@ -126,6 +126,7 @@ MCP 三变量（`KB_MCP_*`）在 mcp 服务段（`KB_MCP_PORT` 容器内恒 `"31
 | `KB_WATCH_INTERVAL_SEC` | `60` | **worker** | 提交轮询默认间隔（秒），**只对 `watch_interval_sec IS NULL` 的项目生效**；项目级可覆盖（钳位 `[10, 86400]`）。**⚠ worker 只在启动时读一次本变量 ⇒ 改它必须重启 worker**；而**项目级间隔**（走 `PATCH /admin/projects/:id`）由一个唤醒 tick（`KB_WATCH_WAKE_TICK_SEC`，默认 10s）内的调度对账生效、**不需要重启** |
 | `KB_WATCH_MAX_PROJECTS_PER_TICK` | `50` | **worker** | 单轮扫描的项目数上限 |
 | `KB_WATCH_WAKE_TICK_SEC` | `10` | **worker** | hook 唤醒扫描的 tick 间隔（秒） |
+| `KB_INDEX_SYNC_TIMEOUT_MS` | `14400000`（4h） | **worker** | 每日 02:00（`Asia/Shanghai`）`index-sync` 队列执行单项目 `codegraph sync` 的超时（ms）；非正数/非法值回退 4h。**⚠ worker 启动时读取，修改需重启 worker**——TASK-053 新增 |
 | `KB_NOTIFY_MAX_REVS_PER_MESSAGE` | `20` | **worker** | 一条聚合通知最多列几个 revision（超出折叠为「另有 N 个提交」） |
 | `KB_REVIEW_TIMEOUT_HOURS` | `24` | **worker** | 评审超时提醒的默认时限（小时）；项目级可覆盖，`reviewEscalateHours` 未配时升级点 = 再过一个此时限 |
 | `KB_AI_CONTEXT_BUDGET` | `8192` | **worker** | `llm-rag` 检索回的源码片段预算（字符） |
@@ -262,5 +263,6 @@ $ KB_IT=1 pnpm test:int
 ## 运维语义速查
 
 - 同步任务：BullMQ 队列 `svn-sync`，jobId=`project:{id}:sync`（同项目单飞行幂等），attempts 3、指数退避 5s 起；重试耗尽 → `projects.status='error'` + `error_msg` + `sync_events(phase=final)`。
+- 每日索引同步（TASK-053）：常规 `svn-sync` 有变更时只置 `projects.index_dirty=true` 并写 `defer` 审计，不再在 watch 链路跑 codegraph；独立 `index-sync` 队列每日 02:00（`Asia/Shanghai`）扫描 `index_dirty=true AND disabled_at IS NULL` 的项目，对 `index_status=ready`、索引 db 存在且无活跃 codegraph 写者的项目执行 `codegraph sync`，成功清 dirty、失败保持 dirty。首次导入（`pending`）与管理员 `reindex` 仍立即执行；新队列同样 `concurrency=1`。
 - 审计：`sync_events`（kind ∈ svn/index/cred）为全程单一事实源；detail 不落明文密码/证书。
 - 索引：健康 `.codegraph` 自动跳过（接管）；`POST /admin/projects/:id/reindex` 强制重建（force）；索引失败不阻断 svn 数据（index_status=error 可单独重建）。

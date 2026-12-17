@@ -23,7 +23,7 @@ const fakeProject = (over: Partial<ProjectEntity> = {}): ProjectEntity => ({
 
 const cipher = {
   encrypt: vi.fn(),
-  decrypt: vi.fn((t: { enc: string }) => JSON.stringify({ username: 'u7', password: 'pw7' })),
+  decrypt: vi.fn(() => JSON.stringify({ username: 'u7', password: 'pw7' })),
 };
 
 const svn = {
@@ -165,7 +165,7 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     expect(events.some((e) => e.kind === 'index' && e.status === 'info' && e.detail.includes('skip-healthy'))).toBe(true);
   });
 
-  it('index_status=ready 但索引 db 缺失 → 回落 status 检查（接管/重建路径不变）', async () => {
+  it('index_status=ready 但索引 db 缺失 → watch 不跑 codegraph（留给人工 reindex/每日任务），写 skip 审计', async () => {
     const root = mkdtempSync(join(tmpdir(), 'kb-sync-'));
     mkdirSync(join(root, 'surveillance', 'p1'), { recursive: true }); // 无 .codegraph/
     const cgmock = cg();
@@ -175,13 +175,30 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
 
     await p.process(job());
 
-    expect(cgmock.status).toHaveBeenCalledTimes(1);
+    expect(cgmock.status).not.toHaveBeenCalled();
+    expect(cgmock.init).not.toHaveBeenCalled();
+    expect(cgmock.indexAll).not.toHaveBeenCalled();
+    expect(events.some((e) => e.kind === 'index' && e.status === 'info' && e.detail.includes('index-unavailable'))).toBe(true);
   });
 
-  it('index_status 非 ready（pending/error）→ 仍走 status 健康检查（首次接管路径）', async () => {
+  it('index_status=error → watch 不跑 codegraph，写 skip 审计（已建过索引的异常不自动重建）', async () => {
     const cgmock = cg();
     const p = new SvnSyncProcessor(
       makeDs(fakeProject({ indexStatus: 'error' })), null, svn as never, cgmock as never, '/repo/products', () => true,
+    );
+
+    await p.process(job());
+
+    expect(cgmock.status).not.toHaveBeenCalled();
+    expect(cgmock.init).not.toHaveBeenCalled();
+    expect(cgmock.indexAll).not.toHaveBeenCalled();
+    expect(events.some((e) => e.kind === 'index' && e.status === 'info' && e.detail.includes('index-unavailable'))).toBe(true);
+  });
+
+  it('index_status=pending（新项目首次接管）→ 仍走 status 健康检查（status.ok 接管为 ready）', async () => {
+    const cgmock = cg();
+    const p = new SvnSyncProcessor(
+      makeDs(fakeProject({ indexStatus: 'pending' })), null, svn as never, cgmock as never, '/repo/products', () => true,
     );
 
     await p.process(job());
@@ -190,12 +207,10 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     expect(cgmock.indexAll).not.toHaveBeenCalled(); // status.ok=true → 接管
   });
 
-  // —— 增量索引（codegraph sync）：svn 输出闸门 + index_dirty
-  //    `codegraph sync` 按文件内容对比增量更新（实测 fgv100 1.06s / fg100 216k 文件 18.63s；
-  //    持写者锁期间在线查询仍正常）。常规轮只在 svn update 真的改了工作副本时才跑。
-  //    index_dirty 是「欠一次 sync」的持久标记：sync 失败**不能**置 index_status=error
-  //    （那会让下一轮回落到 status 探测，fg100 60s 超时后又触发全量重建），只能留着 dirty 下轮补。
-  it('svn 报告有变更 → 调 codegraph sync（不跑 status/indexAll），成功后清 index_dirty', async () => {
+  // —— TASK-053：SVN watch 与 codegraph 解耦 ——
+  //    watch 发现变更只置 index_dirty=true（runPipeline 已写），真正的 codegraph sync 交给每日 02:00 任务；
+  //    index_dirty 是「欠一次 sync」的持久标记，等每日任务成功才清零。
+  it('svn 报告有变更 → 只置 index_dirty=true + defer 审计，不在 watch 跑 codegraph', async () => {
     (svn.update as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       output: "Updating '.':\nU    src/a.c\nUpdated to revision 106.\n",
     });
@@ -206,15 +221,15 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
 
     await p.process(job());
 
-    expect(cgmock.sync).toHaveBeenCalledTimes(1);
+    expect(cgmock.sync).not.toHaveBeenCalled();
     expect(cgmock.status).not.toHaveBeenCalled();
     expect(cgmock.indexAll).not.toHaveBeenCalled();
-    expect(projectUpdates.some((u) => u.indexDirty === true)).toBe(true);   // 先落地：sync 失败也不丢
-    expect(projectUpdates.some((u) => u.indexDirty === false)).toBe(true);  // sync 成功后清零
-    expect(events.some((e) => e.kind === 'index' && e.status === 'ok' && e.detail.includes('"sync"'))).toBe(true);
+    expect(projectUpdates.some((u) => u.indexDirty === true)).toBe(true);   // 先落地：等每日任务消费
+    expect(projectUpdates.some((u) => u.indexDirty === false)).toBe(false);
+    expect(events.some((e) => e.kind === 'index' && e.status === 'info' && e.detail.includes('"defer"'))).toBe(true);
   });
 
-  it('svn 无变更且 index_dirty=false → skip-healthy，不调 sync（空闲轮零成本）', async () => {
+  it('svn 无变更且 index_dirty=false → skip-healthy，不调 codegraph', async () => {
     const cgmock = cg();
     const p = new SvnSyncProcessor(
       makeDs(fakeProject({ indexStatus: 'ready' })), null, svn as never, cgmock as never, readyRoot(), () => true,
@@ -226,7 +241,7 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
     expect(cgmock.status).not.toHaveBeenCalled();
   });
 
-  it('index_dirty=true（上轮 sync 失败遗留）→ 本轮无变更也补 sync', async () => {
+  it('index_dirty=true（待每日同步）且本轮无变更 → 不调 codegraph、不清 dirty', async () => {
     const cgmock = cg();
     const p = new SvnSyncProcessor(
       makeDs(fakeProject({ indexStatus: 'ready', indexDirty: true })), null, svn as never, cgmock as never, readyRoot(), () => true,
@@ -234,37 +249,22 @@ describe('SvnSyncProcessor 管道（mock svn/cipher/DB repo）', () => {
 
     await p.process(job());
 
-    expect(cgmock.sync).toHaveBeenCalledTimes(1);
-    expect(cgmock.indexAll).not.toHaveBeenCalled(); // 不因 dirty 退化成全量重建
-  });
-
-  it('sync 失败 → 不抛、不置 index_status=error、不清 dirty（下一轮自动重试）', async () => {
-    const cgmock = cg();
-    cgmock.sync.mockRejectedValueOnce(new Error('CodeGraph database is locked by another process (PID 4361)'));
-    (svn.update as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-      output: "Updating '.':\nU    src/a.c\nUpdated to revision 106.\n",
-    });
-    const p = new SvnSyncProcessor(
-      makeDs(fakeProject({ indexStatus: 'ready' })), null, svn as never, cgmock as never, readyRoot(), () => true,
-    );
-
-    await expect(p.process(job())).resolves.toBeUndefined();
-
-    expect(projectUpdates.some((u) => u.indexStatus === 'error')).toBe(false);
+    expect(cgmock.sync).not.toHaveBeenCalled();
+    expect(cgmock.status).not.toHaveBeenCalled();
+    expect(cgmock.indexAll).not.toHaveBeenCalled();
     expect(projectUpdates.filter((u) => u.indexDirty === false)).toHaveLength(0);
-    expect(events.some((e) => e.kind === 'index' && e.status === 'error' && e.detail.includes('sync'))).toBe(true);
   });
 
-  it('全量 build 成功 → index_dirty 一并清零（重建后不再欠 sync）', async () => {
+  it('显式 reindex（mode=reindex）→ 仍即时全量重建，index_dirty 一并清零', async () => {
     const cgmock = cg();
-    cgmock.status.mockResolvedValueOnce({ ok: false, exists: false });
     const p = new SvnSyncProcessor(
       makeDs(fakeProject({ indexStatus: 'error', indexDirty: true })), null, svn as never, cgmock as never, '/repo/products', () => true,
     );
 
-    await p.process(job());
+    await p.process(job({ projectId: 7, mode: 'reindex' }));
 
-    expect(cgmock.indexAll).toHaveBeenCalled();
+    expect(cgmock.init).toHaveBeenCalled();
+    expect(cgmock.indexAll).toHaveBeenCalledWith('/repo/products/surveillance/p1', { force: true });
     expect(projectUpdates.some((u) => u.indexStatus === 'ready' && u.indexDirty === false)).toBe(true);
   });
 
