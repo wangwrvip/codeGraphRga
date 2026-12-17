@@ -28,7 +28,7 @@ interface ReplyLike {
   end?: () => void;
 }
 
-/** multer 错误映射中文 400（写响应版，不是 throw 版——Nest 10 的 ExceptionsHandler 对
+/** multer 错误映射中文 400（写响应版，不是 throw 版——Nest 10/11 的 ExceptionsHandler 对
  *  filter 的同步 throw 零兜底（exceptions-handler.js 裸调 filter.func），throw 只会变
  *  unhandled rejection 且响应永不写回，连 service 的 404/409 都会被挂死）。其余异常按
  *  BaseExceptionFilter 同形回写（HttpException→getResponse()/getStatus；未知→500），语义不变。 */

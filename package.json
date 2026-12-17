@@ -1,6 +1,6 @@
 {
   "name": "kb-platform",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "engines": { "node": ">=22.5" },
@@ -28,10 +28,11 @@
   },
   "pnpm": {
     "overrides": {
-      "body-parser": "1.20.9",
+      "body-parser": "2.4.0",
       "cross-spawn": "7.1.2",
       "fast-uri": "3.1.9",
       "follow-redirects": "1.16.3",
+      "glob": "14.0.6",
       "hono": "4.13.27",
       "@hono/node-server": "2.1.13",
       "ip-address": "10.7.7",

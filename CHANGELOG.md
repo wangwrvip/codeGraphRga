@@ -3,6 +3,12 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的简化版；
 版本号以本仓库根 `package.json` 的 `version` 为准，只记录用户可感知的变化。
 
+## [0.1.7] - 2026-12-17
+
+### 变更
+
+- 升级后端框架与依赖至 NestJS 11（Express 5）与 zod 4，并修复生产依赖安全告警；接口行为与既有功能保持一致。
+
 ## [0.1.6] - 2026-12-16
 
 ### 修复

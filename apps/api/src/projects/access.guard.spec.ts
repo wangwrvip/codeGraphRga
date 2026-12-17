@@ -72,7 +72,7 @@ describe('ProjectAccessGuard', () => {
     const err = await guard.canActivate(makeCtx({ id: '42' }, user)).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HttpException);
     expect((err as HttpException).getStatus()).toBe(HttpStatus.NOT_FOUND);
-    // @nestjs/common@10 的 HttpException 无 getMessage()：文案经 initMessage() 落在 Error.message，
+    // @nestjs/common@10/11 的 HttpException 均无 getMessage()：文案经 initMessage() 落在 Error.message，
     // 默认异常过滤器即以它写响应体 message 字段——断言同一来源即断言同形承诺
     expect((err as HttpException).message).toBe('项目不存在');
   });
