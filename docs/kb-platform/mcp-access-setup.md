@@ -5,7 +5,7 @@
 token 生成/吊销见 [`pat-management.md`](./pat-management.md)。
 
 对应实现：`apps/mcp/`（独立进程，非 Nest）。MCP 协议 SDK **锁定
-`@modelcontextprotocol/sdk@1.30.0`**（升级另立任务，不做自动跟随）。
+`@modelcontextprotocol/sdk@1.32.2`**（安全修复版本；升级另立任务，不做自动跟随）。
 
 ---
 
@@ -125,7 +125,7 @@ curl -X POST http://127.0.0.1:3110/mcp \
    「滞后补入队」（入队是写动作，违背 MCP 面零写副作用）。数据可能滞后于 svn HEAD，
    每次输出附 `asOf` 提示——客户端应以 asOf 为准判断新鲜度。
 3. **MCP 面零写副作用**：三工具全部只读；唯一写动作是上述 kind='mcp' 审计行。
-4. **限流计数进程内**（见第三节）；**SDK 锁 1.30.0**（见篇首）。
+4. **限流计数进程内**（见第三节）；**SDK 锁 1.32.2**（见篇首）。
 5. **客户端观察（2026-09-21 实测）**：claude CLI 2.1.270 在工具结果含 `structuredContent` 时，
    只把结构化面喂给模型，`content[0].text` 不进模型上下文（HTTP 裸响应双形态齐全，服务端符合契约）。
    对 `log` 无实际影响（结构化面含全字段行）；对 **`diff`，模型在 Claude Code 会话内拿不到补丁
