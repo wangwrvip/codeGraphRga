@@ -59,6 +59,30 @@ MESSAGES = {
     "common.config.bad_guard": {
         "zh": "配置文件里的 guard 必须是对象：%(value)r（%(path)s）",
         "en": "Config guard must be an object: %(value)r (%(path)s)"},
+    "common.config.bad_flow": {
+        "zh": "配置文件里的 flow 必须是对象：%(value)r（%(path)s）",
+        "en": "Config flow must be an object: %(value)r (%(path)s)"},
+    "common.config.bad_flow_modules": {
+        "zh": "配置文件里的 flow.modules 必须是列表：%(value)r（%(path)s）",
+        "en": "Config flow.modules must be a list: %(value)r (%(path)s)"},
+    "common.config.bad_flow_module": {
+        "zh": "配置文件里的 flow.modules 每项必须是对象：%(value)r（%(path)s）",
+        "en": "Each flow.modules entry must be an object: %(value)r (%(path)s)"},
+    "common.config.bad_flow_module_paths": {
+        "zh": "配置文件里的 flow.modules 的 paths 必须是字符串列表：%(value)r（%(path)s）",
+        "en": "Config flow.modules paths must be a list of strings: %(value)r (%(path)s)"},
+    "common.config.bad_flow_test_paths": {
+        "zh": "配置文件里的 flow.test_paths 必须是字符串列表：%(value)r（%(path)s）",
+        "en": "Config flow.test_paths must be a list of strings: %(value)r (%(path)s)"},
+    "common.config.bad_flow_trace_level": {
+        "zh": "配置文件里的 flow.trace_level 只能是 warning / error：%(value)r（%(path)s）",
+        "en": "Config flow.trace_level must be warning or error: %(value)r (%(path)s)"},
+    "common.config.bad_flow_escalate_files": {
+        "zh": "配置 flow.escalate_files 必须是正整数：%r（%(path)s）",
+        "en": "Config flow.escalate_files must be a positive integer: %r (%(path)s)"},
+    "common.config.bad_flow_bool": {
+        "zh": "配置文件里的 flow.%(option)s 必须是布尔值：%(value)r（%(path)s）",
+        "en": "Config flow.%(option)s must be a boolean: %(value)r (%(path)s)"},
     "common.config.bad_rules": {
         "zh": "配置文件里的 rules 必须是对象：%(path)s",
         "en": "Config rules must be an object: %(path)s"},
@@ -147,6 +171,9 @@ MESSAGES = {
     "symbols.check.doc_symbol_missing_file": {
         "zh": "文档 %(doc)s 的符号 %(name)s 缺少字符串字段 file",
         "en": "Symbol %(name)s in document %(doc)s is missing the string field file"},
+    "symbols.check.source_outside": {
+        "zh": "源文件在项目根之外：%(file)s",
+        "en": "Source file is outside the project root: %(file)s"},
     "symbols.check.doc_symbol_unknown_type": {
         "zh": "文档 %(doc)s 的符号 %(name)s 使用了未知类型：%(type)r",
         "en": "Symbol %(name)s in document %(doc)s uses an unknown type: %(type)r"},
@@ -215,6 +242,7 @@ MESSAGES = {
     "lint.rule.S03": {"zh": "进度记忆三章与顺序", "en": "Progress memory chapters and order"},
     "lint.rule.I01": {"zh": "索引可达性", "en": "Index reachability"},
     "lint.rule.I02": {"zh": "索引体量预算", "en": "Index size budget"},
+    "lint.rule.I03": {"zh": "归档阈值提醒", "en": "Archive threshold reminder"},
     "lint.rule.L01": {"zh": "相对链接目标存在", "en": "Relative link target exists"},
     "lint.rule.L02": {"zh": "锚点可解析", "en": "Anchor resolves"},
     "lint.rule.M01": {"zh": "经验条目格式", "en": "Experience entry format"},
@@ -312,6 +340,12 @@ MESSAGES = {
     "lint.i02.too_large": {
         "zh": "索引全文 %(total)d 字符，超过预算 %(limit)d 字符",
         "en": "The index has %(total)d characters, over the budget of %(limit)d"},
+    "lint.i03.task_archive": {
+        "zh": "任务索引有 %(count)d 条已完成任务满足归档条件（早于 %(days)d 天或主表超过 %(keep)d 条）；请运行 `doc-kit flow archive --apply` 自动归档（AI 检测到后自行执行，无需用户输入命令）",
+        "en": "%(count)d completed task rows meet the archive thresholds (older than %(days)d days or more than %(keep)d rows in the main table); run `doc-kit flow archive --apply` to archive them automatically (AI runs this when detected; no user command needed)"},
+    "lint.i03.progress_archive": {
+        "zh": "进度记忆主文件有 %(count)d 条已执行，超过保留上限 %(keep)d 条；请运行 `doc-kit flow archive --apply` 自动归档（AI 检测到后自行执行，无需用户输入命令）",
+        "en": "The main progress memory has %(count)d completed entries, over the retention limit of %(keep)d; run `doc-kit flow archive --apply` to archive them automatically (AI runs this when detected; no user command needed)"},
     "lint.d01.missing_h1": {
         "zh": "文档头缺少一级标题（第一个非空行应为 `# 标题`）",
         "en": "Document header is missing a level-1 heading (the first non-empty line should be `# Title`)"},
@@ -503,6 +537,9 @@ MESSAGES = {
                          "en": "Started task %(number)d: %(name)s (%(path)s)"},
     "flow.msg.no_base": {"zh": "警告：不是 git 仓库或没有提交，改动相关检查降级为提醒",
                          "en": "Warning: not a git repository or no commit; change-based checks degrade to warnings"},
+    "flow.msg.duplicate_tasks": {"zh": "警告：任务导航表里编号 %(numbers)s 重复，已保留第一行",
+                                 "en": "Warning: task number(s) %(numbers)s are duplicated; the first row was kept"},
+    "flow.msg.number_sep": {"zh": "、", "en": ", "},
     "flow.msg.finding": {"zh": "[%(level)s] %(artifact)s：%(path)s %(hint)s",
                          "en": "[%(level)s] %(artifact)s: %(path)s %(hint)s"},
     "flow.msg.passed": {"zh": "检查通过（提醒项见上）。",
@@ -521,6 +558,43 @@ MESSAGES = {
                                  "en": "No task is in progress"},
     "flow.msg.context_no_module": {"zh": "路径未匹配任何模块：%(path)s",
                                    "en": "Path does not match any module: %(path)s"},
+    "flow.task.show_header": {"zh": "%(identifier)s %(title)s",
+                              "en": "%(identifier)s %(title)s"},
+    "flow.task.field": {"zh": "%(label)s：%(value)s",
+                        "en": "%(label)s: %(value)s"},
+    "flow.task.module": {"zh": "模块", "en": "Module"},
+    "flow.task.status": {"zh": "状态", "en": "Status"},
+    "flow.task.tier": {"zh": "档位", "en": "Tier"},
+    "flow.task.list_item": {"zh": "%(identifier)s [%(tier)s] %(title)s（%(status)s）",
+                            "en": "%(identifier)s [%(tier)s] %(title)s (%(status)s)"},
+    "flow.task.no_match": {"zh": "没有匹配的任务",
+                           "en": "No matching tasks"},
+    "flow.task.legacy_hint": {
+        "zh": "发现 %(count)d 个未登记的旧任务文档；运行 `doc-kit flow task migrate-index` 查看处理建议。",
+        "en": "Found %(count)d unregistered legacy task documents; run `doc-kit flow task migrate-index` for guidance."},
+    "flow.task.legacy_manual": {
+        "zh": "索引已是新格式，但有 %(count)d 个旧任务文档未登记；可用 doc-kit-task 登记，或手动加入归档。",
+        "en": "The index is already in the new format, but %(count)d legacy task documents are unregistered; register them with doc-kit-task or move them into an archive."},
+    "flow.task.migrate_heading": {"zh": "# 任务列表", "en": "# Tasks"},
+    "flow.task.migrate_updated": {"zh": "更新日期：%(date)s",
+                                  "en": "Updated: %(date)s"},
+    "flow.task.migrate_nav": {"zh": "## 任务导航", "en": "## Task navigation"},
+    "flow.task.migrate_note": {
+        "zh": "> 旧索引已保存为 `%(history)s`；旧任务文档保留在 `%(task_dir)s/`，只作历史。",
+        "en": "> The old index is saved as `%(history)s`; old task documents stay in `%(task_dir)s/` as history."},
+    "flow.task.migrate_dry": {
+        "zh": "将迁移 %(count)d 个任务；旧索引保存为 %(history)s。加 --apply 执行。",
+        "en": "Will migrate %(count)d tasks; the old index is saved as %(history)s. Add --apply to write."},
+    "flow.task.migrate_done": {
+        "zh": "已迁移 %(count)d 个任务；旧索引保存为 %(history)s。",
+        "en": "Migrated %(count)d tasks; the old index is saved as %(history)s."},
+    "flow.task.migrate_current": {"zh": "任务索引已是新格式，无需迁移。",
+                                  "en": "The task index is already in the new format; nothing to migrate."},
+    "flow.task.migrate_no_old": {"zh": "找不到旧的「按实施顺序」任务表。",
+                                 "en": "No legacy \"by sequence\" task table was found."},
+    "flow.task.migrate_conflict": {
+        "zh": "历史索引已存在：%(path)s；请先移走再迁移。",
+        "en": "The history index already exists: %(path)s; move it away before migrating."},
     "flow.progress.line": {"zh": "- 当前任务：任务 %(number)d「%(name)s」（`%(path)s`）",
                            "en": "- Current task: Task %(number)d \"%(name)s\" (`%(path)s`)"},
     "flow.progress.line_registry": {"zh": "- 当前任务：TASK-%(number)03d「%(name)s」（`%(path)s`）",
@@ -543,8 +617,61 @@ MESSAGES = {
                             "en": "- Watched files: (fill in as needed)"},
     "flow.progress.decisions": {"zh": "- 待决策：（无）",
                                 "en": "- Open decisions: (none)"},
+    "flow.archive.help": {"zh": "按阈值归档任务索引与进度记忆",
+                          "en": "Archive task index rows and progress entries past thresholds"},
+    "flow.archive.apply_help": {"zh": "真正写文件；默认只打印计划",
+                                "en": "Write files; without this flag only print the plan"},
+    "flow.archive.task_heading": {"zh": "# 任务归档 %(year)s",
+                                  "en": "# Task archive %(year)s"},
+    "flow.archive.updated": {"zh": "更新日期：%(date)s",
+                             "en": "Last updated: %(date)s"},
+    "flow.archive.nav": {"zh": "## 任务导航", "en": "## Task navigation"},
+    "flow.archive.progress_heading": {"zh": "# 进度记忆归档 %(year)s",
+                                      "en": "# Progress archive %(year)s"},
+    "flow.archive.progress_note": {
+        "zh": "> 本文件保存 `%(main)s` 的 %(year)s 年旧条目归档（按编号倒序）。",
+        "en": "> Archived old entries of `%(main)s` for %(year)s (newest first)."},
+    "flow.archive.section": {"zh": "归档", "en": "Archive"},
+    "flow.archive.link": {"zh": "- [%(name)s](%(target)s)",
+                          "en": "- [%(name)s](%(target)s)"},
+    "flow.archive.dry": {
+        "zh": "待归档：任务索引 %(tasks)d 条，进度记忆 %(entries)d 条；加 --apply 执行。",
+        "en": "Pending archive: %(tasks)d task rows, %(entries)d progress entries; add --apply to write."},
+    "flow.archive.done": {
+        "zh": "已归档：任务索引 %(tasks)d 条，进度记忆 %(entries)d 条。",
+        "en": "Archived: %(tasks)d task rows, %(entries)d progress entries."},
+    "flow.archive.none": {"zh": "没有满足归档条件的条目。",
+                          "en": "Nothing meets the archive thresholds."},
+    "flow.err.no_progress_entry": {
+        "zh": "进度记忆里找不到条目 %(number)d",
+        "en": "Progress entry %(number)d was not found"},
+    "flow.progress.none": {"zh": "（无）", "en": "(none)"},
     "flow.hint.task_missing": {"zh": "先运行 doc-kit-task 建任务文档",
                                "en": "Create the task document with doc-kit-task first"},
+    "flow.hint.bad_tier": {
+        "zh": "任务档位 %(value)r 无效（可选 tweak / native / full / hotfix），已按 full 处理",
+        "en": "Invalid task tier %(value)r (choose tweak / native / full / hotfix); treated as full"},
+    "flow.hint.tier_required": {
+        "zh": "%(tier)s 档位要求填写%(kind)s文档路径",
+        "en": "The %(tier)s tier requires a %(kind)s document path"},
+    "flow.hint.tweak_plan": {
+        "zh": "tweak 档位要求文档列指向任务计划文件",
+        "en": "The tweak tier requires the Document column to point to a task plan"},
+    "flow.hint.hotfix_record": {
+        "zh": "hotfix 档位要求文档列指向错误修正文档",
+        "en": "The hotfix tier requires the Document column to point to a bug-fix document"},
+    "flow.hint.hotfix_headings": {
+        "zh": "错误修正文档缺少必需章节：%(missing)s",
+        "en": "The bug-fix document lacks required headings: %(missing)s"},
+    "flow.hint.hotfix_index": {
+        "zh": "错误修正文档未登记到错误修正索引",
+        "en": "The bug-fix document is not registered in the bug-fix index"},
+    "flow.hint.test_record": {
+        "zh": "改了测试文件，但测试记录里没有 %(date)s 之后的执行记录",
+        "en": "Tests changed, but no test record is dated %(date)s or later"},
+    "flow.hint.tier_escalate": {
+        "zh": "当前 %(tier)s 档位改动面偏大（%(count)d 个文件 / %(modules)d 个模块，文件阈值 %(limit)d），请评估是否升级 full",
+        "en": "Current %(tier)s tier change is large (%(count)d files / %(modules)d modules, file limit %(limit)d); consider upgrading to full"},
     "flow.hint.headings": {"zh": "任务文档缺少必需标题：%(missing)s",
                            "en": "The task document lacks required headings: %(missing)s"},
     "flow.hint.index": {"zh": "任务文档还没登记到索引",
@@ -579,6 +706,8 @@ MESSAGES = {
                                "en": "The traced code-review record does not exist"},
     "flow.hint.trace_plan": {"zh": "追溯的计划文档不存在",
                              "en": "The traced plan document does not exist"},
+    "flow.hint.duplicate_task": {"zh": "任务导航表里编号 %(numbers)s 重复，已保留第一行",
+                                 "en": "Task number(s) %(numbers)s are duplicated; the first row was kept"},
     "flow.hint.completed": {"zh": "「已执行」顶部不是任务 %(number)d 的条目",
                             "en": "The top \"Completed\" entry is not task %(number)d"},
     "install.python.too_old": {
@@ -743,6 +872,9 @@ MESSAGES = {
     "install.msg.next_step": {
         "zh": "下一步：在目标项目里启动 claude，执行 /doc-kit-init",
         "en": "Next: start claude in the target project and run /doc-kit-init"},
+    "install.msg.legacy_tasks": {
+        "zh": "发现旧任务索引或 %(count)d 个旧任务文档；运行 `doc-kit flow task migrate-index` 查看迁移计划。",
+        "en": "Found a legacy task index or %(count)d legacy task documents; run `doc-kit flow task migrate-index` to see the migration plan."},
     "install.msg.error": {"zh": "错误：%(error)s", "en": "Error: %(error)s"},
     "install.msg.setting_up": {
         "zh": "正在设置 doc-kit：%(target)s",
@@ -755,6 +887,13 @@ MESSAGES = {
     "install.ask.language": {
         "zh": "语言 / Language（zh 中文 / en English，回车默认 zh）：",
         "en": "Language (zh Chinese / en English, Enter for zh):"},
+    "install.menu.language_title": {
+        "zh": "请选择资产语言（↑/↓ 选择，Enter 确认，默认中文）：",
+        "en": "Choose asset language (↑/↓ to select, Enter to confirm, default Chinese):"},
+    "install.menu.lang.zh": {"zh": "中文", "en": "Chinese"},
+    "install.menu.lang.en": {"zh": "English", "en": "English"},
+    "install.menu.yes": {"zh": "是", "en": "Yes"},
+    "install.menu.no": {"zh": "否", "en": "No"},
     "install.msg.backup": {
         "zh": "已备份：%(backup)s（原文件：%(original)s）",
         "en": "Backed up: %(backup)s (original: %(original)s)"},
@@ -1000,4 +1139,8 @@ def t(key: str, language: str = DEFAULT_LANGUAGE, **kwargs) -> str:
     if language not in LANGUAGES:
         language = DEFAULT_LANGUAGE
     template = values[language]
-    return template % kwargs if kwargs else template
+    try:
+        return template % kwargs if kwargs else template
+    except (KeyError, TypeError) as exc:
+        # 把消息键带进错误里：调用点参数与模板不一致时，报错直接指向要改的那条。
+        raise KeyError("%s: %s" % (key, exc)) from exc

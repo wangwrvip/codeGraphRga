@@ -1029,6 +1029,9 @@ def _selftest() -> tuple:
 # 以 `.md` 结尾。中英文项目共用；`任务列表/` 只是中文项目路径的一段。
 _TASK_DOC_RE = re.compile(
     r"[^\s`'\"()（）<>，,；;：:]+/tasks/[^\s`'\"()（）<>，,；;：:]+?\.md")
+# 登记表任务的指针只带编号；`TASK-001` 这类写法在「正在执行」里直接可见。
+# 用前后 lookaround 而不是 `\b`：CJK 也是 \w，`TASK-001登录` 里没有 ASCII 边界。
+_TASK_ID_RE = re.compile(r"(?<![A-Za-z0-9])TASK-\d{3,}(?![A-Za-z0-9])")
 
 
 def _task_doc_from_text(text: str) -> Optional[str]:
@@ -1046,25 +1049,51 @@ def _task_doc_from_text(text: str) -> Optional[str]:
     return match.group(0) if match else None
 
 
+def _task_pointer_from_text(text: str) -> Optional[str]:
+    """从「正在执行」正文里找任务指针：优先旧任务文档路径，其次 TASK 编号。
+
+    新模型的任务事实在 `任务列表/index.md`，没有任务文档；此时返回
+    `TASK-001` 这样的编号，比笼统的「见进度记忆」更有用。
+    """
+    doc = _task_doc_from_text(text)
+    if doc:
+        return doc
+    if not text:
+        return None
+    match = _TASK_ID_RE.search(text)
+    return match.group(0) if match else None
+
+
+# 过于通用的双字词不作为经验路由的命中依据，避免「设计」「文档」这类词
+# 把不相关的路由行也带进来。只影响提示，不参与门禁。
+_TRIGGER_STOPWORDS = frozenset((
+    "设计", "任务", "文档", "开发", "模块", "接口", "系统", "代码", "测试",
+))
+
+
 def _matches_trigger(cell: str, text: str) -> bool:
     """判断路由表的场景词是否与正文相关（确定性匹配，不做语义推断）。
 
     先按标点把场景词拆成短语：短语整体出现即命中。中文短语再按相邻两字
     切片（「登录鉴权」→ 登录 / 录鉴 / 鉴权），任一片段出现即命中，用来覆盖
     「登录鉴权」对上「登录验证码」这类部分重合；英文按非字母数字拆词，
-    长度至少 3 的词出现即命中。只用于注入提示，不参与任何门禁判断。
+    长度至少 3 的词出现即命中。通用的双字词（见 `_TRIGGER_STOPWORDS`）不算
+    命中，避免把不相关的路由行带进来。只用于注入提示，不参与任何门禁判断。
     """
     text = text or ""
     for phrase in re.split(r"[、,，;；/]", cell or ""):
         phrase = phrase.strip()
-        if not phrase:
+        if not phrase or phrase in _TRIGGER_STOPWORDS:
             continue
         if phrase in text:
             return True
         if re.search(r"[\u4e00-\u9fff]", phrase):
             chars = [ch for ch in phrase if not ch.isspace()]
             for index in range(len(chars) - 1):
-                if "".join(chars[index:index + 2]) in text:
+                bigram = "".join(chars[index:index + 2])
+                if bigram in _TRIGGER_STOPWORDS:
+                    continue
+                if bigram in text:
                     return True
         else:
             for word in re.split(r"[^A-Za-z0-9_]+", phrase):
@@ -1091,7 +1120,7 @@ def _experience_pointer(project_root: str, config: dict, active_text: str):
         return None
     profile = doc_common.profile(doc_common.language_of(config))
     # 真实标题常带括号说明（「主题路由表（按场景跳转）」），用前缀查找。
-    found = doc_lint._find_chapter(text, profile["routing_title"])
+    found = doc_lint.find_chapter(text, profile["routing_title"])
     if found is None:
         return None
     body = found[2]
@@ -1131,7 +1160,9 @@ def _session_start(project_root: str, config: dict) -> tuple:
     """session-start：注入「恢复工作时先读进度记忆」的提示与「正在执行」摘要。
 
     第一行固定是提示加进度记忆的相对路径；第二行是指针（用户设定 / 当前
-    任务）；其后是经验指针与「正在执行」正文。正文按 `SESSION_MAX_LINES` /
+    任务）；其后是经验指针与「正在执行」正文。任务指针只从「正在执行」正文
+    提取（`tasks/*.md` 路径或 `TASK-xxx`），不会读到「已执行」里的旧任务。
+    正文按 `SESSION_MAX_LINES` /
     `SESSION_MAX_LINE_CHARS` / `SESSION_MAX_TOTAL_CHARS` 截取：跳过开头的
     空行，每行截到 200 个字符，最多 20 行，累计长度（含行间换行与经验指针）
     不超过 1200 个字符。进度记忆不存在、读不出来、没有「正在执行」一章，或
@@ -1148,22 +1179,21 @@ def _session_start(project_root: str, config: dict) -> tuple:
     active_title = profile["progress_chapters"][0]
     lines = [messages.t("hooks.session_start.first", language,
                         path=relative(project_root, path))]
-    # 第二行是固定指针：用户设定在哪、当前任务文档在哪。任务文档从「正在执行」
-    # 正文里的 tasks/*.md 路径提取；提取不到时指向进度记忆本身。
     text = doc_common.read_text(path)
-    task = _task_doc_from_text(text) if text else None
+    body = doc_lint.section_body(text, active_title) if text is not None else None
+    all_lines = []
+    active_text = ""
+    if body is not None:
+        all_lines = text.split("\n")
+        active_text = "\n".join(all_lines[body[0] - 1:body[1]])
+    # 第二行是固定指针：用户设定在哪、当前任务在哪。任务指针只看「正在执行」
+    # 正文；不能扫整份进度记忆，否则「已执行」里的旧 TASK 会被当成当前任务。
+    task = _task_pointer_from_text(active_text) if active_text else None
     lines.append(messages.t(
         "hooks.session_start.pointer", language,
         memory=relative(project_root, memory_path(project_root, config)),
         chapter=profile["experience_chapters"][3],
         task=task or messages.t("hooks.session_start.no_task", language)))
-
-    body = doc_lint.section_body(text, active_title) if text is not None else None
-    active_text = ""
-    all_lines = []
-    if body is not None:
-        all_lines = text.split("\n")
-        active_text = "\n".join(all_lines[body[0] - 1:body[1]])
     # 经验指针：按主题路由表匹配当前任务；没有命中就不插入，旧输出保持不变。
     experience = _experience_pointer(project_root, config, active_text) if active_text else None
     if experience:

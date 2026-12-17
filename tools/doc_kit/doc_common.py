@@ -24,6 +24,7 @@ import os
 import re
 import sys
 from functools import lru_cache
+from types import MappingProxyType
 
 from messages import t  # 双语消息目录；doc_common 只通过 t() 产出用户可见文案
 
@@ -40,7 +41,8 @@ TEMPLATE_PREFIX = "_模板"  # 文件名以它开头的是模板，不算文档
 ALLOWED_RULE_LEVELS = ("error", "warning", "off")  # 配置里 rules 可用的级别
 # limits 里已知的、取值必须是正整数的键；未知键不做校验，原样合并进配置。
 _KNOWN_LIMIT_KEYS = ("index_line_chars", "index_file_chars", "progress_entries",
-                     "progress_entry_lines", "memory_total_lines", "memory_chapter_lines")
+                     "progress_entry_lines", "memory_total_lines", "memory_chapter_lines",
+                     "task_archive_days", "task_archive_keep", "progress_archive_keep")
 
 # 默认配置（设计 5.10 逐字照抄）。load_config 每次都在这份值上合并用户的配置，
 # 所以这里绝不能被原地修改。
@@ -56,6 +58,10 @@ DEFAULT_CONFIG = {
         "progress_entry_lines": 60,
         "memory_total_lines": 2000,
         "memory_chapter_lines": 400,
+        # 归档阈值：任务索引按完成天数和主表条数归档，进度记忆按主文件保留条数归档。
+        "task_archive_days": 90,
+        "task_archive_keep": 100,
+        "progress_archive_keep": 30,
     },
     "memory_keywords": ["判据", "反例", "再评估", "触发条件", "适用条件", "前提", "否则", "依据"],
     "exclude": [],
@@ -78,6 +84,8 @@ DEFAULT_CONFIG = {
         # 追溯链检查的默认级别：warning 只提醒，error 影响退出码。
         # --strict 仍会把全部 warning 升级为 error。
         "trace_level": "warning",
+        # 非 full 档位改动文件数超过该值时，flow check 给出升级提示。
+        "escalate_files": 6,
     },
     "pre_compact_text": (
         "[doc-kit] 写压缩摘要时逐项保留：当前任务的编号与名称；三个记忆文件的路径（见下一行）；"
@@ -161,16 +169,23 @@ _ZH_PROFILE = {
     "test_case_dir": "详细设计/测试设计/用例",
     # 任务导航表的表头与「没有关联」的写法。flow 解析登记表时按这里的
     # 语义键取列名，不在规则里写死中文；英文项目用英文表头。
-    "task_registry_headers": {
+    "task_registry_headers": MappingProxyType({
         "number": "编号", "title": "标题", "requirement": "需求",
         "design": "设计", "test_case": "用例", "review": "审核",
-        "module": "模块", "status": "状态", "plan": "文档",
-    },
+        "module": "模块", "status": "状态", "tier": "档位", "plan": "文档",
+    }),
+    "bugfix_index": "错误修正/index.md",
+    "bugfix_headings": ("问题描述", "解决方案", "实现内容", "测试验证方案", "测试验证结果"),
     "empty_link_cells": ("", "-", "—", "–", "无", "none", "n/a", "tbd"),
     "task_index": "任务列表/index.md",
+    "task_archive_dir": "任务列表/归档",
+    "task_history_index": "任务列表/历史索引.md",
+    "task_completed_status": "已完成",
     "task_dir": "任务列表/tasks",
     "task_suffix": "任务.md",
     "task_headings": ("任务描述", "任务环境", "执行方案", "任务拆解", "完成定义", "测试方案"),
+    "progress_archive_dir": "记忆/归档",
+    "progress_archive_prefix": "进度记忆-",
     "module_change_log_title": "修改日志",
     "test_design": "详细设计/测试设计/README.md",
     "test_design_module_title": "模块索引",
@@ -244,16 +259,23 @@ _EN_PROFILE = {
     "requirement_index": "requirements/index.md",
     "requirement_prefix": "REQ-",
     "test_case_dir": "detailed-design/test-design/cases",
-    "task_registry_headers": {
+    "task_registry_headers": MappingProxyType({
         "number": "ID", "title": "Title", "requirement": "Requirement",
         "design": "Design", "test_case": "Test case", "review": "Review",
-        "module": "Module", "status": "Status", "plan": "Document",
-    },
+        "module": "Module", "status": "Status", "tier": "Tier", "plan": "Document",
+    }),
+    "bugfix_index": "bug-fixes/index.md",
+    "bugfix_headings": ("Description", "Fix", "Implementation", "Verification"),
     "empty_link_cells": ("", "-", "—", "–", "none", "n/a", "tbd"),
     "task_index": "tasks/index.md",
+    "task_archive_dir": "tasks/archive",
+    "task_history_index": "tasks/history-index.md",
+    "task_completed_status": "Completed",
     "task_dir": "tasks/list",
     "task_suffix": "-task.md",
     "task_headings": ("Description", "Environment", "Plan", "Breakdown", "Definition of done"),
+    "progress_archive_dir": "memory/archive",
+    "progress_archive_prefix": "progress-",
     "module_change_log_title": "Change log",
     "test_design": "detailed-design/test-design/README.md",
     "test_design_module_title": "Module index",
@@ -274,7 +296,9 @@ def profile(language: str = DEFAULT_LANGUAGE) -> dict:
     文档根、骨架路径、排除项、模板前缀、三个记忆文件、各类文档范围、章节名、
     条目正则、索引标题与默认关键词。中文剖面与迁移前的常量逐字一致；英文
     剖面按设计附录 A/B 冻结。返回值是浅拷贝，改顶层键不会污染模块内的剖面；
-    值本身都是字符串、元组或已编译的正则，可以放心传阅。
+    嵌套的 `task_registry_headers` 用 `MappingProxyType` 包成只读映射，调用方
+    同样不能原地修改。值本身都是字符串、元组、只读映射或已编译的正则，可以
+    放心传阅。
 
     参数：language —— 语言代码，取 LANGUAGES 之一；默认 DEFAULT_LANGUAGE（zh）
     返回：dict，该语言的完整剖面，键集合在所有语言间相同
@@ -473,6 +497,45 @@ def load_config(project_root: str, config_file: str = None) -> dict:
     if "guard" in data and not isinstance(data["guard"], dict):
         raise ConfigError(t("common.config.bad_guard", language,
                             value=data["guard"], path=path))
+    # flow 段的下游有防御，但类型写错时应当在这里报配置错误，而不是让
+    # doc_flow 静默降级（例如 test_paths 写成字符串会被逐字符迭代）。
+    flow_value = data.get("flow", {})
+    if not isinstance(flow_value, dict):
+        raise ConfigError(t("common.config.bad_flow", language,
+                            value=flow_value, path=path))
+    if "modules" in flow_value:
+        modules_value = flow_value["modules"]
+        if not isinstance(modules_value, list):
+            raise ConfigError(t("common.config.bad_flow_modules", language,
+                                value=modules_value, path=path))
+        for module in modules_value:
+            if not isinstance(module, dict):
+                raise ConfigError(t("common.config.bad_flow_module", language,
+                                    value=module, path=path))
+            paths = module.get("paths", [])
+            if (not isinstance(paths, list)
+                    or not all(isinstance(item, str) for item in paths)):
+                raise ConfigError(t("common.config.bad_flow_module_paths", language,
+                                    value=paths, path=path))
+    if "test_paths" in flow_value:
+        test_paths = flow_value["test_paths"]
+        if (not isinstance(test_paths, list)
+                or not all(isinstance(item, str) for item in test_paths)):
+            raise ConfigError(t("common.config.bad_flow_test_paths", language,
+                                value=test_paths, path=path))
+    if "trace_level" in flow_value and flow_value["trace_level"] not in ("warning", "error"):
+        raise ConfigError(t("common.config.bad_flow_trace_level", language,
+                            value=flow_value["trace_level"], path=path))
+    for boolean_key in ("require_report", "strict"):
+        if boolean_key in flow_value and not isinstance(flow_value[boolean_key], bool):
+            raise ConfigError(t("common.config.bad_flow_bool", language,
+                                option=boolean_key, value=flow_value[boolean_key], path=path))
+    if "escalate_files" in flow_value:
+        escalate_value = flow_value["escalate_files"]
+        if (not isinstance(escalate_value, int) or isinstance(escalate_value, bool)
+                or escalate_value < 1):
+            raise ConfigError(t("common.config.bad_flow_escalate_files", language,
+                                value=escalate_value, path=path))
     rules = data.get("rules", {})
     if not isinstance(rules, dict):
         raise ConfigError(t("common.config.bad_rules", language, path=path))

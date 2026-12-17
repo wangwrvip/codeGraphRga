@@ -6,25 +6,5 @@
       "WebFetch(domain:github.com)",
       "mcp__codegraph__codegraph_explore"
     ]
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node",
-            "args": [
-              "/home/wangwenrong/work/wangwrtest/codeGraphRga/.claude/skills/comet/scripts/comet-hook-router.mjs",
-              "--platform",
-              "claude",
-              "--project-root",
-              "/home/wangwenrong/work/wangwrtest/codeGraphRga"
-            ]
-          }
-        ]
-      }
-    ]
   }
 }

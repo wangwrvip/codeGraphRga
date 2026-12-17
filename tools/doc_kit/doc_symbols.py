@@ -4,7 +4,7 @@
 - `load_rules` 读取规则文件并做完整校验（顶层结构、每组的 `doc` / `symbols`、
   每条符号的 `name` / `type` / `file`、类型是否认识、`regex` 的 `pattern`、
   `field` / `field_func` 的 `Struct.field` 写法）；
-- `read_source` 按 UTF-8（含 BOM）→ GBK → Latin-1 的顺序解码源文件；
+- `read_source` 按 UTF-8（含 BOM）→ GBK 的顺序解码源文件；都失败按读不出处理；
 - `check` 逐组、逐条检查符号，产出统一的 Result 字典；
 - `format_report` 生成人读报告；`main` 是命令行入口。
 
@@ -31,6 +31,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 # 以脚本方式运行时禁止写 .pyc：安装到目标项目后，任何运行方式都不应新增文件
 # （全局约束只允许显式的 --json-out 写文件）。必须在 `import doc_common` 之前
@@ -49,9 +50,9 @@ PASS = "PASS"
 FAIL = "FAIL"
 SKIP = "SKIP"
 
-# 源文件解码顺序：先 UTF-8（utf-8-sig 顺带去掉 BOM），再 GBK，最后 Latin-1
-# （Latin-1 对任意字节都能解码，是最后的兜底）。
-_SOURCE_ENCODINGS = ("utf-8-sig", "gbk", "latin-1")
+# 源文件解码顺序：先 UTF-8（utf-8-sig 顺带去掉 BOM），再 GBK；都失败按读不出
+# 处理，不用 Latin-1 兜底，避免把未知编码解成乱码后给出误导性结果。
+_SOURCE_ENCODINGS = ("utf-8-sig", "gbk")
 
 # example 类型不检查，直接计 SKIP。
 _EXAMPLE_TYPE = "example"
@@ -122,18 +123,23 @@ def _source_path(project_root, rel):
 
 
 def read_source(project_root, rel):
-    """读源文件内容，按 UTF-8（含 BOM）→ GBK → Latin-1 依次尝试解码。
+    """读源文件内容，按 UTF-8（含 BOM）→ GBK 依次尝试解码。
 
     换行统一成 LF，保证行号与正则匹配不受 CRLF 影响。文件不存在、不是普通
-    文件或读取失败时返回 None，不抛异常；调用方（`_check_symbol`）会再用
-    `os.path.exists` 区分「不存在（文件已移动？）」与「存在但读不出」，两种
-    情况给出不同的失败消息。
+    文件、读取失败或两种编码都解不出时返回 None，不抛异常；不再用 Latin-1
+    兜底，避免把未知编码的文件解成乱码后给出误导性的符号结果。调用方
+    （`_check_symbol`）会再用 `os.path.exists` 区分「不存在（文件已移动？）」
+    与「存在但读不出」，两种情况给出不同的失败消息。
 
     参数：project_root —— 项目根目录
     参数：rel          —— 规则里的 `file` 字段（相对项目根）
     返回：str（换行已统一为 \\n）或 None（读不出）
     """
     path = _source_path(project_root, rel)
+    # 规则表来自项目自己，但越界路径不应被读取：只读检查也不应越过项目根。
+    if doc_common.rel_posix(os.path.realpath(path),
+                            os.path.realpath(project_root)) is None:
+        return None
     try:
         with open(path, "rb") as fh:
             raw = fh.read()
@@ -146,7 +152,7 @@ def read_source(project_root, rel):
             break
         except UnicodeDecodeError:
             continue
-    if text is None:  # Latin-1 不会失败，这里只是防御性兜底
+    if text is None:  # 两种编码都失败：返回 None，由调用方报「读不出」
         return None
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
@@ -524,20 +530,26 @@ def _check_symbol(project_root, doc, symbol, cache, language=doc_common.DEFAULT_
         result.update(status=SKIP, message=t("symbols.result.example", language))
         return result
 
-    if type_ == "file":
-        if os.path.exists(_source_path(project_root, file_rel)):
-            result.update(status=PASS, location=file_rel,
-                          message=t("symbols.result.file_exists", language))
-        else:
-            result["message"] = t("symbols.result.file_missing", language, file=file_rel)
-        return result
-
     if type_ not in TYPE_LABELS:
         # 规则表未经 load_rules 校验时兜底：未知类型直接报规则错误。
         raise RuleError(t("symbols.check.doc_symbol_unknown_type", language,
                                doc=doc, name=name, type=type_))
 
     source_path = _source_path(project_root, file_rel)
+    # 源文件必须落在项目根内；越界时给出规则错误，而不是读取项目外文件。
+    if doc_common.rel_posix(os.path.realpath(source_path),
+                            os.path.realpath(project_root)) is None:
+        result["message"] = t("symbols.check.source_outside", language, file=file_rel)
+        return result
+
+    if type_ == "file":
+        if os.path.exists(source_path):
+            result.update(status=PASS, location=file_rel,
+                          message=t("symbols.result.file_exists", language))
+        else:
+            result["message"] = t("symbols.result.file_missing", language, file=file_rel)
+        return result
+
     if source_path not in cache:
         cache[source_path] = read_source(project_root, file_rel)
     content = cache[source_path]
@@ -651,9 +663,27 @@ def _write_json(path, results):
     parent = os.path.dirname(os.path.abspath(path))
     if parent and not os.path.isdir(parent):
         os.makedirs(parent, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        json.dump({"summary": summary, "results": results}, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
+    # 先写同目录唯一临时文件再 os.replace；中途失败不会留下半截 JSON，
+    # 也不会覆盖用户已有的 <path>.tmp。
+    temp = None
+    try:
+        fd, temp = tempfile.mkstemp(
+            prefix=os.path.basename(path) + ".", suffix=".tmp",
+            dir=parent or ".")
+        os.close(fd)
+        with open(temp, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump({"summary": summary, "results": results}, fh,
+                      ensure_ascii=False, indent=2)
+            fh.write("\n")
+        os.replace(temp, path)
+        temp = None
+    except OSError:
+        if temp is not None:
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+        raise
 
 
 def main(argv=None):
