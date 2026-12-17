@@ -3,6 +3,16 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的简化版；
 版本号以本仓库根 `package.json` 的 `version` 为准，只记录用户可感知的变化。
 
+## [0.1.8] - 2026-12-17
+
+### 变更
+
+- 升级开发工具链依赖（Vitest 4、Vite 6、vue-tsc 3、typescript-eslint 8.76）并清零剩余依赖安全告警。
+
+### 修复
+
+- 修复服务在 Redis 不可达时关闭队列连接可能产生未处理 Promise 拒绝的问题。
+
 ## [0.1.7] - 2026-12-17
 
 ### 变更

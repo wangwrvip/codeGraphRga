@@ -49,8 +49,18 @@ export class ReviewQueues implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.timeout.close();
-    await this.notify.close();
+    const closing = [this.timeout.close(), this.notify.close()];
+    // BullMQ 5.81.5 在连接仍处于 initializing 时 close() 会同步 disconnect 并在 finally
+    // 移除 connection 上全部监听者；随后 init() 的 rejection 在构造器的 catch 中执行
+    // `emit('error')`，因监听者已被移除会抛错成为 unhandled rejection（Node 默认会终止进程）。
+    // close() 的 initializing 分支没有 await，两处 close 调用同步返回后立刻补一个空 error
+    // 监听，让这次 rejection 被安静吸收；正常 ready 分支会在 close 内 await 并清理监听，无副作用。
+    for (const q of [this.timeout, this.notify]) {
+      const conn = (q as unknown as { connection: { on: (event: 'error', listener: () => void) => void } })
+        .connection;
+      conn.on('error', () => undefined);
+    }
+    await Promise.all(closing);
   }
 }
 
