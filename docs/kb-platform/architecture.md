@@ -106,6 +106,8 @@ worker 同步处理器：
        时跳过并写 `index-unavailable` 审计（避免每轮退化成 status 探针/全量重建）；
      - 仅首次待建（`index_status=pending`，状态未知时才用 `codegraph status` 探测）与管理员
        `reindex` 仍在本轮立即执行全量 `codegraph init` + `codegraph index --force`，成功清 dirty；
+       全量构建超时默认 4h（`KB_INDEX_BUILD_TIMEOUT_MS`），超时/失败错误带最后 stdout/stderr 尾部；
+       worker 容器 `init: true`（tini）回收被杀子进程，避免僵尸 PID 让 codegraph 锁判断误判存活；
      - 每日 02:00（`Asia/Shanghai`）独立队列 `index-sync`（`concurrency=1`）扫描
        `index_dirty=true AND disabled_at IS NULL` 的项目：逐项目取 `SVN_PROJECT_LOCK_KEY` 咨询锁、
        复核停用/dirty/`index_status=ready`/db 存在，并探测 `.codegraph/{codegraph.lock,rebuild.pid,

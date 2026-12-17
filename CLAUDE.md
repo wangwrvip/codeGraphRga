@@ -93,7 +93,7 @@ comet state get <change> <key>       # 读取 Classic change 状态字段（如 
 
 - **解耦**：常规 `svn-sync` 有变更时只置 `projects.index_dirty=true` 并写 `defer` 审计，不跑 `codegraph sync`/`status`；首次 `pending` 导入与管理员 `reindex` 仍立即全量建索引。
 - **每日任务**：独立队列 `index-sync`（`concurrency=1`），BullMQ 调度每日 02:00 `Asia/Shanghai`；只扫 `index_dirty=true AND disabled_at IS NULL` 的项目，复核 `index_status=ready`、db 存在、无活跃 codegraph 写者（`codegraph.lock`/`rebuild.pid`/`writer.pid` + PID 存活 + 命令行含 codegraph）才 `codegraph sync`（非静默，报错可见）；成功清 dirty，失败保持 dirty 并写 error 审计、不抛任务异常。
-- **互斥与超时**：逐项目取 `SVN_PROJECT_LOCK_KEY` 咨询锁，撞锁跳过不打断在途任务；sync 超时默认 4h，`KB_INDEX_SYNC_TIMEOUT_MS`（ms，worker 读，已入 compose 白名单）可配，改后需重启 worker。文档落点：`docs/kb-platform/{architecture,deploy,software-manual}.md`、`docs/开发文档/概要设计.md`。
+- **互斥与超时**：逐项目取 `SVN_PROJECT_LOCK_KEY` 咨询锁，撞锁跳过不打断在途任务；sync 超时默认 4h，`KB_INDEX_SYNC_TIMEOUT_MS`（ms，worker 读，已入 compose 白名单）可配，改后需重启 worker；全量构建 `init`/`indexAll` 超时独立可配 `KB_INDEX_BUILD_TIMEOUT_MS`（默认 4h，TASK-054），超时/失败错误带输出尾部；worker 容器 `init: true`（tini）回收被杀子进程，防僵尸 PID 让 codegraph 锁误判存活。文档落点：`docs/kb-platform/{architecture,deploy,software-manual}.md`、`docs/开发文档/概要设计.md`。
 
 ### 问答与 MCP 速览（ai-qa-and-mcp 追加）
 

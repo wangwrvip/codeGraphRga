@@ -39,8 +39,9 @@ describe('IndexSyncWorkerService 接线（TASK-053）', () => {
     expect(appModule).toMatch(/IndexSyncWorkerService/);
   });
 
-  it('sync 超时走配置 KB_INDEX_SYNC_TIMEOUT_MS（默认 4h）传入 codegraph 客户端', () => {
-    expect(src).toMatch(/createCodegraphClient\(\{\s*syncTimeoutMs:\s*cfg\.indexSync\.timeoutMs\s*\}\)/);
+  it('sync/build 超时分别走 KB_INDEX_SYNC_TIMEOUT_MS 与 KB_INDEX_BUILD_TIMEOUT_MS（默认 4h）传入 codegraph 客户端', () => {
+    expect(src).toMatch(/buildTimeoutMs:\s*cfg\.indexBuild\.timeoutMs/);
+    expect(src).toMatch(/syncTimeoutMs:\s*cfg\.indexSync\.timeoutMs/);
   });
 
   it('关闭时先关 Worker 再关 Queue', () => {

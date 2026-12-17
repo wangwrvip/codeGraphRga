@@ -71,6 +71,7 @@
 | TASK-051 | AI 评审「采纳」与「评论」合并为单一采纳编辑框 | — | — | — | — | web | 已完成 | tweak | [计划](plans/TASK-051.md) |
 | TASK-052 | 变更文件 diff 行内 AI 意见补齐「采纳」入口 | — | — | — | — | web | 已完成 | tweak | [计划](plans/TASK-052.md) |
 | TASK-053 | 每日凌晨 2 点同步 codegraph 索引（watch 解耦、无变更跳过、超时 4h 可配、不打断在途） | — | — | — | — | worker/shared/ops | 已完成 | tweak | [计划](plans/TASK-053.md) |
+| TASK-054 | 修复全量重建索引超时与超时后僵尸锁残留（重建超时 4h 可配、错误带输出尾部、worker init 收僵尸） | — | — | — | — | worker/codegraph-client/shared/ops | 已完成 | tweak | [计划](plans/TASK-054.md) |
 
 ## 归档
 

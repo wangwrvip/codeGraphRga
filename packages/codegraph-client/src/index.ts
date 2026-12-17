@@ -1,7 +1,7 @@
 import { CliCodegraphClient } from './cli-client';
 
 export * from './types';
-export { CliCodegraphClient, DEFAULT_SYNC_TIMEOUT_MS } from './cli-client';
+export { CliCodegraphClient, DEFAULT_BUILD_TIMEOUT_MS, DEFAULT_SYNC_TIMEOUT_MS } from './cli-client';
 export type { CliCodegraphClientOptions } from './cli-client';
 
 /** npm 库（@colbymchenry/codegraph）API 尚未逐项确认前，默认返回 CLI 实现（change 1 实测命令）。

@@ -44,6 +44,8 @@ export const INDEX_SYNC_SCHEDULER_ID = 'index-sync:daily';
 export const INDEX_SYNC_JOB_NAME = 'daily-index-sync';
 /** 每日 codegraph sync 单次超时默认值：4 小时（大仓库深夜批量同步；可由 KB_INDEX_SYNC_TIMEOUT_MS 覆盖） */
 export const INDEX_SYNC_TIMEOUT_DEFAULT_MS = 4 * 60 * 60 * 1000;
+/** codegraph 全量构建（init / indexAll）超时默认值：4 小时（大仓库首次构建/重建；可由 KB_INDEX_BUILD_TIMEOUT_MS 覆盖） */
+export const INDEX_BUILD_TIMEOUT_DEFAULT_MS = 4 * 60 * 60 * 1000;
 /** 历史页「查看 diff / 对比」按需落库（api 容器 svn 必败 E230001，diff 只能由宿主 worker 拉） */
 export const QUEUE_COMMIT_DIFF = 'commit-diff';
 /** 单个 diff 落库上限（序列化 utf-8 字节）：比评审的 32MB 预算宽（历史 diff 无评审截断语义，

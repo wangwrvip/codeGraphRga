@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 const spawnMock = vi.fn();
 vi.mock('node:child_process', () => ({ spawn: (...a: unknown[]) => spawnMock(...a) }));
 
-import { CliCodegraphClient, DEFAULT_SYNC_TIMEOUT_MS } from './cli-client';
+import { CliCodegraphClient, DEFAULT_BUILD_TIMEOUT_MS, DEFAULT_SYNC_TIMEOUT_MS } from './cli-client';
 
 function ok(stdout: string): ChildProcess {
   const p = new EventEmitter() as ChildProcess;
@@ -68,21 +68,66 @@ describe('CliCodegraphClient', () => {
     });
   });
 
-  it('超时：detached 起独立进程组，并杀整组（-pid），不留平台二进制孤儿', async () => {
+  it('超时：detached 起独立进程组，杀整组（-pid）且默认全量构建超时 4h；错误带最后输出', async () => {
     // `/usr/local/bin/codegraph` 是 JS shim，真身是它 fork 的平台二进制。只杀 shim 会让真身
     // 被 init 收养继续吃 I/O（fg100 实测：三个孤儿占全盘读 41%，队列深度≈16）。因此必须
     // detached 起独立进程组，超时时按负 pid 杀整组。
+    // TASK-054：init/indexAll 默认 4h（不再是 30 分钟），超时错误带 stdout 尾部的最后进度。
+    expect(DEFAULT_BUILD_TIMEOUT_MS).toBe(4 * 60 * 60_000);
     vi.useFakeTimers();
     const groupKill = vi.spyOn(process, 'kill').mockImplementation(() => true);
     const child = hang(4242);
     spawnMock.mockImplementation(() => child);
     const p = new CliCodegraphClient('codegraph').indexAll('/repo/x');
-    const failure = expect(p).rejects.toThrow(/超时/);
-    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    const failure = expect(p).rejects.toThrow(/最后输出：.*Resolving refs 42\/100/);
+    // 超时前 stdout 收到最后进度行（带 ANSI 颜色），错误里应剥离颜色并保留末尾进度
+    (child.stdout as EventEmitter).emit('data', Buffer.from('\u001b[32mScanning\u001b[0m\nResolving refs 42/100'));
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60_000);
     await failure;
     expect(spawnMock.mock.calls[0][2]).toMatchObject({ detached: true });
     expect(groupKill).toHaveBeenCalledWith(-4242, 'SIGKILL');
     expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it('init/indexAll：可用 buildTimeoutMs 覆盖超时（非正数回退默认）', async () => {
+    vi.useFakeTimers();
+    const groupKill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const child = hang(4242);
+    spawnMock.mockImplementation(() => child);
+    const p = new CliCodegraphClient('codegraph', { buildTimeoutMs: 1_000 }).init('/x');
+    const failure = expect(p).rejects.toThrow(/超时（1000ms）/);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await failure;
+    expect(groupKill).toHaveBeenCalledWith(-4242, 'SIGKILL');
+
+    // 非法值（0）不生效：仍使用默认 4h；推进 30 分钟不应触发（原硬编码上限已移除）
+    const groupKill2 = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const child2 = hang(4244);
+    spawnMock.mockImplementation(() => child2);
+    const p2 = new CliCodegraphClient('codegraph', { buildTimeoutMs: 0 }).indexAll('/x');
+    let done = false;
+    p2.then(() => { done = true; }, () => { done = true; });
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(done).toBe(false);
+    expect(groupKill2).not.toHaveBeenCalledWith(-4244, 'SIGKILL');
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60_000 - 30 * 60_000);
+    await expect(p2).rejects.toThrow(/超时（14400000ms）/);
+  });
+
+  it('非零退出错误带 stderr/stdout 尾部并去除 ANSI，供失败审计排查', async () => {
+    spawnMock.mockImplementation(() => {
+      const p = new EventEmitter() as ChildProcess;
+      (p as unknown as { stdout: EventEmitter }).stdout = new EventEmitter();
+      (p as unknown as { stderr: EventEmitter }).stderr = new EventEmitter();
+      queueMicrotask(() => {
+        (p.stdout as EventEmitter).emit('data', Buffer.from('\u001b[33mScanning files...\u001b[0m\nParsing 99%\n'));
+        (p.stderr as EventEmitter).emit('data', Buffer.from('\u001b[31mFailed to index: boom detail\u001b[0m\n'));
+        p.emit('close', 1);
+      });
+      return p;
+    });
+    await expect(new CliCodegraphClient('codegraph').indexAll('/x'))
+      .rejects.toThrow(/stderr=Failed to index: boom detail.*stdout=Scanning files\.\.\. Parsing 99%/);
   });
 
   it('init：调用 codegraph init <dir>', async () => {

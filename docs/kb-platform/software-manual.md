@@ -332,7 +332,7 @@ claude mcp list
 ### 7.1 同步与索引
 
 - 平台侧：项目列表页「同步」「导入」「重建索引」按钮，或 `POST /admin/projects/:id/sync｜import｜reindex`；同步队列为 `svn-sync`，同项目单飞行、失败自动重试 3 次。
-- 索引同步：常规 SVN 变更只给项目打 `index_dirty` 标记，不在同步链路执行 codegraph；每日凌晨 2 点（`Asia/Shanghai`）由独立 `index-sync` 队列仅对有变更且启用、健康、无在途 codegraph 的任务做 `codegraph sync`（超时默认 4 小时，可用 `KB_INDEX_SYNC_TIMEOUT_MS` 调整）；首次导入与管理员「重建索引」仍立即执行，不打断正在运行的旧 codegraph 任务。
+- 索引同步：常规 SVN 变更只给项目打 `index_dirty` 标记，不在同步链路执行 codegraph；每日凌晨 2 点（`Asia/Shanghai`）由独立 `index-sync` 队列仅对有变更且启用、健康、无在途 codegraph 的任务做 `codegraph sync`（超时默认 4 小时，可用 `KB_INDEX_SYNC_TIMEOUT_MS` 调整）；首次导入与管理员「重建索引」仍立即执行，不打断正在运行的旧 codegraph 任务。全量构建/重建的 `codegraph` 超时默认 4 小时（`KB_INDEX_BUILD_TIMEOUT_MS` 可调），失败审计会保留最后阶段输出；worker 容器启用了进程回收（`init: true`），避免超时后僵尸进程与锁残留。
 - 宿主侧（仓库管理员手工维护工作副本时，根 README 口径）：目录内 `svn update --trust-server-cert-failures unknown-ca` 增量更新；中断锁死后先 `svn cleanup`；结构或 exclude 变更后 `codegraph index --force <项目目录>` 整体重建，仅代码变更用 `codegraph sync <项目目录>`。
 
 ### 7.2 同步事件排查

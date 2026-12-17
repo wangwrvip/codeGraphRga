@@ -41,4 +41,14 @@ describe('队列路径的游标声明（接线纪律）', () => {
     expect(src).toMatch(/void this\.backfillFileLastCommits\(processor\)/);
     expect(src).toMatch(/runFileLastCommitBackfill\(this\.ds, processor\)/);
   });
+
+  it('TASK-054：三个 worker 装配 codegraph 客户端时都传入全量构建超时（cfg.indexBuild.timeoutMs）', () => {
+    // reindex/首次建索引可能跑在全量构建窗口（默认 4h）；任一路漏传就会退回客户端默认值，
+    // 所以三条装配路径逐条钉住。index-sync 的 sync 超时由自身 spec 断言。
+    const watchSrc = readFileSync(join(__dirname, '..', 'watch', 'watch-worker.service.ts'), 'utf8');
+    const indexSyncSrc = readFileSync(join(__dirname, 'index-sync-worker.service.ts'), 'utf8');
+    expect(src).toMatch(/createCodegraphClient\(\{\s*buildTimeoutMs:\s*cfg\.indexBuild\.timeoutMs/);
+    expect(watchSrc).toMatch(/createCodegraphClient\(\{\s*buildTimeoutMs:\s*cfg\.indexBuild\.timeoutMs/);
+    expect(indexSyncSrc).toMatch(/createCodegraphClient\(\{\s*buildTimeoutMs:\s*cfg\.indexBuild\.timeoutMs/);
+  });
 });

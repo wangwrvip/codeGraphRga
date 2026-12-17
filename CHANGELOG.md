@@ -3,6 +3,14 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的简化版；
 版本号以本仓库根 `package.json` 的 `version` 为准，只记录用户可感知的变化。
 
+## [0.1.10] - 2026-12-17
+
+### 修复
+
+- `codegraph init` / `codegraph index` 全量重建索引超时由固定 30 分钟改为默认 4 小时，可通过 `KB_INDEX_BUILD_TIMEOUT_MS` 调整；超时/失败错误保留底层输出尾部，便于定位最后阶段。
+- worker 容器启用 `init: true` 回收超时被杀的子进程，避免僵尸进程与陈旧锁块后续索引/同步。
+- 重建索引超时/失败的审计信息保留更长错误详情。
+
 ## [0.1.9] - 2026-12-17
 
 ### 新增

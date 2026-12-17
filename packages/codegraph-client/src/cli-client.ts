@@ -4,36 +4,68 @@ import { join } from 'node:path';
 import { killTree } from './kill-tree';
 import type { CodegraphClient, CodegraphIndexOptions, CodegraphStatusResult } from './types';
 
-const DEFAULT_TIMEOUT_MS = 30 * 60_000; // init/index 是长任务，给足时间（FGV100 实测 <30 分钟）
+/** 全量构建（init / indexAll）默认超时：4 小时（大仓库全量重建；可由 worker 配置覆盖） */
+export const DEFAULT_BUILD_TIMEOUT_MS = 4 * 60 * 60_000;
 /** 增量 sync 的默认超时：每日凌晨批量跑，允许大仓库跑完（4 小时；由 worker 配置覆盖） */
 export const DEFAULT_SYNC_TIMEOUT_MS = 4 * 60 * 60_000;
 const SYNC_LOCK_RETRY_DELAY_MS = 2_000;
+/** 错误信息里附带子进程输出尾部的上限（字符）：足够看到最后阶段又不会撑爆审计/日志 */
+const ERROR_OUTPUT_TAIL_CHARS = 300;
 
-/** CliCodegraphClient 的可选参数（测试/不同调用方按需覆盖 sync 超时） */
+/** CliCodegraphClient 的可选参数（测试/不同调用方按需覆盖全量构建与 sync 超时） */
 export interface CliCodegraphClientOptions {
+  /** 单次 codegraph init / indexAll 全量构建超时（ms）；非正数回退 DEFAULT_BUILD_TIMEOUT_MS */
+  buildTimeoutMs?: number;
   /** 单次 codegraph sync 超时（ms）；非正数回退 DEFAULT_SYNC_TIMEOUT_MS */
   syncTimeoutMs?: number;
 }
 
+/** 正数毫秒配置归一：非法值回退默认，防止 0/负数把超时瞬间打爆 */
+function positiveTimeout(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/**
+ * 把子进程输出压成单行并剥离 ANSI 控制序列，避免把换行/颜色码带进错误消息与审计；
+ * 超长时只保留末尾（超时/失败现场最有用的是最后阶段输出）。
+ */
+function compactTail(raw: string, max = ERROR_OUTPUT_TAIL_CHARS): string {
+  const text = raw
+    .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  return text.length > max ? `…${text.slice(-max)}` : text;
+}
+
+/** 拼 stderr/stdout 尾部：失败优先展示 stderr，同时保留 stdout 的最后进度 */
+function formatOutputDetail(stdout: string, stderr: string): string {
+  const parts: string[] = [];
+  const errTail = compactTail(stderr);
+  const outTail = compactTail(stdout);
+  if (errTail) parts.push(`stderr=${errTail}`);
+  if (outTail) parts.push(`stdout=${outTail}`);
+  return parts.join('；');
+}
+
 export class CliCodegraphClient implements CodegraphClient {
+  private readonly buildTimeoutMs: number;
   private readonly syncTimeoutMs: number;
 
   constructor(
     private readonly binary = 'codegraph',
     options: CliCodegraphClientOptions = {},
   ) {
-    const configured = options.syncTimeoutMs;
-    this.syncTimeoutMs = typeof configured === 'number' && Number.isFinite(configured) && configured > 0
-      ? configured
-      : DEFAULT_SYNC_TIMEOUT_MS;
+    this.buildTimeoutMs = positiveTimeout(options.buildTimeoutMs, DEFAULT_BUILD_TIMEOUT_MS);
+    this.syncTimeoutMs = positiveTimeout(options.syncTimeoutMs, DEFAULT_SYNC_TIMEOUT_MS);
   }
 
   async init(dir: string): Promise<void> {
-    await this.run(['init', dir], DEFAULT_TIMEOUT_MS);
+    await this.run(['init', dir], this.buildTimeoutMs);
   }
 
   async indexAll(dir: string, opts: CodegraphIndexOptions = {}): Promise<void> {
-    await this.run(opts.force ? ['index', '-f', dir] : ['index', dir], DEFAULT_TIMEOUT_MS);
+    await this.run(opts.force ? ['index', '-f', dir] : ['index', dir], this.buildTimeoutMs);
   }
 
   /**
@@ -92,14 +124,22 @@ export class CliCodegraphClient implements CodegraphClient {
       });
       let stdout = '';
       let stderr = '';
-      const timer = setTimeout(() => { killTree(child); reject(new Error(`codegraph 超时：${args.join(' ')}`)); }, timeoutMs);
+      const timer = setTimeout(() => {
+        killTree(child);
+        const detail = formatOutputDetail(stdout, stderr);
+        reject(new Error(
+          `codegraph 超时（${timeoutMs}ms）：${args.join(' ')}${detail ? `；最后输出：${detail}` : ''}`,
+        ));
+      }, timeoutMs);
       child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()));
       child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
       child.on('error', (e) => { clearTimeout(timer); reject(e); });
       child.on('close', (code) => {
         clearTimeout(timer);
         if (code === 0) return resolve(stdout);
-        reject(new Error(`codegraph ${args[0]} 失败（exit=${code}）：${stderr.slice(0, 300)}`));
+        // 非零退出同样带输出尾部：quiet 已移除，stderr 优先、stdout 兜底进度，方便定位真实错误
+        const detail = formatOutputDetail(stdout, stderr);
+        reject(new Error(`codegraph ${args[0]} 失败（exit=${code}）${detail ? `：${detail}` : ''}`));
       });
     });
   }

@@ -196,7 +196,7 @@ export class IndexSyncProcessor {
           summary.synced += 1;
           logInfo('index-sync', `项目 ${candidate.id}（${candidate.slug}）每日索引同步完成`);
         } catch (err) {
-          const message = String((err as Error).message).slice(0, 300);
+          const message = String((err as Error).message).slice(0, 800);
           await writeAudit(this.deps.ds, candidate.id, 'index', 'error', {
             op: 'sync', trigger: 'daily', message,
           });

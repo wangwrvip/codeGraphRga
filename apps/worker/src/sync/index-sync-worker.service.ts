@@ -49,7 +49,10 @@ export class IndexSyncWorkerService implements OnModuleInit, OnModuleDestroy {
     this.queue = new Queue<IndexSyncJobData>(QUEUE_INDEX_SYNC, { connection: cfg.redis });
     const processor = new IndexSyncProcessor({
       ds: this.ds,
-      codegraph: createCodegraphClient({ syncTimeoutMs: cfg.indexSync.timeoutMs }),
+      codegraph: createCodegraphClient({
+        buildTimeoutMs: cfg.indexBuild.timeoutMs,
+        syncTimeoutMs: cfg.indexSync.timeoutMs,
+      }),
       productsRoot: cfg.productsRoot,
     });
 

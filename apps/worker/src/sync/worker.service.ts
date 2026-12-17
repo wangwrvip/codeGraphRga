@@ -47,7 +47,10 @@ export class SyncWorkerService implements OnModuleInit, OnModuleDestroy {
     const cfg = loadPlatformConfig(process.cwd());
     await assertMasterKeyUsable(this.ds, cfg.masterKey);   // 拒启语义与 api 一致
     const cipher = cfg.masterKey ? createCredentialCipher(cfg.masterKey) : null;
-    const processor = new SvnSyncProcessor(this.ds, cipher, new SvnClient(), createCodegraphClient(), cfg.productsRoot);
+    const processor = new SvnSyncProcessor(this.ds, cipher, new SvnClient(), createCodegraphClient({
+      buildTimeoutMs: cfg.indexBuild.timeoutMs,
+      syncTimeoutMs: cfg.indexSync.timeoutMs,
+    }), cfg.productsRoot);
 
     this.worker = new Worker<SvnSyncJobData>(
       QUEUE_SVN_SYNC,

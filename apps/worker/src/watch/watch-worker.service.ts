@@ -52,7 +52,10 @@ export class WatchWorkerService implements OnModuleInit, OnModuleDestroy {
     await this.reconcileStaleSyncing();
     const cipher = cfg.masterKey ? createCredentialCipher(cfg.masterKey) : null;
     const svn = new SvnClient();
-    const sync = new SvnSyncProcessor(this.ds, cipher, svn, createCodegraphClient(), cfg.productsRoot);
+    const sync = new SvnSyncProcessor(this.ds, cipher, svn, createCodegraphClient({
+      buildTimeoutMs: cfg.indexBuild.timeoutMs,
+      syncTimeoutMs: cfg.indexSync.timeoutMs,
+    }), cfg.productsRoot);
 
     // 唤醒键连接独立于 BullMQ 的连接（后者被 blocking 命令长期占用）
     this.redis = new Redis(cfg.redis.port, cfg.redis.host, { maxRetriesPerRequest: 1, enableOfflineQueue: false });

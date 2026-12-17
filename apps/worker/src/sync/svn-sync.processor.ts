@@ -144,8 +144,10 @@ export class SvnSyncProcessor {
       await this.stepIndex(project, workdir, job.data.mode ?? 'auto', svnChanged);
     } catch (err) {
       await repo.update(project.id, { indexStatus: 'error' });
-      await writeAudit(this.ds, project.id, 'index', 'error', { message: String((err as Error).message).slice(0, 300) });
-      logWarn('worker', `项目 ${project.id}（${project.slug}）索引失败（不阻断同步）：${String((err as Error).message).slice(0, 300)}`);
+      // 保留 800 字符：TASK-054 起超时/失败错误会附带 stdout/stderr 尾部，300 字符会截掉真正的事故现场
+      const message = String((err as Error).message).slice(0, 800);
+      await writeAudit(this.ds, project.id, 'index', 'error', { message });
+      logWarn('worker', `项目 ${project.id}（${project.slug}）索引失败（不阻断同步）：${message}`);
       // 刻意不 rethrow：svn 数据同步不受索引失败阻断
     }
 
